@@ -1,0 +1,41 @@
+name: hotdish
+version: 0.1.0
+
+authors:
+  - joshmn
+
+description: |
+  a boring bootstrap panel on top of libvirt
+
+targets:
+  hotdish:
+    main: src/cli.cr
+
+crystal: ">= 1.4.1"
+
+dependencies:
+  backtracer:
+    github: sija/backtracer.cr
+    version: "= 1.2.1"
+  kemal:
+    github: kemalcr/kemal
+    version: "= 1.1.2"
+  sqlite3:
+    github: crystal-lang/crystal-sqlite3
+    version: "= 0.19.0"
+  awscr-s3:
+    github: taylorfinnell/awscr-s3
+    version: "= 0.8.3"
+  email:
+    github: arcage/crystal-email
+    version: "= 0.7.0"
+  baked_file_system:
+    github: schovi/baked_file_system
+    version: "= 0.10.0"
+
+development_dependencies:
+  ameba:
+    github: crystal-ameba/ameba
+    version: "= 0.14.4"
+
+license: MIT
