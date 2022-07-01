@@ -1,0 +1,66 @@
+require "spec"
+require "file_utils"
+require "../src/hotdish/core"
+
+module SpecSupport
+  class FakeRunner < Hotdish::Shell::Runner
+    record Call, command : String, args : Array(String), input : String?
+
+    getter calls = [] of Call
+    @responses = [] of {Proc(String, Array(String), Bool), Hotdish::Shell::Result}
+
+    def on(command : String, args_prefix : Array(String) = [] of String, stdout : String = "", stderr : String = "", exit_code : Int32 = 0) : Nil
+      matcher = ->(cmd : String, args : Array(String)) { cmd == command && args[0, args_prefix.size]? == args_prefix }
+      @responses << {matcher, Hotdish::Shell::Result.new(command, args_prefix, stdout, stderr, exit_code, 0.seconds)}
+    end
+
+    def run(command : String, args : Array(String), input : String?, env : Hash(String, String)?) : Hotdish::Shell::Result
+      @calls << Call.new(command, args, input)
+      match = @responses.reverse.find { |(matcher, _)| matcher.call(command, args) }
+      if match
+        result = match[1]
+        Hotdish::Shell::Result.new(command, args, result.stdout, result.stderr, result.exit_code, 0.seconds)
+      else
+        Hotdish::Shell::Result.new(command, args, "", "no fake response for #{command} #{args.join(" ")}", 127, 0.seconds)
+      end
+    end
+
+    def ran?(command : String, *args : String) : Bool
+      calls.any? { |call| call.command == command && call.args[0, args.size]? == args.to_a }
+    end
+  end
+
+  def self.tmpdir : String
+    path = File.join(Dir.tempdir, "hotdish-spec-#{Random::Secure.hex(6)}")
+    Dir.mkdir_p(path)
+    path
+  end
+
+  def self.fresh_database : Hotdish::Database
+    dir = tmpdir
+    db = Hotdish::Database.new(File.join(dir, "test.db"))
+    db.migrate!(Hotdish::CONTROLLER_MIGRATIONS)
+    Hotdish.db = db
+    db
+  end
+
+  def self.fresh_secret_box : Hotdish::SecretBox
+    Hotdish.secret_box = Hotdish::SecretBox.new(Random::Secure.random_bytes(32))
+  end
+
+  def self.fixture(name : String) : String
+    File.read(File.join(__DIR__, "fixtures", name))
+  end
+end
+
+Hotdish.setup_logging(Log::Severity::Error, IO::Memory.new)
+
+Spec.before_each do
+  SpecSupport.fresh_database
+  SpecSupport.fresh_secret_box
+  Hotdish::Shell.runner = SpecSupport::FakeRunner.new
+end
+
+Spec.after_each do
+  Hotdish.db.close
+end

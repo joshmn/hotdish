@@ -1,3 +1,3 @@
-require "./hotdish/version"
+require "./hotdish"
 
-puts Hotdish::VERSION
+Hotdish::CLI.run(ARGV)

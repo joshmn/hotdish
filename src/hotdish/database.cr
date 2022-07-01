@@ -5,17 +5,21 @@ require "sqlite3"
 module Hotdish
   record Migration, version : Int32, name : String, sql : String
 
-  CONTROLLER_MIGRATIONS = [
-    {% for name in `ls #{__DIR__}/../../db/migrations`.lines.sort %}
-      Migration.new({{ name.split("_")[0].to_i }}, {{ name }}, {{ read_file("#{__DIR__}/../../db/migrations/#{name.id}") }}),
-    {% end %},
-  ] of Migration
+  CONTROLLER_MIGRATIONS = {% begin %}
+    [
+      {% for name in `ls #{__DIR__}/../../db/migrations`.lines.sort %}
+        Migration.new({{ name.split("_")[0].to_i }}, {{ name }}, {{ read_file("#{__DIR__}/../../db/migrations/#{name.id}") }}),
+      {% end %}
+    ] of Migration
+  {% end %}
 
-  AGENT_MIGRATIONS = [
-    {% for name in `ls #{__DIR__}/../../db/agent_migrations`.lines.sort %}
-      Migration.new({{ name.split("_")[0].to_i }}, {{ name }}, {{ read_file("#{__DIR__}/../../db/agent_migrations/#{name.id}") }}),
-    {% end %},
-  ] of Migration
+  AGENT_MIGRATIONS = {% begin %}
+    [
+      {% for name in `ls #{__DIR__}/../../db/agent_migrations`.lines.sort %}
+        Migration.new({{ name.split("_")[0].to_i }}, {{ name }}, {{ read_file("#{__DIR__}/../../db/agent_migrations/#{name.id}") }}),
+      {% end %}
+    ] of Migration
+  {% end %}
 
   class Database
     Log = ::Log.for("db")
