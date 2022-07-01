@@ -1,0 +1,240 @@
+require "json"
+
+module Hotdish
+  module HostTypes
+    enum PowerAction
+      Start
+      Shutdown
+      ForceOff
+      Reboot
+    end
+
+    enum DomainState
+      Running
+      Blocked
+      Paused
+      Shutdown
+      ShutOff
+      Crashed
+      Suspended
+      Unknown
+
+      def self.from_virsh(text : String) : DomainState
+        case text.strip.downcase
+        when "running"         then Running
+        when "idle", "blocked" then Blocked
+        when "paused"          then Paused
+        when "in shutdown"     then Shutdown
+        when "shut off"        then ShutOff
+        when "crashed"         then Crashed
+        when "pmsuspended"     then Suspended
+        else                        Unknown
+        end
+      end
+
+      def up? : Bool
+        running? || blocked?
+      end
+    end
+
+    record DomainInfo,
+      name : String,
+      uuid : String,
+      state : DomainState,
+      vcpus : Int32,
+      max_memory_kb : Int64,
+      memory_kb : Int64,
+      autostart : Bool,
+      persistent : Bool,
+      macs : Array(String) = [] of String do
+      include JSON::Serializable
+    end
+
+    record DiskUsage, mount : String, device : String, total_bytes : Int64, used_bytes : Int64 do
+      include JSON::Serializable
+
+      def percent : Float64
+        total_bytes > 0 ? (used_bytes * 100.0 / total_bytes).round(1) : 0.0
+      end
+    end
+
+    record NetRate, interface : String, rx_bps : Int64, tx_bps : Int64 do
+      include JSON::Serializable
+    end
+
+    record Temperature, label : String, celsius : Float64 do
+      include JSON::Serializable
+    end
+
+    record RaidArray, name : String, state : String, degraded : Bool do
+      include JSON::Serializable
+    end
+
+    record HostStats,
+      ts : Int64,
+      cpu_percent : Float64,
+      cpu_count : Int32,
+      memory_total_kb : Int64,
+      memory_used_kb : Int64,
+      load1 : Float64,
+      load5 : Float64,
+      load15 : Float64,
+      uptime_seconds : Int64,
+      disks : Array(DiskUsage),
+      disk_read_bps : Int64,
+      disk_write_bps : Int64,
+      network : Array(NetRate),
+      temperatures : Array(Temperature),
+      raid : Array(RaidArray),
+      libvirtd_up : Bool do
+      include JSON::Serializable
+
+      def memory_percent : Float64
+        memory_total_kb > 0 ? (memory_used_kb * 100.0 / memory_total_kb).round(1) : 0.0
+      end
+    end
+
+    record DomainStats,
+      ts : Int64,
+      name : String,
+      state : DomainState,
+      cpu_percent : Float64,
+      vcpus : Int32,
+      memory_total_kb : Int64,
+      memory_used_kb : Int64?,
+      disk_read_bps : Int64,
+      disk_write_bps : Int64,
+      net_rx_bps : Int64,
+      net_tx_bps : Int64 do
+      include JSON::Serializable
+    end
+
+    record GuestInterface, name : String, mac : String?, addresses : Array(String) do
+      include JSON::Serializable
+    end
+
+    record ExecResult, exit_code : Int32, stdout : String, stderr : String, timed_out : Bool = false do
+      include JSON::Serializable
+
+      def success? : Bool
+        exit_code == 0 && !timed_out
+      end
+    end
+
+    record Capacity,
+      storage_path : String,
+      disk_total_bytes : Int64,
+      disk_free_bytes : Int64,
+      disk_allocated_virtual_bytes : Int64,
+      memory_total_mb : Int64,
+      memory_allocated_mb : Int64,
+      cpu_count : Int32,
+      vcpus_allocated : Int32,
+      scratch_free_bytes : Int64 do
+      include JSON::Serializable
+    end
+
+    record ImageSpec,
+      name : String,
+      path : String,
+      osinfo : String,
+      family : String,
+      arch : String,
+      username : String,
+      guest_agent_package : String do
+      include JSON::Serializable
+    end
+
+    record NetworkSpec,
+      bridge : String,
+      mac : String,
+      address : String,
+      prefix : Int32,
+      gateway : String,
+      dns : Array(String) do
+      include JSON::Serializable
+    end
+
+    record StartupScript, name : String, body : String do
+      include JSON::Serializable
+    end
+
+    record ProvisionSpec,
+      name : String,
+      vcpus : Int32,
+      ram_mb : Int64,
+      disk_gb : Int64,
+      image : ImageSpec,
+      network : NetworkSpec,
+      username : String,
+      ssh_keys : Array(String),
+      hotdish_public_key : String,
+      tailscale_auth_key : String?,
+      startup_scripts : Array(StartupScript),
+      virt_type : String do
+      include JSON::Serializable
+    end
+
+    record S3Target,
+      endpoint : String,
+      region : String,
+      bucket : String,
+      prefix : String,
+      access_key : String,
+      secret_key : String,
+      path_style : Bool do
+      include JSON::Serializable
+    end
+
+    record BackupRequest,
+      vm_name : String,
+      object_prefix : String,
+      s3 : S3Target,
+      age_recipient : String,
+      manifest_extra : Hash(String, String) do
+      include JSON::Serializable
+    end
+
+    record BackupResult,
+      object_prefix : String,
+      size_bytes : Int64,
+      sha256 : String,
+      duration_ms : Int64,
+      manifest : String do
+      include JSON::Serializable
+    end
+
+    enum RestoreMode
+      InPlace
+      AsNew
+      Drill
+    end
+
+    record RestoreRequest,
+      mode : RestoreMode,
+      source_vm_name : String,
+      target_vm_name : String,
+      object_prefix : String,
+      s3 : S3Target,
+      age_identity : String,
+      network : NetworkSpec?,
+      vcpus : Int32,
+      ram_mb : Int64,
+      osinfo : String,
+      virt_type : String do
+      include JSON::Serializable
+    end
+
+    record PendingUpdates, count : Int32, security_count : Int32, reboot_required : Bool, packages : Array(String) do
+      include JSON::Serializable
+    end
+
+    record SmartReport, device : String, healthy : Bool, summary : String do
+      include JSON::Serializable
+    end
+
+    record HardeningCheck, key : String, label : String, ok : Bool, detail : String do
+      include JSON::Serializable
+    end
+  end
+end

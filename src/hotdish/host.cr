@@ -1,0 +1,62 @@
+require "./host/types"
+require "./jobs/reporter"
+
+module Hotdish
+  abstract class Host
+    include HostTypes
+
+    class Error < Exception
+    end
+
+    class NotFound < Error
+    end
+
+    class AgentUnavailable < Error
+    end
+
+    getter id : Int64
+    getter name : String
+
+    def initialize(@id : Int64, @name : String)
+    end
+
+    abstract def online? : Bool
+
+    abstract def list_domains : Array(DomainInfo)
+    abstract def domain(name : String) : DomainInfo?
+
+    abstract def provision(spec : ProvisionSpec, reporter : Jobs::Reporter) : String
+    abstract def power(name : String, action : PowerAction) : Nil
+    abstract def set_resources(name : String, vcpus : Int32?, ram_mb : Int64?) : Nil
+    abstract def grow_disk(name : String, disk_gb : Int64) : Nil
+    abstract def remove_domain(name : String) : Nil
+    abstract def set_ip_filter(name : String, mac : String, address : String) : Nil
+    abstract def adopt_info(name : String) : DomainInfo
+
+    abstract def agent_ping(name : String) : Bool
+    abstract def exec(name : String, argv : Array(String), input : String? = nil, timeout : Time::Span = 60.seconds) : ExecResult
+    abstract def write_file(name : String, path : String, content : String, mode : Int32 = 0o644) : Nil
+    abstract def guest_interfaces(name : String) : Array(GuestInterface)
+
+    abstract def host_stats : HostStats
+    abstract def domain_stats : Array(DomainStats)
+    abstract def capacity : Capacity
+
+    abstract def backup(request : BackupRequest, reporter : Jobs::Reporter) : BackupResult
+    abstract def restore(request : RestoreRequest, reporter : Jobs::Reporter) : Nil
+    abstract def cancel_domain_job(name : String) : Nil
+
+    abstract def refresh_image(image : ImageSpec, source_url : String, checksum_url : String, reporter : Jobs::Reporter) : String
+
+    abstract def console_log(name : String, bytes : Int32 = 65536) : String
+    abstract def open_serial(name : String) : IO
+    abstract def open_vnc(name : String) : IO
+
+    abstract def pending_updates : PendingUpdates
+    abstract def apt_upgrade(reporter : Jobs::Reporter) : Nil
+    abstract def reboot_host : Nil
+    abstract def smart : Array(SmartReport)
+    abstract def hardening : Array(HardeningCheck)
+    abstract def journal(lines : Int32 = 500) : String
+  end
+end
