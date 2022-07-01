@@ -1,0 +1,129 @@
+module Hotdish
+  module Settings
+    DEFAULTS = {
+      "vm.username"                       => "ubuntu",
+      "vm.vcpus"                          => "2",
+      "vm.ram_mb"                         => "2048",
+      "vm.disk_gb"                        => "20",
+      "vm.dns"                            => "1.1.1.1,9.9.9.9",
+      "vm.image"                          => "ubuntu-22.04",
+      "vm.baseline_default"               => "true",
+      "host.bridge"                       => "br0",
+      "host.virt_type"                    => "auto",
+      "capacity.disk_overcommit"          => "1.5",
+      "capacity.disk_min_free_percent"    => "10",
+      "capacity.ram_reserve_mb"           => "2048",
+      "capacity.ram_overcommit"           => "1.0",
+      "capacity.vcpu_ratio"               => "4.0",
+      "audit.retention_days"              => "365",
+      "terminal.recording_retention_days" => "30",
+      "terminal.idle_minutes"             => "30",
+      "s3.endpoint"                       => "",
+      "s3.region"                         => "us-east-1",
+      "s3.bucket"                         => "",
+      "s3.prefix"                         => "hotdish",
+      "s3.path_style"                     => "false",
+      "smtp.host"                         => "",
+      "smtp.port"                         => "587",
+      "smtp.tls"                          => "starttls",
+      "smtp.username"                     => "",
+      "smtp.from"                         => "",
+      "smtp.recipients"                   => "",
+      "tailscale.tailnet"                 => "-",
+      "tailscale.tags"                    => "tag:hotdish",
+      "tailscale.oauth_client_id"         => "",
+      "deadman.url"                       => "",
+      "deadman.interval_seconds"          => "60",
+      "backup.age_public_key"             => "",
+      "backup.age_key_confirmed"          => "false",
+      "backup.window_start_hour"          => "1",
+      "backup.window_end_hour"            => "6",
+      "alerts.renotify_hours"             => "4",
+      "images.refresh_weekday"            => "0",
+      "images.refresh_hour"               => "4",
+      "db_backup.hour"                    => "2",
+      "db_backup.keep"                    => "14",
+    }
+
+    SECRETS = Set{
+      "s3.access_key",
+      "s3.secret_key",
+      "smtp.password",
+      "tailscale.auth_key",
+      "tailscale.api_token",
+      "tailscale.oauth_client_secret",
+    }
+
+    def self.secret?(key : String) : Bool
+      SECRETS.includes?(key)
+    end
+
+    def self.get(key : String) : String?
+      raise ArgumentError.new("#{key} is a secret, use Settings.secret") if secret?(key)
+      Hotdish.db.reader.query_one?("SELECT value FROM settings WHERE key = ?", key, as: String) || DEFAULTS[key]?
+    end
+
+    def self.get(key : String, default : String) : String
+      get(key) || default
+    end
+
+    def self.string(key : String) : String
+      get(key) || ""
+    end
+
+    def self.int(key : String) : Int32
+      string(key).to_i? || DEFAULTS[key]?.try(&.to_i?) || 0
+    end
+
+    def self.float(key : String) : Float64
+      string(key).to_f? || DEFAULTS[key]?.try(&.to_f?) || 0.0
+    end
+
+    def self.bool(key : String) : Bool
+      string(key) == "true"
+    end
+
+    def self.list(key : String) : Array(String)
+      string(key).split(/[\s,]+/).reject(&.empty?)
+    end
+
+    def self.secret(key : String) : String?
+      raise ArgumentError.new("#{key} is not a secret") unless secret?(key)
+      stored = Hotdish.db.reader.query_one?("SELECT value FROM settings WHERE key = ? AND encrypted = 1", key, as: String)
+      stored.try { |value| Hotdish.secret_box.decrypt(value) }
+    end
+
+    def self.secret_set?(key : String) : Bool
+      Hotdish.db.reader.query_one?("SELECT 1 FROM settings WHERE key = ? AND encrypted = 1", key, as: Int32) == 1
+    end
+
+    def self.set(key : String, value : String) : Nil
+      raise ArgumentError.new("#{key} is a secret, use Settings.set_secret") if secret?(key)
+      upsert(key, value, false)
+    end
+
+    def self.set_secret(key : String, value : String) : Nil
+      raise ArgumentError.new("#{key} is not a secret") unless secret?(key)
+      upsert(key, Hotdish.secret_box.encrypt(value), true)
+    end
+
+    def self.delete(key : String) : Nil
+      Hotdish.db.writer.exec("DELETE FROM settings WHERE key = ?", key)
+    end
+
+    def self.all_plain : Hash(String, String)
+      stored = {} of String => String
+      Hotdish.db.reader.query_each("SELECT key, value FROM settings WHERE encrypted = 0") do |rs|
+        stored[rs.read(String)] = rs.read(String)
+      end
+      DEFAULTS.merge(stored)
+    end
+
+    private def self.upsert(key : String, value : String, encrypted : Bool) : Nil
+      Hotdish.db.writer.exec(<<-SQL, key, value, encrypted ? 1 : 0)
+        INSERT INTO settings (key, value, encrypted, updated_at) VALUES (?, ?, ?, CAST(strftime('%s', 'now') AS INTEGER))
+        ON CONFLICT (key) DO UPDATE SET value = excluded.value, encrypted = excluded.encrypted, updated_at = excluded.updated_at
+        SQL
+    end
+  end
+end
