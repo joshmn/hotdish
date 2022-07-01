@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title><%= h(title) %> - Hotdish</title>
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="/assets/vendor/bootstrap.min.css">
+<link rel="stylesheet" href="/assets/theme.css">
+<script src="/assets/theme.js"></script>
+</head>
+<body>
+<main class="container py-5">
+  <div class="row justify-content-center">
+    <div class="col-md-6 col-lg-4">
+      <h1 class="h3 mb-4">Hotdish</h1>
+      <% flashes(env).each do |(kind, message)| %>
+      <div class="alert alert-<%= h(kind == "error" ? "danger" : kind) %>" role="alert"><%= h(message) %></div>
+      <% end %>
+      <%= content %>
+    </div>
+  </div>
+</main>
+</body>
+</html>

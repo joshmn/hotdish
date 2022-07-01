@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="csrf-token" content="<%= h(csrf_token(env)) %>">
+<title><%= h(title) %> - Hotdish</title>
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="/assets/vendor/bootstrap.min.css">
+<link rel="stylesheet" href="/assets/theme.css">
+<script src="/assets/theme.js"></script>
+</head>
+<body>
+<nav class="navbar bg-body border-bottom d-lg-none">
+  <div class="container-fluid">
+    <a class="navbar-brand fw-semibold" href="/">Hotdish</a>
+    <button class="navbar-toggler" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-controls="sidebar" aria-label="Toggle navigation"><span class="navbar-toggler-icon"></span></button>
+  </div>
+</nav>
+<div class="container-fluid">
+  <div class="row">
+    <div class="col-lg-3 col-xl-2 border-end px-0">
+      <div class="offcanvas-lg offcanvas-start sticky-lg-top vh-100 overflow-auto" tabindex="-1" id="sidebar" aria-label="Navigation">
+        <div class="offcanvas-header">
+          <span class="offcanvas-title fw-semibold">Hotdish</span>
+          <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#sidebar" aria-label="Close"></button>
+        </div>
+        <div class="offcanvas-body flex-column p-3">
+          <div class="dropdown mb-3">
+            <button class="btn btn-light w-100 text-start dropdown-toggle d-flex align-items-center justify-content-between" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+              <span><span class="d-block fw-semibold">Hotdish</span><span class="d-block small text-body-secondary"><%= h(current_user(env).try(&.username) || "") %></span></span>
+            </button>
+            <ul class="dropdown-menu w-100">
+              <li><a class="dropdown-item" href="/account">Account and 2FA</a></li>
+              <li><hr class="dropdown-divider"></li>
+              <li>
+                <form method="post" action="/logout">
+                  <%= csrf_field(env) %>
+                  <button class="dropdown-item" type="submit">Sign out</button>
+                </form>
+              </li>
+            </ul>
+          </div>
+          <ul class="nav nav-pills flex-column">
+            <%= nav_link("Dashboard", "/", nav, "dashboard") %>
+            <%= nav_link("VMs", "/vms", nav, "vms") %>
+          </ul>
+          <h2 class="small fw-normal text-body-tertiary px-3 mt-4 mb-1">Operate</h2>
+          <ul class="nav nav-pills flex-column">
+            <%= nav_link("Backups", "/backups", nav, "backups") %>
+            <%= nav_link("Monitoring", "/monitoring", nav, "monitoring", Web.firing_alerts_badge) %>
+            <%= nav_link("Startup scripts", "/scripts", nav, "scripts") %>
+            <%= nav_link("Jobs", "/jobs", nav, "jobs") %>
+          </ul>
+          <h2 class="small fw-normal text-body-tertiary px-3 mt-4 mb-1">System</h2>
+          <ul class="nav nav-pills flex-column">
+            <%= nav_link("Hosts", "/hosts", nav, "hosts") %>
+            <%= nav_link("Network", "/system/network", nav, "network") %>
+            <%= nav_link("SSH keys", "/system/ssh-keys", nav, "ssh-keys") %>
+            <%= nav_link("Integrations", "/system/integrations", nav, "integrations") %>
+            <%= nav_link("Defaults", "/system/defaults", nav, "defaults") %>
+            <%= nav_link("Updates", "/system/updates", nav, "updates") %>
+            <%= nav_link("Drift", "/system/drift", nav, "drift") %>
+            <%= nav_link("Audit log", "/audit", nav, "audit") %>
+            <%= nav_link("Logs", "/system/logs", nav, "logs") %>
+            <%= nav_link("API tokens", "/system/tokens", nav, "tokens") %>
+          </ul>
+          <h2 class="small fw-normal text-body-tertiary px-3 mt-4 mb-2">Theme</h2>
+          <div class="btn-group btn-group-sm w-100" role="group" aria-label="Theme">
+            <input class="btn-check" type="radio" name="theme" id="theme_light" value="light" autocomplete="off"><label class="btn btn-outline-secondary" for="theme_light">Light</label>
+            <input class="btn-check" type="radio" name="theme" id="theme_dark" value="dark" autocomplete="off"><label class="btn btn-outline-secondary" for="theme_dark">Dark</label>
+            <input class="btn-check" type="radio" name="theme" id="theme_auto" value="auto" autocomplete="off"><label class="btn btn-outline-secondary" for="theme_auto">System</label>
+          </div>
+        </div>
+      </div>
+    </div>
+    <main class="col-lg-9 col-xl-10 px-4 px-lg-5 py-4 py-lg-5">
+      <% unless Web.age_key_confirmed? %>
+      <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2" role="alert">
+        <span>Your backup key hasn't been saved yet. Without it, backups can't be restored.</span>
+        <a class="btn btn-sm btn-outline-secondary ms-auto" href="/backups/key">Save the key</a>
+      </div>
+      <% end %>
+      <% flashes(env).each do |(kind, message)| %>
+      <div class="alert alert-<%= h(kind == "error" ? "danger" : kind) %> alert-dismissible" role="alert">
+        <%= h(message) %>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+      </div>
+      <% end %>
+      <%= content %>
+    </main>
+  </div>
+</div>
+<script src="/assets/vendor/bootstrap.bundle.min.js"></script>
+<script src="/assets/app.js"></script>
+</body>
+</html>
