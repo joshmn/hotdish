@@ -93,5 +93,8 @@
 </div>
 <script src="/assets/vendor/bootstrap.bundle.min.js"></script>
 <script src="/assets/app.js"></script>
+<% (env.get?("scripts").as?(String) || "").split.each do |script| %>
+<script src="/assets/<%= h(script) %>"<%= script.ends_with?(".mjs") ? %( type="module") : "" %>></script>
+<% end %>
 </body>
 </html>

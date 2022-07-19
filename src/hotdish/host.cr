@@ -49,6 +49,7 @@ module Hotdish
     abstract def refresh_image(image : ImageSpec, source_url : String, checksum_url : String, reporter : Jobs::Reporter) : String
 
     abstract def console_log(name : String, bytes : Int32 = 65536) : String
+    abstract def console_read(name : String, offset : Int64) : {String, Int64}
     abstract def open_serial(name : String) : IO
     abstract def open_vnc(name : String) : IO
 
