@@ -1,0 +1,112 @@
+require "./support/all"
+
+private def managed_vm(host : VMSpec::StubHost, name : String = "web01") : Hotdish::VMs::VM
+  vm, _ = Hotdish::VMs::Service.create(VMSpec.params(name), VMSpec.actor)
+  VMSpec.wait_idle
+  Hotdish::VMs::Repo.find!(vm.id)
+end
+
+describe Hotdish::VMs::Drift do
+  it "reports nothing when everything lines up" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    managed_vm(host)
+    report = Hotdish::VMs::Drift.report(1_i64)
+    report.empty?.should be_true
+  end
+
+  it "lists unknown domains and ignores drill vms" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    host.add_domain("mystery")
+    host.add_domain("drill-web01-20261201")
+    report = Hotdish::VMs::Drift.report(1_i64)
+    report.unknown_domains.map(&.name).should eq(["mystery"])
+  end
+
+  it "lists orphan addresses" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    vm = managed_vm(host)
+    Hotdish.db.writer.exec("UPDATE ips SET state = 'used' WHERE address = '10.0.0.7'")
+    Hotdish.db.writer.exec("UPDATE ips SET state = 'reserved', vm_id = NULL WHERE address = '10.0.0.8'")
+    report = Hotdish::VMs::Drift.report(1_i64)
+    report.orphan_ips.map(&.address).should eq(["10.0.0.7", "10.0.0.8"])
+    report.orphan_ips.map(&.state).should eq(["used", "reserved"])
+  end
+
+  it "lists ip mismatches from the guest" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    vm = managed_vm(host)
+    host.interfaces["web01"] = [
+      Hotdish::HostTypes::GuestInterface.new("lo", nil, ["127.0.0.1"]),
+      Hotdish::HostTypes::GuestInterface.new("eth0", nil, ["10.0.0.50/28", "fe80::1/64"]),
+      Hotdish::HostTypes::GuestInterface.new("tailscale0", nil, ["100.1.1.1/32"]),
+    ]
+    report = Hotdish::VMs::Drift.report(1_i64)
+    report.ip_mismatches.size.should eq(1)
+    report.ip_mismatches.first.vm_name.should eq("web01")
+    report.ip_mismatches.first.expected.should eq(vm.ip_address)
+    report.ip_mismatches.first.actual.should eq(["10.0.0.50"])
+  end
+
+  it "skips mismatch checks for stopped VMs and dead agents" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    managed_vm(host)
+    host.agent_alive = false
+    Hotdish::VMs::Drift.report(1_i64).ip_mismatches.should be_empty
+  end
+
+  it "lists missing domains" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    managed_vm(host)
+    host.domains.delete("web01")
+    Hotdish::VMs::Drift.report(1_i64).missing_domains.should eq(["web01"])
+  end
+
+  it "adopts a domain without an address, protected and ready" do
+    host = VMSpec.setup
+    host.add_domain("legacy", Hotdish::HostTypes::DomainState::Running, "uuid-legacy", ["52:54:00:11:22:33"])
+    vm = Hotdish::VMs::Drift.adopt("legacy", 1_i64, VMSpec.actor)
+    vm.name.should eq("legacy")
+    vm.status.should eq("ready")
+    vm.protected.should be_true
+    vm.ip_address.should be_nil
+    vm.uuid.should eq("uuid-legacy")
+    vm.mac.should eq("52:54:00:11:22:33")
+    vm.vcpus.should eq(2)
+    vm.ram_mb.should eq(2048)
+    vm.desired_state.should eq("running")
+    Hotdish.db.reader.scalar("SELECT COUNT(*) FROM backup_schedules WHERE vm_id = ?", vm.id).as(Int64).should eq(1)
+    Hotdish::VMs::Drift.report(1_i64).unknown_domains.should be_empty
+    expect_raises(Hotdish::VMs::ValidationError, /already manages a VM named legacy/) { Hotdish::VMs::Drift.adopt("legacy", 1_i64, VMSpec.actor) }
+  end
+
+  it "adopts a stopped domain as stopped" do
+    host = VMSpec.setup
+    host.add_domain("legacy", Hotdish::HostTypes::DomainState::ShutOff)
+    Hotdish::VMs::Drift.adopt("legacy", 1_i64, VMSpec.actor).desired_state.should eq("stopped")
+  end
+
+  it "fails to adopt a domain that doesn't exist" do
+    VMSpec.setup
+    expect_raises(Hotdish::VMs::Error, /couldn't read/) { Hotdish::VMs::Drift.adopt("ghost", 1_i64, VMSpec.actor) }
+  end
+
+  it "fires and resolves the host_drift alert" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    host.add_domain("mystery")
+    Hotdish::VMs::Drift.check(host)
+    Hotdish::Monitoring::Alerts.calls.last.kind.should eq("fire")
+    Hotdish::Monitoring::Alerts.calls.last.rule_key.should eq("host_drift")
+    Hotdish::Monitoring::Alerts.calls.last.message.should contain("1 unknown domain")
+    Hotdish::Monitoring::Alerts.calls.last.host_id.should eq(1)
+    host.domains.delete("mystery")
+    Hotdish::VMs::Drift.check(host)
+    Hotdish::Monitoring::Alerts.calls.last.kind.should eq("resolve")
+  end
+end

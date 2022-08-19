@@ -1,0 +1,7 @@
+require "../../spec_helper"
+require "../../../src/hotdish/vms/**"
+require "../../../src/hotdish/ssh_keys"
+require "../../../src/hotdish/keys"
+require "../../../src/hotdish/kit"
+require "./stubs"
+require "./stub_host"

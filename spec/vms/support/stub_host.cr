@@ -1,0 +1,239 @@
+module VMSpec
+  class StubHost < Hotdish::Host
+    getter domains = {} of String => DomainInfo
+    getter calls = [] of String
+    getter provisioned = [] of ProvisionSpec
+    getter written = {} of String => {String, Int32}
+    getter execs = [] of Array(String)
+    getter filters = [] of {String, String, String}
+    getter resources = [] of {String, Int32?, Int64?}
+    getter grown = [] of {String, Int64}
+    getter removed = [] of String
+    property interfaces = {} of String => Array(GuestInterface)
+    property capacity_value : Capacity
+    property agent_alive = true
+    property provision_error : String? = nil
+    property exec_handler : Proc(Array(String), ExecResult)? = nil
+    property shutdown_works = true
+    property is_online = true
+    property apply_switches_address : String? = nil
+    property exec_timeout_on_netplan = true
+
+    def initialize(id : Int64 = 1_i64, name : String = "local", total_mb : Int64 = 32768_i64, allocated_mb : Int64 = 0_i64, cpus : Int32 = 8, disk_total : Int64 = 2000_i64 * 1024 * 1024 * 1024, disk_free : Int64 = 1500_i64 * 1024 * 1024 * 1024)
+      super(id, name)
+      @capacity_value = Capacity.new("/var/lib/hotdish/host", disk_total, disk_free, 0_i64, total_mb, allocated_mb, cpus, 0, 100_i64 * 1024 * 1024 * 1024)
+    end
+
+    def online? : Bool
+      @is_online
+    end
+
+    def add_domain(name : String, state : DomainState = DomainState::Running, uuid : String = "uuid-#{name}", macs : Array(String) = [] of String) : Nil
+      @domains[name] = DomainInfo.new(name, uuid, state, 2, 2_097_152_i64, 2_097_152_i64, true, true, macs)
+    end
+
+    def list_domains : Array(DomainInfo)
+      @domains.values
+    end
+
+    def domain(name : String) : DomainInfo?
+      @domains[name]?
+    end
+
+    def provision(spec : ProvisionSpec, reporter : Hotdish::Jobs::Reporter) : String
+      @calls << "provision #{spec.name}"
+      @provisioned << spec
+      reporter.log("stub provisioning #{spec.name}")
+      if message = @provision_error
+        raise Hotdish::Host::Error.new(message)
+      end
+      uuid = "uuid-#{spec.name}"
+      add_domain(spec.name, DomainState::Running, uuid, [spec.network.mac])
+      @interfaces[spec.name] = [
+        GuestInterface.new("lo", nil, ["127.0.0.1"]),
+        GuestInterface.new("eth0", spec.network.mac, [spec.network.address]),
+        GuestInterface.new("tailscale0", nil, ["100.101.102.103/32"]),
+      ]
+      uuid
+    end
+
+    def power(name : String, action : PowerAction) : Nil
+      @calls << "power #{name} #{action.to_s.downcase}"
+      raise Hotdish::Host::NotFound.new("no domain #{name}") unless @domains.has_key?(name)
+      current = @domains[name]
+      state = case action
+              when PowerAction::Start    then DomainState::Running
+              when PowerAction::ForceOff then DomainState::ShutOff
+              when PowerAction::Shutdown then @shutdown_works ? DomainState::ShutOff : current.state
+              else                            current.state
+              end
+      @domains[name] = DomainInfo.new(name, current.uuid, state, current.vcpus, current.max_memory_kb, current.memory_kb, current.autostart, current.persistent, current.macs)
+    end
+
+    def set_resources(name : String, vcpus : Int32?, ram_mb : Int64?) : Nil
+      @calls << "set_resources #{name}"
+      @resources << {name, vcpus, ram_mb}
+    end
+
+    def grow_disk(name : String, disk_gb : Int64) : Nil
+      @calls << "grow_disk #{name} #{disk_gb}"
+      @grown << {name, disk_gb}
+    end
+
+    def remove_domain(name : String) : Nil
+      @calls << "remove_domain #{name}"
+      @removed << name
+      @domains.delete(name)
+    end
+
+    def set_ip_filter(name : String, mac : String, address : String) : Nil
+      @calls << "set_ip_filter #{name} #{address}"
+      @filters << {name, mac, address}
+    end
+
+    def adopt_info(name : String) : DomainInfo
+      @domains[name]? || raise Hotdish::Host::NotFound.new("no domain #{name}")
+    end
+
+    def agent_ping(name : String) : Bool
+      @agent_alive
+    end
+
+    def exec(name : String, argv : Array(String), input : String? = nil, timeout : Time::Span = 60.seconds) : ExecResult
+      raise Hotdish::Host::AgentUnavailable.new("agent is not answering") unless @agent_alive
+      @execs << argv
+      if argv == ["netplan", "apply"]
+        if address = @apply_switches_address
+          current = @interfaces[name]? || [] of GuestInterface
+          @interfaces[name] = current.map { |iface| iface.name == "eth0" ? GuestInterface.new("eth0", iface.mac, [address]) : iface }
+        end
+        return ExecResult.new(-1, "", "", true) if @exec_timeout_on_netplan
+      end
+      handler = @exec_handler
+      handler ? handler.call(argv) : ExecResult.new(0, "", "")
+    end
+
+    def write_file(name : String, path : String, content : String, mode : Int32 = 0o644) : Nil
+      @calls << "write_file #{name} #{path}"
+      @written[path] = {content, mode}
+    end
+
+    def guest_interfaces(name : String) : Array(GuestInterface)
+      raise Hotdish::Host::AgentUnavailable.new("agent is not answering") unless @agent_alive
+      @interfaces[name]? || [] of GuestInterface
+    end
+
+    def host_stats : HostStats
+      raise "unused"
+    end
+
+    def domain_stats : Array(DomainStats)
+      [] of DomainStats
+    end
+
+    def capacity : Capacity
+      @capacity_value
+    end
+
+    def backup(request : BackupRequest, reporter : Hotdish::Jobs::Reporter) : BackupResult
+      raise "unused"
+    end
+
+    def restore(request : RestoreRequest, reporter : Hotdish::Jobs::Reporter) : Nil
+      raise "unused"
+    end
+
+    def cancel_domain_job(name : String) : Nil
+    end
+
+    def refresh_image(image : ImageSpec, source_url : String, checksum_url : String, reporter : Hotdish::Jobs::Reporter) : String
+      @calls << "refresh_image #{image.name}"
+      "sha-#{image.name}"
+    end
+
+    def console_log(name : String, bytes : Int32 = 65536) : String
+      ""
+    end
+
+    def console_read(name : String, offset : Int64) : {String, Int64}
+      {"", offset}
+    end
+
+    def open_serial(name : String) : IO
+      IO::Memory.new
+    end
+
+    def open_vnc(name : String) : IO
+      raise Hotdish::Host::Error.new("no vnc in the stub")
+    end
+
+    def pending_updates : PendingUpdates
+      PendingUpdates.new(0, 0, false, [] of String)
+    end
+
+    def apt_upgrade(reporter : Hotdish::Jobs::Reporter) : Nil
+    end
+
+    def reboot_host : Nil
+    end
+
+    def smart : Array(SmartReport)
+      [] of SmartReport
+    end
+
+    def hardening : Array(HardeningCheck)
+      [] of HardeningCheck
+    end
+
+    def journal(lines : Int32 = 500) : String
+      ""
+    end
+  end
+
+  def self.wait_idle : Nil
+    Hotdish::Jobs.wait_for_idle(10.seconds).should be_true
+  end
+
+  def self.actor : Hotdish::Audit::Actor
+    Hotdish::Audit::Actor.new("josh")
+  end
+
+  def self.seed_pool(host_id : Int64 = 1_i64, cidr : String = "10.0.0.0/28", gateway : String = "10.0.0.1", excluded : Array(String) = [] of String) : Int64
+    Hotdish::VMs::IpPool.add_subnet(host_id, cidr, gateway, ["1.1.1.1", "9.9.9.9"], excluded, actor)
+  end
+
+  def self.seed_key(name : String = "laptop", blob : String = "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqetwdRsQSdUQ7CgrKHZxkY5vQS0cYQ7vYUJPnWvA") : Hotdish::SSHKeys::Key
+    fingerprint = "SHA256:#{name}"
+    id = Hotdish.db.writer.exec("INSERT INTO ssh_keys (name, public_key, fingerprint) VALUES (?, ?, ?)", name, "ssh-ed25519 #{blob} #{name}", fingerprint).last_insert_id
+    Hotdish::SSHKeys.find?(id).not_nil!
+  end
+
+  def self.install_hotdish_key : Nil
+    Dir.mkdir_p(Hotdish::Paths.keys)
+    File.write(Hotdish::Keys.ssh_public_key_path, "ssh-ed25519 AAAAhotdishkey hotdish\n")
+  end
+
+  def self.setup(host : StubHost = StubHost.new) : StubHost
+    Hotdish::Hosts.clear
+    Hotdish::Hosts.register(host)
+    Hotdish::Settings.set("host.#{host.id}.arch", "amd64")
+    Hotdish::Settings.set("host.2.arch", "amd64")
+    Hotdish::Tailscale.reset_stub!
+    Hotdish::Monitoring::Alerts.reset_stub!
+    Hotdish::VMs::ImageRefresher.reset!
+    Hotdish::VMs::Service.poll_interval = 5.milliseconds
+    Hotdish::VMs::Service.address_timeout = 400.milliseconds
+    Hotdish::VMs::Service.shutdown_timeout = 100.milliseconds
+    Hotdish::VMs::Service.force_off_timeout = 100.milliseconds
+    Hotdish::VMs::Service.netplan_timeout = 1.second
+    root = SpecSupport.tmpdir
+    Hotdish::Paths.root = root
+    Hotdish::Paths.etc = File.join(root, "etc")
+    install_hotdish_key
+    host
+  end
+
+  def self.params(name : String = "web01", host_id : Int64? = nil, image_id : Int64? = nil, vcpus : Int32 = 2, ram_mb : Int64 = 2048_i64, disk_gb : Int64 = 20_i64, address : String? = nil, ssh_key_ids : Array(Int64)? = nil, script_id : Int64? = nil, baseline : Bool = true, protect : Bool = true) : Hotdish::VMs::Service::CreateParams
+    Hotdish::VMs::Service::CreateParams.new(name, host_id, image_id, vcpus, ram_mb, disk_gb, address, ssh_key_ids, script_id, baseline, protect)
+  end
+end

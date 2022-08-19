@@ -1,0 +1,118 @@
+require "json"
+require "./errors"
+
+module Hotdish
+  module VMs
+    record VM,
+      id : Int64,
+      host_id : Int64,
+      name : String,
+      uuid : String?,
+      mac : String,
+      image_id : Int64,
+      script_id : Int64?,
+      baseline : Bool,
+      protected : Bool,
+      vcpus : Int32,
+      ram_mb : Int64,
+      disk_gb : Int64,
+      desired_state : String,
+      status : String,
+      tailscale_ip : String?,
+      tailscale_device_id : String?,
+      notes : String,
+      created_at : Int64,
+      updated_at : Int64,
+      ip_address : String? do
+      include JSON::Serializable
+
+      def self.from_rs(rs : DB::ResultSet) : VM
+        new(
+          rs.read(Int64), rs.read(Int64), rs.read(String), rs.read(String?), rs.read(String),
+          rs.read(Int64), rs.read(Int64?), rs.read(Int64) == 1, rs.read(Int64) == 1,
+          rs.read(Int32), rs.read(Int64), rs.read(Int64), rs.read(String), rs.read(String),
+          rs.read(String?), rs.read(String?), rs.read(String), rs.read(Int64), rs.read(Int64), rs.read(String?)
+        )
+      end
+
+      def protected? : Bool
+        @protected
+      end
+
+      def baseline? : Bool
+        @baseline
+      end
+
+      def ready? : Bool
+        status == "ready"
+      end
+
+      def provisioning? : Bool
+        status == "provisioning"
+      end
+
+      def failed? : Bool
+        status == "failed"
+      end
+
+      def deleting? : Bool
+        status == "deleting"
+      end
+
+      def desired_running? : Bool
+        desired_state == "running"
+      end
+    end
+
+    module Repo
+      SELECT = <<-SQL
+        SELECT v.id, v.host_id, v.name, v.uuid, v.mac, v.image_id, v.script_id, v.baseline, v.protected,
+          v.vcpus, v.ram_mb, v.disk_gb, v.desired_state, v.status, v.tailscale_ip, v.tailscale_device_id,
+          v.notes, v.created_at, v.updated_at,
+          (SELECT i.address FROM ips i WHERE i.vm_id = v.id AND i.state IN ('used', 'reserved')
+           ORDER BY i.state = 'reserved', i.id LIMIT 1)
+        FROM vms v
+        SQL
+
+      def self.all : Array(VM)
+        Hotdish.db.reader.query_all("#{SELECT} ORDER BY v.name") { |rs| VM.from_rs(rs) }
+      end
+
+      def self.for_host(host_id : Int64) : Array(VM)
+        Hotdish.db.reader.query_all("#{SELECT} WHERE v.host_id = ? ORDER BY v.name", host_id) { |rs| VM.from_rs(rs) }
+      end
+
+      def self.find?(id : Int64) : VM?
+        Hotdish.db.reader.query_one?("#{SELECT} WHERE v.id = ?", id) { |rs| VM.from_rs(rs) }
+      end
+
+      def self.find!(id : Int64) : VM
+        find?(id) || raise NotFoundError.new("that VM doesn't exist anymore")
+      end
+
+      def self.find_by_name?(name : String) : VM?
+        Hotdish.db.reader.query_one?("#{SELECT} WHERE v.name = ?", name) { |rs| VM.from_rs(rs) }
+      end
+
+      def self.find_by_name!(name : String) : VM
+        find_by_name?(name) || raise NotFoundError.new("there's no VM named #{name}")
+      end
+
+      def self.set_status(id : Int64, status : String) : Nil
+        Hotdish.db.writer.exec("UPDATE vms SET status = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", status, id)
+        publish_state(id)
+      end
+
+      def self.set_desired_state(id : Int64, desired_state : String) : Nil
+        Hotdish.db.writer.exec("UPDATE vms SET desired_state = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", desired_state, id)
+        publish_state(id)
+      end
+
+      def self.publish_state(id : Int64) : Nil
+        vm = find?(id)
+        return unless vm
+        Events.publish("vm:#{vm.name}", "state", {status: vm.status, desired_state: vm.desired_state})
+      end
+    end
+  end
+end

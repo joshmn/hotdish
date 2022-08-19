@@ -1,0 +1,132 @@
+require "./errors"
+require "./vm"
+require "./ip_pool"
+require "./images"
+require "./service"
+
+module Hotdish
+  module VMs
+    module Drift
+      DRILL_PREFIX = "drill-"
+
+      record OrphanIp, address : String, state : String, subnet : String do
+        include JSON::Serializable
+      end
+
+      record IpMismatch, vm_name : String, expected : String, actual : Array(String) do
+        include JSON::Serializable
+      end
+
+      record Report,
+        host_id : Int64,
+        unknown_domains : Array(HostTypes::DomainInfo),
+        orphan_ips : Array(OrphanIp),
+        ip_mismatches : Array(IpMismatch),
+        missing_domains : Array(String) do
+        include JSON::Serializable
+
+        def empty? : Bool
+          unknown_domains.empty? && orphan_ips.empty? && ip_mismatches.empty? && missing_domains.empty?
+        end
+
+        def summary : String
+          parts = [] of String
+          parts << "#{unknown_domains.size} unknown domain#{unknown_domains.size == 1 ? "" : "s"}" unless unknown_domains.empty?
+          parts << "#{orphan_ips.size} orphan address#{orphan_ips.size == 1 ? "" : "es"}" unless orphan_ips.empty?
+          parts << "#{ip_mismatches.size} address mismatch#{ip_mismatches.size == 1 ? "" : "es"}" unless ip_mismatches.empty?
+          parts << "#{missing_domains.size} missing domain#{missing_domains.size == 1 ? "" : "s"}" unless missing_domains.empty?
+          parts.join(", ")
+        end
+      end
+
+      def self.report(host_id : Int64) : Report
+        host = Hosts.get(host_id)
+        domains = host.list_domains
+        known = Repo.for_host(host_id)
+        known_names = known.map(&.name).to_set
+        domain_names = domains.map(&.name).to_set
+
+        unknown = domains.reject { |domain| known_names.includes?(domain.name) || domain.name.starts_with?(DRILL_PREFIX) }
+        missing = known.select { |vm| vm.ready? && !domain_names.includes?(vm.name) }.map(&.name)
+        Report.new(host_id, unknown, orphan_ips(host_id), ip_mismatches(host, known, domains), missing)
+      end
+
+      def self.adopt(name : String, host_id : Int64, actor : Audit::Actor) : VM
+        raise ValidationError.new("Hot Dish already manages a VM named #{name}") if Repo.find_by_name?(name)
+        host = Hosts.get?(host_id) || raise ValidationError.new("host #{host_id} isn't connected")
+        info = begin
+          host.adopt_info(name)
+        rescue error : Host::Error
+          raise Error.new("couldn't read #{name} from #{host.name}: #{error.message}")
+        end
+        image = Images.default_for(Images.arch_for(host)) || Images.all.first? || raise Error.new("add an image before adopting a domain")
+        desired = info.state.up? ? "running" : "stopped"
+        vm_id = insert_adopted(host_id, name, info, image, desired)
+        Audit.record("drift.adopt", actor, name, {"host" => host.name, "uuid" => info.uuid})
+        Repo.find!(vm_id)
+      end
+
+      private def self.insert_adopted(host_id : Int64, name : String, info : HostTypes::DomainInfo, image : Image, desired : String) : Int64
+        Hotdish.db.transaction do |conn|
+          mac = info.macs.first?.try(&.downcase)
+          mac = nil if mac && conn.query_one?("SELECT 1 FROM vms WHERE mac = ?", mac, as: Int32)
+          mac ||= Service.unique_mac(conn)
+          id = conn.exec(<<-SQL, host_id, name, info.uuid, mac, image.id, info.vcpus, info.max_memory_kb // 1024, desired).last_insert_id
+            INSERT INTO vms (host_id, name, uuid, mac, image_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status)
+            VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?, 0, ?, 'ready')
+            SQL
+          conn.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", id)
+          id
+        end
+      end
+
+      def self.start : Nil
+        Runtime.every(5.minutes, "drift") do
+          Hosts.all.each { |host| check(host) }
+        end
+      end
+
+      def self.check(host : Host) : Report?
+        report = self.report(host.id)
+        subject = "drift:#{host.name}"
+        if report.empty?
+          Monitoring::Alerts.resolve("host_drift", subject)
+        else
+          Monitoring::Alerts.fire("host_drift", subject, "#{host.name} has drifted from Hotdish: #{report.summary}", host.id)
+        end
+        report
+      rescue error : Host::Error
+        Log.warn { "skipped the drift check for #{host.name}: #{error.message}" }
+        nil
+      end
+
+      private def self.orphan_ips(host_id : Int64) : Array(OrphanIp)
+        Hotdish.db.reader.query_all(<<-SQL, host_id) { |rs| OrphanIp.new(rs.read(String), rs.read(String), rs.read(String)) }
+          SELECT i.address, i.state, s.cidr
+          FROM ips i JOIN subnets s ON s.id = i.subnet_id
+          WHERE s.host_id = ? AND i.state IN ('used', 'reserved')
+            AND (i.vm_id IS NULL OR NOT EXISTS (SELECT 1 FROM vms v WHERE v.id = i.vm_id))
+          ORDER BY s.id, i.position
+          SQL
+      end
+
+      private def self.ip_mismatches(host : Host, known : Array(VM), domains : Array(HostTypes::DomainInfo)) : Array(IpMismatch)
+        running = domains.select(&.state.up?).map(&.name).to_set
+        known.compact_map do |vm|
+          expected = vm.ip_address
+          next unless expected && vm.ready? && running.includes?(vm.name)
+          interfaces = begin
+            host.guest_interfaces(vm.name)
+          rescue Host::Error
+            next
+          end
+          next if interfaces.empty?
+          actual = interfaces.reject { |interface| interface.name == "lo" || interface.name == "tailscale0" }
+            .flat_map(&.addresses).map { |entry| IPv4.strip_prefix(entry) }.select { |entry| IPv4.valid?(entry) }
+          next if actual.includes?(expected)
+          IpMismatch.new(vm.name, expected, actual)
+        end
+      end
+    end
+  end
+end

@@ -3,7 +3,7 @@ require "../spec_helper"
 describe Hotdish::Database do
   it "applies migrations once" do
     Hotdish.db.migrate!(Hotdish::CONTROLLER_MIGRATIONS)
-    Hotdish.db.reader.scalar("SELECT COUNT(*) FROM schema_migrations").should eq(1)
+    Hotdish.db.reader.scalar("SELECT COUNT(*) FROM schema_migrations").should eq(Hotdish::CONTROLLER_MIGRATIONS.size)
     Hotdish.db.reader.scalar("SELECT COUNT(*) FROM images").should eq(2)
   end
 
