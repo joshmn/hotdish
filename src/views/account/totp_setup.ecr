@@ -1,0 +1,24 @@
+<h2 class="h5">Set up two-factor</h2>
+<p class="text-body-secondary">Two-factor is required. Scan the code with your authenticator app, then enter the 6-digit code it shows.</p>
+<% if qr %>
+<div class="text-center mb-3"><%= qr %></div>
+<% end %>
+<p class="small text-body-secondary mb-1">Can't scan it? Add the account by hand with this secret.</p>
+<p><code class="font-monospace user-select-all text-break"><%= h(secret) %></code></p>
+<p class="small text-body-secondary mb-1">Or open this link on the device with the app.</p>
+<p><code class="font-monospace small user-select-all text-break"><%= h(uri) %></code></p>
+<% if error %>
+<div class="alert alert-danger" role="alert"><%= h(error) %></div>
+<% end %>
+<form method="post" action="/account/totp/setup">
+  <%= csrf_field(env) %>
+  <div class="mb-3">
+    <label class="form-label" for="setup_code">Code</label>
+    <input class="form-control font-monospace" id="setup_code" name="code" type="text" inputmode="numeric" pattern="[0-9 ]*" autocomplete="one-time-code" required autofocus>
+  </div>
+  <button class="btn btn-primary w-100" type="submit">Turn on two-factor</button>
+</form>
+<form class="mt-3 text-center" method="post" action="/logout">
+  <%= csrf_field(env) %>
+  <button class="btn btn-link btn-sm text-body-secondary" type="submit">Sign out</button>
+</form>

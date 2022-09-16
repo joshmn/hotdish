@@ -1,0 +1,62 @@
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="mb-0">Account and 2FA</h1>
+</div>
+<p class="text-body-secondary">Signed in as <span class="fw-medium text-body"><%= h(user.username) %></span>.</p>
+
+<div class="row">
+  <div class="col-lg-6">
+    <section class="border-top border-dark pt-3 mt-5">
+      <h2 class="h4">Password</h2>
+      <p class="text-body-secondary">Changing it signs out your other sessions.</p>
+      <% if error && error_form == "password" %>
+      <div class="alert alert-danger" role="alert"><%= h(error) %></div>
+      <% end %>
+      <form method="post" action="/account/password">
+        <%= csrf_field(env) %>
+        <div class="mb-3">
+          <label class="form-label" for="current_password">Current password</label>
+          <input class="form-control" id="current_password" name="current_password" type="password" autocomplete="current-password" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="new_password">New password</label>
+          <input class="form-control" id="new_password" name="new_password" type="password" autocomplete="new-password" minlength="<%= Hotdish::Auth::MIN_PASSWORD_LENGTH %>" required>
+          <div class="form-text"><%= Hotdish::Auth::MIN_PASSWORD_LENGTH %> characters minimum.</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="confirm_password">Confirm new password</label>
+          <input class="form-control" id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" required>
+        </div>
+        <button class="btn btn-primary" type="submit">Change password</button>
+      </form>
+    </section>
+
+    <section class="border-top border-dark pt-3 mt-5">
+      <h2 class="h4">Two-factor authentication</h2>
+      <p>
+        <% if user.totp_enabled %>
+        <span class="badge bg-success-subtle text-success-emphasis">On</span>
+        <% else %>
+        <span class="badge bg-warning-subtle text-warning-emphasis">Not set up</span>
+        <% end %>
+      </p>
+      <% if user.totp_enabled %>
+      <p class="text-body-secondary">You have <%= recovery_left %> unused recovery <%= recovery_left == 1 ? "code" : "codes" %>. Making new ones replaces the old set.</p>
+      <% if error && error_form == "codes" %>
+      <div class="alert alert-danger" role="alert"><%= h(error) %></div>
+      <% end %>
+      <form method="post" action="/account/recovery-codes">
+        <%= csrf_field(env) %>
+        <div class="mb-3">
+          <label class="form-label" for="codes_password">Password</label>
+          <input class="form-control" id="codes_password" name="password" type="password" autocomplete="current-password" required>
+          <div class="form-text">The new codes are shown once.</div>
+        </div>
+        <button class="btn btn-outline-secondary" type="submit">Make new recovery codes</button>
+      </form>
+      <% else %>
+      <p class="text-body-secondary">You can't use the panel until two-factor is on.</p>
+      <a class="btn btn-primary" href="/account/totp/setup">Set up two-factor</a>
+      <% end %>
+    </section>
+  </div>
+</div>

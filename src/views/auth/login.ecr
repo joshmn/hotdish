@@ -1,0 +1,15 @@
+<form method="post" action="/login">
+  <input type="hidden" name="_csrf" value="<%= h(login_csrf) %>">
+  <% if error %>
+  <div class="alert alert-danger" role="alert"><%= h(error) %></div>
+  <% end %>
+  <div class="mb-3">
+    <label class="form-label" for="login_username">Username</label>
+    <input class="form-control" id="login_username" name="username" type="text" value="<%= h(username) %>" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+  </div>
+  <div class="mb-3">
+    <label class="form-label" for="login_password">Password</label>
+    <input class="form-control" id="login_password" name="password" type="password" autocomplete="current-password" required>
+  </div>
+  <button class="btn btn-primary w-100" type="submit">Sign in</button>
+</form>
