@@ -1,0 +1,40 @@
+<% selected_vm = form["vm_id"]? || check.try(&.vm_id.to_s) || "" %>
+<% selected_kind = form["kind"]? || check.try(&.kind) || "http" %>
+<% target_value = form["target"]? || check.try(&.target) || "" %>
+<% expected_value = form["expected_status"]? || check.try { |existing| existing.expected_status.try(&.to_s) } || "" %>
+<% interval_value = form["interval_seconds"]? || check.try(&.interval_seconds.to_s) || "60" %>
+<div class="row g-3">
+  <div class="col-md-4 col-lg-3">
+    <label class="form-label" for="check_vm">VM</label>
+    <select class="form-select" id="check_vm" name="vm_id" required>
+      <option value="">Choose a VM</option>
+      <% vms.each do |(vm_id, vm_name)| %>
+      <option value="<%= vm_id %>"<%= selected(selected_vm == vm_id.to_s) %>><%= h(vm_name) %></option>
+      <% end %>
+    </select>
+  </div>
+  <div class="col-md-4 col-lg-2">
+    <label class="form-label" for="check_kind">Kind</label>
+    <select class="form-select" id="check_kind" name="kind">
+      <option value="http"<%= selected(selected_kind == "http") %>>HTTP</option>
+      <option value="tcp"<%= selected(selected_kind == "tcp") %>>TCP</option>
+    </select>
+  </div>
+  <div class="col-lg-7">
+    <label class="form-label" for="check_target">URL or host:port</label>
+    <input class="form-control" id="check_target" name="target" type="text" value="<%= h(target_value) %>" placeholder="https://web01.example.com/health" required>
+    <div class="form-text">HTTP checks send a GET and don't follow redirects, so a 301 only passes if you expect 301. TCP checks open a connection to host:port and close it.</div>
+  </div>
+  <div class="col-md-4 col-lg-2">
+    <label class="form-label" for="check_expected">Expected status</label>
+    <input class="form-control" id="check_expected" name="expected_status" type="number" min="100" max="599" value="<%= h(expected_value) %>" placeholder="200">
+    <div class="form-text">HTTP only.</div>
+  </div>
+  <div class="col-md-4 col-lg-2">
+    <label class="form-label" for="check_interval">Interval</label>
+    <div class="input-group">
+      <input class="form-control" id="check_interval" name="interval_seconds" type="number" min="10" max="86400" value="<%= h(interval_value) %>">
+      <span class="input-group-text">seconds</span>
+    </div>
+  </div>
+</div>

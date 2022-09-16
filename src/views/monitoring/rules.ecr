@@ -1,0 +1,54 @@
+<%= header_html("rules") %>
+<% if error %>
+<div class="alert alert-danger mt-3" role="alert"><%= h(error) %></div>
+<% end %>
+<form method="post" action="/monitoring/rules">
+  <%= csrf_field(env) %>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small">
+        <tr><th class="ps-0 text-body-secondary">Rule</th><th class="text-body-secondary">Threshold</th><th class="text-body-secondary d-none d-md-table-cell">Duration</th><th class="pe-0 text-body-secondary text-end">On</th></tr>
+      </thead>
+      <tbody>
+        <% rules.each do |rule| %>
+        <% threshold_value = form["threshold_#{rule.key}"]? || rule.threshold.try { |value| Hotdish::Monitoring.number_text(value) } || "" %>
+        <% duration_value = form["duration_#{rule.key}"]? || rule.duration_seconds.to_s %>
+        <% enabled_value = form.empty? ? rule.enabled : form.has_key?("enabled_#{rule.key}") %>
+        <tr>
+          <td class="ps-0">
+            <span class="fw-medium"><%= h(rule.name) %></span>
+            <span class="d-block small text-body-secondary font-monospace"><%= h(rule.key) %></span>
+          </td>
+          <td>
+            <% if Hotdish::Monitoring::Rules.has_threshold?(rule) %>
+            <div class="input-group input-group-sm">
+              <input class="form-control" type="number" step="any" min="0" name="threshold_<%= h(rule.key) %>" value="<%= h(threshold_value) %>" aria-label="Threshold for <%= h(rule.name) %>">
+              <span class="input-group-text"><%= h(rule_unit(rule)) %></span>
+            </div>
+            <% else %>
+            <span class="text-body-tertiary">None</span>
+            <% end %>
+          </td>
+          <td class="d-none d-md-table-cell">
+            <% if Hotdish::Monitoring::Rules.has_duration?(rule) %>
+            <div class="input-group input-group-sm">
+              <input class="form-control" type="number" step="1" min="0" name="duration_<%= h(rule.key) %>" value="<%= h(duration_value) %>" aria-label="Duration for <%= h(rule.name) %>">
+              <span class="input-group-text">seconds</span>
+            </div>
+            <% else %>
+            <span class="text-body-tertiary">None</span>
+            <% end %>
+          </td>
+          <td class="pe-0 text-end">
+            <div class="form-check form-switch d-inline-block mb-0">
+              <input class="form-check-input" type="checkbox" role="switch" id="enabled_<%= h(rule.key) %>" name="enabled_<%= h(rule.key) %>" value="1"<%= checked(enabled_value) %>>
+              <label class="form-check-label visually-hidden" for="enabled_<%= h(rule.key) %>">Enabled</label>
+            </div>
+          </td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <button class="btn btn-primary" type="submit">Save rules</button>
+</form>

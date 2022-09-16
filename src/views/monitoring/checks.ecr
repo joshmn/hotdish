@@ -1,0 +1,63 @@
+<%= header_html("checks") %>
+<% if error %>
+<div class="alert alert-danger mt-3" role="alert"><%= h(error) %></div>
+<% end %>
+<section class="pt-3">
+  <% if checks.empty? %>
+  <p class="text-body-secondary">No uptime checks yet.</p>
+  <% else %>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small">
+        <tr><th class="ps-0 text-body-secondary">VM</th><th class="text-body-secondary">Check</th><th class="text-body-secondary">Last result</th><th class="text-body-secondary d-none d-lg-table-cell">Last run</th><th class="pe-0"></th></tr>
+      </thead>
+      <tbody>
+        <% checks.each do |item| %>
+        <tr>
+          <td class="ps-0 fw-medium"><%= h(item.vm_name) %></td>
+          <td>
+            <span class="d-block font-monospace small"><%= h(item.target) %></span>
+            <span class="d-block small text-body-secondary"><%= h(item.kind.upcase) %> every <%= h(duration(item.interval_seconds)) %><%= item.expected_status ? ", expects #{item.expected_status}" : "" %></span>
+          </td>
+          <td>
+            <% if !item.enabled %>
+            <%= state_badge("off") %>
+            <% elsif item.state == "failing" %>
+            <%= state_badge("failing") %>
+            <span class="d-block small text-body-secondary"><%= h(item.last_error) %></span>
+            <% elsif item.state == "ok" %>
+            <%= state_badge("ok") %>
+            <% else %>
+            <%= state_badge("pending") %>
+            <% end %>
+          </td>
+          <td class="d-none d-lg-table-cell text-body-secondary"><%= h(time_ago(item.last_checked_at)) %></td>
+          <td class="pe-0 text-end">
+            <div class="d-inline-flex gap-1">
+              <a class="btn btn-sm btn-outline-secondary" href="/monitoring/checks/<%= item.id %>/edit">Edit</a>
+              <form method="post" action="/monitoring/checks/<%= item.id %>/toggle">
+                <%= csrf_field(env) %>
+                <button class="btn btn-sm btn-outline-secondary" type="submit"><%= item.enabled ? "Pause" : "Resume" %></button>
+              </form>
+              <form method="post" action="/monitoring/checks/<%= item.id %>/delete">
+                <%= csrf_field(env) %>
+                <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% end %>
+</section>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Add a check</h2>
+  <form method="post" action="/monitoring/checks">
+    <%= csrf_field(env) %>
+    <%= render "src/views/monitoring/_check_form.ecr" %>
+    <button class="btn btn-primary mt-3" type="submit">Add check</button>
+  </form>
+</section>

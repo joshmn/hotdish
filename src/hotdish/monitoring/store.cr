@@ -1,0 +1,171 @@
+require "./ring_buffer"
+
+module Hotdish
+  module Monitoring
+    class Store
+      HOST_METRICS = %w(cpu mem load1 disk_read disk_write net_rx net_tx)
+      VM_METRICS   = %w(cpu mem disk_read disk_write net_rx net_tx)
+
+      record Key, host_id : Int64, subject : String, metric : String
+      record LatestHost, stats : HostTypes::HostStats, received_at : Int64
+      record LatestVM, stats : HostTypes::DomainStats, host_id : Int64, received_at : Int64
+      record VMState, up : Bool, since : Int64
+      record AgentState, responsive : Bool, since : Int64
+      record SmartCache, reports : Array(HostTypes::SmartReport)?, next_at : Int64
+
+      @rings = {} of Key => RingBuffer
+      @hosts = {} of Int64 => LatestHost
+      @vms = {} of String => LatestVM
+      @vm_states = {} of {Int64, String} => VMState
+      @agents = {} of {Int64, String} => AgentState
+      @smart = {} of Int64 => SmartCache
+      @tailscale = {} of String => Bool
+      @mutex = Mutex.new
+
+      def record_host(host_id : Int64, stats : HostTypes::HostStats, now : Int64) : Nil
+        rx = stats.network.reject { |net| net.interface == "lo" }.sum(&.rx_bps)
+        tx = stats.network.reject { |net| net.interface == "lo" }.sum(&.tx_bps)
+        values = {
+          "cpu"        => stats.cpu_percent,
+          "mem"        => stats.memory_percent,
+          "load1"      => stats.load1,
+          "disk_read"  => stats.disk_read_bps.to_f,
+          "disk_write" => stats.disk_write_bps.to_f,
+          "net_rx"     => rx.to_f,
+          "net_tx"     => tx.to_f,
+        }
+        @mutex.synchronize do
+          @hosts[host_id] = LatestHost.new(stats, now)
+          values.each { |metric, value| ring_for(host_id, "host", metric).push(now, value) }
+        end
+      end
+
+      def record_domains(host_id : Int64, domains : Array(HostTypes::DomainStats), now : Int64) : Nil
+        @mutex.synchronize do
+          domains.each do |domain|
+            subject = "vm:#{domain.name}"
+            @vms[domain.name] = LatestVM.new(domain, host_id, now)
+            values = {
+              "cpu"        => domain.cpu_percent,
+              "disk_read"  => domain.disk_read_bps.to_f,
+              "disk_write" => domain.disk_write_bps.to_f,
+              "net_rx"     => domain.net_rx_bps.to_f,
+              "net_tx"     => domain.net_tx_bps.to_f,
+            }
+            values.each { |metric, value| ring_for(host_id, subject, metric).push(now, value) }
+            used = domain.memory_used_kb
+            if used && domain.memory_total_kb > 0
+              ring_for(host_id, subject, "mem").push(now, (used * 100.0 / domain.memory_total_kb).round(1))
+            end
+          end
+        end
+      end
+
+      def ring(host_id : Int64, subject : String, metric : String) : RingBuffer?
+        @mutex.synchronize { @rings[Key.new(host_id, subject, metric)]? }
+      end
+
+      def keys : Array(Key)
+        @mutex.synchronize { @rings.keys }
+      end
+
+      def window(host_id : Int64, subject : String, metric : String, from : Int64, to : Int64 = Int64::MAX) : Array({Int64, Float64})
+        ring(host_id, subject, metric).try(&.window(from, to)) || [] of {Int64, Float64}
+      end
+
+      def latest_host(host_id : Int64) : LatestHost?
+        @mutex.synchronize { @hosts[host_id]? }
+      end
+
+      def latest_vm(name : String) : LatestVM?
+        @mutex.synchronize { @vms[name]? }
+      end
+
+      def observe_vm(host_id : Int64, name : String, up : Bool, now : Int64) : Nil
+        @mutex.synchronize do
+          current = @vm_states[{host_id, name}]?
+          @vm_states[{host_id, name}] = VMState.new(up, now) if current.nil? || current.up != up
+        end
+      end
+
+      def vm_state(host_id : Int64, name : String) : VMState?
+        @mutex.synchronize { @vm_states[{host_id, name}]? }
+      end
+
+      def vm_up?(host_id : Int64, name : String) : Bool
+        vm_state(host_id, name).try(&.up) || false
+      end
+
+      def vm_down_since(host_id : Int64, name : String) : Int64?
+        state = vm_state(host_id, name)
+        state && !state.up ? state.since : nil
+      end
+
+      def observe_agent(host_id : Int64, name : String, responsive : Bool, now : Int64) : Nil
+        @mutex.synchronize do
+          current = @agents[{host_id, name}]?
+          @agents[{host_id, name}] = AgentState.new(responsive, now) if current.nil? || current.responsive != responsive
+        end
+      end
+
+      def clear_agent(host_id : Int64, name : String) : Nil
+        @mutex.synchronize { @agents.delete({host_id, name}) }
+      end
+
+      def agent_state(host_id : Int64, name : String) : AgentState?
+        @mutex.synchronize { @agents[{host_id, name}]? }
+      end
+
+      def agent_bad_since(host_id : Int64, name : String) : Int64?
+        state = agent_state(host_id, name)
+        state && !state.responsive ? state.since : nil
+      end
+
+      def smart(host_id : Int64) : SmartCache?
+        @mutex.synchronize { @smart[host_id]? }
+      end
+
+      def store_smart(host_id : Int64, cache : SmartCache) : Nil
+        @mutex.synchronize { @smart[host_id] = cache }
+      end
+
+      def set_tailscale(name : String, online : Bool) : Nil
+        @mutex.synchronize { @tailscale[name] = online }
+      end
+
+      def tailscale(name : String) : Bool?
+        @mutex.synchronize { @tailscale[name]? }
+      end
+
+      def prune_stale(now : Int64, older_than : Int64 = 3600_i64) : Int32
+        removed = 0
+        @mutex.synchronize do
+          @rings.reject! do |_, ring|
+            newest = ring.last
+            stale = newest.nil? || newest[0] < now - older_than
+            removed += 1 if stale
+            stale
+          end
+          @vms.reject! { |_, latest| latest.received_at < now - older_than }
+        end
+        removed
+      end
+
+      def clear : Nil
+        @mutex.synchronize do
+          @rings.clear
+          @hosts.clear
+          @vms.clear
+          @vm_states.clear
+          @agents.clear
+          @smart.clear
+          @tailscale.clear
+        end
+      end
+
+      private def ring_for(host_id : Int64, subject : String, metric : String) : RingBuffer
+        @rings[Key.new(host_id, subject, metric)] ||= RingBuffer.new
+      end
+    end
+  end
+end

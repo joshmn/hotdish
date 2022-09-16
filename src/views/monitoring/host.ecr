@@ -1,0 +1,169 @@
+<%= header_html("host") %>
+<% if host.nil? %>
+<p class="text-body-secondary mt-3">No hosts yet.</p>
+<% else %>
+<div class="d-flex flex-wrap align-items-center gap-2 py-3">
+  <% if hosts.size > 1 %>
+  <form class="d-flex gap-2" method="get" action="/monitoring/host">
+    <input type="hidden" name="range" value="<%= h(range) %>">
+    <label class="visually-hidden" for="host_picker">Host</label>
+    <select class="form-select" id="host_picker" name="host">
+      <% hosts.each do |row| %>
+      <option value="<%= row.id %>"<%= selected(row.id == host.id) %>><%= h(row.name) %></option>
+      <% end %>
+    </select>
+    <button class="btn btn-outline-secondary" type="submit">Show</button>
+  </form>
+  <% else %>
+  <span class="fw-medium"><%= h(host.name) %></span>
+  <% end %>
+  <%= state_badge(host.status) %>
+  <div class="btn-group ms-auto" role="group" aria-label="Range">
+    <% Hotdish::Monitoring::RANGES.each_key do |key| %>
+    <a class="btn btn-outline-secondary<%= key == range ? " active" : "" %>" href="/monitoring/host?host=<%= host.id %>&amp;range=<%= h(key) %>"<%= key == range ? %( aria-current="page") : "" %>><%= h(key) %></a>
+    <% end %>
+  </div>
+</div>
+
+<div class="row g-4" data-monitoring="host" data-host-id="<%= host.id %>" data-range="<%= h(range) %>">
+  <% CHARTS.each do |(chart_title, unit, metrics)| %>
+  <div class="col-xl-6">
+    <h2 class="h6 text-body-secondary mb-2"><%= h(chart_title) %></h2>
+    <div data-chart data-unit="<%= h(unit) %>" data-series="<%= h(chart_series(host.id, range, metrics)) %>"></div>
+  </div>
+  <% end %>
+</div>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Right now</h2>
+  <% if stats.nil? %>
+  <p class="text-body-secondary mb-0">No samples yet.</p>
+  <% else %>
+  <div class="row">
+    <div class="col-lg-8 col-xl-6">
+      <dl class="row mb-0">
+        <dt class="col-sm-4 fw-normal text-body-secondary">CPU</dt><dd class="col-sm-8"><%= h(percent(stats.cpu_percent)) %> of <%= stats.cpu_count %> cores</dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Memory</dt><dd class="col-sm-8"><%= h(percent(stats.memory_percent)) %>, <%= h(bytes(stats.memory_used_kb * 1024)) %> of <%= h(bytes(stats.memory_total_kb * 1024)) %></dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Load</dt><dd class="col-sm-8"><%= stats.load1 %>, <%= stats.load5 %>, <%= stats.load15 %></dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Disk I/O</dt><dd class="col-sm-8"><%= h(rate(stats.disk_read_bps)) %> read, <%= h(rate(stats.disk_write_bps)) %> write</dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Uptime</dt><dd class="col-sm-8"><%= h(duration(stats.uptime_seconds)) %></dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">libvirtd</dt><dd class="col-sm-8"><%= state_badge(stats.libvirtd_up ? "running" : "failed") %></dd>
+      </dl>
+    </div>
+  </div>
+  <% end %>
+</section>
+
+<% unless stats.nil? %>
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Disks</h2>
+  <% if stats.disks.empty? %>
+  <p class="text-body-secondary mb-0">No disks reported.</p>
+  <% else %>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small">
+        <tr><th class="ps-0 text-body-secondary">Mount</th><th class="text-body-secondary d-none d-md-table-cell">Device</th><th class="text-body-secondary">Used</th><th class="pe-0 text-body-secondary text-end">Total</th></tr>
+      </thead>
+      <tbody>
+        <% stats.disks.each do |disk| %>
+        <tr>
+          <td class="ps-0 font-monospace small"><%= h(disk.mount) %></td>
+          <td class="d-none d-md-table-cell font-monospace small text-body-secondary"><%= h(disk.device) %></td>
+          <td><%= h(bytes(disk.used_bytes)) %> <span class="text-body-secondary">(<%= h(percent(disk.percent)) %>)</span></td>
+          <td class="pe-0 text-end"><%= h(bytes(disk.total_bytes)) %></td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% end %>
+</section>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Temperatures</h2>
+  <% if stats.temperatures.empty? %>
+  <p class="text-body-secondary mb-0">No sensors reported.</p>
+  <% else %>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small">
+        <tr><th class="ps-0 text-body-secondary">Sensor</th><th class="pe-0 text-body-secondary text-end">Temperature</th></tr>
+      </thead>
+      <tbody>
+        <% stats.temperatures.each do |sensor| %>
+        <tr><td class="ps-0"><%= h(sensor.label) %></td><td class="pe-0 text-end"><%= h(sensor.celsius.round(1)) %> C</td></tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% end %>
+</section>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">RAID</h2>
+  <% if stats.raid.empty? %>
+  <p class="text-body-secondary mb-0">No mdraid arrays.</p>
+  <% else %>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small">
+        <tr><th class="ps-0 text-body-secondary">Array</th><th class="pe-0 text-body-secondary">State</th></tr>
+      </thead>
+      <tbody>
+        <% stats.raid.each do |array| %>
+        <tr><td class="ps-0 font-monospace small"><%= h(array.name) %></td><td class="pe-0"><%= state_badge(array.degraded ? "failed" : "ok") %> <span class="text-body-secondary"><%= h(array.state) %></span></td></tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% end %>
+</section>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Network</h2>
+  <% if stats.network.empty? %>
+  <p class="text-body-secondary mb-0">No interfaces reported.</p>
+  <% else %>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small">
+        <tr><th class="ps-0 text-body-secondary">Interface</th><th class="text-body-secondary">Receive</th><th class="pe-0 text-body-secondary text-end">Transmit</th></tr>
+      </thead>
+      <tbody>
+        <% stats.network.each do |net| %>
+        <tr><td class="ps-0 font-monospace small"><%= h(net.interface) %></td><td><%= h(rate(net.rx_bps)) %></td><td class="pe-0 text-end"><%= h(rate(net.tx_bps)) %></td></tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% end %>
+</section>
+<% end %>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">VM health</h2>
+  <% if vm_health.empty? %>
+  <p class="text-body-secondary mb-0">No VMs on this host.</p>
+  <% else %>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small">
+        <tr><th class="ps-0 text-body-secondary">VM</th><th class="text-body-secondary">Wanted</th><th class="text-body-secondary">State</th><th class="text-body-secondary">Guest agent</th><th class="pe-0 text-body-secondary">Tailscale</th></tr>
+      </thead>
+      <tbody>
+        <% vm_health.each do |vm| %>
+        <tr>
+          <td class="ps-0 fw-medium"><%= h(vm.name) %></td>
+          <td class="text-body-secondary"><%= h(vm.desired) %></td>
+          <td><%= state_badge(vm.state) %></td>
+          <td><%= state_badge(vm.agent) %></td>
+          <td class="pe-0"><%= state_badge(vm.tailscale) %></td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% end %>
+</section>
+<% end %>
