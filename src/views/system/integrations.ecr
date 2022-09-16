@@ -1,0 +1,36 @@
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="mb-0">Integrations</h1>
+</div>
+<p class="text-body-secondary">Secret values are encrypted and never shown again. Test buttons use what is saved, so save first.</p>
+
+<div class="row">
+  <div class="col-lg-7">
+    <% cards.each do |card| %>
+    <section class="border-top border-dark pt-3 mt-5" id="<%= h(card.id) %>">
+      <h2 class="h4"><%= h(card.title) %></h2>
+      <p class="text-body-secondary"><%= h(card.intro) %></p>
+      <% if card_errors = errors[card.id]? %>
+      <div class="alert alert-danger" role="alert">
+        <ul class="mb-0">
+          <% card_errors.each do |message| %>
+          <li><%= h(message) %></li>
+          <% end %>
+        </ul>
+      </div>
+      <% end %>
+      <form method="post" action="/system/integrations/<%= h(card.id) %>">
+        <%= csrf_field(env) %>
+        <% card.fields.each do |field| %>
+        <%= render "src/views/system/_field.ecr" %>
+        <% end %>
+        <div class="d-flex flex-wrap gap-2">
+          <button class="btn btn-primary" type="submit">Save</button>
+          <% if test_label = card.test_label %>
+          <button class="btn btn-outline-secondary" type="submit" formaction="/system/integrations/<%= h(card.id) %>/test" formnovalidate><%= h(test_label) %></button>
+          <% end %>
+        </div>
+      </form>
+    </section>
+    <% end %>
+  </div>
+</div>

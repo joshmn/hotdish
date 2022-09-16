@@ -1,0 +1,20 @@
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="mb-0">Logs</h1>
+</div>
+<p class="text-body-secondary">The last <%= LINES %> lines of the system journal.</p>
+
+<% if hosts.size > 1 %>
+<ul class="nav nav-underline border-bottom mb-3">
+  <% hosts.each do |host| %>
+  <%= tab_link(host.name, "/system/logs?host_id=#{host.id}", current_host.try(&.id) == host.id) %>
+  <% end %>
+</ul>
+<% end %>
+
+<% if current_host.nil? %>
+<p class="text-body-secondary">No hosts are connected.</p>
+<% elsif message = error %>
+<div class="alert alert-danger" role="alert"><%= h(message) %></div>
+<% elsif text = journal %>
+<pre class="bg-body-tertiary border rounded p-3 small overflow-auto mb-0"><code><%= h(text) %></code></pre>
+<% end %>

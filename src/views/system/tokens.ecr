@@ -1,0 +1,74 @@
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="mb-0">API tokens</h1>
+</div>
+<p class="text-body-secondary">The CLI signs in with a token. Tokens are shown once and stored hashed. A read-only token can only make GET requests.</p>
+
+<% if created %>
+<div class="alert alert-success" role="alert">
+  <p class="mb-2">Token <span class="fw-medium"><%= h(created_name) %></span> is ready. Copy it now. You won't see it again.</p>
+  <code class="font-monospace user-select-all text-break"><%= h(created) %></code>
+</div>
+<% end %>
+
+<div class="table-responsive">
+  <table class="table table-hover align-middle">
+    <thead class="small">
+      <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary">Scope</th><th class="text-body-secondary d-none d-md-table-cell">Created</th><th class="text-body-secondary d-none d-md-table-cell">Last used</th><th class="text-body-secondary">Status</th><th class="pe-0"></th></tr>
+    </thead>
+    <tbody>
+      <% if tokens.empty? %>
+      <tr><td class="ps-0 text-body-secondary" colspan="6">No tokens yet.</td></tr>
+      <% end %>
+      <% tokens.each do |token| %>
+      <tr>
+        <td class="ps-0 fw-medium"><%= h(token.name) %></td>
+        <td><%= h(token.scope == "full" ? "Full access" : "Read only") %></td>
+        <td class="d-none d-md-table-cell text-body-secondary"><%= h(timestamp(token.created_at)) %></td>
+        <td class="d-none d-md-table-cell text-body-secondary"><%= h(time_ago(token.last_used_at)) %></td>
+        <td>
+          <% if token.revoked? %>
+          <span class="badge bg-body-secondary text-body-secondary">Revoked</span>
+          <% else %>
+          <span class="badge bg-success-subtle text-success-emphasis">Active</span>
+          <% end %>
+        </td>
+        <td class="pe-0 text-end">
+          <% unless token.revoked? %>
+          <form method="post" action="/system/tokens/<%= token.id %>/revoke">
+            <%= csrf_field(env) %>
+            <button class="btn btn-sm btn-outline-secondary" type="submit">Revoke</button>
+          </form>
+          <% end %>
+        </td>
+      </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4">New token</h2>
+  <% if error %>
+  <div class="alert alert-danger" role="alert"><%= h(error) %></div>
+  <% end %>
+  <div class="row">
+    <div class="col-lg-5">
+      <form method="post" action="/system/tokens">
+        <%= csrf_field(env) %>
+        <div class="mb-3">
+          <label class="form-label" for="token_name">Name</label>
+          <input class="form-control" id="token_name" name="name" type="text" maxlength="60" value="<%= h(name) %>" required>
+          <div class="form-text">Something that says where it lives, like laptop or ci.</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="token_scope">Scope</label>
+          <select class="form-select" id="token_scope" name="scope">
+            <option value="read"<%= selected(scope == "read") %>>Read only</option>
+            <option value="full"<%= selected(scope == "full") %>>Full access</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" type="submit">Create token</button>
+      </form>
+    </div>
+  </div>
+</section>

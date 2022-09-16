@@ -1,0 +1,142 @@
+require "../spec_helper"
+require "kemal"
+require "csv"
+require "../../src/hotdish/web/routes/audit"
+
+alias AuditRoutes = Hotdish::Web::Routes::Audit
+
+def seed_audit : Nil
+  Hotdish::Audit.record("vm.create", Hotdish::Audit::Actor.new("admin", "10.0.0.1"), target: "web01")
+  Hotdish::Audit.record("vm.delete", Hotdish::Audit::Actor.new("admin", "10.0.0.1"), target: "web02", result: Hotdish::Audit::Result::Failed)
+  Hotdish::Audit.record("auth.login", Hotdish::Audit::Actor.new("ops", "10.0.0.2"))
+  Hotdish::Audit.record("vm.start", Hotdish::Audit::Actor.new("admin", "10.0.0.3", "ci"), target: "100%_done", details: {note: "x"})
+end
+
+describe AuditRoutes::Filter do
+  it "filters by actor, action and target with contains matching" do
+    seed_audit
+    AuditRoutes.entries(AuditRoutes::Filter.new(actor: "ops"), 50).map(&.action).should eq(["auth.login"])
+    AuditRoutes.entries(AuditRoutes::Filter.new(action: "vm."), 50).map(&.action).should eq(["vm.start", "vm.delete", "vm.create"])
+    AuditRoutes.entries(AuditRoutes::Filter.new(target: "web0"), 50).map(&.target).should eq(["web02", "web01"])
+    AuditRoutes.entries(AuditRoutes::Filter.new(actor: "admin", action: "delete"), 50).map(&.target).should eq(["web02"])
+    AuditRoutes.entries(AuditRoutes::Filter.new, 50).size.should eq(4)
+  end
+
+  it "treats like wildcards as plain text" do
+    seed_audit
+    AuditRoutes.entries(AuditRoutes::Filter.new(target: "%"), 50).map(&.target).should eq(["100%_done"])
+    AuditRoutes.entries(AuditRoutes::Filter.new(target: "_"), 50).map(&.target).should eq(["100%_done"])
+    AuditRoutes.entries(AuditRoutes::Filter.new(actor: "'; DROP TABLE audit_log; --"), 50).should be_empty
+    AuditRoutes.count(AuditRoutes::Filter.new).should eq(4)
+  end
+
+  it "filters by an inclusive date range in local time" do
+    seed_audit
+    today = Time.local.to_s("%F")
+    yesterday = (Time.local - 1.day).to_s("%F")
+    tomorrow = (Time.local + 1.day).to_s("%F")
+    AuditRoutes.count(AuditRoutes::Filter.new(from: today, to: today)).should eq(4)
+    AuditRoutes.count(AuditRoutes::Filter.new(from: tomorrow)).should eq(0)
+    AuditRoutes.count(AuditRoutes::Filter.new(to: yesterday)).should eq(0)
+    AuditRoutes.count(AuditRoutes::Filter.new(from: yesterday, to: tomorrow)).should eq(4)
+  end
+
+  it "reports bad dates" do
+    AuditRoutes::Filter.new(from: "yesterday").errors.should eq(["From isn't a date. Use YYYY-MM-DD."])
+    AuditRoutes::Filter.new(from: "2026-12-01", to: "2026-12-02").errors.should be_empty
+    AuditRoutes::Filter.new(to: "2026-13-45").errors.size.should eq(1)
+  end
+
+  it "builds a query string without empty fields" do
+    filter = AuditRoutes::Filter.new(actor: "admin", action: "vm.delete")
+    filter.to_query.should eq("actor=admin&action=vm.delete")
+    filter.to_query({"page" => "3"}).should eq("actor=admin&action=vm.delete&page=3")
+    AuditRoutes::Filter.new.to_query.should eq("")
+  end
+
+  it "reads params" do
+    filter = AuditRoutes::Filter.from_params({"actor" => " admin ", "from" => "2026-12-01"})
+    filter.actor.should eq("admin")
+    filter.from.should eq("2026-12-01")
+    filter.target.should eq("")
+  end
+end
+
+describe AuditRoutes do
+  it "pages newest first" do
+    seed_audit
+    filter = AuditRoutes::Filter.new
+    AuditRoutes.entries(filter, 2, 0).map(&.action).should eq(["vm.start", "auth.login"])
+    AuditRoutes.entries(filter, 2, 2).map(&.action).should eq(["vm.delete", "vm.create"])
+    AuditRoutes.entries(filter, 2, 4).should be_empty
+  end
+
+  it "applies a since cutoff" do
+    seed_audit
+    AuditRoutes.entries(AuditRoutes::Filter.new, 50, since: Time.utc - 1.hour).size.should eq(4)
+    AuditRoutes.entries(AuditRoutes::Filter.new, 50, since: Time.utc + 1.hour).should be_empty
+  end
+
+  it "parses since values" do
+    now = Time.utc(2026, 12, 1, 12, 0, 0)
+    AuditRoutes.parse_since("24h", now).should eq(Time.utc(2026, 11, 30, 12, 0, 0))
+    AuditRoutes.parse_since("30m", now).should eq(Time.utc(2026, 12, 1, 11, 30, 0))
+    AuditRoutes.parse_since("7d", now).should eq(Time.utc(2026, 11, 24, 12, 0, 0))
+    AuditRoutes.parse_since("2w", now).should eq(Time.utc(2026, 11, 17, 12, 0, 0))
+    AuditRoutes.parse_since("10s", now).should eq(Time.utc(2026, 12, 1, 11, 59, 50))
+    AuditRoutes.parse_since("", now).should be_nil
+    AuditRoutes.parse_since(nil, now).should be_nil
+    AuditRoutes.parse_since("yesterday", now).should be_nil
+    AuditRoutes.parse_since("-5h", now).should be_nil
+  end
+
+  it "neutralizes spreadsheet formulas in csv cells" do
+    AuditRoutes.csv_cell("=HYPERLINK(\"x\")").should eq("'=HYPERLINK(\"x\")")
+    AuditRoutes.csv_cell("+1").should eq("'+1")
+    AuditRoutes.csv_cell("@sum").should eq("'@sum")
+    AuditRoutes.csv_cell("-2").should eq("'-2")
+    AuditRoutes.csv_cell("web01").should eq("web01")
+    AuditRoutes.csv_cell(nil).should eq("")
+  end
+
+  it "exports every matching row as csv" do
+    seed_audit
+    Hotdish::Audit.record("vm.create", Hotdish::Audit::Actor.new("=cmd", "10.0.0.1"), target: "has,comma \"quote\"")
+    io = IO::Memory.new
+    AuditRoutes.write_csv(io, AuditRoutes::Filter.new(action: "vm.create"))
+    rows = CSV.parse(io.to_s)
+    rows[0].should eq(["id", "time", "actor", "token", "source_ip", "action", "target", "result", "details"])
+    rows.size.should eq(3)
+    rows[1][2].should eq("'=cmd")
+    rows[1][6].should eq("has,comma \"quote\"")
+    rows[2][6].should eq("web01")
+    all = IO::Memory.new
+    AuditRoutes.write_csv(all, AuditRoutes::Filter.new)
+    CSV.parse(all.to_s).size.should eq(6)
+  end
+
+  it "exports more rows than one batch" do
+    (AuditRoutes::EXPORT_PAGE + 5).times { |index| Hotdish::Audit.record("bulk.row", target: index.to_s) }
+    io = IO::Memory.new
+    AuditRoutes.write_csv(io, AuditRoutes::Filter.new)
+    rows = CSV.parse(io.to_s)
+    rows.size.should eq(AuditRoutes::EXPORT_PAGE + 5 + 1)
+    rows.skip(1).map(&.first).uniq.size.should eq(AuditRoutes::EXPORT_PAGE + 5)
+  end
+
+  it "serializes entries with parsed details" do
+    seed_audit
+    entry = AuditRoutes.entries(AuditRoutes::Filter.new(action: "vm.start"), 1).first
+    json = JSON.parse(AuditRoutes.entry_json(entry).to_json)
+    json["actor"].as_s.should eq("admin")
+    json["token_name"].as_s.should eq("ci")
+    json["details"]["note"].as_s.should eq("x")
+    json["result"].as_s.should eq("ok")
+    json["hash"]?.should be_nil
+  end
+
+  it "keeps the chain verifiable after filtered reads" do
+    seed_audit
+    Hotdish::Audit.verify.should be_nil
+  end
+end

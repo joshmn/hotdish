@@ -1,10 +1,294 @@
+require "kemal"
+require "uri"
+require "../helpers"
+require "../auth_handler"
+
 module Hotdish
   module Web
+    module SettingsForm
+      record Option, value : String, label : String
+
+      record Field,
+        key : String,
+        label : String,
+        kind : String,
+        help : String? = nil,
+        options : Array(Option) = [] of Option,
+        min : Float64? = nil,
+        max : Float64? = nil,
+        step : String? = nil,
+        rule : String? = nil,
+        placeholder : String? = nil do
+        def secret? : Bool
+          kind == "secret"
+        end
+
+        def input_id : String
+          "field_" + key.gsub(/[^a-z0-9]/, "_")
+        end
+      end
+
+      record Card, id : String, title : String, intro : String, fields : Array(Field), test_label : String? = nil
+
+      record Result, changes : Hash(String, {String, String}), errors : Array(String) do
+        def ok? : Bool
+          errors.empty?
+        end
+
+        def changed : Array(String)
+          changes.keys
+        end
+      end
+
+      TLS_MODES = [Option.new("starttls", "STARTTLS"), Option.new("implicit", "Implicit TLS"), Option.new("none", "None")]
+
+      def self.current_values(fields : Array(Field)) : Hash(String, String)
+        values = {} of String => String
+        fields.each { |field| values[field.key] = Settings.string(field.key) unless field.secret? }
+        values
+      end
+
+      def self.submitted_values(fields : Array(Field), params : Hash(String, String)) : Hash(String, String)
+        values = {} of String => String
+        fields.each do |field|
+          next if field.secret?
+          values[field.key] = field.kind == "bool" ? (truthy?(params[field.key]?) ? "true" : "false") : (params[field.key]? || "").strip
+        end
+        values
+      end
+
+      def self.truthy?(value : String?) : Bool
+        !value.nil? && value.in?("true", "on", "1")
+      end
+
+      def self.apply(fields : Array(Field), params : Hash(String, String), actor : Hotdish::Audit::Actor, target : String, record_values : Bool = false) : Result
+        changes = {} of String => {String, String}
+        errors = [] of String
+        writes = [] of {Field, String}
+        fields.each do |field|
+          if field.secret?
+            replacement = params[field.key]?
+            next if replacement.nil? || replacement.empty?
+            writes << {field, replacement}
+            changes[field.key] = {"", ""}
+            next
+          end
+          raw = field.kind == "bool" ? (truthy?(params[field.key]?) ? "true" : "false") : (params[field.key]? || "").strip
+          normalized, problem = normalize(field, raw)
+          if problem
+            errors << "#{field.label}: #{problem}"
+            next
+          end
+          previous = Settings.string(field.key)
+          next if previous == normalized
+          writes << {field, normalized}
+          changes[field.key] = {previous, normalized}
+        end
+        return Result.new({} of String => {String, String}, errors) unless errors.empty?
+        writes.each do |(field, value)|
+          field.secret? ? Settings.set_secret(field.key, value) : Settings.set(field.key, value)
+        end
+        unless changes.empty?
+          details = if record_values
+                      {fields: changes.keys, changes: changes.reject { |key, _| fields.find { |field| field.key == key }.try(&.secret?) }.transform_values { |pair| {from: pair[0], to: pair[1]} }}
+                    else
+                      {fields: changes.keys}
+                    end
+          Hotdish::Audit.record("settings.update", actor, target: target, details: details)
+        end
+        Result.new(changes, errors)
+      end
+
+      def self.normalize(field : Field, raw : String) : {String, String?}
+        case field.kind
+        when "bool"
+          {raw, nil}
+        when "int"
+          number = raw.to_i64?
+          return {raw, "enter a whole number"} unless number
+          return {raw, "must be at least #{field.min.try(&.to_i64)}"} if field.min && number < field.min.as(Float64)
+          return {raw, "must be at most #{field.max.try(&.to_i64)}"} if field.max && number > field.max.as(Float64)
+          {number.to_s, nil}
+        when "float"
+          number = raw.to_f?
+          return {raw, "enter a number"} unless number && number.finite?
+          return {raw, "must be at least #{field.min}"} if field.min && number < field.min.as(Float64)
+          return {raw, "must be at most #{field.max}"} if field.max && number > field.max.as(Float64)
+          {number.to_s, nil}
+        when "select"
+          field.options.any? { |option| option.value == raw } ? {raw, nil} : {raw, "pick one of the options"}
+        else
+          rule_check(field, raw)
+        end
+      end
+
+      def self.rule_check(field : Field, raw : String) : {String, String?}
+        case field.rule
+        when "url"
+          return {raw, nil} if raw.empty?
+          valid_http_url?(raw) ? {raw, nil} : {raw, "enter a full URL starting with http:// or https://"}
+        when "required"
+          raw.empty? ? {raw, "is required"} : {raw, nil}
+        when "email"
+          raw.empty? || valid_email?(raw) ? {raw, nil} : {raw, "enter a valid email address"}
+        when "email_list"
+          list = raw.split(/[\s,]+/).reject(&.empty?)
+          list.all? { |entry| valid_email?(entry) } ? {list.join(", "), nil} : {raw, "enter email addresses, separated by commas"}
+        when "tags"
+          list = raw.split(/[\s,]+/).reject(&.empty?)
+          return {raw, "enter at least one tag"} if list.empty?
+          list.all?(&.matches?(/\Atag:[a-zA-Z][a-zA-Z0-9-]*\z/)) ? {list.join(", "), nil} : {raw, "tags look like tag:hotdish"}
+        when "dns"
+          list = raw.split(/[\s,]+/).reject(&.empty?)
+          return {raw, "enter at least one IP address"} if list.empty?
+          list.all? { |entry| valid_ip?(entry) } ? {list.join(","), nil} : {raw, "enter IP addresses, separated by commas"}
+        when "username"
+          raw.matches?(/\A[a-z_][a-z0-9_-]{0,31}\z/) ? {raw, nil} : {raw, "use lowercase letters, numbers, dashes and underscores"}
+        when "tailnet"
+          raw.matches?(/\A[A-Za-z0-9.@_-]+\z/) ? {raw, nil} : {raw, "use a tailnet name, or - for the default"}
+        when "host"
+          raw.empty? || raw.matches?(/\A[A-Za-z0-9._:\[\]-]+\z/) ? {raw, nil} : {raw, "enter a host name"}
+        else
+          raw.size > 500 ? {raw, "is too long (500 characters at most)"} : {raw, nil}
+        end
+      end
+
+      def self.valid_http_url?(value : String) : Bool
+        uri = URI.parse(value)
+        scheme = uri.scheme
+        !!(scheme && scheme.in?("http", "https") && uri.host && !uri.host.to_s.empty?)
+      rescue URI::Error
+        false
+      end
+
+      def self.valid_email?(value : String) : Bool
+        value.matches?(/\A[^@\s]+@[^@\s]+\.[^@\s]+\z/)
+      end
+
+      def self.valid_ip?(value : String) : Bool
+        ::Socket::IPAddress.new(value, 0)
+        true
+      rescue ::Socket::Error | ArgumentError
+        false
+      end
+
+      def self.params_hash(params : HTTP::Params) : Hash(String, String)
+        hash = {} of String => String
+        params.each { |key, value| hash[key] ||= value }
+        hash
+      end
+    end
+
     module Routes
       module Integrations
         extend Helpers
 
+        CARDS = [
+          SettingsForm::Card.new("s3", "S3 backups", "Where backups and the nightly database copy go. Any S3-compatible store works.", [
+            SettingsForm::Field.new("s3.endpoint", "Endpoint", "text", help: "Empty means AWS. Anywhere else, the full URL, like https://s3.example.com.", rule: "url"),
+            SettingsForm::Field.new("s3.region", "Region", "text", rule: "required"),
+            SettingsForm::Field.new("s3.bucket", "Bucket", "text", rule: "required"),
+            SettingsForm::Field.new("s3.prefix", "Prefix", "text", help: "Objects are stored under this path."),
+            SettingsForm::Field.new("s3.access_key", "Access key", "secret"),
+            SettingsForm::Field.new("s3.secret_key", "Secret key", "secret"),
+            SettingsForm::Field.new("s3.path_style", "Use path-style URLs", "bool", help: "On for MinIO and most self-hosted stores."),
+          ], "Test S3"),
+          SettingsForm::Card.new("smtp", "Email", "Alert emails are sent through this SMTP server.", [
+            SettingsForm::Field.new("smtp.host", "Host", "text", rule: "host"),
+            SettingsForm::Field.new("smtp.port", "Port", "int", min: 1, max: 65535),
+            SettingsForm::Field.new("smtp.tls", "Encryption", "select", options: SettingsForm::TLS_MODES),
+            SettingsForm::Field.new("smtp.username", "Username", "text"),
+            SettingsForm::Field.new("smtp.password", "Password", "secret"),
+            SettingsForm::Field.new("smtp.from", "From address", "text", rule: "email"),
+            SettingsForm::Field.new("smtp.recipients", "Recipients", "text", help: "Separate addresses with commas.", rule: "email_list"),
+          ], "Send test email"),
+          SettingsForm::Card.new("tailscale", "Tailscale", "New VMs join your tailnet. An OAuth client mints a single-use key per VM and removes the device when the VM is deleted. Without one, the static auth key is used.", [
+            SettingsForm::Field.new("tailscale.oauth_client_id", "OAuth client ID", "text"),
+            SettingsForm::Field.new("tailscale.oauth_client_secret", "OAuth client secret", "secret", help: "Needs the auth keys and devices scopes."),
+            SettingsForm::Field.new("tailscale.tailnet", "Tailnet", "text", help: "A - means your default tailnet.", rule: "tailnet"),
+            SettingsForm::Field.new("tailscale.tags", "Tags", "text", help: "Applied to minted keys. Comma-separated.", rule: "tags"),
+            SettingsForm::Field.new("tailscale.auth_key", "Static auth key", "secret", help: "Only used when there's no OAuth client."),
+          ], "Test Tailscale"),
+          SettingsForm::Card.new("deadman", "Dead man's switch", "Each host pings this URL every interval, so something outside the box notices if it dies.", [
+            SettingsForm::Field.new("deadman.url", "Ping URL", "text", rule: "url"),
+            SettingsForm::Field.new("deadman.interval_seconds", "Interval (seconds)", "int", min: 10, max: 86400),
+          ]),
+        ]
+
         def self.draw : Nil
+          get "/system/integrations" do |env|
+            page(env)
+          end
+
+          post "/system/integrations/:card" do |env|
+            save(env)
+          end
+
+          post "/system/integrations/:card/test" do |env|
+            run_test(env)
+          end
+        end
+
+        def self.find_card(id : String?) : SettingsForm::Card?
+          CARDS.find { |card| card.id == id }
+        end
+
+        def self.page(env : HTTP::Server::Context, errors : Hash(String, Array(String)) = {} of String => Array(String), submitted : Hash(String, String) = {} of String => String) : String
+          title = "Integrations"
+          nav = "integrations"
+          cards = CARDS
+          values = {} of String => String
+          cards.each { |card| values.merge!(SettingsForm.current_values(card.fields)) }
+          values.merge!(submitted)
+          secret_state = {} of String => Bool
+          cards.each { |card| card.fields.each { |field| secret_state[field.key] = Settings.secret_set?(field.key) if field.secret? } }
+          env.set "scripts", "js/system.js"
+          render "src/views/system/integrations.ecr", "src/views/layout.ecr"
+        end
+
+        def self.save(env : HTTP::Server::Context) : String?
+          card = find_card(env.params.url["card"]?)
+          return not_found(env) unless card
+          params = SettingsForm.params_hash(env.params.body)
+          result = SettingsForm.apply(card.fields, params, actor(env), "integrations.#{card.id}")
+          unless result.ok?
+            env.response.status_code = 422
+            return page(env, {card.id => result.errors}, SettingsForm.submitted_values(card.fields, params))
+          end
+          message = result.changes.empty? ? "No changes to #{card.title}." : "Saved #{card.title}."
+          redirect_with(env, "/system/integrations", "success", message)
+        end
+
+        def self.run_test(env : HTTP::Server::Context) : String?
+          card = find_card(env.params.url["card"]?)
+          return not_found(env) unless card && card.test_label
+          ok, message = perform_test(card.id)
+          Hotdish::Audit.record("integration.test", actor(env), target: card.id, details: {ok: ok}, result: ok ? Hotdish::Audit::Result::Ok : Hotdish::Audit::Result::Failed)
+          redirect_with(env, "/system/integrations", ok ? "success" : "error", "#{card.title} test: #{message[0, 600]}")
+        end
+
+        def self.perform_test(card_id : String) : {Bool, String}
+          case card_id
+          when "s3"
+            {true, Hotdish::S3.test}
+          when "smtp"
+            {true, Hotdish::Mailer.deliver("Hotdish test email", "This is a test email from Hotdish. If you can read it, alert email works.")}
+          when "tailscale"
+            Hotdish::Tailscale.check
+          else
+            {false, "there's no test for this card"}
+          end
+        rescue error : Hotdish::Mailer::Error
+          {false, error.message || "the mail server turned the message down"}
+        rescue error
+          Log.for("integrations").error(exception: error) { "integration test failed for #{card_id}" }
+          {false, error.message || "the test failed with no details"}
+        end
+
+        def self.not_found(env : HTTP::Server::Context) : String
+          env.response.status_code = 404
+          env.response.content_type = "text/plain"
+          "not found"
         end
       end
     end

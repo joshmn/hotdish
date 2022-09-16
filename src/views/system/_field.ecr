@@ -1,0 +1,44 @@
+<% if field.kind == "bool" %>
+<div class="form-check form-switch mb-3">
+  <input class="form-check-input" type="checkbox" role="switch" id="<%= h(field.input_id) %>" name="<%= h(field.key) %>" value="true"<%= checked(values[field.key]? == "true") %>>
+  <label class="form-check-label" for="<%= h(field.input_id) %>"><%= h(field.label) %></label>
+  <% if help = field.help %><div class="form-text"><%= h(help) %></div><% end %>
+</div>
+<% elsif field.secret? %>
+<div class="mb-3" data-secret>
+  <label class="form-label" for="<%= h(field.input_id) %>"><%= h(field.label) %></label>
+  <% if secret_state[field.key]? %>
+  <div class="input-group" data-secret-set>
+    <input class="form-control" type="text" value="set" aria-label="<%= h(field.label) %> is saved" disabled>
+    <button class="btn btn-outline-secondary" type="button" data-secret-replace>Replace</button>
+  </div>
+  <div class="input-group d-none" data-secret-edit>
+    <input class="form-control" id="<%= h(field.input_id) %>" name="<%= h(field.key) %>" type="password" autocomplete="new-password" spellcheck="false" placeholder="Paste the new value" disabled data-secret-input>
+    <button class="btn btn-outline-secondary" type="button" data-secret-cancel>Cancel</button>
+  </div>
+  <% else %>
+  <input class="form-control" id="<%= h(field.input_id) %>" name="<%= h(field.key) %>" type="password" autocomplete="new-password" spellcheck="false" placeholder="Nothing saved yet">
+  <% end %>
+  <% if help = field.help %><div class="form-text"><%= h(help) %></div><% end %>
+</div>
+<% elsif field.kind == "select" %>
+<div class="mb-3">
+  <label class="form-label" for="<%= h(field.input_id) %>"><%= h(field.label) %></label>
+  <select class="form-select" id="<%= h(field.input_id) %>" name="<%= h(field.key) %>">
+    <% field.options.each do |option| %>
+    <option value="<%= h(option.value) %>"<%= selected(values[field.key]? == option.value) %>><%= h(option.label) %></option>
+    <% end %>
+  </select>
+  <% if help = field.help %><div class="form-text"><%= h(help) %></div><% end %>
+</div>
+<% else %>
+<div class="mb-3">
+  <label class="form-label" for="<%= h(field.input_id) %>"><%= h(field.label) %></label>
+  <% if field.kind == "int" || field.kind == "float" %>
+  <input class="form-control" id="<%= h(field.input_id) %>" name="<%= h(field.key) %>" type="number" inputmode="decimal" step="<%= h(field.kind == "int" ? "1" : "any") %>"<% if min = field.min %> min="<%= h(min) %>"<% end %><% if max = field.max %> max="<%= h(max) %>"<% end %> value="<%= h(values[field.key]? || "") %>">
+  <% else %>
+  <input class="form-control" id="<%= h(field.input_id) %>" name="<%= h(field.key) %>" type="text" autocomplete="off" spellcheck="false" value="<%= h(values[field.key]? || "") %>">
+  <% end %>
+  <% if help = field.help %><div class="form-text"><%= h(help) %></div><% end %>
+</div>
+<% end %>
