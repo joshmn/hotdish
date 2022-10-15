@@ -79,7 +79,7 @@ module Hotdish
 
       def timestamp(unix : Int64 | Int32 | Nil) : String
         return "-" unless unix
-        Time.unix(unix.to_i64).to_local.to_s("%b %-d, %Y %l:%M %p").gsub("  ", " ")
+        Time.unix(unix.to_i64).to_local.to_s("%b %-d, %Y %l:%M %P").gsub("  ", " ")
       end
 
       def duration(seconds : Int | Float | Nil) : String
