@@ -1,0 +1,5 @@
+[
+  {"key": "ssh_key_only", "label": "SSH is key-only", "ok": true, "detail": "PasswordAuthentication no"},
+  {"key": "firewall", "label": "Firewall is active", "ok": true, "detail": "nftables ruleset loaded"},
+  {"key": "apparmor", "label": "AppArmor is enforcing", "ok": false, "detail": "apparmor is not loaded"}
+]

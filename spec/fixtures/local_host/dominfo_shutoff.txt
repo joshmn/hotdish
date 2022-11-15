@@ -1,0 +1,14 @@
+Id:             -
+Name:           hdl-t4
+UUID:           388d3186-3716-4566-9f87-75546c0924f3
+OS Type:        hvm
+State:          shut off
+CPU(s):         1
+Max memory:     1048576 KiB
+Used memory:    1048576 KiB
+Persistent:     yes
+Autostart:      enable
+Managed save:   no
+Security model: none
+Security DOI:   0
+

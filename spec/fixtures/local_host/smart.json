@@ -1,0 +1,4 @@
+[
+  {"device": "/dev/sda", "healthy": true, "summary": "PASSED"},
+  {"device": "/dev/nvme0", "healthy": false, "summary": "FAILED: critical warning 0x04"}
+]

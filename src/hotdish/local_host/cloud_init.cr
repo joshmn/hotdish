@@ -1,0 +1,94 @@
+require "ecr"
+require "json"
+require "../host"
+
+module Hotdish
+  class LocalHost < Host
+    module CloudInit
+      class Error < Host::Error
+      end
+
+      alias Rendered = {user_data: String, meta_data: String, network_config: String}
+
+      NAME_PATTERN     = /\A[a-z][a-z0-9-]{0,62}\z/
+      USERNAME_PATTERN = /\A[a-z_][a-z0-9_-]{0,31}\z/
+      PACKAGE_PATTERN  = /\A[a-z0-9][a-z0-9+.\-]*\z/
+
+      module Quoting
+        def quote(value : String) : String
+          value.to_json
+        end
+      end
+
+      class UserData
+        include Quoting
+
+        getter name : String
+        getter username : String
+        getter ssh_keys : Array(String)
+        getter guest_agent_package : String
+
+        def initialize(@name : String, @username : String, @ssh_keys : Array(String), @guest_agent_package : String)
+        end
+
+        def guest_agent_service : String
+          "qemu-guest-agent"
+        end
+
+        ECR.def_to_s "#{__DIR__}/../../templates/ubuntu/user-data.ecr"
+      end
+
+      class MetaData
+        include Quoting
+
+        getter name : String
+        getter instance_id : String
+
+        def initialize(@name : String, @instance_id : String)
+        end
+
+        ECR.def_to_s "#{__DIR__}/../../templates/ubuntu/meta-data.ecr"
+      end
+
+      class NetworkConfig
+        include Quoting
+
+        getter mac : String
+        getter address : String
+        getter prefix : Int32
+        getter gateway : String
+        getter dns : Array(String)
+
+        def initialize(@mac : String, @address : String, @prefix : Int32, @gateway : String, @dns : Array(String))
+        end
+
+        ECR.def_to_s "#{__DIR__}/../../templates/ubuntu/network-config.ecr"
+      end
+
+      FAMILIES = Set{"ubuntu"}
+
+      def self.render(spec : HostTypes::ProvisionSpec) : Rendered
+        validate(spec)
+        keys = (spec.ssh_keys + [spec.hotdish_public_key]).map(&.strip).reject(&.empty?).uniq
+        network = spec.network
+        mac = network.mac.downcase
+        {
+          user_data:      UserData.new(spec.name, spec.username, keys, spec.image.guest_agent_package).to_s,
+          meta_data:      MetaData.new(spec.name, "hotdish-#{spec.name}-#{mac.delete(':')}").to_s,
+          network_config: NetworkConfig.new(mac, network.address, network.prefix, network.gateway, network.dns).to_s,
+        }
+      end
+
+      private def self.validate(spec : HostTypes::ProvisionSpec) : Nil
+        family = spec.image.family
+        raise Error.new("Hot Dish has no cloud-init templates for the #{family} image family") unless FAMILIES.includes?(family)
+        raise Error.new("#{spec.name} isn't a valid VM name") unless NAME_PATTERN.matches?(spec.name)
+        raise Error.new("#{spec.username} isn't a valid username") unless USERNAME_PATTERN.matches?(spec.username)
+        raise Error.new("#{spec.image.guest_agent_package} isn't a valid guest agent package name") unless PACKAGE_PATTERN.matches?(spec.image.guest_agent_package)
+        raise Error.new("#{spec.network.mac} isn't a valid MAC address") unless spec.network.mac.matches?(/\A(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\z/i)
+        raise Error.new("invalid prefix #{spec.network.prefix}") unless (1..128).includes?(spec.network.prefix)
+        raise Error.new("the VM needs at least one ssh key") if (spec.ssh_keys + [spec.hotdish_public_key]).all?(&.strip.empty?)
+      end
+    end
+  end
+end

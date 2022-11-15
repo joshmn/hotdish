@@ -1,0 +1,52 @@
+require "../../spec_helper"
+
+module SpecSupport
+  module Builders
+    def self.image(arch : String = "arm64", family : String = "ubuntu") : Hotdish::HostTypes::ImageSpec
+      Hotdish::HostTypes::ImageSpec.new(
+        name: "ubuntu-22.04",
+        path: File.join(Hotdish::Paths.images, "ubuntu-22.04-server-cloudimg-#{arch}.img"),
+        osinfo: "ubuntu22.04",
+        family: family,
+        arch: arch,
+        username: "ubuntu",
+        guest_agent_package: "qemu-guest-agent"
+      )
+    end
+
+    def self.network : Hotdish::HostTypes::NetworkSpec
+      Hotdish::HostTypes::NetworkSpec.new(
+        bridge: "br0",
+        mac: "52:54:00:AA:BB:10",
+        address: "10.77.0.10",
+        prefix: 24,
+        gateway: "10.77.0.1",
+        dns: ["1.1.1.1", "9.9.9.9"]
+      )
+    end
+
+    def self.spec(
+      name : String = "web01",
+      arch : String = "arm64",
+      virt_type : String = "qemu",
+      scripts : Array(Hotdish::HostTypes::StartupScript) = [] of Hotdish::HostTypes::StartupScript,
+      tailscale_key : String? = nil,
+      ssh_keys : Array(String) = ["ssh-ed25519 AAAAuser user@laptop"]
+    ) : Hotdish::HostTypes::ProvisionSpec
+      Hotdish::HostTypes::ProvisionSpec.new(
+        name: name,
+        vcpus: 2,
+        ram_mb: 2048_i64,
+        disk_gb: 20_i64,
+        image: image(arch),
+        network: network,
+        username: "ubuntu",
+        ssh_keys: ssh_keys,
+        hotdish_public_key: "ssh-ed25519 AAAAhotdish hotdish@panel",
+        tailscale_auth_key: tailscale_key,
+        startup_scripts: scripts,
+        virt_type: virt_type
+      )
+    end
+  end
+end

@@ -1,0 +1,4 @@
+ Interface   Type     Source   Model    MAC
+-----------------------------------------------------------
+ -           bridge   br0      virtio   52:54:00:aa:bb:04
+

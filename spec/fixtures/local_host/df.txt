@@ -1,0 +1,18 @@
+Filesystem     Type         1B-blocks          Used Mounted on
+/dev/vdb1      btrfs    1262187782144  118845722624 /
+none           tmpfs           503808          4096 /dev
+orbstack       overlay     8404303872        544768 /opt/orbstack-guest
+tmpfs          tmpfs      13446889472             0 /tmp
+/dev/vdb1      btrfs    1262187782144  118845722624 /opt/orbstack-guest/data
+orbstack       tmpfs       8404303872          8192 /opt/orbstack-guest/run
+mac            virtiofs 3996329328640 2789775695872 /mnt/mac
+machines       tmpfs       8404303872          4096 /mnt/machines
+/dev/vdb1      btrfs    1262187782144  118845722624 /mnt/machines/ubuntu-2
+/dev/vdb1      btrfs    1262187782144  118845722624 /mnt/machines/hatch-host-1
+/dev/vdb1      btrfs    1262187782144  118845722624 /mnt/machines/rc-discourse
+/dev/vdb1      btrfs    1262187782144  118845722624 /mnt/machines/docker/volumes/buildx_buildkit_rc-release0_state
+tmpfs          tmpfs       8404303872             0 /dev/shm
+tmpfs          tmpfs       3361722368        512000 /run
+tmpfs          tmpfs          5242880             0 /run/lock
+tmpfs          tmpfs       1680859136          8192 /run/user/501
+tmpfs          tmpfs       8404303872             0 /run/qemu

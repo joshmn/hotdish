@@ -1,0 +1,7 @@
+00b9709d33192c8cfb987fd9522e9a035c73fd125c5a479b125b5d26ffafec67 *ubuntu-22.04-server-cloudimg-amd64.squashfs
+04aa61036e4da8d35f23435ceaaa15de4e2cf313057a382818c8718b1e1e2b00 *ubuntu-22.04-server-cloudimg-arm64.squashfs
+04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94 *ubuntu-22.04-server-cloudimg-amd64.img
+50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e *ubuntu-22.04-server-cloudimg-arm64.img
+820cdc3ef86f90ed996308913718960b6dbd1bccf8cd7cfad4032d0344f60711 *ubuntu-22.04-server-cloudimg-arm64.manifest
+d97a0d4090578cb4d2e3bcd332aa4393486e0b522da51347789a64b3fc9ce7dd *ubuntu-22.04-server-cloudimg-amd64.squashfs.manifest
+fb9b38256cb7f7ae21e1bed8d544eca4762deeaa588b21d1b1290a35c57f1483 *ubuntu-22.04-server-cloudimg-arm64.squashfs.manifest

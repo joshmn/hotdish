@@ -1,0 +1,567 @@
+require "../files"
+require "socket"
+require "file_utils"
+require "../host"
+require "../paths"
+require "../shell"
+require "./virsh"
+require "./parsers"
+require "./cloud_init"
+require "./guest_agent"
+require "./host_sampler"
+require "./domain_sampler"
+require "./serial_session"
+require "./streamer"
+require "./image_fetcher"
+require "./virt_install"
+
+module Hotdish
+  class LocalHost < Host
+    Log = ::Log.for("local_host")
+
+    GIB                 = 1024_i64 * 1024 * 1024
+    ONLINE_CACHE        = 5.seconds
+    CONSOLE_READ_LIMIT  = 256 * 1024
+    KVM_AGENT_TIMEOUT   = 5.minutes
+    TCG_AGENT_TIMEOUT   = 20.minutes
+    MAX_DOMAIN_RESTARTS = 3
+
+    property sudo : Array(String) = ["sudo", "-n"]
+    property poll_interval : Time::Span = 3.seconds
+    property progress_interval : Time::Span = 15.seconds
+    property cloud_init_timeout : Time::Span = 30.minutes
+    property script_timeout : Time::Span = 30.minutes
+    property kvm_device : String = "/dev/kvm"
+    property agent_wait_override : Time::Span? = nil
+    property skip_ip_filter : Bool = ENV["HOTDISH_SKIP_NWFILTER"]? == "1"
+    getter proc_root : String = "/proc"
+    getter agent : GuestAgent = GuestAgent.new
+    getter host_sampler : HostSampler = HostSampler.new
+    getter domain_sampler : DomainSampler = DomainSampler.new
+    getter image_fetcher : ImageFetcher = ImageFetcher.new
+
+    @online = false
+    @online_checked_at : Time::Span? = nil
+    @online_mutex = Mutex.new
+    @disk_sizes = {} of String => {Time, Int64}
+    @disk_mutex = Mutex.new
+
+    def proc_root=(value : String) : String
+      @proc_root = value
+      host_sampler.proc_root = value
+      value
+    end
+
+    def self.agent_timeout(virt_type : String) : Time::Span
+      virt_type == "kvm" ? KVM_AGENT_TIMEOUT : TCG_AGENT_TIMEOUT
+    end
+
+    def resolve_virt_type(value : String) : String
+      case value
+      when "kvm", "qemu" then value
+      when "auto", ""    then File.exists?(kvm_device) ? "kvm" : "qemu"
+      else                    raise Error.new("#{value} isn't a virt type, use kvm, qemu or auto")
+      end
+    end
+
+    def online? : Bool
+      @online_mutex.synchronize do
+        checked = @online_checked_at
+        return @online if checked && Time.monotonic - checked < ONLINE_CACHE
+      end
+      reachable = Virsh.run(["uri"]).success?
+      @online_mutex.synchronize do
+        @online = reachable
+        @online_checked_at = Time.monotonic
+      end
+      reachable
+    end
+
+    def list_domains : Array(HostTypes::DomainInfo)
+      names = Parsers::DomainList.parse(Virsh.run!(["list", "--all", "--name"]).stdout)
+      names.compact_map { |name| domain(name) }
+    end
+
+    def domain(name : String) : HostTypes::DomainInfo?
+      result = Virsh.run(["dominfo", name])
+      unless result.success?
+        return if Virsh.not_found?(result.stderr)
+        raise Virsh.failure(result)
+      end
+      info = Parsers::Dominfo.parse(result.stdout)
+      macs = Parsers::Domiflist.macs(Virsh.run(["domiflist", name]).stdout)
+      Parsers::Dominfo.to_domain_info(info, macs)
+    end
+
+    def adopt_info(name : String) : HostTypes::DomainInfo
+      domain(name) || raise NotFound.new("no VM named #{name} on #{@name}")
+    end
+
+    def provision(spec : HostTypes::ProvisionSpec, reporter : Jobs::Reporter) : String
+      name = spec.name
+      virt_type = resolve_virt_type(spec.virt_type)
+      disk = Paths.disk(name)
+      seed_dir = File.join(Paths.seeds, name)
+      Dir.mkdir_p(Paths.disks)
+      Dir.mkdir_p(Paths.console_logs)
+      Dir.mkdir_p(seed_dir, 0o700)
+      raise Error.new("#{disk} already exists, so #{name} can't be created on #{@name}") if File.exists?(disk)
+
+      reporter.phase("preparing disk")
+      Shell.run!("qemu-img", ["convert", "-O", "qcow2", spec.image.path, disk])
+      Shell.run!("qemu-img", ["resize", disk, "#{spec.disk_gb}G"])
+      reporter.check_cancelled!
+
+      reporter.phase("building cloud-init seed")
+      seed = write_seed(spec, seed_dir)
+      reporter.check_cancelled!
+
+      reporter.phase("defining vm on #{virt_type}")
+      result = Shell.run!("virt-install", VirtInstall.args(spec, virt_type, disk, seed, Paths.console_log(name)))
+      result.stdout.lines.map(&.strip).reject(&.empty?).each { |line| reporter.log(line) }
+      reporter.check_cancelled!
+
+      reporter.phase("applying traffic filter")
+      set_ip_filter(name, spec.network.mac, spec.network.address)
+      reporter.check_cancelled!
+
+      reporter.phase("waiting for guest agent")
+      wait_for_agent(name, virt_type, reporter)
+
+      reporter.phase("waiting for cloud-init")
+      wait_for_cloud_init(name, reporter)
+      detach_seed(name, seed_dir, reporter)
+      reporter.check_cancelled!
+
+      run_post_boot(spec, reporter)
+
+      Virsh.run!(["domuuid", name]).stdout.strip
+    end
+
+    def power(name : String, action : HostTypes::PowerAction) : Nil
+      case action
+      in .start?
+        result = Virsh.run(["start", name])
+        raise Virsh.failure(result) unless result.success? || result.stderr.includes?("already active")
+      in .shutdown?
+        ignoring_not_running(Virsh.run(["shutdown", name]))
+      in .force_off?
+        ignoring_not_running(Virsh.run(["destroy", name]))
+      in .reboot?
+        Virsh.run!(["reboot", name])
+      end
+    end
+
+    def set_resources(name : String, vcpus : Int32?, ram_mb : Int64?) : Nil
+      if vcpus
+        raise Error.new("a VM needs at least 1 vCPU") if vcpus < 1
+        current_max = domain(name).try(&.vcpus) || 0
+        if vcpus < current_max
+          Virsh.run!(["setvcpus", name, vcpus.to_s, "--config"])
+          Virsh.run!(["setvcpus", name, vcpus.to_s, "--config", "--maximum"])
+        else
+          Virsh.run!(["setvcpus", name, vcpus.to_s, "--config", "--maximum"])
+          Virsh.run!(["setvcpus", name, vcpus.to_s, "--config"])
+        end
+      end
+      if ram_mb
+        raise Error.new("a VM needs at least 128 MB of memory") if ram_mb < 128
+        kib = (ram_mb * 1024).to_s
+        current_max_kb = domain(name).try(&.max_memory_kb) || 0_i64
+        if ram_mb * 1024 < current_max_kb
+          Virsh.run!(["setmem", name, kib, "--config"])
+          Virsh.run!(["setmaxmem", name, kib, "--config"])
+        else
+          Virsh.run!(["setmaxmem", name, kib, "--config"])
+          Virsh.run!(["setmem", name, kib, "--config"])
+        end
+      end
+    end
+
+    def grow_disk(name : String, disk_gb : Int64) : Nil
+      path = Paths.disk(name)
+      raise Error.new("#{name} has no disk at #{path}") unless File.exists?(path)
+      wanted = disk_gb * GIB
+      current = virtual_size(path, force: true)
+      raise Error.new("disks can only grow, #{name} is #{current // GIB} GB and you asked for #{disk_gb} GB") if wanted < current
+      return if wanted == current
+      if domain_up?(name)
+        rows = Parsers::Domblklist.parse(Virsh.run!(["domblklist", name, "--details"]).stdout)
+        target = Parsers::Domblklist.disk_target(rows, path) || raise Error.new("couldn't find the disk device of #{name}")
+        Virsh.run!(["blockresize", name, target, (wanted // 1024).to_s])
+      else
+        Shell.run!("qemu-img", ["resize", path, wanted.to_s])
+      end
+      @disk_mutex.synchronize { @disk_sizes.delete(path) }
+    end
+
+    def remove_domain(name : String) : Nil
+      ignoring_missing(Virsh.run(["destroy", name]))
+      result = Virsh.run(["undefine", name, "--nvram", "--managed-save"])
+      unless result.success?
+        if Virsh.not_found?(result.stderr)
+        elsif result.stderr.includes?("nvram") || result.stderr.includes?("unsupported") || result.stderr.includes?("invalid argument")
+          fallback = Virsh.run(["undefine", name, "--managed-save"])
+          raise Virsh.failure(fallback) unless fallback.success? || Virsh.not_found?(fallback.stderr)
+        else
+          raise Virsh.failure(result)
+        end
+      end
+      Hotdish.delete_file?(Paths.disk(name))
+      Hotdish.delete_file?(Paths.console_log(name))
+      FileUtils.rm_rf(File.join(Paths.seeds, name))
+      @disk_mutex.synchronize { @disk_sizes.delete(Paths.disk(name)) }
+    end
+
+    def set_ip_filter(name : String, mac : String, address : String) : Nil
+      if skip_ip_filter
+        Log.warn { "skipping the traffic filter for #{name}, filtering is switched off on this host" }
+        return
+      end
+      xml = Virsh.run!(["dumpxml", name]).stdout
+      interface = Parsers::DomainXml.find_interface(xml, mac) || raise Error.new("#{name} has no network interface with MAC #{mac}")
+      device = Parsers::DomainXml.filtered_interface_xml(interface, "clean-traffic", address)
+      flags = domain_up?(name) ? ["--config", "--live"] : ["--config"]
+      Virsh.run!(["update-device", name, "/dev/stdin"] + flags, input: device)
+    end
+
+    def agent_ping(name : String) : Bool
+      agent.ping(name)
+    end
+
+    def exec(name : String, argv : Array(String), input : String? = nil, timeout : Time::Span = 60.seconds) : HostTypes::ExecResult
+      agent.exec(name, argv, input, timeout)
+    end
+
+    def write_file(name : String, path : String, content : String, mode : Int32 = 0o644) : Nil
+      agent.write_file(name, path, content, mode)
+    end
+
+    def guest_interfaces(name : String) : Array(HostTypes::GuestInterface)
+      result = Virsh.run(["domifaddr", name, "--source", "agent"])
+      unless result.success?
+        detail = result.stderr
+        raise AgentUnavailable.new("guest agent is not answering for #{name}") if detail.includes?("agent") || detail.includes?("not running")
+        raise Virsh.failure(result)
+      end
+      Parsers::Domifaddr.parse(result.stdout)
+    end
+
+    def host_stats : HostTypes::HostStats
+      host_sampler.sample(libvirtd_up?)
+    end
+
+    def domain_stats : Array(HostTypes::DomainStats)
+      args = ["domstats", "--raw", "--state", "--cpu-total", "--balloon", "--vcpu", "--interface", "--block"]
+      domain_sampler.sample(Virsh.run!(args).stdout)
+    end
+
+    def capacity : HostTypes::Capacity
+      storage_total, storage_free = disk_sizes(Paths.host)
+      _, scratch_free = disk_sizes(Paths.scratch)
+      memory = Parsers::ProcFs.memory(File.read(File.join(proc_root, "meminfo")))
+      domains = list_domains
+      HostTypes::Capacity.new(
+        storage_path: Paths.host,
+        disk_total_bytes: storage_total,
+        disk_free_bytes: storage_free,
+        disk_allocated_virtual_bytes: domains.sum(0_i64) { |info| allocated_virtual_bytes(info.name) },
+        memory_total_mb: memory.total_kb // 1024,
+        memory_allocated_mb: domains.sum(0_i64, &.max_memory_kb) // 1024,
+        cpu_count: cpu_count,
+        vcpus_allocated: domains.sum(0, &.vcpus),
+        scratch_free_bytes: scratch_free
+      )
+    end
+
+    def backup(request : HostTypes::BackupRequest, reporter : Jobs::Reporter) : HostTypes::BackupResult
+      Backups::LocalPipeline.backup(request, reporter)
+    end
+
+    def restore(request : HostTypes::RestoreRequest, reporter : Jobs::Reporter) : Nil
+      Backups::LocalPipeline.restore(request, reporter)
+    end
+
+    def cancel_domain_job(name : String) : Nil
+      result = Virsh.run(["domjobabort", name])
+      return if result.success? || result.stderr.includes?("no job is active")
+      raise Virsh.failure(result)
+    end
+
+    def refresh_image(image : HostTypes::ImageSpec, source_url : String, checksum_url : String, reporter : Jobs::Reporter) : String
+      image_fetcher.fetch(image, source_url, checksum_url, reporter)
+    end
+
+    def console_log(name : String, bytes : Int32 = 65536) : String
+      path = Paths.console_log(name)
+      size = File.info?(path).try(&.size)
+      return "" unless size && size > 0
+      start = Math.max(0_i64, size - bytes)
+      buffer = Bytes.new((size - start).to_i)
+      File.open(path) do |file|
+        file.seek(start)
+        read = file.read(buffer)
+        String.new(buffer[0, read]).scrub
+      end
+    rescue File::Error
+      ""
+    end
+
+    def console_read(name : String, offset : Int64) : {String, Int64}
+      path = Paths.console_log(name)
+      size = File.info?(path).try(&.size) || 0_i64
+      offset = 0_i64 if offset < 0 || offset > size
+      return {"", size} if offset == size
+      count = Math.min(size - offset, CONSOLE_READ_LIMIT.to_i64).to_i
+      buffer = Bytes.new(count)
+      read = File.open(path) do |file|
+        file.seek(offset)
+        file.read_fully?(buffer) ? count : file.pos - offset
+      end
+      complete = complete_utf8_length(buffer[0, read.to_i])
+      {String.new(buffer[0, complete]).scrub, offset + complete}
+    rescue File::Error
+      {"", 0_i64}
+    end
+
+    def open_serial(name : String) : IO
+      SerialSession.open("setsid", ["--ctty", "--wait", "virsh", "-c", Virsh::CONNECT_URI, "console", "--force", name])
+    end
+
+    def open_vnc(name : String) : IO
+      result = Virsh.run(["vncdisplay", name])
+      raise Error.new("#{name} has no VNC display: #{result.stderr.strip}") unless result.success?
+      port = Parsers::Vncdisplay.parse(result.stdout) || raise Error.new("#{name} has no VNC display")
+      TCPSocket.new("127.0.0.1", port, connect_timeout: 5.seconds)
+    rescue error : Socket::Error | IO::Error
+      raise Error.new("could not reach vnc for #{name}: #{error.message}")
+    end
+
+    def pending_updates : HostTypes::PendingUpdates
+      Parsers::Helper.pending_updates(helper("pending-updates").stdout)
+    end
+
+    def apt_upgrade(reporter : Jobs::Reporter) : Nil
+      reporter.phase("running apt upgrade")
+      command, args = privileged(["apt-upgrade"])
+      code = Streamer.run(command, args, reporter)
+      raise Error.new("apt upgrade exited #{code}") unless code == 0
+    end
+
+    def reboot_host : Nil
+      helper("reboot")
+    end
+
+    def smart : Array(HostTypes::SmartReport)
+      Parsers::Helper.smart(helper("smart").stdout)
+    end
+
+    def hardening : Array(HostTypes::HardeningCheck)
+      Parsers::Helper.hardening(helper("harden-check").stdout)
+    end
+
+    def journal(lines : Int32 = 500) : String
+      count = lines.clamp(1, 10_000)
+      Shell.run!("journalctl", ["-u", "hotdish", "-n", count.to_s, "--no-pager", "-o", "short-iso"]).stdout
+    end
+
+    private def write_seed(spec : HostTypes::ProvisionSpec, seed_dir : String) : String
+      rendered = CloudInit.render(spec)
+      user_data = File.join(seed_dir, "user-data")
+      meta_data = File.join(seed_dir, "meta-data")
+      network_config = File.join(seed_dir, "network-config")
+      iso = File.join(seed_dir, "seed.iso")
+      File.write(user_data, rendered[:user_data], perm: 0o600)
+      File.write(meta_data, rendered[:meta_data], perm: 0o600)
+      File.write(network_config, rendered[:network_config], perm: 0o600)
+      Shell.run!("cloud-localds", ["--network-config=#{network_config}", iso, user_data, meta_data])
+      File.chmod(iso, 0o644)
+      iso
+    end
+
+    private def wait_for_agent(name : String, virt_type : String, reporter : Jobs::Reporter) : Nil
+      timeout = agent_wait_override || self.class.agent_timeout(virt_type)
+      started = Time.monotonic
+      last_log = started
+      restarts = 0
+      loop do
+        reporter.check_cancelled!
+        return if agent.ping(name)
+        now = Time.monotonic
+        elapsed = now - started
+        raise AgentUnavailable.new("guest agent on #{name} did not answer within #{timeout.total_seconds.to_i} seconds") if elapsed >= timeout
+        if !domain_up?(name) && restarts < MAX_DOMAIN_RESTARTS
+          restarts += 1
+          reporter.log("#{name} is off, starting it again (#{restarts} of #{MAX_DOMAIN_RESTARTS})")
+          Virsh.run(["start", name])
+        end
+        if now - last_log >= progress_interval
+          last_log = now
+          reporter.log("still waiting for the guest agent, #{elapsed.total_seconds.to_i}s of #{timeout.total_seconds.to_i}s")
+        end
+        sleep poll_interval
+      end
+    end
+
+    private def wait_for_cloud_init(name : String, reporter : Jobs::Reporter) : Nil
+      result = agent.exec(name, ["cloud-init", "status", "--wait"], timeout: cloud_init_timeout)
+      raise Error.new("cloud-init did not finish in #{cloud_init_timeout.total_minutes.to_i} minutes") if result.timed_out
+      log_output(reporter, result)
+      case result.exit_code
+      when 0 then reporter.log("cloud-init finished")
+      when 2 then reporter.log("cloud-init finished with recoverable errors")
+      else        raise Error.new("cloud-init failed with exit code #{result.exit_code}")
+      end
+    end
+
+    private def detach_seed(name : String, seed_dir : String, reporter : Jobs::Reporter) : Nil
+      rows = Parsers::Domblklist.parse(Virsh.run(["domblklist", name, "--details"]).stdout)
+      target = Parsers::Domblklist.cdrom_target(rows)
+      if target
+        result = Virsh.run(["change-media", name, target, "--eject", "--config", "--live", "--force"])
+        unless result.success?
+          reporter.log("couldn't eject the seed disk, leaving it attached: #{result.stderr.strip}")
+          return
+        end
+      end
+      FileUtils.rm_rf(seed_dir)
+      reporter.log("seed disk detached")
+    end
+
+    private def run_post_boot(spec : HostTypes::ProvisionSpec, reporter : Jobs::Reporter) : Nil
+      name = spec.name
+      files = [] of String
+      begin
+        spec.startup_scripts.each_with_index do |script, index|
+          reporter.check_cancelled!
+          path = "/root/hotdish-startup-#{index + 1}.sh"
+          reporter.phase("running startup script #{index + 1} (#{script.name})")
+          agent.write_file(name, path, script.body, 0o700)
+          files << path
+          run_step(name, ["/bin/bash", path], reporter, "startup script #{script.name}", script_timeout)
+        end
+        key = spec.tailscale_auth_key.presence
+        if key
+          reporter.check_cancelled!
+          reporter.phase("installing tailscale")
+          files << "/root/ts.sh"
+          run_step(name, ["curl", "-fsSL", "https://tailscale.com/install.sh", "-o", "/root/ts.sh"], reporter, "tailscale download", 5.minutes)
+          run_step(name, ["sh", "/root/ts.sh"], reporter, "tailscale install", 15.minutes)
+          reporter.phase("joining tailnet")
+          run_step(name, ["tailscale", "up", "--auth-key=#{key}", "--hostname=#{name}"], reporter, "tailscale up", 5.minutes, [key])
+        else
+          reporter.log("no Tailscale key set, skipping Tailscale")
+        end
+      ensure
+        remove_guest_files(name, files, reporter)
+      end
+    end
+
+    private def run_step(name : String, argv : Array(String), reporter : Jobs::Reporter, label : String, timeout : Time::Span, redact : Array(String) = [] of String) : Nil
+      result = agent.exec(name, argv, timeout: timeout, redact: redact)
+      log_output(reporter, result)
+      raise Error.new("#{label} timed out after #{timeout.total_minutes.to_i} minutes") if result.timed_out
+      raise Error.new("#{label} failed with exit code #{result.exit_code}") unless result.success?
+    end
+
+    private def remove_guest_files(name : String, files : Array(String), reporter : Jobs::Reporter) : Nil
+      return if files.empty?
+      agent.exec(name, ["rm", "-f"] + files, timeout: 30.seconds)
+    rescue error : Error
+      reporter.log("couldn't remove #{files.join(" ")} from #{name}: #{error.message}")
+    end
+
+    private def log_output(reporter : Jobs::Reporter, result : HostTypes::ExecResult) : Nil
+      {result.stdout, result.stderr}.each do |stream|
+        stream.each_line { |line| reporter.log(line.rstrip) unless line.strip.empty? }
+      end
+    end
+
+    private def domain_up?(name : String) : Bool
+      result = Virsh.run(["domstate", name])
+      return false unless result.success?
+      state = HostTypes::DomainState.from_virsh(result.stdout)
+      state.up? || state.paused?
+    end
+
+    private def ignoring_not_running(result : Shell::Result) : Nil
+      return if result.success? || result.stderr.includes?("not running") || result.stderr.includes?("not valid")
+      raise Virsh.failure(result)
+    end
+
+    private def ignoring_missing(result : Shell::Result) : Nil
+      return if result.success? || result.stderr.includes?("not running") || Virsh.not_found?(result.stderr)
+      raise Virsh.failure(result)
+    end
+
+    private def libvirtd_up? : Bool
+      return true if Shell.run("systemctl", ["is-active", "libvirtd"]).stdout.strip == "active"
+      online?
+    end
+
+    private def virtual_size(path : String, force : Bool = false) : Int64
+      args = ["info", "--output=json"]
+      args << "--force-share" if force
+      args << path
+      Parsers::QemuImg.virtual_size(Shell.run!("qemu-img", args).stdout)
+    end
+
+    private def allocated_virtual_bytes(name : String) : Int64
+      path = Paths.disk(name)
+      modified = File.info?(path).try(&.modification_time)
+      return 0_i64 unless modified
+      cached = @disk_mutex.synchronize { @disk_sizes[path]? }
+      return cached[1] if cached && cached[0] == modified
+      size = virtual_size(path, force: true)
+      @disk_mutex.synchronize { @disk_sizes[path] = {modified, size} }
+      size
+    rescue Error
+      0_i64
+    end
+
+    private def disk_sizes(path : String) : {Int64, Int64}
+      probe = path
+      while !File.exists?(probe) && probe != "/"
+        probe = File.dirname(probe)
+      end
+      Parsers::Df.sizes(Shell.run("df", ["-B1", "--output=size,avail", probe], env: {"LC_ALL" => "C"}).stdout) || {0_i64, 0_i64}
+    end
+
+    private def cpu_count : Int32
+      Shell.run("nproc").stdout.strip.to_i? || System.cpu_count.to_i
+    end
+
+    private def privileged(subcommand : Array(String)) : {String, Array(String)}
+      full = sudo + [Paths.helper] + subcommand
+      {full.first, full[1..]}
+    end
+
+    private def helper(subcommand : String) : Shell::Result
+      command, args = privileged([subcommand])
+      Shell.run!(command, args)
+    end
+
+    private def complete_utf8_length(bytes : Bytes) : Int32
+      size = bytes.size
+      return size if size == 0 || bytes[size - 1] < 0x80
+      index = size - 1
+      back = 0
+      while index >= 0 && back < 3 && (bytes[index] & 0xC0) == 0x80
+        index -= 1
+        back += 1
+      end
+      return size if index < 0
+      lead = bytes[index]
+      needed = if lead >= 0xF0
+                 4
+               elsif lead >= 0xE0
+                 3
+               elsif lead >= 0xC0
+                 2
+               else
+                 1
+               end
+      size - index >= needed ? size : index
+    end
+  end
+end

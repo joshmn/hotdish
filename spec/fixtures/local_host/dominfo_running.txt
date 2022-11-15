@@ -1,0 +1,15 @@
+Id:             6
+Name:           hdl-t3
+UUID:           a0916f9c-947b-4d33-92ca-299ca7b9e78b
+OS Type:        hvm
+State:          running
+CPU(s):         2
+CPU time:       541.7s
+Max memory:     2097152 KiB
+Used memory:    2097152 KiB
+Persistent:     yes
+Autostart:      enable
+Managed save:   no
+Security model: none
+Security DOI:   0
+

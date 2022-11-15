@@ -1,0 +1,5 @@
+ Type   Device   Target   Source
+----------------------------------------------------------------
+ file   disk     vda      /var/lib/hdlab/disks/hdl-t4.qcow2
+ file   cdrom    sda      /var/lib/hdlab/seeds/hdl-t4/seed.iso
+
