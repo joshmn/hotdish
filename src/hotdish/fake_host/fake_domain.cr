@@ -1,0 +1,44 @@
+require "uuid"
+require "../host"
+
+module Hotdish
+  class FakeHost < Host
+    class FakeDomain
+      property name : String
+      property uuid : String
+      property state : HostTypes::DomainState
+      property vcpus : Int32
+      property ram_mb : Int64
+      property disk_gb : Int64
+      property mac : String
+      property address : String
+      property tailscale_ip : String?
+      property autostart : Bool = true
+      property filter_address : String? = nil
+      property base_load : Float64
+      getter console : IO::Memory = IO::Memory.new
+      getter files = {} of String => {String, Int32}
+
+      def initialize(@name : String, @uuid : String, @state : HostTypes::DomainState, @vcpus : Int32, @ram_mb : Int64, @disk_gb : Int64, @mac : String, @address : String, @base_load : Float64 = 12.0)
+      end
+
+      def up? : Bool
+        state.up?
+      end
+
+      def to_info : HostTypes::DomainInfo
+        HostTypes::DomainInfo.new(
+          name: name,
+          uuid: uuid,
+          state: state,
+          vcpus: vcpus,
+          max_memory_kb: ram_mb * 1024,
+          memory_kb: ram_mb * 1024,
+          autostart: autostart,
+          persistent: true,
+          macs: [mac]
+        )
+      end
+    end
+  end
+end

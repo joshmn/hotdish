@@ -1,0 +1,16 @@
+version: 2
+ethernets:
+  eth0:
+    match:
+      macaddress: <%= quote(mac) %>
+    set-name: eth0
+    addresses:
+      - <%= quote("#{address}/#{prefix}") %>
+    routes:
+      - to: default
+        via: <%= quote(gateway) %>
+    nameservers:
+      addresses:
+<% dns.each do |server| -%>
+        - <%= quote(server) %>
+<% end -%>

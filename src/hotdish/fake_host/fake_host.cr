@@ -1,0 +1,548 @@
+require "digest/sha256"
+require "json"
+require "uuid"
+require "../host"
+require "./fake_domain"
+require "./fake_serial"
+
+module Hotdish
+  class FakeHost < Host
+    Log = ::Log.for("fake_host")
+
+    property sleep_scale : Float64
+    getter files_written = [] of {String, String}
+
+    def initialize(id : Int64, name : String, @sleep_scale : Float64 = 1.0, seed : Int32 = 1)
+      super(id, name)
+      @random = Random.new(seed.to_u64)
+      @mutex = Mutex.new
+      @domains = {} of String => FakeDomain
+      @booted_at = Time.monotonic
+      @pending = HostTypes::PendingUpdates.new(7, 2, false, ["libc6", "libssl3t64", "openssh-server", "tzdata", "systemd", "curl", "linux-image-generic"])
+      @last_sample_at = Time.monotonic
+      @online = true
+      seed_domains
+    end
+
+    property? online : Bool
+
+    def online? : Bool
+      @online
+    end
+
+    def list_domains : Array(HostTypes::DomainInfo)
+      @mutex.synchronize { @domains.values.map(&.to_info) }
+    end
+
+    def domain(name : String) : HostTypes::DomainInfo?
+      @mutex.synchronize { @domains[name]?.try(&.to_info) }
+    end
+
+    def adopt_info(name : String) : HostTypes::DomainInfo
+      domain(name) || raise NotFound.new("no VM named #{name} on #{@name}")
+    end
+
+    def provision(spec : HostTypes::ProvisionSpec, reporter : Jobs::Reporter) : String
+      name = spec.name
+      raise Error.new("#{@name} already has a VM named #{name}") if @mutex.synchronize { @domains.has_key?(name) }
+
+      reporter.phase("preparing disk")
+      reporter.log("converting #{File.basename(spec.image.path)} to a qcow2 disk")
+      nap(1.2)
+      reporter.log("resizing the disk to #{spec.disk_gb}G")
+      nap(0.3)
+      reporter.check_cancelled!
+
+      reporter.phase("building cloud-init seed")
+      nap(0.3)
+      reporter.check_cancelled!
+
+      reporter.phase("defining vm on #{spec.virt_type == "kvm" ? "kvm" : "qemu"}")
+      domain = FakeDomain.new(name, new_uuid, HostTypes::DomainState::Running, spec.vcpus, spec.ram_mb, spec.disk_gb, spec.network.mac.downcase, spec.network.address)
+      domain.console << boot_banner(name)
+      @mutex.synchronize { @domains[name] = domain }
+      nap(0.8)
+      reporter.check_cancelled!
+
+      reporter.phase("applying traffic filter")
+      set_ip_filter(name, spec.network.mac, spec.network.address)
+      nap(0.2)
+      reporter.check_cancelled!
+
+      reporter.phase("waiting for guest agent")
+      2.times do |index|
+        nap(1.0)
+        reporter.log("still waiting for the guest agent, #{(index + 1) * 15}s of 1200s")
+      end
+      reporter.log("guest agent answered")
+      reporter.check_cancelled!
+
+      reporter.phase("waiting for cloud-init")
+      nap(1.5)
+      domain.console << "[   14.220931] cloud-init[702]: Cloud-init v. 24.1.3 finished\r\n"
+      reporter.log("cloud-init finished")
+      reporter.log("seed disk detached")
+      reporter.check_cancelled!
+
+      spec.startup_scripts.each_with_index do |script, index|
+        reporter.phase("running startup script #{index + 1} (#{script.name})")
+        nap(0.8)
+        domain.files["/root/hotdish-startup-#{index + 1}.sh"] = {script.body, 0o700}
+        reporter.log("startup script #{script.name} finished")
+        domain.files.delete("/root/hotdish-startup-#{index + 1}.sh")
+        reporter.check_cancelled!
+      end
+
+      if spec.tailscale_auth_key.presence
+        reporter.phase("installing tailscale")
+        nap(1.0)
+        reporter.phase("joining tailnet")
+        nap(0.5)
+        domain.tailscale_ip = "100.101.#{@random.rand(1..250)}.#{@random.rand(1..250)}"
+        reporter.log("tailscale is up as #{name}")
+      else
+        reporter.log("no tailscale key configured, skipping tailscale")
+      end
+      domain.uuid
+    end
+
+    def power(name : String, action : HostTypes::PowerAction) : Nil
+      domain = fetch(name)
+      case action
+      in .start?
+        domain.state = HostTypes::DomainState::Running
+        domain.console << boot_banner(name)
+      in .shutdown?, .force_off?
+        domain.state = HostTypes::DomainState::ShutOff
+        domain.console << "[  310.118201] systemd[1]: Reached target poweroff.target\r\n"
+      in .reboot?
+        raise Error.new("#{name} isn't running") unless domain.up?
+        domain.console << "[  311.002114] systemd[1]: Rebooting.\r\n" << boot_banner(name)
+      end
+    end
+
+    def set_resources(name : String, vcpus : Int32?, ram_mb : Int64?) : Nil
+      domain = fetch(name)
+      raise Error.new("a VM needs at least 1 vCPU") if vcpus && vcpus < 1
+      domain.vcpus = vcpus if vcpus
+      domain.ram_mb = ram_mb if ram_mb
+    end
+
+    def grow_disk(name : String, disk_gb : Int64) : Nil
+      domain = fetch(name)
+      raise Error.new("disks can only grow, #{name} is #{domain.disk_gb} GB and you asked for #{disk_gb} GB") if disk_gb < domain.disk_gb
+      domain.disk_gb = disk_gb
+    end
+
+    def remove_domain(name : String) : Nil
+      @mutex.synchronize { @domains.delete(name) }
+    end
+
+    def set_ip_filter(name : String, mac : String, address : String) : Nil
+      domain = fetch(name)
+      raise Error.new("#{name} has no network interface with MAC #{mac}") unless domain.mac == mac.downcase
+      domain.filter_address = address
+    end
+
+    def agent_ping(name : String) : Bool
+      @mutex.synchronize { @domains[name]?.try(&.up?) || false }
+    end
+
+    def exec(name : String, argv : Array(String), input : String? = nil, timeout : Time::Span = 60.seconds) : HostTypes::ExecResult
+      raise Error.new("exec needs a command to run") if argv.empty?
+      require_agent(name)
+      canned(name, command_line(argv), input)
+    end
+
+    def write_file(name : String, path : String, content : String, mode : Int32 = 0o644) : Nil
+      domain = require_agent(name)
+      domain.files[path] = {content, mode}
+      @files_written << {name, path}
+    end
+
+    def file(name : String, path : String) : {String, Int32}?
+      @mutex.synchronize { @domains[name]?.try(&.files[path]?) }
+    end
+
+    def filter_address(name : String) : String?
+      @mutex.synchronize { @domains[name]?.try(&.filter_address) }
+    end
+
+    def guest_interfaces(name : String) : Array(HostTypes::GuestInterface)
+      domain = require_agent(name)
+      interfaces = [
+        HostTypes::GuestInterface.new("lo", "00:00:00:00:00:00", ["127.0.0.1", "::1"]),
+        HostTypes::GuestInterface.new("eth0", domain.mac, [domain.address, "fe80::5054:ff:fe#{domain.mac.split(":")[3..].join(":").delete(':')[0, 2]}:#{domain.mac.split(":")[4..].join}"]),
+      ]
+      if tailscale = domain.tailscale_ip
+        interfaces << HostTypes::GuestInterface.new("tailscale0", nil, [tailscale])
+      end
+      interfaces
+    end
+
+    def host_stats : HostTypes::HostStats
+      domains = @mutex.synchronize { @domains.values }
+      load = domains.select(&.up?).sum(&.base_load) / 32.0
+      cpu = (load + wobble(6.0)).clamp(1.0, 99.0).round(1)
+      total_kb = 64_i64 * 1024 * 1024
+      used_kb = (total_kb * (0.28 + domains.select(&.up?).sum(&.ram_mb) / 65536.0 * 0.5 + wobble(0.01))).to_i64.clamp(0_i64, total_kb)
+      load1 = (cpu / 100.0 * 32.0 / 4.0 + wobble(0.2)).clamp(0.01, 64.0).round(2)
+      HostTypes::HostStats.new(
+        ts: Time.utc.to_unix,
+        cpu_percent: cpu,
+        cpu_count: 32,
+        memory_total_kb: total_kb,
+        memory_used_kb: used_kb,
+        load1: load1,
+        load5: (load1 * 0.9).round(2),
+        load15: (load1 * 0.8).round(2),
+        uptime_seconds: 86_400_i64 * 12 + (Time.monotonic - @booted_at).total_seconds.to_i64,
+        disks: [
+          HostTypes::DiskUsage.new("/", "/dev/nvme0n1p2", 500_000_000_000_i64, 118_000_000_000_i64 + @random.rand(0..500_000_000)),
+          HostTypes::DiskUsage.new("/var/lib/hotdish/host", "/dev/vg0/vms", 2_000_000_000_000_i64, 640_000_000_000_i64 + @random.rand(0..2_000_000_000)),
+        ],
+        disk_read_bps: positive(2_500_000, 2_000_000),
+        disk_write_bps: positive(4_000_000, 3_000_000),
+        network: [
+          HostTypes::NetRate.new("eno1", positive(900_000, 700_000), positive(400_000, 300_000)),
+          HostTypes::NetRate.new("br0", positive(850_000, 650_000), positive(380_000, 280_000)),
+        ],
+        temperatures: [
+          HostTypes::Temperature.new("coretemp Package id 0", (52.0 + wobble(4.0)).round(1)),
+          HostTypes::Temperature.new("nvme Composite", (41.0 + wobble(2.0)).round(1)),
+        ],
+        raid: [HostTypes::RaidArray.new("md0", "active", false)],
+        libvirtd_up: true
+      )
+    end
+
+    def domain_stats : Array(HostTypes::DomainStats)
+      now = Time.utc.to_unix
+      domains = @mutex.synchronize { @domains.values }
+      domains.map do |domain|
+        if domain.up?
+          total_kb = domain.ram_mb * 1024
+          HostTypes::DomainStats.new(
+            ts: now,
+            name: domain.name,
+            state: domain.state,
+            cpu_percent: (domain.base_load + wobble(8.0)).clamp(0.5, 99.0).round(1),
+            vcpus: domain.vcpus,
+            memory_total_kb: total_kb,
+            memory_used_kb: (total_kb * (0.35 + wobble(0.03))).to_i64.clamp(0_i64, total_kb),
+            disk_read_bps: positive(300_000, 250_000),
+            disk_write_bps: positive(500_000, 400_000),
+            net_rx_bps: positive(120_000, 100_000),
+            net_tx_bps: positive(60_000, 50_000)
+          )
+        else
+          HostTypes::DomainStats.new(now, domain.name, domain.state, 0.0, domain.vcpus, domain.ram_mb * 1024, nil, 0_i64, 0_i64, 0_i64, 0_i64)
+        end
+      end
+    end
+
+    def capacity : HostTypes::Capacity
+      domains = @mutex.synchronize { @domains.values }
+      HostTypes::Capacity.new(
+        storage_path: Paths.host,
+        disk_total_bytes: 2_000_000_000_000_i64,
+        disk_free_bytes: 1_300_000_000_000_i64,
+        disk_allocated_virtual_bytes: domains.sum(0_i64) { |domain| domain.disk_gb * 1024_i64 * 1024 * 1024 },
+        memory_total_mb: 65_536_i64,
+        memory_allocated_mb: domains.sum(0_i64, &.ram_mb),
+        cpu_count: 32,
+        vcpus_allocated: domains.sum(0, &.vcpus),
+        scratch_free_bytes: 600_000_000_000_i64
+      )
+    end
+
+    def backup(request : HostTypes::BackupRequest, reporter : Jobs::Reporter) : HostTypes::BackupResult
+      domain = fetch(request.vm_name)
+      started = Time.monotonic
+      total = domain.disk_gb * 1024_i64 * 1024 * 1024 // 12
+      reporter.phase("preparing")
+      nap(0.4)
+      reporter.check_cancelled!
+      reporter.phase("compressing")
+      steps = 5
+      steps.times do |index|
+        nap(0.3)
+        reporter.progress("compressing", bytes_done: total * (index + 1) // steps, bytes_total: total, rate: 180_000_000_i64)
+        reporter.check_cancelled!
+      end
+      reporter.phase("encrypting")
+      nap(0.3)
+      reporter.phase("uploading")
+      steps.times do |index|
+        nap(0.3)
+        reporter.progress("uploading", bytes_done: total * (index + 1) // steps, bytes_total: total, rate: 60_000_000_i64)
+        reporter.check_cancelled!
+      end
+      sha = Digest::SHA256.hexdigest("#{request.object_prefix}:#{total}")
+      manifest = JSON.build do |json|
+        json.object do
+          json.field "vm", request.vm_name
+          json.field "vcpus", domain.vcpus
+          json.field "ram_mb", domain.ram_mb
+          json.field "disk_gb", domain.disk_gb
+          json.field "size_bytes", total
+          json.field "sha256", sha
+          json.field "extra" do
+            json.object { request.manifest_extra.each { |key, value| json.field key, value } }
+          end
+        end
+      end
+      reporter.log("backup uploaded to #{request.object_prefix}")
+      HostTypes::BackupResult.new(request.object_prefix, total, sha, (Time.monotonic - started).total_milliseconds.to_i64, manifest)
+    end
+
+    def restore(request : HostTypes::RestoreRequest, reporter : Jobs::Reporter) : Nil
+      reporter.phase("downloading")
+      nap(0.6)
+      reporter.check_cancelled!
+      reporter.phase("decrypting")
+      nap(0.3)
+      reporter.phase("unpacking disk")
+      nap(0.6)
+      reporter.check_cancelled!
+      case request.mode
+      in .in_place?
+        domain = fetch(request.target_vm_name)
+        domain.state = HostTypes::DomainState::ShutOff
+        reporter.phase("starting #{request.target_vm_name}")
+        nap(0.3)
+        domain.state = HostTypes::DomainState::Running
+      in .as_new?, .drill?
+        raise Error.new("#{@name} already has a VM named #{request.target_vm_name}") if @mutex.synchronize { @domains.has_key?(request.target_vm_name) }
+        source_disk = @mutex.synchronize { @domains[request.source_vm_name]?.try(&.disk_gb) } || 20_i64
+        network = request.network
+        mac = network.try(&.mac) || random_mac
+        address = network.try(&.address) || "10.77.0.#{@random.rand(100..199)}"
+        reporter.phase("defining vm")
+        nap(0.3)
+        domain = FakeDomain.new(request.target_vm_name, new_uuid, HostTypes::DomainState::Running, request.vcpus, request.ram_mb, source_disk, mac.downcase, address)
+        domain.console << boot_banner(request.target_vm_name)
+        @mutex.synchronize { @domains[request.target_vm_name] = domain }
+      end
+      reporter.log("restored #{request.target_vm_name}")
+    end
+
+    def cancel_domain_job(name : String) : Nil
+      fetch(name)
+    end
+
+    def refresh_image(image : HostTypes::ImageSpec, source_url : String, checksum_url : String, reporter : Jobs::Reporter) : String
+      reporter.phase("fetching checksums")
+      nap(0.2)
+      reporter.phase("downloading #{File.basename(source_url)}")
+      total = 620_000_000_i64
+      4.times do |index|
+        nap(0.25)
+        reporter.progress("downloading", bytes_done: total * (index + 1) // 4, bytes_total: total, rate: 50_000_000_i64)
+        reporter.check_cancelled!
+      end
+      reporter.phase("swapping in #{File.basename(source_url)}")
+      Digest::SHA256.hexdigest("#{source_url}:#{checksum_url}")
+    end
+
+    def console_log(name : String, bytes : Int32 = 65536) : String
+      domain = fetch(name)
+      text = domain.console.to_s
+      text.bytesize > bytes ? text.byte_slice(text.bytesize - bytes).scrub : text
+    end
+
+    def console_read(name : String, offset : Int64) : {String, Int64}
+      domain = fetch(name)
+      if domain.up?
+        domain.console << "[#{"%10.6f" % (Time.monotonic - @booted_at).total_seconds}] fake: heartbeat from #{name} at #{Time.utc.to_s("%H:%M:%S")}\r\n"
+      end
+      text = domain.console.to_s
+      size = text.bytesize.to_i64
+      offset = 0_i64 if offset < 0 || offset > size
+      {text.byte_slice(offset.to_i, (size - offset).to_i).scrub, size}
+    end
+
+    def open_serial(name : String) : IO
+      raise Error.new("#{name} isn't running") unless fetch(name).up?
+      FakeSerial.open(self, name)
+    end
+
+    def open_vnc(name : String) : IO
+      raise Error.new("the fake host has no VNC console")
+    end
+
+    def pending_updates : HostTypes::PendingUpdates
+      @pending
+    end
+
+    def apt_upgrade(reporter : Jobs::Reporter) : Nil
+      reporter.phase("running apt upgrade")
+      reporter.log("Reading package lists...")
+      nap(0.4)
+      @pending.packages.each do |package|
+        reporter.log("Unpacking #{package} ...")
+        nap(0.15)
+        reporter.check_cancelled!
+      end
+      reporter.log("Processing triggers for man-db ...")
+      nap(0.2)
+      @pending = HostTypes::PendingUpdates.new(0, 0, true, [] of String)
+    end
+
+    def reboot_host : Nil
+      @booted_at = Time.monotonic
+      @pending = HostTypes::PendingUpdates.new(@pending.count, @pending.security_count, false, @pending.packages)
+    end
+
+    def smart : Array(HostTypes::SmartReport)
+      [
+        HostTypes::SmartReport.new("/dev/nvme0", true, "PASSED"),
+        HostTypes::SmartReport.new("/dev/sda", true, "PASSED"),
+        HostTypes::SmartReport.new("/dev/sdb", true, "PASSED"),
+      ]
+    end
+
+    def hardening : Array(HostTypes::HardeningCheck)
+      [
+        HostTypes::HardeningCheck.new("ssh_key_only", "SSH is key-only", true, "PasswordAuthentication no"),
+        HostTypes::HardeningCheck.new("ssh_tailscale_only", "SSH only on tailscale0", true, "ListenAddress is the tailscale address"),
+        HostTypes::HardeningCheck.new("firewall", "Firewall is active", true, "nftables ruleset loaded"),
+        HostTypes::HardeningCheck.new("bridge_nf", "Bridge traffic is not filtered by the host", true, "bridge-nf-call-iptables is 0"),
+        HostTypes::HardeningCheck.new("apparmor", "AppArmor is enforcing", true, "58 profiles enforcing"),
+        HostTypes::HardeningCheck.new("sysctl", "Kernel hardening sysctls", false, "kernel.dmesg_restrict is 0"),
+        HostTypes::HardeningCheck.new("libvirt_socket", "libvirt listens on the unix socket only", true, "no tcp listener"),
+        HostTypes::HardeningCheck.new("unattended_upgrades", "Unattended upgrades are on", false, "unattended-upgrades is not enabled"),
+      ]
+    end
+
+    def journal(lines : Int32 = 500) : String
+      count = lines.clamp(1, 200)
+      now = Time.utc
+      String.build do |io|
+        count.times do |index|
+          stamp = (now - (count - index).seconds).to_s("%Y-%m-%dT%H:%M:%S+0000")
+          io << stamp << " fake-host hotdish[1234]: " << journal_message(index) << "\n"
+        end
+      end
+    end
+
+    def canned(name : String, command : String, input : String? = nil) : HostTypes::ExecResult
+      domain = fetch(name)
+      text = command.strip
+      case text
+      when "uname -a"
+        ok("Linux #{name} 6.8.0-45-generic #45-Ubuntu SMP PREEMPT_DYNAMIC Fri Aug 30 12:02:04 UTC 2024 aarch64 aarch64 aarch64 GNU/Linux\n")
+      when "uname -r"
+        ok("6.8.0-45-generic\n")
+      when "hostname", "hostname -s"
+        ok("#{name}\n")
+      when "whoami", "id -un"
+        ok("root\n")
+      when "id"
+        ok("uid=0(root) gid=0(root) groups=0(root)\n")
+      when "pwd"
+        ok("/root\n")
+      when "date"
+        ok("#{Time.utc.to_s("%a %b %e %H:%M:%S UTC %Y")}\n")
+      when "uptime"
+        ok(" #{Time.utc.to_s("%H:%M:%S")} up 3 days,  4:12,  1 user,  load average: 0.08, 0.04, 0.01\n")
+      when "cat /etc/os-release"
+        ok("PRETTY_NAME=\"Ubuntu 22.04.1 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"22.04\"\nVERSION=\"22.04.1 LTS (Noble Numbat)\"\nID=ubuntu\nID_LIKE=debian\n")
+      when "cloud-init status --wait"
+        ok("status: done\n")
+      when "true"
+        ok("")
+      when "false"
+        HostTypes::ExecResult.new(1, "", "")
+      when /\Aecho (.*)\z/
+        ok("#{$1.strip("'\"")}\n")
+      when "cat"
+        ok(input || "")
+      when /\Acat (\S+)\z/
+        if file = domain.files[$1]?
+          ok(file[0])
+        else
+          HostTypes::ExecResult.new(1, "", "cat: #{$1}: No such file or directory\n")
+        end
+      else
+        HostTypes::ExecResult.new(127, "", "bash: line 1: #{text.split.first? || text}: command not found\n")
+      end
+    end
+
+    private def command_line(argv : Array(String)) : String
+      if argv.size >= 3 && {"/bin/bash", "bash", "/bin/sh", "sh"}.includes?(argv[0]) && {"-c", "-lc", "-ic"}.includes?(argv[1])
+        argv[2]
+      else
+        argv.join(" ")
+      end
+    end
+
+    private def ok(stdout : String) : HostTypes::ExecResult
+      HostTypes::ExecResult.new(0, stdout, "")
+    end
+
+    private def fetch(name : String) : FakeDomain
+      @mutex.synchronize { @domains[name]? } || raise NotFound.new("no VM named #{name} on #{@name}")
+    end
+
+    private def require_agent(name : String) : FakeDomain
+      domain = fetch(name)
+      raise AgentUnavailable.new("guest agent is not answering for #{name}") unless domain.up?
+      domain
+    end
+
+    private def nap(seconds : Float64) : Nil
+      scaled = seconds * sleep_scale
+      if scaled > 0
+        sleep scaled.seconds
+      else
+        Fiber.yield
+      end
+    end
+
+    private def wobble(spread : Float64) : Float64
+      (@random.next_float - 0.5) * 2 * spread
+    end
+
+    private def positive(base : Int32, spread : Int32) : Int64
+      Math.max(0, base + @random.rand(-spread..spread)).to_i64
+    end
+
+    private def new_uuid : String
+      UUID.random(@random).to_s
+    end
+
+    private def random_mac : String
+      "52:54:00:%02x:%02x:%02x" % {@random.rand(256), @random.rand(256), @random.rand(256)}
+    end
+
+    private def boot_banner(name : String) : String
+      "[    0.000000] Booting Linux on physical CPU 0x0000000000 [0x413fd0c1]\r\n[    4.218777] systemd[1]: Hostname set to <#{name}>.\r\n[    9.901233] cloud-init[702]: Cloud-init v. 24.1.3 running 'modules:final'\r\n[   10.402118] hotdish-fake login: \r\n"
+    end
+
+    private def journal_message(index : Int32) : String
+      case index % 6
+      when 0 then "listening on 127.0.0.1:8040"
+      when 1 then "sampled host stats"
+      when 2 then "ran virsh domstats exit_code=0"
+      when 3 then "job finished kind=start_vm"
+      when 4 then "backup scheduler tick, nothing due"
+      else        "sampled 3 domains"
+      end
+    end
+
+    private def seed_domains : Nil
+      [
+        {"web01", 2, 2048_i64, 20_i64, "52:54:00:11:00:01", "10.77.0.11", HostTypes::DomainState::Running, 18.0},
+        {"db01", 4, 8192_i64, 100_i64, "52:54:00:11:00:02", "10.77.0.12", HostTypes::DomainState::Running, 32.0},
+        {"build01", 2, 4096_i64, 40_i64, "52:54:00:11:00:03", "10.77.0.13", HostTypes::DomainState::ShutOff, 5.0},
+      ].each do |name, vcpus, ram, disk, mac, address, state, load|
+        domain = FakeDomain.new(name, new_uuid, state, vcpus, ram, disk, mac, address, load)
+        domain.filter_address = address
+        domain.console << boot_banner(name) if state.up?
+        domain.tailscale_ip = "100.64.0.#{@domains.size + 10}" if state.up?
+        @domains[name] = domain
+      end
+    end
+  end
+end
