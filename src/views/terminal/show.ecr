@@ -1,0 +1,24 @@
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb mb-2">
+    <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
+    <li class="breadcrumb-item"><a href="/vms/<%= h(name) %>"><%= h(name) %></a></li>
+    <li class="breadcrumb-item active" aria-current="page">Terminal</li>
+  </ol>
+</nav>
+<div class="d-flex flex-column vh-100" data-terminal data-vm-name="<%= h(name) %>" data-mode="<%= h(mode) %>">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <h1 class="mb-0"><%= h(name) %></h1>
+    <span class="small text-body-secondary" role="status" data-terminal-status>Connecting</span>
+    <div class="ms-auto d-flex flex-wrap align-items-center gap-2">
+      <div class="btn-group" role="group" aria-label="Connection mode">
+        <input class="btn-check" type="radio" name="mode" id="mode_ssh" value="ssh" autocomplete="off"<%= checked(mode == "ssh") %>>
+        <label class="btn btn-outline-secondary" for="mode_ssh">SSH</label>
+        <input class="btn-check" type="radio" name="mode" id="mode_serial" value="serial" autocomplete="off"<%= checked(mode == "serial") %>>
+        <label class="btn btn-outline-secondary" for="mode_serial">Serial</label>
+      </div>
+      <button class="btn btn-outline-secondary d-none" type="button" data-terminal-reconnect>Reconnect</button>
+      <a class="btn btn-outline-secondary" href="/vms/<%= h(name) %>/vnc">Web console</a>
+    </div>
+  </div>
+  <div class="flex-grow-1 overflow-hidden rounded bg-black p-2" data-terminal-screen></div>
+</div>

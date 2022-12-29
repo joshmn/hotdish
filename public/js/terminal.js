@@ -1,0 +1,262 @@
+(() => {
+  "use strict";
+
+  const terminalRoot = document.querySelector("[data-terminal]");
+  const playerRoot = document.querySelector("[data-player]");
+  if (!terminalRoot && !playerRoot) return;
+
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = "/assets/vendor/xterm/xterm.css";
+  document.head.appendChild(link);
+
+  const FONT = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
+  const THEME = { background: "#000000", foreground: "#e8e8e5", cursor: "#e8e8e5" };
+
+  const wsUrl = (path) => `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}`;
+
+  const startTerminal = (root) => {
+    const name = root.dataset.vmName;
+    const screen = root.querySelector("[data-terminal-screen]");
+    const status = root.querySelector("[data-terminal-status]");
+    const reconnect = root.querySelector("[data-terminal-reconnect]");
+    const radios = Array.from(root.querySelectorAll('input[name="mode"]'));
+    const encoder = new TextEncoder();
+    const term = new Terminal({ cursorBlink: true, fontSize: 14, fontFamily: FONT, scrollback: 5000, theme: THEME });
+    const fit = new FitAddon.FitAddon();
+    term.loadAddon(fit);
+    term.open(screen);
+
+    let socket = null;
+    let mode = root.dataset.mode || "ssh";
+    let closing = false;
+
+    const setStatus = (text) => {
+      status.textContent = text;
+    };
+
+    const setMode = (value) => {
+      mode = value;
+      radios.forEach((radio) => {
+        radio.checked = radio.value === value;
+      });
+    };
+
+    const sendResize = () => {
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+      }
+    };
+
+    const refit = () => {
+      try {
+        fit.fit();
+      } catch (_error) {
+        return;
+      }
+    };
+
+    const handleControl = (raw) => {
+      let message;
+      try {
+        message = JSON.parse(raw);
+      } catch (_error) {
+        return;
+      }
+      if (message.type === "mode") {
+        setMode(message.mode);
+        setStatus(`Switched to ${message.mode}: ${message.reason}`);
+      } else if (message.type === "closed") {
+        setStatus(`Session closed: ${message.reason}`);
+      } else if (message.type === "error") {
+        setStatus(message.message || "Error");
+      }
+    };
+
+    const connect = () => {
+      if (socket) {
+        closing = true;
+        socket.close();
+        socket = null;
+      }
+      reconnect.classList.add("d-none");
+      refit();
+      setStatus(`Connecting (${mode})`);
+      const query = new URLSearchParams({ mode, cols: String(term.cols), rows: String(term.rows) });
+      const ws = new WebSocket(wsUrl(`/ws/terminal/${encodeURIComponent(name)}?${query}`));
+      ws.binaryType = "arraybuffer";
+      socket = ws;
+      closing = false;
+      ws.addEventListener("open", () => {
+        if (socket !== ws) return;
+        setStatus(`Connected (${mode})`);
+        term.focus();
+        sendResize();
+      });
+      ws.addEventListener("message", (event) => {
+        if (socket !== ws) return;
+        if (typeof event.data === "string") handleControl(event.data);
+        else term.write(new Uint8Array(event.data));
+      });
+      ws.addEventListener("close", () => {
+        if (socket !== ws) return;
+        socket = null;
+        if (!closing) {
+          if (!/closed|switched|error/i.test(status.textContent)) setStatus("Disconnected");
+          reconnect.classList.remove("d-none");
+        }
+      });
+    };
+
+    term.onData((data) => {
+      if (socket && socket.readyState === WebSocket.OPEN) socket.send(encoder.encode(data));
+    });
+
+    term.onBinary((data) => {
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(Uint8Array.from(data, (char) => char.charCodeAt(0)));
+      }
+    });
+
+    term.onResize(sendResize);
+
+    new ResizeObserver(refit).observe(screen);
+    window.addEventListener("resize", refit);
+
+    radios.forEach((radio) => {
+      radio.addEventListener("change", () => {
+        if (!radio.checked) return;
+        mode = radio.value;
+        term.reset();
+        connect();
+      });
+    });
+
+    reconnect.addEventListener("click", () => {
+      term.reset();
+      connect();
+    });
+
+    window.addEventListener("beforeunload", () => {
+      closing = true;
+      if (socket) socket.close();
+    });
+
+    setMode(mode);
+    connect();
+  };
+
+  const formatClock = (seconds) => {
+    const total = Math.max(0, Math.floor(seconds));
+    const minutes = Math.floor(total / 60);
+    return `${minutes}:${String(total % 60).padStart(2, "0")}`;
+  };
+
+  const startPlayer = async (root) => {
+    const screen = root.querySelector("[data-player-screen]");
+    const toggle = root.querySelector("[data-player-toggle]");
+    const time = root.querySelector("[data-player-time]");
+    const progressBar = root.querySelector("[data-player-progress]");
+    const speeds = Array.from(root.querySelectorAll('input[name="speed"]'));
+    const MAX_GAP = 2;
+
+    let events = [];
+    let header = null;
+    try {
+      const response = await fetch(root.dataset.castUrl, { credentials: "same-origin" });
+      if (!response.ok) throw new Error(String(response.status));
+      const lines = (await response.text()).split("\n").filter((line) => line.length > 0);
+      header = JSON.parse(lines[0]);
+      events = lines.slice(1).map((line) => JSON.parse(line));
+    } catch (_error) {
+      time.textContent = "Could not load the recording";
+      return;
+    }
+
+    const term = new Terminal({
+      cols: header.width || 80,
+      rows: header.height || 24,
+      fontSize: 14,
+      fontFamily: FONT,
+      disableStdin: true,
+      cursorBlink: false,
+      scrollback: 5000,
+      theme: THEME,
+    });
+    term.open(screen);
+
+    const total = events.length ? events[events.length - 1][0] : 0;
+    let index = 0;
+    let clock = 0;
+    let speed = 1;
+    let playing = false;
+    let timer = null;
+
+    const show = () => {
+      time.textContent = `${formatClock(clock)} / ${formatClock(total)}`;
+      const percent = total > 0 ? Math.min(100, (clock / total) * 100) : 100;
+      progressBar.style.width = `${percent}%`;
+      if (progressBar.parentElement) progressBar.parentElement.setAttribute("aria-valuenow", String(Math.round(percent)));
+    };
+
+    const apply = (event) => {
+      if (event[1] === "o") {
+        term.write(event[2]);
+      } else if (event[1] === "r") {
+        const [cols, rows] = String(event[2]).split("x").map(Number);
+        if (cols > 0 && rows > 0) term.resize(cols, rows);
+      }
+    };
+
+    const pause = () => {
+      playing = false;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      toggle.textContent = index >= events.length ? "Replay" : "Play";
+    };
+
+    const step = () => {
+      if (!playing) return;
+      if (index >= events.length) {
+        clock = total;
+        show();
+        pause();
+        return;
+      }
+      const event = events[index];
+      const wait = Math.min(MAX_GAP, Math.max(0, event[0] - clock));
+      timer = setTimeout(() => {
+        apply(event);
+        clock = event[0];
+        index += 1;
+        show();
+        step();
+      }, (wait * 1000) / speed);
+    };
+
+    const play = () => {
+      if (index >= events.length) {
+        term.reset();
+        term.resize(header.width || 80, header.height || 24);
+        index = 0;
+        clock = 0;
+      }
+      playing = true;
+      toggle.textContent = "Pause";
+      step();
+    };
+
+    toggle.addEventListener("click", () => (playing ? pause() : play()));
+    speeds.forEach((radio) => {
+      radio.addEventListener("change", () => {
+        if (radio.checked) speed = Number(radio.value) || 1;
+      });
+    });
+
+    toggle.disabled = events.length === 0;
+    show();
+  };
+
+  if (terminalRoot) startTerminal(terminalRoot);
+  if (playerRoot) startPlayer(playerRoot);
+})();

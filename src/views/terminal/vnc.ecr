@@ -1,0 +1,23 @@
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb mb-2">
+    <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
+    <li class="breadcrumb-item"><a href="/vms/<%= h(name) %>"><%= h(name) %></a></li>
+    <li class="breadcrumb-item active" aria-current="page">Web console</li>
+  </ol>
+</nav>
+<div class="d-flex flex-column vh-100" data-vnc data-vm-name="<%= h(name) %>">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <h1 class="mb-0"><%= h(name) %></h1>
+    <span class="small text-body-secondary" role="status" data-vnc-status>Connecting</span>
+    <div class="ms-auto d-flex flex-wrap align-items-center gap-3">
+      <div class="form-check form-switch mb-0">
+        <input class="form-check-input" type="checkbox" role="switch" id="vnc_scale" data-vnc-scale checked>
+        <label class="form-check-label" for="vnc_scale">Scale to fit</label>
+      </div>
+      <button class="btn btn-outline-secondary" type="button" data-vnc-cad disabled>Send Ctrl+Alt+Del</button>
+      <button class="btn btn-outline-secondary d-none" type="button" data-vnc-reconnect>Reconnect</button>
+      <a class="btn btn-outline-secondary" href="/vms/<%= h(name) %>/terminal">Terminal</a>
+    </div>
+  </div>
+  <div class="flex-grow-1 overflow-hidden rounded bg-black" data-vnc-screen></div>
+</div>

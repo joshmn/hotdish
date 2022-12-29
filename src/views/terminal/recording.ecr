@@ -1,0 +1,41 @@
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb mb-2">
+    <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
+    <li class="breadcrumb-item"><a href="/vms/<%= h(row.vm_name) %>"><%= h(row.vm_name) %></a></li>
+    <li class="breadcrumb-item active" aria-current="page">Recording <%= h(row.id) %></li>
+  </ol>
+</nav>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="mb-0">Recording <%= h(row.id) %></h1>
+  <a class="btn btn-outline-secondary ms-auto" href="/recordings/<%= h(row.id) %>.cast">Download .cast</a>
+</div>
+<dl class="row small mb-3">
+  <dt class="col-sm-2 text-body-secondary fw-normal">VM</dt>
+  <dd class="col-sm-10"><%= h(row.vm_name) %></dd>
+  <dt class="col-sm-2 text-body-secondary fw-normal">User</dt>
+  <dd class="col-sm-10"><%= h(row.actor) %></dd>
+  <dt class="col-sm-2 text-body-secondary fw-normal">Mode</dt>
+  <dd class="col-sm-10"><%= h(row.mode) %></dd>
+  <dt class="col-sm-2 text-body-secondary fw-normal">Started</dt>
+  <dd class="col-sm-10"><%= h(timestamp(row.started_at)) %></dd>
+  <dt class="col-sm-2 text-body-secondary fw-normal">Duration</dt>
+  <dd class="col-sm-10"><%= h(length) %></dd>
+</dl>
+<div data-player data-cast-url="/recordings/<%= h(row.id) %>.cast">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <button class="btn btn-primary" type="button" data-player-toggle disabled>Play</button>
+    <div class="btn-group" role="group" aria-label="Speed">
+      <input class="btn-check" type="radio" name="speed" id="speed_1" value="1" autocomplete="off" checked>
+      <label class="btn btn-outline-secondary" for="speed_1">1x</label>
+      <input class="btn-check" type="radio" name="speed" id="speed_2" value="2" autocomplete="off">
+      <label class="btn btn-outline-secondary" for="speed_2">2x</label>
+      <input class="btn-check" type="radio" name="speed" id="speed_4" value="4" autocomplete="off">
+      <label class="btn btn-outline-secondary" for="speed_4">4x</label>
+    </div>
+    <span class="small text-body-secondary" role="status" data-player-time>Loading</span>
+  </div>
+  <div class="progress mb-3" role="progressbar" aria-label="Playback position" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+    <div class="progress-bar" data-player-progress></div>
+  </div>
+  <div class="overflow-auto rounded bg-black p-2" data-player-screen></div>
+</div>
