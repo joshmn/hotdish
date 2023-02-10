@@ -58,6 +58,10 @@ module Hotdish
       SECRETS.includes?(key)
     end
 
+    def self.stored?(key : String) : Bool
+      Hotdish.db.reader.query_one?("SELECT 1 FROM settings WHERE key = ?", key, as: Int32) == 1
+    end
+
     def self.get(key : String) : String?
       raise ArgumentError.new("#{key} is a secret, use Settings.secret") if secret?(key)
       Hotdish.db.reader.query_one?("SELECT value FROM settings WHERE key = ?", key, as: String) || DEFAULTS[key]?

@@ -14,8 +14,11 @@ module Hotdish
     class AgentUnavailable < Error
     end
 
+    COMPILED_ARCH = {% if flag?(:aarch64) %}"arm64"{% else %}"amd64"{% end %}
+
     getter id : Int64
     getter name : String
+    property arch : String = COMPILED_ARCH
 
     def initialize(@id : Int64, @name : String)
     end
