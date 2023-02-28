@@ -1,0 +1,76 @@
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="mb-0">Backups</h1>
+  <a class="btn btn-outline-secondary ms-auto" href="/backups/key">Backup key</a>
+</div>
+
+<% unless configured %>
+<div class="alert alert-warning" role="alert">
+  S3 isn't set up yet, so nothing is being backed up. Add the bucket and keys under <a class="alert-link" href="/system/integrations">Integrations</a>.
+</div>
+<% end %>
+
+<div class="table-responsive">
+  <table class="table table-hover align-middle">
+    <thead class="small">
+      <tr>
+        <th class="ps-0 text-body-secondary">VM</th>
+        <th class="text-body-secondary d-none d-md-table-cell">Schedule</th>
+        <th class="text-body-secondary">Last backup</th>
+        <th class="text-body-secondary d-none d-lg-table-cell">Next backup</th>
+        <th class="text-body-secondary d-none d-lg-table-cell">Last drill</th>
+        <th class="pe-0"></th>
+      </tr>
+    </thead>
+    <tbody>
+      <% rows.each do |row| %>
+      <tr>
+        <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/backups/vms/<%= h(URI.encode_path(row.vm.name)) %>"><%= h(row.vm.name) %></a></td>
+        <td class="d-none d-md-table-cell text-body-secondary"><%= h(row.schedule.summary) %></td>
+        <td>
+          <% if job = row.job %>
+          <div data-backups-job="<%= h(job.id) %>" data-backups-compact="true">
+            <span class="small" data-backups-phase><%= h(job.phase || job.status) %></span>
+            <span class="small text-body-secondary" data-backups-detail><%= h(job.percent ? percent(job.percent) : "") %></span>
+          </div>
+          <% elsif last = row.last %>
+          <%= state_badge(last.status) %>
+          <span class="text-body-secondary small"><%= h(time_ago(last.finished_at || last.started_at)) %></span>
+          <% else %>
+          <span class="text-body-tertiary">Never</span>
+          <% end %>
+        </td>
+        <td class="d-none d-lg-table-cell text-body-secondary"><%= h(row.next_at ? timestamp(row.next_at) : "Off") %></td>
+        <td class="d-none d-lg-table-cell">
+          <% if drill = row.drill %>
+          <%= state_badge(drill.status == "passed" ? "passed" : drill.status) %>
+          <span class="text-body-secondary small"><%= h(time_ago(drill.started_at)) %></span>
+          <% else %>
+          <span class="text-body-tertiary">Never</span>
+          <% end %>
+        </td>
+        <td class="pe-0 text-end"><a class="btn btn-sm btn-outline-secondary" href="/backups/vms/<%= h(URI.encode_path(row.vm.name)) %>">Manage</a></td>
+      </tr>
+      <% end %>
+      <% if rows.empty? %>
+      <tr><td class="ps-0 text-body-secondary" colspan="6">No VMs yet.</td></tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4">Panel database</h2>
+  <p class="text-body-secondary">A snapshot is taken every night and, when S3 is set up, uploaded encrypted with the backup key.</p>
+  <% if database %>
+  <dl class="row mb-0">
+    <dt class="col-sm-3 fw-normal text-body-secondary">Last upload</dt>
+    <dd class="col-sm-9"><%= state_badge(database.status) %> <span class="text-body-secondary small"><%= h(timestamp(database.started_at)) %></span></dd>
+    <% if database.error %>
+    <dt class="col-sm-3 fw-normal text-body-secondary">Error</dt>
+    <dd class="col-sm-9"><%= h(database.error) %></dd>
+    <% end %>
+  </dl>
+  <% else %>
+  <p class="text-body-tertiary mb-0">No database backup has been uploaded yet.</p>
+  <% end %>
+</section>
