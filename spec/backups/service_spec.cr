@@ -1,0 +1,368 @@
+require "../spec_helper"
+require "../../src/hotdish/backups/service"
+require "../../src/hotdish/backups/scheduler"
+require "./support/fake_s3"
+require "./support/stubs"
+
+private def setup_env(host : BackupSpecSupport::StubHost = BackupSpecSupport::StubHost.new(1_i64, "local")) : BackupSpecSupport::StubHost
+  BackupSpecSupport.reset
+  Hotdish::Hosts.register(host)
+  BackupSpecSupport.configure_s3
+  host
+end
+
+private def actor : Hotdish::Audit::Actor
+  Hotdish::Audit::Actor.new("josh", "127.0.0.1")
+end
+
+private def make_backup(vm_id : Int64, name : String = "web01") : Int64
+  manifest = %({"version":1,"hotdish_version":"x","vm_name":"#{name}","created_at":"2026-01-01T00:00:00Z","ip":"10.0.0.5","image":"ubuntu-22.04","script":null,"disk_object":"disk.qcow2.zst.age","size_bytes":10,"sha256":"#{"0" * 64}","source_disk_virtual_size":100,"source_disk_bytes":50,"compression":"zstd","encryption":"age","age_recipient":"age1","extra":{"vcpus":"4","ram_mb":"4096","disk_gb":"40"}})
+  id = Hotdish::Backups::Store.insert_backup(1_i64, vm_id, name, "manual", "hotdish/#{name}/20260101T000000Z/")
+  Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', manifest = ? WHERE id = ?", manifest, id)
+  id
+end
+
+describe Hotdish::Backups::Service do
+  describe "backup_now" do
+    it "creates a running row, runs the host backup and marks it succeeded" do
+      host = setup_env
+      vm_id = BackupSpecSupport.add_vm("web01")
+      vm = Hotdish::VMs::Repo.find?(vm_id).not_nil!
+      job_id = Hotdish::Backups::Service.backup_now(vm, actor)
+      BackupSpecSupport.wait_idle
+      host.backups.size.should eq(1)
+      request = host.backups.first
+      request.vm_name.should eq("web01")
+      request.age_recipient.should eq("age1stubrecipient")
+      request.object_prefix.should match(/\Ahotdish\/web01\/\d{8}T\d{6}Z\/\z/)
+      request.manifest_extra["image"].should eq("ubuntu-22.04")
+      request.manifest_extra["script"].should eq("baseline")
+      request.manifest_extra["vcpus"].should eq("2")
+      backups = Hotdish::Backups::Service.list(vm_id)
+      backups.size.should eq(1)
+      backups.first.status.should eq("succeeded")
+      backups.first.kind.should eq("manual")
+      backups.first.size_bytes.should eq(1000)
+      backups.first.sha256.should eq("ab" * 32)
+      backups.first.job_id.should eq(job_id)
+      Hotdish::Jobs.find(job_id).not_nil!.status.should eq("succeeded")
+      Hotdish::Monitoring::Alerts.calls.map(&.rule).should contain("backup_failed")
+      Hotdish::Monitoring::Alerts.calls.any? { |call| call.kind == "resolve" && call.rule == "backup_failed" && call.subject == "vm:web01" }.should be_true
+      Hotdish.db.reader.query_one("SELECT COUNT(*) FROM audit_log WHERE action = 'backup.start'", as: Int64).should eq(1)
+    end
+
+    it "marks the row failed and fires an alert when the host raises" do
+      host = setup_env
+      host.backup_error = Hotdish::Backups::Error.new("zstd failed")
+      vm = Hotdish::VMs::Repo.find?(BackupSpecSupport.add_vm("web01")).not_nil!
+      job_id = Hotdish::Backups::Service.backup_now(vm, actor)
+      BackupSpecSupport.wait_idle
+      backup = Hotdish::Backups::Service.list(vm.id).first
+      backup.status.should eq("failed")
+      backup.error.should eq("zstd failed")
+      Hotdish::Jobs.find(job_id).not_nil!.status.should eq("failed")
+      alerts = Hotdish::Monitoring::Alerts.fired("backup_failed")
+      alerts.size.should eq(1)
+      alerts.first.subject.should eq("vm:web01")
+      alerts.first.message.should contain("zstd failed")
+    end
+
+    it "marks cancelled backups cancelled and does not alert" do
+      host = setup_env
+      host.backup_delay = 300.milliseconds
+      vm = Hotdish::VMs::Repo.find?(BackupSpecSupport.add_vm("web01")).not_nil!
+      job_id = Hotdish::Backups::Service.backup_now(vm, actor)
+      sleep 50.milliseconds
+      Hotdish::Backups::Service.cancel(job_id, actor).should be_true
+      BackupSpecSupport.wait_idle
+      Hotdish::Backups::Service.list(vm.id).first.status.should eq("cancelled")
+      Hotdish::Jobs.find(job_id).not_nil!.status.should eq("cancelled")
+      Hotdish::Monitoring::Alerts.fired("backup_failed").should be_empty
+    end
+
+    it "refuses without s3" do
+      BackupSpecSupport.reset
+      Hotdish::Hosts.register(BackupSpecSupport::StubHost.new(1_i64, "local"))
+      vm = Hotdish::VMs::Repo.find?(BackupSpecSupport.add_vm("web01")).not_nil!
+      expect_raises(Hotdish::Backups::Unavailable, /s3/) { Hotdish::Backups::Service.backup_now(vm, actor) }
+    end
+
+    it "refuses when the host is offline" do
+      host = setup_env
+      host.online = false
+      vm = Hotdish::VMs::Repo.find?(BackupSpecSupport.add_vm("web01")).not_nil!
+      expect_raises(Hotdish::Backups::Unavailable, /offline/) { Hotdish::Backups::Service.backup_now(vm, actor) }
+    end
+
+    it "checks scratch capacity against the allocated disk size" do
+      setup_env
+      Hotdish::VMs::Capacity.reasons = ["scratch has 1 GB free"]
+      vm = Hotdish::VMs::Repo.find?(BackupSpecSupport.add_vm("web01")).not_nil!
+      expect_raises(Hotdish::Backups::CapacityError, /scratch/) { Hotdish::Backups::Service.backup_now(vm, actor) }
+      Hotdish::VMs::Capacity.calls.last[3].should eq(20_i64 * 1024 * 1024 * 1024)
+      Hotdish::Backups::Service.list(vm.id).should be_empty
+    end
+
+    it "records a failed row and alerts when a scheduled backup is refused" do
+      setup_env
+      Hotdish::VMs::Capacity.reasons = ["scratch is full"]
+      vm = Hotdish::VMs::Repo.find?(BackupSpecSupport.add_vm("web01")).not_nil!
+      expect_raises(Hotdish::Backups::CapacityError) { Hotdish::Backups::Service.backup_now(vm, Hotdish::Audit::Actor.system, "scheduled") }
+      rows = Hotdish::Backups::Service.list(vm.id)
+      rows.size.should eq(1)
+      rows.first.status.should eq("failed")
+      rows.first.error.should eq("scratch is full")
+      Hotdish::Monitoring::Alerts.fired("backup_failed").size.should eq(1)
+    end
+
+    it "refuses a second backup while one is running" do
+      host = setup_env
+      host.backup_delay = 300.milliseconds
+      vm = Hotdish::VMs::Repo.find?(BackupSpecSupport.add_vm("web01")).not_nil!
+      Hotdish::Backups::Service.backup_now(vm, actor)
+      expect_raises(Hotdish::Backups::Error, /already has a backup running/) { Hotdish::Backups::Service.backup_now(vm, actor) }
+      BackupSpecSupport.wait_idle
+    end
+
+    it "runs one backup at a time per host" do
+      host = setup_env
+      host.backup_delay = 150.milliseconds
+      first = Hotdish::VMs::Repo.find?(BackupSpecSupport.add_vm("web01")).not_nil!
+      second = Hotdish::VMs::Repo.find?(BackupSpecSupport.add_vm("web02")).not_nil!
+      Hotdish::Backups::Service.backup_now(first, actor)
+      Hotdish::Backups::Service.backup_now(second, actor)
+      sleep 60.milliseconds
+      host.backups.size.should eq(1)
+      BackupSpecSupport.wait_idle
+      host.backups.size.should eq(2)
+    end
+
+    it "prunes old backups after a success" do
+      fake = FakeS3.new
+      host = setup_env
+      BackupSpecSupport.configure_s3(fake.endpoint)
+      vm_id = BackupSpecSupport.add_vm("web01")
+      Hotdish::Backups::Store.save_schedule(Hotdish::Backups::Schedule.new(vm_id, "daily", 3, 0, 2, 0, 30))
+      3.times do |index|
+        prefix = "hotdish/web01/2026010#{index + 1}T030000Z/"
+        id = Hotdish::Backups::Store.insert_backup(1_i64, vm_id, "web01", "scheduled", prefix)
+        Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', started_at = ?, finished_at = ? WHERE id = ?", Time.utc(2026, 1, index + 1, 3).to_unix, Time.utc(2026, 1, index + 1, 3).to_unix, id)
+        fake.objects["#{prefix}disk.qcow2.zst.age"] = Bytes[1, 2, 3]
+        fake.objects["#{prefix}domain.xml"] = Bytes[1]
+        fake.objects["#{prefix}manifest.json"] = Bytes[1]
+      end
+      vm = Hotdish::VMs::Repo.find?(vm_id).not_nil!
+      Hotdish::Backups::Service.backup_now(vm, actor)
+      BackupSpecSupport.wait_idle
+      statuses = Hotdish::Backups::Store.backups_for(vm_id, include_pruned: true).map(&.status)
+      statuses.count("pruned").should eq(2)
+      statuses.count("succeeded").should eq(2)
+      fake.objects.keys.none?(&.starts_with?("hotdish/web01/20260101")).should be_true
+      fake.objects.keys.none?(&.starts_with?("hotdish/web01/20260102")).should be_true
+      fake.objects.keys.any?(&.starts_with?("hotdish/web01/20260103")).should be_true
+      fake.close
+    end
+  end
+
+  describe "restore" do
+    it "restores in place for an unprotected vm" do
+      host = setup_env
+      vm_id = BackupSpecSupport.add_vm("web01", locked: false)
+      backup_id = make_backup(vm_id)
+      job_id = Hotdish::Backups::Service.restore(backup_id, true, nil, actor)
+      BackupSpecSupport.wait_idle
+      request = host.restores.first
+      request.mode.should eq(Hotdish::HostTypes::RestoreMode::InPlace)
+      request.target_vm_name.should eq("web01")
+      request.source_vm_name.should eq("web01")
+      request.object_prefix.should eq("hotdish/web01/20260101T000000Z/")
+      request.age_identity.should eq("AGE-SECRET-KEY-STUB")
+      request.network.should be_nil
+      Hotdish::Jobs.find(job_id).not_nil!.status.should eq("succeeded")
+    end
+
+    it "refuses in place restores of protected vms" do
+      setup_env
+      vm_id = BackupSpecSupport.add_vm("web01", locked: true)
+      backup_id = make_backup(vm_id)
+      expect_raises(Hotdish::Backups::ProtectedError, /protected/) { Hotdish::Backups::Service.restore(backup_id, true, nil, actor) }
+    end
+
+    it "refuses to restore a backup that did not succeed" do
+      setup_env
+      vm_id = BackupSpecSupport.add_vm("web01")
+      id = Hotdish::Backups::Store.insert_backup(1_i64, vm_id, "web01", "manual", "hotdish/web01/20260101T000000Z/")
+      expect_raises(Hotdish::Backups::Error, /only succeeded/) { Hotdish::Backups::Service.restore(id, false, "web02", actor) }
+      expect_raises(Hotdish::Backups::NotFound) { Hotdish::Backups::Service.restore(9999_i64, false, "web02", actor) }
+    end
+
+    it "restores as a new vm with a new ip, mac and row" do
+      host = setup_env
+      Hotdish::Settings.set("host.bridge", "br7")
+      Hotdish::Tailscale.key = "tskey-secret"
+      vm_id = BackupSpecSupport.add_vm("web01", locked: true)
+      backup_id = make_backup(vm_id)
+      job_id = Hotdish::Backups::Service.restore(backup_id, false, "web01-copy", actor)
+      BackupSpecSupport.wait_idle
+      request = host.restores.first
+      request.mode.should eq(Hotdish::HostTypes::RestoreMode::AsNew)
+      request.target_vm_name.should eq("web01-copy")
+      request.source_vm_name.should eq("web01")
+      network = request.network.not_nil!
+      network.address.should eq("192.168.10.51")
+      network.prefix.should eq(24)
+      network.gateway.should eq("192.168.10.1")
+      network.bridge.should eq("br7")
+      network.mac.should match(/\A52:54:00:[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}\z/)
+      original_mac = Hotdish.db.reader.query_one("SELECT mac FROM vms WHERE name = 'web01'", as: String)
+      network.mac.should_not eq(original_mac)
+      row = Hotdish::VMs::Repo.find_by_name?("web01-copy").not_nil!
+      row.status.should eq("ready")
+      row.uuid.should eq("uuid-web01-copy")
+      row.protected.should be_true
+      row.mac.should eq(network.mac)
+      Hotdish::VMs::IpPool.used.should eq([51_i64])
+      host.execs.first.should eq(["tailscale", "up", "--auth-key=tskey-secret", "--hostname=web01-copy"])
+      Hotdish::Jobs.find(job_id).not_nil!.log.should_not contain("tskey-secret")
+    end
+
+    it "marks the new vm failed when the restore fails" do
+      host = setup_env
+      host.restore_error = Hotdish::Backups::Error.new("checksum mismatch")
+      vm_id = BackupSpecSupport.add_vm("web01")
+      backup_id = make_backup(vm_id)
+      job_id = Hotdish::Backups::Service.restore(backup_id, false, "web01-copy", actor)
+      BackupSpecSupport.wait_idle
+      Hotdish::VMs::Repo.find_by_name?("web01-copy").not_nil!.status.should eq("failed")
+      Hotdish::VMs::IpPool.used.should be_empty
+      Hotdish::Jobs.find(job_id).not_nil!.status.should eq("failed")
+    end
+
+    it "restores a backup whose vm was deleted, taking sizes from the manifest" do
+      host = setup_env
+      vm_id = BackupSpecSupport.add_vm("web01")
+      backup_id = make_backup(vm_id)
+      Hotdish.db.writer.exec("DELETE FROM vms WHERE id = ?", vm_id)
+      Hotdish::Backups::Service.restore(backup_id, false, "web09", actor)
+      BackupSpecSupport.wait_idle
+      request = host.restores.first
+      request.vcpus.should eq(4)
+      request.ram_mb.should eq(4096)
+      Hotdish.db.reader.query_one("SELECT disk_gb FROM vms WHERE name = 'web09'", as: Int64).should eq(40)
+      expect_raises(Hotdish::Backups::NotFound, /no longer exists/) { Hotdish::Backups::Service.restore(backup_id, true, nil, actor) }
+    end
+
+    it "validates names" do
+      setup_env
+      vm_id = BackupSpecSupport.add_vm("web01")
+      backup_id = make_backup(vm_id)
+      ["", "  ", "Bad Name", "-lead", "trail-", "a_b", "x" * 41].each do |name|
+        expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Service.restore(backup_id, false, name, actor) }
+      end
+      expect_raises(Hotdish::Backups::ValidationError, /already exists/) { Hotdish::Backups::Service.restore(backup_id, false, "web01", actor) }
+      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Service.restore(backup_id, false, nil, actor) }
+    end
+
+    it "releases the vm row when the pool is empty" do
+      setup_env
+      Hotdish::VMs::IpPool.empty = true
+      vm_id = BackupSpecSupport.add_vm("web01")
+      backup_id = make_backup(vm_id)
+      expect_raises(Hotdish::VMs::PoolEmptyError) { Hotdish::Backups::Service.restore(backup_id, false, "web02", actor) }
+      Hotdish::VMs::Repo.find_by_name?("web02").should be_nil
+    end
+
+    it "refuses when capacity is short" do
+      setup_env
+      Hotdish::VMs::Capacity.reasons = ["not enough ram"]
+      vm_id = BackupSpecSupport.add_vm("web01")
+      backup_id = make_backup(vm_id)
+      expect_raises(Hotdish::Backups::CapacityError, /ram/) { Hotdish::Backups::Service.restore(backup_id, false, "web02", actor) }
+    end
+  end
+
+  describe "drills" do
+    it "runs a drill with trimmed resources, records a pass and resolves alerts" do
+      host = setup_env
+      vm_id = BackupSpecSupport.add_vm("web01")
+      Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status) VALUES (1, ?, 'web01', 'manual', 'hotdish/web01/20260101T000000Z/', 'succeeded')", vm_id)
+      vm = Hotdish::VMs::Repo.find?(vm_id).not_nil!
+      Hotdish::Backups::Service.run_drill(vm).should_not be_nil
+      BackupSpecSupport.wait_idle
+      request = host.restores.first
+      request.mode.should eq(Hotdish::HostTypes::RestoreMode::Drill)
+      request.target_vm_name.should match(/\Adrill-web01-\d{8}\z/)
+      request.vcpus.should eq(2)
+      request.ram_mb.should eq(2048)
+      request.network.should be_nil
+      drill = Hotdish::Backups::Service.drills(vm_id).first
+      drill.status.should eq("passed")
+      Hotdish::Monitoring::Alerts.calls.any? { |call| call.kind == "resolve" && call.rule == "drill_failed" }.should be_true
+    end
+
+    it "records a failure and fires drill_failed" do
+      host = setup_env
+      host.restore_error = Hotdish::Backups::Error.new("guest agent didn't answer")
+      vm_id = BackupSpecSupport.add_vm("web01")
+      Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status) VALUES (1, ?, 'web01', 'manual', 'hotdish/web01/20260101T000000Z/', 'succeeded')", vm_id)
+      Hotdish::Backups::Service.run_drill(Hotdish::VMs::Repo.find?(vm_id).not_nil!)
+      BackupSpecSupport.wait_idle
+      Hotdish::Backups::Service.drills(vm_id).first.status.should eq("failed")
+      Hotdish::Monitoring::Alerts.fired("drill_failed").size.should eq(1)
+    end
+
+    it "skips with an alert when the host cannot fit one" do
+      host = setup_env
+      Hotdish::VMs::Capacity.reasons = ["not enough disk"]
+      vm_id = BackupSpecSupport.add_vm("web01")
+      Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status) VALUES (1, ?, 'web01', 'manual', 'hotdish/web01/20260101T000000Z/', 'succeeded')", vm_id)
+      Hotdish::Backups::Service.run_drill(Hotdish::VMs::Repo.find?(vm_id).not_nil!).should be_nil
+      drill = Hotdish::Backups::Service.drills(vm_id).first
+      drill.status.should eq("skipped")
+      drill.error.should eq("not enough disk")
+      host.restores.should be_empty
+      Hotdish::Monitoring::Alerts.fired("drill_failed").first.message.should contain("skipped")
+    end
+
+    it "needs a backup to test" do
+      setup_env
+      vm = Hotdish::VMs::Repo.find?(BackupSpecSupport.add_vm("web01")).not_nil!
+      expect_raises(Hotdish::Backups::NotFound, /no successful backup to run a drill on/) { Hotdish::Backups::Service.run_drill(vm) }
+    end
+  end
+
+  describe "schedule" do
+    it "creates defaults on first read and validates updates" do
+      setup_env
+      vm_id = BackupSpecSupport.add_vm("web01")
+      schedule = Hotdish::Backups::Service.schedule(vm_id)
+      schedule.frequency.should eq("daily")
+      schedule.hour.should eq(3)
+      schedule.keep_daily.should eq(7)
+      schedule.keep_weekly.should eq(4)
+      schedule.drill_interval_days.should eq(30)
+      updated = Hotdish::Backups::Service.update_schedule(vm_id, "weekly", 5, 2, 10, 6, 14, actor)
+      updated.summary.should eq("Tuesdays at 05:00")
+      Hotdish::Backups::Service.schedule(vm_id).keep_daily.should eq(10)
+      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Service.update_schedule(vm_id, "hourly", 5, 2, 10, 6, 14, actor) }
+      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Service.update_schedule(vm_id, "daily", 24, 2, 10, 6, 14, actor) }
+      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Service.update_schedule(vm_id, "daily", 3, 7, 10, 6, 14, actor) }
+      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Service.update_schedule(vm_id, "daily", 3, 1, 0, 6, 14, actor) }
+      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Service.update_schedule(vm_id, "daily", 3, 1, 5, -1, 14, actor) }
+      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Service.update_schedule(vm_id, "daily", 3, 1, 5, 1, 400, actor) }
+    end
+
+    it "reports last and next backup" do
+      setup_env
+      vm_id = BackupSpecSupport.add_vm("web01")
+      last, following = Hotdish::Backups::Service.last_and_next(vm_id)
+      last.should be_nil
+      following.should_not be_nil
+      Hotdish::Backups::Service.update_schedule(vm_id, "off", 3, 0, 7, 4, 30, actor)
+      Hotdish::Backups::Service.last_and_next(vm_id)[1].should be_nil
+      id = Hotdish::Backups::Store.insert_backup(1_i64, vm_id, "web01", "manual", "x/")
+      Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', finished_at = 1700000000 WHERE id = ?", id)
+      Hotdish::Backups::Service.last_and_next(vm_id)[0].should eq(1700000000)
+    end
+  end
+end
