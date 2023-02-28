@@ -1,0 +1,7 @@
+Job type:         Failed   
+Operation:        Backup
+Time elapsed:     2210         ms
+Data processed:   512.000 MiB
+Data remaining:   19.500 GiB
+Data total:       20.000 GiB
+

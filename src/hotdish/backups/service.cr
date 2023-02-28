@@ -1,0 +1,317 @@
+require "./backups"
+require "./naming"
+require "./manifest"
+require "./models"
+require "./due"
+require "./retention"
+require "./gate"
+require "./host_tools"
+require "./pruner"
+
+module Hotdish
+  module Backups
+    module Service
+      NAME_PATTERN = /\A[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?\z/
+
+      def self.backup_now(vm : VMs::VM, actor : Audit::Actor, kind : String = "manual") : Int64
+        target, host = begin
+          preflight(vm)
+        rescue ex : Error
+          record_refusal(vm, kind, ex.message || "refused") if kind == "scheduled"
+          raise ex
+        end
+        now = Time.utc
+        prefix = Naming.object_prefix(target.prefix, vm.name, now)
+        request = HostTypes::BackupRequest.new(vm.name, prefix, target, Keys.age_recipient, manifest_extra(vm))
+        backup_id = Store.insert_backup(vm.host_id, vm.id, vm.name, kind, prefix)
+        Audit.record("backup.start", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup_id.to_s, "kind" => kind, "prefix" => prefix})
+        job_id = Jobs.enqueue("backup", host_id: vm.host_id, actor: actor.name, vm_id: vm.id, vm_name: vm.name, params: {"backup_id" => backup_id.to_s, "kind" => kind}) do |reporter|
+          run_backup(backup_id, vm, host, request, actor, reporter)
+        end
+        Store.attach_job(backup_id, job_id)
+        job_id
+      end
+
+      def self.restore(backup_id : Int64, in_place : Bool, new_name : String?, actor : Audit::Actor) : Int64
+        backup = Store.backup(backup_id) || raise NotFound.new("there's no backup #{backup_id}")
+        raise Error.new("backup #{backup_id} is #{backup.status}, only succeeded backups can be restored") unless backup.restorable?
+        target = S3.target? || raise Unavailable.new("s3 isn't configured, set the bucket and keys under integrations first")
+        source = backup.vm_id.try { |id| VMs::Repo.find?(id) }
+        in_place ? restore_in_place(backup, source, target, actor) : restore_as_new(backup, source, target, new_name, actor)
+      end
+
+      def self.run_drill(vm : VMs::VM, actor : Audit::Actor = Audit::Actor.system) : Int64?
+        target = S3.target? || raise Unavailable.new("s3 isn't configured, set the bucket and keys under integrations first")
+        backup = Store.latest_success(vm.id) || raise NotFound.new("#{vm.name} has no successful backup to run a drill on")
+        raise Error.new("#{vm.name} already has a restore drill running") if Store.running_drill?(vm.id)
+        host = online_host(vm.host_id)
+        vcpus = {vm.vcpus.to_i, 2}.min
+        ram_mb = {vm.ram_mb.to_i64, 2048_i64}.min
+        reasons = VMs::Capacity.check(host, vcpus, ram_mb, vm.disk_gb.to_i64)
+        unless reasons.empty?
+          message = "the restore drill of #{vm.name} was skipped: #{reasons.join(", ")}"
+          Store.insert_drill(vm.id, backup.id, "skipped", reasons.join(", "))
+          Monitoring::Alerts.fire("drill_failed", "vm:#{vm.name}", message, vm.host_id)
+          Audit.record("backup.drill", actor, target: "vm:#{vm.name}", details: {"skipped" => reasons.join(", ")}, result: Audit::Result::Failed)
+          return nil
+        end
+        name = Naming.drill_name(vm.name, Time.utc)
+        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::Drill, vm.name, name, backup.object_prefix, target, Keys.age_identity, nil, vcpus, ram_mb, osinfo(vm.image_id), Settings.string("host.virt_type"))
+        drill_id = Store.insert_drill(vm.id, backup.id)
+        Audit.record("backup.drill", actor, target: "vm:#{vm.name}", details: {"drill_id" => drill_id.to_s, "backup_id" => backup.id.to_s})
+        job_id = Jobs.enqueue("drill", host_id: vm.host_id, actor: actor.name, vm_id: vm.id, params: {"drill_id" => drill_id.to_s, "vm" => vm.name, "drill_vm" => name}) do |reporter|
+          run_drill_job(drill_id, vm, host, request, actor, reporter)
+        end
+        Store.attach_drill_job(drill_id, job_id)
+        job_id
+      end
+
+      def self.cancel(job_id : Int64, actor : Audit::Actor) : Bool
+        cancelled = Jobs.cancel(job_id)
+        Audit.record("backup.cancel", actor, target: "job:#{job_id}", details: {"accepted" => cancelled.to_s})
+        cancelled
+      end
+
+      def self.list(vm_id : Int64) : Array(Backup)
+        Store.backups_for(vm_id)
+      end
+
+      def self.last_and_next(vm_id : Int64) : {Int64?, Int64?}
+        last = Store.latest_success(vm_id).try { |backup| backup.finished_at || backup.started_at }
+        schedule = Store.schedule(vm_id)
+        following = Due.next_slot(schedule, Time.local).try(&.to_unix)
+        {last, following}
+      end
+
+      def self.schedule(vm_id : Int64) : Schedule
+        Store.schedule(vm_id)
+      end
+
+      def self.update_schedule(vm_id : Int64, frequency : String, hour : Int32, weekday : Int32, keep_daily : Int32, keep_weekly : Int32, drill_interval_days : Int32, actor : Audit::Actor) : Schedule
+        raise ValidationError.new("frequency has to be daily, weekly or off") unless Schedule::FREQUENCIES.includes?(frequency)
+        raise ValidationError.new("hour has to be 0 to 23") unless (0..23).includes?(hour)
+        raise ValidationError.new("weekday has to be 0 (Sunday) to 6 (Saturday)") unless (0..6).includes?(weekday)
+        raise ValidationError.new("keep daily has to be at least 1") if keep_daily < 1
+        raise ValidationError.new("keep daily can't be more than 365") if keep_daily > 365
+        raise ValidationError.new("keep weekly must be between 0 and 520") unless (0..520).includes?(keep_weekly)
+        raise ValidationError.new("drill interval has to be 0 to 365 days, and 0 turns drills off") unless (0..365).includes?(drill_interval_days)
+        Store.schedule(vm_id)
+        schedule = Schedule.new(vm_id, frequency, hour, weekday, keep_daily, keep_weekly, drill_interval_days)
+        Store.save_schedule(schedule)
+        name = VMs::Repo.find?(vm_id).try(&.name) || vm_id.to_s
+        Audit.record("backup.schedule", actor, target: "vm:#{name}", details: {"summary" => schedule.summary, "keep_daily" => keep_daily.to_s, "keep_weekly" => keep_weekly.to_s, "drill_interval_days" => drill_interval_days.to_s})
+        schedule
+      end
+
+      def self.drills(vm_id : Int64) : Array(Drill)
+        Store.drills(vm_id)
+      end
+
+      def self.valid_name?(name : String) : Bool
+        name.matches?(NAME_PATTERN)
+      end
+
+      private def self.preflight(vm : VMs::VM) : {HostTypes::S3Target, Host}
+        target = S3.target? || raise Unavailable.new("s3 isn't configured, set the bucket and keys under integrations first")
+        host = online_host(vm.host_id)
+        raise Error.new("#{vm.name} already has a backup running") if Store.running_backup?(vm.id)
+        check_capacity(host, vm)
+        {target, host}
+      end
+
+      private def self.online_host(host_id : Int64) : Host
+        host = Hosts.get?(host_id) || raise Unavailable.new("the host isn't connected")
+        raise Unavailable.new("host #{host.name} is offline") unless host.online?
+        host
+      end
+
+      private def self.check_capacity(host : Host, vm : VMs::VM) : Nil
+        reasons = VMs::Capacity.check(host, 0, 0_i64, 0_i64, scratch_bytes: vm.disk_gb.to_i64 * GIB)
+        raise CapacityError.new(reasons.join(", ")) unless reasons.empty?
+      end
+
+      private def self.record_refusal(vm : VMs::VM, kind : String, message : String) : Nil
+        id = Store.insert_backup(vm.host_id, vm.id, vm.name, kind, "")
+        Store.fail_backup(id, "failed", message)
+        Monitoring::Alerts.fire("backup_failed", "vm:#{vm.name}", "the backup of #{vm.name} didn't start: #{message}", vm.host_id)
+      end
+
+      private def self.manifest_extra(vm : VMs::VM) : Hash(String, String)
+        extra = {} of String => String
+        if ip = vm.ip_address
+          extra["ip"] = ip
+        end
+        image = Hotdish.db.reader.query_one?("SELECT name FROM images WHERE id = ?", vm.image_id, as: String)
+        extra["image"] = image if image
+        scripts = [] of String
+        scripts << "baseline" if vm.baseline
+        if script_id = vm.script_id
+          name = Hotdish.db.reader.query_one?("SELECT name FROM scripts WHERE id = ?", script_id, as: String)
+          scripts << name if name
+        end
+        extra["script"] = scripts.join(", ") unless scripts.empty?
+        extra["vcpus"] = vm.vcpus.to_s
+        extra["ram_mb"] = vm.ram_mb.to_s
+        extra["disk_gb"] = vm.disk_gb.to_s
+        extra
+      end
+
+      private def self.osinfo(image_id : Int64) : String
+        Hotdish.db.reader.query_one?("SELECT osinfo FROM images WHERE id = ?", image_id, as: String) || "generic"
+      end
+
+      private def self.run_backup(backup_id : Int64, vm : VMs::VM, host : Host, request : HostTypes::BackupRequest, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+        gate = Gate.for(vm.host_id)
+        acquired = false
+        begin
+          gate.acquire(reporter)
+          acquired = true
+          result = host.backup(request, reporter)
+          Store.succeed_backup(backup_id, result)
+          Audit.record("backup.complete", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup_id.to_s, "size_bytes" => result.size_bytes.to_s, "sha256" => result.sha256})
+          Monitoring::Alerts.resolve("backup_failed", "vm:#{vm.name}")
+          Pruner.run(vm.id, vm.name, reporter)
+        rescue ex : Jobs::Cancelled
+          Store.fail_backup(backup_id, "cancelled", "cancelled")
+          Audit.record("backup.cancelled", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup_id.to_s})
+          raise ex
+        rescue ex
+          message = ex.message || ex.class.name
+          Store.fail_backup(backup_id, "failed", message)
+          Audit.record("backup.complete", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup_id.to_s, "error" => message}, result: Audit::Result::Failed)
+          Monitoring::Alerts.fire("backup_failed", "vm:#{vm.name}", "backup of #{vm.name} failed: #{message}", vm.host_id)
+          raise ex
+        ensure
+          gate.release if acquired
+        end
+      end
+
+      private def self.run_drill_job(drill_id : Int64, vm : VMs::VM, host : Host, request : HostTypes::RestoreRequest, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+        gate = Gate.for(vm.host_id)
+        acquired = false
+        begin
+          gate.acquire(reporter)
+          acquired = true
+          host.restore(request, reporter)
+          Store.finish_drill(drill_id, "passed", nil)
+          Audit.record("backup.drill_result", actor, target: "vm:#{vm.name}", details: {"drill_id" => drill_id.to_s, "result" => "passed"})
+          Monitoring::Alerts.resolve("drill_failed", "vm:#{vm.name}")
+          Monitoring::Alerts.resolve("drill_overdue", "vm:#{vm.name}")
+        rescue ex : Jobs::Cancelled
+          Store.finish_drill(drill_id, "failed", "cancelled")
+          raise ex
+        rescue ex
+          message = ex.message || ex.class.name
+          Store.finish_drill(drill_id, "failed", message)
+          Audit.record("backup.drill_result", actor, target: "vm:#{vm.name}", details: {"drill_id" => drill_id.to_s, "error" => message}, result: Audit::Result::Failed)
+          Monitoring::Alerts.fire("drill_failed", "vm:#{vm.name}", "restore drill of #{vm.name} failed: #{message}", vm.host_id)
+          raise ex
+        ensure
+          gate.release if acquired
+        end
+      end
+
+      private def self.restore_in_place(backup : Backup, source : VMs::VM?, target : HostTypes::S3Target, actor : Audit::Actor) : Int64
+        vm = source || raise NotFound.new("the VM this backup came from no longer exists, restore it as a new VM instead")
+        raise ProtectedError.new("#{vm.name} is protected, turn protection off before restoring over it") if vm.protected
+        host = online_host(vm.host_id)
+        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::InPlace, vm.name, vm.name, backup.object_prefix, target, Keys.age_identity, nil, vm.vcpus.to_i, vm.ram_mb.to_i64, osinfo(vm.image_id), Settings.string("host.virt_type"))
+        Audit.record("backup.restore", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup.id.to_s, "mode" => "in_place"})
+        Jobs.enqueue("restore", host_id: vm.host_id, actor: actor.name, vm_id: vm.id, vm_name: vm.name, params: {"backup_id" => backup.id.to_s, "mode" => "in_place"}) do |reporter|
+          gate = Gate.for(vm.host_id)
+          acquired = false
+          begin
+            gate.acquire(reporter)
+            acquired = true
+            host.restore(request, reporter)
+            Hotdish.db.writer.exec("UPDATE vms SET desired_state = 'running', updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", vm.id)
+            Audit.record("backup.restored", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup.id.to_s, "mode" => "in_place"})
+          rescue ex : Jobs::Cancelled
+            raise ex
+          rescue ex
+            Audit.record("backup.restored", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup.id.to_s, "mode" => "in_place", "error" => ex.message.to_s}, result: Audit::Result::Failed)
+            raise ex
+          ensure
+            gate.release if acquired
+          end
+        end
+      end
+
+      private def self.restore_as_new(backup : Backup, source : VMs::VM?, target : HostTypes::S3Target, new_name : String?, actor : Audit::Actor) : Int64
+        name = (new_name || "").strip.downcase
+        raise ValidationError.new("give the new VM a name") if name.empty?
+        raise ValidationError.new("vm names are lowercase letters, numbers and dashes, up to 40 characters") unless valid_name?(name)
+        raise ValidationError.new("a VM named #{name} already exists") if VMs::Repo.find_by_name?(name)
+        manifest = backup.manifest.try { |text| Manifest.parse(text) } || raise Error.new("backup #{backup.id} has no manifest")
+        host = online_host(backup.host_id)
+        vcpus = source.try(&.vcpus.to_i) || manifest.extra["vcpus"]?.try(&.to_i?) || Settings.int("vm.vcpus")
+        ram_mb = source.try(&.ram_mb.to_i64) || manifest.extra["ram_mb"]?.try(&.to_i64?) || Settings.int("vm.ram_mb").to_i64
+        disk_gb = source.try(&.disk_gb.to_i64) || manifest.extra["disk_gb"]?.try(&.to_i64?) || Settings.int("vm.disk_gb").to_i64
+        image_id = source.try(&.image_id) || manifest.image.try { |image| Hotdish.db.reader.query_one?("SELECT id FROM images WHERE name = ?", image, as: Int64) } || Hotdish.db.reader.query_one("SELECT id FROM images ORDER BY id LIMIT 1", as: Int64)
+        reasons = VMs::Capacity.check(host, vcpus, ram_mb, disk_gb)
+        raise CapacityError.new(reasons.join(", ")) unless reasons.empty?
+        mac = fresh_mac
+        notes = "restored from #{backup.vm_name} backup #{Naming.timestamp(backup.started_time)}"
+        vm_id = Hotdish.db.writer.exec(<<-SQL, backup.host_id, name, mac, image_id, source.try(&.script_id), source.try { |vm| vm.baseline ? 1 : 0 } || 1, source.try { |vm| vm.protected ? 1 : 0 } || 1, vcpus, ram_mb, disk_gb, notes).last_insert_id
+          INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, notes)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 'provisioning', ?)
+          SQL
+        address = begin
+          VMs::IpPool.reserve(backup.host_id, vm_id)
+        rescue ex
+          Hotdish.db.writer.exec("DELETE FROM vms WHERE id = ?", vm_id)
+          raise ex
+        end
+        network = HostTypes::NetworkSpec.new(Settings.string("host.bridge"), mac, address.address, address.prefix.to_i, address.gateway, address.dns)
+        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, name, backup.object_prefix, target, Keys.age_identity, network, vcpus, ram_mb, osinfo(image_id), Settings.string("host.virt_type"))
+        Audit.record("backup.restore", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name, "ip" => address.address})
+        address_id = address.id
+        Jobs.enqueue("restore", host_id: backup.host_id, actor: actor.name, vm_id: vm_id, vm_name: name, params: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name}) do |reporter|
+          run_restore_new(vm_id, name, address_id, host, request, backup, actor, reporter)
+        end
+      end
+
+      private def self.run_restore_new(vm_id : Int64, name : String, address_id : Int64, host : Host, request : HostTypes::RestoreRequest, backup : Backup, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+        gate = Gate.for(backup.host_id)
+        acquired = false
+        begin
+          gate.acquire(reporter)
+          acquired = true
+          host.restore(request, reporter)
+          uuid = host.domain(name).try(&.uuid)
+          Hotdish.db.writer.exec("UPDATE vms SET status = 'ready', uuid = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", uuid, vm_id)
+          VMs::IpPool.mark_used(address_id)
+          join_tailscale(host, name, reporter)
+          Audit.record("backup.restored", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new"})
+        rescue ex
+          Hotdish.db.writer.exec("UPDATE vms SET status = 'failed', updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", vm_id)
+          unless ex.is_a?(Jobs::Cancelled)
+            Audit.record("backup.restored", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new", "error" => ex.message.to_s}, result: Audit::Result::Failed)
+          end
+          raise ex
+        ensure
+          gate.release if acquired
+        end
+      end
+
+      private def self.join_tailscale(host : Host, name : String, reporter : Jobs::Reporter) : Nil
+        key = Tailscale.auth_key_for(name)
+        unless key
+          reporter.log("no tailscale key configured, the restored VM isn't on the tailnet")
+          return
+        end
+        result = host.exec(name, ["tailscale", "up", "--auth-key=#{key}", "--hostname=#{name}"], timeout: 120.seconds)
+        reporter.log(result.success? ? "joined the tailnet" : "tailscale up failed with exit #{result.exit_code}")
+      rescue ex
+        reporter.log("couldn't join the tailnet: #{ex.message}")
+      end
+
+      private def self.fresh_mac : String
+        loop do
+          mac = Mac.random
+          return mac unless Hotdish.db.reader.query_one("SELECT COUNT(*) FROM vms WHERE mac = ?", mac, as: Int64) > 0
+        end
+      end
+    end
+  end
+end

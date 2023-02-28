@@ -1,0 +1,9 @@
+Job type:         Completed   
+Operation:        Backup
+Time elapsed:     31524        ms
+Data processed:   20.000 GiB
+Data remaining:   0.000 B
+Data total:       20.000 GiB
+Temporary disk space use: 128.000 MiB
+Temporary disk space total: 0.000 B
+

@@ -1,0 +1,7 @@
+Job type:         Unbounded   
+Operation:        Backup
+Time elapsed:     1203         ms
+File processed:   64.000 KiB
+File remaining:   1.000 GiB
+File total:       1.000 GiB
+

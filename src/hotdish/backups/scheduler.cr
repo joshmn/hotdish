@@ -1,0 +1,99 @@
+require "./backups"
+require "./models"
+require "./due"
+require "./service"
+require "./db_backup"
+
+module Hotdish
+  module Backups
+    module Scheduler
+      Log = ::Log.for("backups.scheduler")
+
+      def self.start : Nil
+        Store.interrupted
+        Runtime.every(1.minute, "backups-scheduler") { tick(Time.local) }
+      end
+
+      def self.tick(now : Time = Time.local) : Nil
+        guarded("schedules") { run_schedules(now) }
+        guarded("overdue checks") { check_overdue(now) }
+        guarded("drills") { run_drills(now) }
+        guarded("database backup") { run_database_backup(now) }
+      end
+
+      def self.run_schedules(now : Time) : Nil
+        return unless S3.target?
+        ready_vms.each do |vm|
+          schedule = Store.schedule(vm.id)
+          next if schedule.off?
+          slot = Due.latest_slot(schedule, now) || next
+          next if Store.running_backup?(vm.id)
+          next unless Due.due?(schedule, now, Store.runs_since(vm.id, slot.to_unix))
+          begin
+            Service.backup_now(vm, Audit::Actor.system, "scheduled")
+          rescue ex : Error
+            Log.warn { "scheduled backup of #{vm.name} didn't start: #{ex.message}" }
+          end
+        end
+      end
+
+      def self.check_overdue(now : Time) : Nil
+        hours = Store.alert_threshold("backup_overdue", 24.0)
+        drill_grace = Store.alert_threshold("drill_overdue", 7.0)
+        ready_vms.each do |vm|
+          subject = "vm:#{vm.name}"
+          schedule = Store.schedule(vm.id)
+          last = Store.latest_success(vm.id).try { |backup| backup.finished_at || backup.started_at }
+          if !schedule.off? && Due.overdue?(schedule, now, vm.created_at.to_i64, last, (hours * 3600).to_i.seconds)
+            message = last ? "#{vm.name} hasn't had a successful backup since #{Time.unix(last).to_local.to_s("%b %-d, %-I:%M %p")}" : "#{vm.name} has never had a successful backup"
+            Monitoring::Alerts.fire("backup_overdue", subject, message, vm.host_id)
+          else
+            Monitoring::Alerts.resolve("backup_overdue", subject)
+          end
+          passed = Store.last_drill(vm.id, ["passed"]).try(&.started_at)
+          if Due.drill_overdue?(schedule.drill_interval_days, now, passed, Store.first_success_at(vm.id), drill_grace)
+            Monitoring::Alerts.fire("drill_overdue", subject, "no restore drill of #{vm.name} has passed in over #{schedule.drill_interval_days + drill_grace.to_i} days", vm.host_id)
+          elsif passed
+            Monitoring::Alerts.resolve("drill_overdue", subject)
+          end
+        end
+      end
+
+      def self.run_drills(now : Time) : Nil
+        return unless S3.target?
+        return if Due.in_window?(now.hour, Settings.int("backup.window_start_hour"), Settings.int("backup.window_end_hour"))
+        return if Store.running_drills?
+        ready_vms.each do |vm|
+          schedule = Store.schedule(vm.id)
+          next unless schedule.drills_enabled?
+          last_run = Store.last_drill(vm.id, ["running", "passed", "failed"]).try(&.started_at)
+          last_skip = Store.last_drill(vm.id, ["skipped"]).try(&.started_at)
+          next unless Due.drill_due?(schedule.drill_interval_days, now, last_run, last_skip, !Store.latest_success(vm.id).nil?)
+          next if Gate.for(vm.host_id).busy? || Store.running_backup?(vm.id)
+          begin
+            Service.run_drill(vm)
+          rescue ex : Error
+            Log.warn { "drill of #{vm.name} didn't start: #{ex.message}" }
+            next
+          end
+          break
+        end
+      end
+
+      def self.run_database_backup(now : Time) : Nil
+        return unless DbBackup.due?(now)
+        DbBackup.enqueue
+      end
+
+      private def self.ready_vms : Array(VMs::VM)
+        VMs::Repo.all.select { |vm| vm.status == "ready" && Hosts.get?(vm.host_id).try(&.online?) }
+      end
+
+      private def self.guarded(name : String, &) : Nil
+        yield
+      rescue ex
+        Log.error(exception: ex) { "scheduler step failed: #{name}" }
+      end
+    end
+  end
+end
