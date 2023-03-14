@@ -8,6 +8,9 @@
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="/assets/vendor/bootstrap.min.css">
 <link rel="stylesheet" href="/assets/theme.css">
+<% (env.get?("styles").as?(String) || "").split.each do |style| %>
+<link rel="stylesheet" href="/assets/<%= h(style) %>">
+<% end %>
 <script src="/assets/theme.js"></script>
 </head>
 <body>

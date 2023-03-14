@@ -92,3 +92,18 @@ describe Hotdish::Shell do
     error.message.not_nil!.should_not contain("tskey-secret")
   end
 end
+
+describe Hotdish::Shell::ProcessRunner do
+  it "kills a command that runs past its timeout" do
+    runner = Hotdish::Shell::ProcessRunner.new
+    result = runner.run("sleep", ["5"], nil, nil, 200.milliseconds)
+    result.exit_code.should eq(124)
+    result.duration.should be < 2.seconds
+  end
+
+  it "returns normally inside the timeout" do
+    result = Hotdish::Shell::ProcessRunner.new.run("echo", ["hi"], nil, nil, 5.seconds)
+    result.stdout.should eq("hi\n")
+    result.exit_code.should eq(0)
+  end
+end

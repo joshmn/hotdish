@@ -135,7 +135,14 @@ module Hotdish
     FLASH_COOKIE = "hotdish_flash"
 
     def self.client_ip(env : HTTP::Server::Context) : String?
-      env.request.remote_address.as?(Socket::IPAddress).try(&.address)
+      peer = env.request.remote_address.as?(::Socket::IPAddress).try(&.address)
+      return peer unless peer.nil? || loopback?(peer)
+      forwarded = env.request.headers["X-Forwarded-For"]?.try(&.split(",").last?.try(&.strip))
+      forwarded.presence || peer
+    end
+
+    def self.loopback?(address : String) : Bool
+      address.starts_with?("127.") || address == "::1" || address == "::ffff:127.0.0.1"
     end
 
     def self.add_flash(env : HTTP::Server::Context, kind : String, message : String) : Nil

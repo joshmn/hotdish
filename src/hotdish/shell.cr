@@ -21,33 +21,58 @@ module Hotdish
 
     abstract class Runner
       abstract def run(command : String, args : Array(String), input : String?, env : Hash(String, String)?) : Result
+
+      def run(command : String, args : Array(String), input : String?, env : Hash(String, String)?, timeout : Time::Span?) : Result
+        run(command, args, input, env)
+      end
     end
 
     class ProcessRunner < Runner
       def run(command : String, args : Array(String), input : String?, env : Hash(String, String)?) : Result
+        run(command, args, input, env, nil)
+      end
+
+      def run(command : String, args : Array(String), input : String?, env : Hash(String, String)?, timeout : Time::Span?) : Result
         started = Time.monotonic
         stdout = IO::Memory.new
         stderr = IO::Memory.new
         stdin = input ? IO::Memory.new(input) : Process::Redirect::Close
         begin
-          status = Process.run(command, args, env: env, input: stdin, output: stdout, error: stderr)
-          Result.new(command, args, stdout.to_s, stderr.to_s, status.exit_code, Time.monotonic - started)
+          process = Process.new(command, args, env: env, input: stdin, output: stdout, error: stderr)
         rescue error : File::NotFoundError | IO::Error
-          Result.new(command, args, "", error.message || "couldn't start", 127, Time.monotonic - started)
+          return Result.new(command, args, "", error.message || "couldn't start", 127, Time.monotonic - started)
         end
+        finished = Channel(Process::Status).new(1)
+        spawn(name: "shell-wait") { finished.send(process.wait) }
+        if limit = timeout
+          select
+          when status = finished.receive
+            Result.new(command, args, stdout.to_s, stderr.to_s, exit_code(status), Time.monotonic - started)
+          when timeout(limit)
+            process.signal(Signal::KILL) rescue nil
+            finished.receive
+            Result.new(command, args, stdout.to_s, stderr.to_s + "\ntimed out after #{limit.total_seconds.to_i}s", 124, Time.monotonic - started)
+          end
+        else
+          Result.new(command, args, stdout.to_s, stderr.to_s, exit_code(finished.receive), Time.monotonic - started)
+        end
+      end
+
+      private def exit_code(status : Process::Status) : Int32
+        status.normal_exit? ? status.exit_code : 128 + (status.signal_exit? ? status.exit_signal.value : 0)
       end
     end
 
     class_property runner : Runner = ProcessRunner.new
 
-    def self.run(command : String, args : Array(String) = [] of String, *, input : String? = nil, env : Hash(String, String)? = nil, redact : Enumerable(String) = [] of String) : Result
-      result = runner.run(command, args, input, env)
+    def self.run(command : String, args : Array(String) = [] of String, *, input : String? = nil, env : Hash(String, String)? = nil, redact : Enumerable(String) = [] of String, timeout : Time::Span? = nil) : Result
+      result = runner.run(command, args, input, env, timeout)
       log_result(result, redact)
       result
     end
 
-    def self.run!(command : String, args : Array(String) = [] of String, *, input : String? = nil, env : Hash(String, String)? = nil, redact : Enumerable(String) = [] of String) : Result
-      result = run(command, args, input: input, env: env, redact: redact)
+    def self.run!(command : String, args : Array(String) = [] of String, *, input : String? = nil, env : Hash(String, String)? = nil, redact : Enumerable(String) = [] of String, timeout : Time::Span? = nil) : Result
+      result = run(command, args, input: input, env: env, redact: redact, timeout: timeout)
       raise Error.new(redacted(result, redact)) unless result.success?
       result
     end
