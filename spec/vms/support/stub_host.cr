@@ -21,6 +21,7 @@ module VMSpec
 
     def initialize(id : Int64 = 1_i64, name : String = "local", total_mb : Int64 = 32768_i64, allocated_mb : Int64 = 0_i64, cpus : Int32 = 8, disk_total : Int64 = 2000_i64 * 1024 * 1024 * 1024, disk_free : Int64 = 1500_i64 * 1024 * 1024 * 1024)
       super(id, name)
+      @arch = "amd64"
       @capacity_value = Capacity.new("/var/lib/hotdish/host", disk_total, disk_free, 0_i64, total_mb, allocated_mb, cpus, 0, 100_i64 * 1024 * 1024 * 1024)
     end
 
@@ -216,11 +217,11 @@ module VMSpec
   def self.setup(host : StubHost = StubHost.new) : StubHost
     Hotdish::Hosts.clear
     Hotdish::Hosts.register(host)
-    Hotdish::Settings.set("host.#{host.id}.arch", "amd64")
-    Hotdish::Settings.set("host.2.arch", "amd64")
     Hotdish::Tailscale.reset_stub!
     Hotdish::Monitoring::Alerts.reset_stub!
     Hotdish::VMs::ImageRefresher.reset!
+    Hotdish::VMs::Locks.reset!
+    Hotdish::VMs::Reconciler.boot_at = Time.utc.to_unix + 3600
     Hotdish::VMs::Service.poll_interval = 5.milliseconds
     Hotdish::VMs::Service.address_timeout = 400.milliseconds
     Hotdish::VMs::Service.shutdown_timeout = 100.milliseconds

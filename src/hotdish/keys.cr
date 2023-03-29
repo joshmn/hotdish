@@ -15,7 +15,11 @@ module Hotdish
     def self.ensure! : Nil
       SecretBox.generate_key(Paths.secret_key)
       Dir.mkdir_p(Paths.keys, 0o700)
-      generate_ssh_key unless File.exists?(ssh_private_key_path) && File.exists?(ssh_public_key_path)
+      if !File.exists?(ssh_private_key_path)
+        generate_ssh_key
+      elsif !File.exists?(ssh_public_key_path)
+        restore_ssh_public_key
+      end
       generate_age_key unless File.exists?(age_identity_path)
       [ssh_private_key_path, ssh_public_key_path, age_identity_path].each { |path| File.chmod(path, 0o600) }
       File.write(known_hosts_path, "", perm: 0o600) unless File.exists?(known_hosts_path)
@@ -75,6 +79,13 @@ module Hotdish
       Hotdish.delete_file?(ssh_public_key_path)
       Shell.run!("ssh-keygen", ["-t", "ed25519", "-N", "", "-C", "hotdish", "-f", ssh_private_key_path])
       raise Error.new("ssh-keygen didn't write #{ssh_private_key_path}") unless File.exists?(ssh_private_key_path) && File.exists?(ssh_public_key_path)
+    end
+
+    private def self.restore_ssh_public_key : Nil
+      result = Shell.run!("ssh-keygen", ["-y", "-f", ssh_private_key_path])
+      text = result.stdout.strip
+      raise Error.new("ssh-keygen couldn't read the public key from #{ssh_private_key_path}") unless text.starts_with?("ssh-")
+      File.write(ssh_public_key_path, "#{text}\n", perm: 0o600)
     end
 
     private def self.generate_age_key : Nil

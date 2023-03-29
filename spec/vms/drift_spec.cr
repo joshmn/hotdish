@@ -85,6 +85,22 @@ describe Hotdish::VMs::Drift do
     expect_raises(Hotdish::VMs::ValidationError, /already manages a VM named legacy/) { Hotdish::VMs::Drift.adopt("legacy", 1_i64, VMSpec.actor) }
   end
 
+  it "refuses to adopt a domain whose MAC belongs to another VM" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    managed = managed_vm(host)
+    host.add_domain("clone", Hotdish::HostTypes::DomainState::Running, "uuid-clone", [managed.mac])
+    expect_raises(Hotdish::VMs::ValidationError, /MAC/) { Hotdish::VMs::Drift.adopt("clone", 1_i64, VMSpec.actor) }
+    Hotdish::VMs::Repo.find_by_name?("clone").should be_nil
+    Hotdish.db.reader.scalar("SELECT COUNT(*) FROM audit_log WHERE action = 'drift.adopt' AND result = 'failed'").as(Int64).should eq(1)
+  end
+
+  it "stores the image username on an adopted VM" do
+    host = VMSpec.setup
+    host.add_domain("legacy")
+    Hotdish::VMs::Drift.adopt("legacy", 1_i64, VMSpec.actor).username.should eq("ubuntu")
+  end
+
   it "adopts a stopped domain as stopped" do
     host = VMSpec.setup
     host.add_domain("legacy", Hotdish::HostTypes::DomainState::ShutOff)

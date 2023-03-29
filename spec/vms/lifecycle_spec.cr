@@ -77,6 +77,19 @@ describe Hotdish::VMs::Service do
     end
   end
 
+  describe "busy" do
+    it "fails fast instead of blocking when another operation holds the VM" do
+      host = VMSpec.setup
+      VMSpec.seed_pool
+      vm = make_vm(host)
+      Hotdish::VMs::Locks.claim(1_i64, "web01")
+      expect_raises(Hotdish::VMs::BusyError, /busy/) { service.start(vm, VMSpec.actor) }
+      expect_raises(Hotdish::VMs::BusyError) { service.resize(vm, 4, nil, nil, false, VMSpec.actor) }
+      Hotdish::VMs::Locks.release(1_i64, "web01")
+      service.start(vm, VMSpec.actor)
+    end
+  end
+
   describe "protection" do
     it "needs the typed name to turn protection off" do
       host = VMSpec.setup
@@ -107,7 +120,7 @@ describe Hotdish::VMs::Service do
       host = VMSpec.setup
       VMSpec.seed_pool
       vm = make_vm(host)
-      service.resize(vm, 4, 4096_i64, 40_i64, false, VMSpec.actor)
+      service.resize(vm, 4, 4096_i64, 40_i64, false, VMSpec.actor).should be_nil
       host.resources.should eq([{"web01", 4, 4096_i64}])
       host.grown.should eq([{"web01", 40_i64}])
       fresh = Hotdish::VMs::Repo.find!(vm.id)
@@ -133,12 +146,17 @@ describe Hotdish::VMs::Service do
       service.resize(Hotdish::VMs::Repo.find!(vm.id), nil, 1024_i64, nil, false, VMSpec.actor)
     end
 
-    it "restarts gracefully when asked" do
+    it "restarts gracefully through a job when asked" do
       host = VMSpec.setup
       VMSpec.seed_pool
       vm = make_vm(host)
-      service.resize(vm, 4, nil, nil, true, VMSpec.actor)
+      job_id = service.resize(vm, 4, nil, nil, true, VMSpec.actor).not_nil!
+      VMSpec.wait_idle
       host.calls.select(&.starts_with?("power")).should eq(["power web01 shutdown", "power web01 start"])
+      job = Hotdish::Jobs.find(job_id).not_nil!
+      job.kind.should eq("vm.restart")
+      job.status.should eq("succeeded")
+      Hotdish::VMs::Locks.busy?(1_i64, "web01").should be_false
     end
 
     it "forces the VM off when it won't shut down" do
@@ -147,17 +165,35 @@ describe Hotdish::VMs::Service do
       vm = make_vm(host)
       host.shutdown_works = false
       service.resize(vm, 4, nil, nil, true, VMSpec.actor)
+      VMSpec.wait_idle
       host.calls.select(&.starts_with?("power")).should eq(["power web01 shutdown", "power web01 forceoff", "power web01 start"])
     end
 
-    it "won't force a protected VM off" do
+    it "won't force a protected VM off and audits the failed restart after the size was applied" do
       host = VMSpec.setup
       VMSpec.seed_pool
       vm = make_vm(host, protect: true)
       host.shutdown_works = false
-      expect_raises(Hotdish::VMs::ProtectedError, /didn't shut down/) { service.resize(vm, 4, nil, nil, true, VMSpec.actor) }
+      job_id = service.resize(vm, 4, nil, nil, true, VMSpec.actor).not_nil!
+      VMSpec.wait_idle
       host.calls.none?(&.ends_with?("forceoff")).should be_true
       Hotdish::VMs::Repo.find!(vm.id).vcpus.should eq(4)
+      job = Hotdish::Jobs.find(job_id).not_nil!
+      job.status.should eq("failed")
+      job.error.to_s.should contain("didn't shut down")
+      Hotdish.db.reader.scalar("SELECT COUNT(*) FROM audit_log WHERE action = 'vm.resize' AND result = 'ok'").as(Int64).should eq(1)
+      Hotdish.db.reader.scalar("SELECT COUNT(*) FROM audit_log WHERE action = 'vm.restart' AND result = 'failed'").as(Int64).should eq(1)
+    end
+
+    it "refuses a disk resize for an adopted VM with unknown disk size" do
+      host = VMSpec.setup
+      host.add_domain("legacy")
+      adopted = Hotdish::VMs::Drift.adopt("legacy", 1_i64, VMSpec.actor)
+      adopted.disk_gb.should eq(0)
+      expect_raises(Hotdish::VMs::ValidationError, /unknown/) { service.resize(adopted, nil, nil, 40_i64, false, VMSpec.actor) }
+      host.grown.should be_empty
+      service.resize(adopted, 4, nil, nil, false, VMSpec.actor)
+      Hotdish::VMs::Repo.find!(adopted.id).vcpus.should eq(4)
     end
 
     it "doesn't start a VM that was already stopped" do
@@ -224,6 +260,64 @@ describe Hotdish::VMs::Service do
       service.delete(vm, "web01", VMSpec.actor)
       VMSpec.wait_idle
       Hotdish::VMs::Repo.find?(vm.id).should be_nil
+    end
+
+    it "leaves the status alone when the host isn't connected" do
+      host = VMSpec.setup
+      VMSpec.seed_pool
+      vm = make_vm(host)
+      Hotdish::Hosts.clear
+      expect_raises(Hotdish::VMs::Error, /isn't connected/) { service.delete(vm, "web01", VMSpec.actor) }
+      Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
+      expect_raises(Hotdish::VMs::Error) { service.cleanup(Hotdish::VMs::Repo.find!(vm.id), VMSpec.actor) }
+      Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
+    end
+
+    it "deletes the tailscale device by the stored id" do
+      host = VMSpec.setup
+      VMSpec.seed_pool
+      client = Hotdish::Tailscale::Client.new
+      client.devices << Hotdish::Tailscale::Device.new("dev-9", "renamed-by-tailscale", ["100.101.102.103"], true, nil)
+      Hotdish::Tailscale.stub_client = client
+      vm = make_vm(host)
+      Hotdish::VMs::Repo.find!(vm.id).tailscale_device_id.should eq("dev-9")
+      service.delete(vm, "web01", VMSpec.actor)
+      VMSpec.wait_idle
+      client.deleted.should eq(["dev-9"])
+    end
+
+    it "won't delete a same-named device that has another address" do
+      host = VMSpec.setup
+      VMSpec.seed_pool
+      vm = make_vm(host)
+      client = Hotdish::Tailscale::Client.new
+      client.devices << Hotdish::Tailscale::Device.new("dev-x", "web01", ["100.99.99.99"], true, nil)
+      Hotdish::Tailscale.stub_client = client
+      service.delete(vm, "web01", VMSpec.actor)
+      VMSpec.wait_idle
+      client.deleted.should be_empty
+      Hotdish::VMs::Repo.find?(vm.id).should be_nil
+    end
+
+    it "forgets the vm in known_hosts" do
+      host = VMSpec.setup
+      VMSpec.seed_pool
+      vm = make_vm(host)
+      File.write(Hotdish::Keys.known_hosts_path, "x\n")
+      service.delete(vm, "web01", VMSpec.actor)
+      VMSpec.wait_idle
+      runner = Hotdish::Shell.runner.as(SpecSupport::FakeRunner)
+      runner.ran?("ssh-keygen", "-R", "100.101.102.103", "-f", Hotdish::Keys.known_hosts_path).should be_true
+      runner.ran?("ssh-keygen", "-R", "10.0.0.2", "-f", Hotdish::Keys.known_hosts_path).should be_true
+    end
+
+    it "skips known_hosts cleanup when the file is missing" do
+      host = VMSpec.setup
+      VMSpec.seed_pool
+      vm = make_vm(host)
+      service.delete(vm, "web01", VMSpec.actor)
+      VMSpec.wait_idle
+      Hotdish::Shell.runner.as(SpecSupport::FakeRunner).ran?("ssh-keygen", "-R").should be_false
     end
 
     it "marks the VM failed when removal fails" do

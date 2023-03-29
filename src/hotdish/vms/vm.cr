@@ -23,7 +23,8 @@ module Hotdish
       notes : String,
       created_at : Int64,
       updated_at : Int64,
-      ip_address : String? do
+      ip_address : String?,
+      username : String do
       include JSON::Serializable
 
       def self.from_rs(rs : DB::ResultSet) : VM
@@ -31,7 +32,7 @@ module Hotdish
           rs.read(Int64), rs.read(Int64), rs.read(String), rs.read(String?), rs.read(String),
           rs.read(Int64), rs.read(Int64?), rs.read(Int64) == 1, rs.read(Int64) == 1,
           rs.read(Int32), rs.read(Int64), rs.read(Int64), rs.read(String), rs.read(String),
-          rs.read(String?), rs.read(String?), rs.read(String), rs.read(Int64), rs.read(Int64), rs.read(String?)
+          rs.read(String?), rs.read(String?), rs.read(String), rs.read(Int64), rs.read(Int64), rs.read(String?), rs.read(String)
         )
       end
 
@@ -70,7 +71,8 @@ module Hotdish
           v.vcpus, v.ram_mb, v.disk_gb, v.desired_state, v.status, v.tailscale_ip, v.tailscale_device_id,
           v.notes, v.created_at, v.updated_at,
           (SELECT i.address FROM ips i WHERE i.vm_id = v.id AND i.state IN ('used', 'reserved')
-           ORDER BY i.state = 'reserved', i.id LIMIT 1)
+           ORDER BY i.state = 'reserved', i.id LIMIT 1),
+          v.username
         FROM vms v
         SQL
 

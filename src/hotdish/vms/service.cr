@@ -1,9 +1,11 @@
+require "../files"
 require "./errors"
 require "./vm"
 require "./ip_pool"
 require "./capacity"
 require "./images"
 require "./scripts"
+require "./locks"
 require "../ssh_keys"
 require "../keys"
 
@@ -30,6 +32,8 @@ module Hotdish
         protected : Bool = true
 
       record HostCandidate, host : Host, free_ram_mb : Int64, reasons : Array(String)
+
+      @@create_lock = Mutex.new
 
       class_property poll_interval : Time::Span = 2.seconds
       class_property shutdown_timeout : Time::Span = 120.seconds
@@ -79,16 +83,14 @@ module Hotdish
           raise ProtectedError.new("#{current.name} is protected. turn protection off before deleting it") if current.protected?
           raise Error.new("#{current.name} is still being created. wait for it to finish or fail, then clean it up") if current.provisioning?
           raise Error.new("#{current.name} is already being deleted") if current.deleting?
-          Repo.set_status(current.id, "deleting")
-          enqueue_removal(current, actor, "vm.delete", "vm.deleted")
+          begin_removal(current, actor, "vm.delete", "vm.deleted")
         end
       end
 
       def self.cleanup(vm : VM, actor : Audit::Actor) : Int64
         guarded(vm, actor, "vm.cleanup", ready: false) do |current|
           raise Error.new("#{current.name} didn't fail, so there's nothing to clean up") unless current.failed?
-          Repo.set_status(current.id, "deleting")
-          enqueue_removal(current, actor, "vm.cleanup", "vm.cleaned")
+          begin_removal(current, actor, "vm.cleanup", "vm.cleaned")
         end
       end
 
@@ -113,13 +115,22 @@ module Hotdish
       end
 
       def self.guarded(vm : VM, actor : Audit::Actor, action : String, details : Hash(String, String) = {} of String => String, ready : Bool = true, & : VM -> T) : T forall T
-        ensure_ready!(Repo.find!(vm.id)) if ready
-        Jobs.with_vm_lock(vm.host_id, vm.name) do
-          current = Repo.find!(vm.id)
-          ensure_ready!(current) if ready
-          result = yield current
-          Audit.record(action, actor, current.name, details)
-          result
+        held = false
+        begin
+          ensure_ready!(Repo.find!(vm.id)) if ready
+          unless Locks.try_hold(vm.host_id, vm.name)
+            raise BusyError.new("#{vm.name} is busy with another operation, try again in a moment")
+          end
+          held = true
+          Jobs.with_vm_lock(vm.host_id, vm.name) do
+            current = Repo.find!(vm.id)
+            ensure_ready!(current) if ready
+            result = yield current
+            Audit.record(action, actor, current.name, details)
+            result
+          end
+        ensure
+          Locks.release(vm.host_id, vm.name) if held
         end
       rescue error : Error
         Audit.record(action, actor, vm.name, details.merge({"error" => error.message.to_s}), Audit::Result::Failed)
@@ -166,20 +177,13 @@ module Hotdish
         validate_sizes(params)
         script = params.script_id.try { |id| Scripts.find?(id) || raise ValidationError.new("that startup script doesn't exist") }
         keys = resolve_keys(params.ssh_key_ids)
-        host = select_host(params)
-        raise ValidationError.new("a libvirt domain named #{name} already exists on #{host.name}. adopt it from the drift page instead") if host.domain(name)
-        image = resolve_image(params.image_id, host)
 
-        vm_id, address, mac = Hotdish.db.transaction do |conn|
-          raise ValidationError.new("there's already a VM named #{name}") if conn.query_one?("SELECT 1 FROM vms WHERE name = ?", name, as: Int32)
-          new_mac = unique_mac(conn)
-          id = conn.exec(<<-SQL, host.id, name, new_mac, image.id, script.try(&.id), params.baseline ? 1 : 0, params.protected ? 1 : 0, params.vcpus, params.ram_mb, params.disk_gb).last_insert_id
-            INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 'provisioning')
-            SQL
-          reserved = IpPool.reserve_in(conn, host.id, id, params.address)
-          conn.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", id)
-          {id, reserved, new_mac}
+        host, image, vm_id, address, mac = @@create_lock.synchronize do
+          chosen = select_host(params)
+          raise ValidationError.new("a libvirt domain named #{name} already exists on #{chosen.name}. adopt it from the drift page instead") if chosen.domain(name)
+          chosen_image = resolve_image(params.image_id, chosen)
+          new_id, reserved, new_mac = insert_vm(name, params, chosen, chosen_image, script)
+          {chosen, chosen_image, new_id, reserved, new_mac}
         end
 
         begin
@@ -203,6 +207,23 @@ module Hotdish
           "job_id"    => job_id.to_s,
         })
         {Repo.find!(vm_id), job_id}
+      end
+
+      private def self.insert_vm(name : String, params : CreateParams, host : Host, image : Image, script : Script?) : {Int64, IpPool::Address, String}
+        Hotdish.db.transaction do |conn|
+          raise ValidationError.new("there's already a VM named #{name}") if conn.query_one?("SELECT 1 FROM vms WHERE name = ?", name, as: Int32)
+          new_mac = unique_mac(conn)
+          id = conn.exec(<<-SQL, host.id, name, new_mac, image.id, script.try(&.id), params.baseline ? 1 : 0, params.protected ? 1 : 0, params.vcpus, params.ram_mb, params.disk_gb, Images.username_for(image)).last_insert_id
+            INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, username)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 'provisioning', ?)
+            SQL
+          reserved = IpPool.reserve_in(conn, host.id, id, params.address)
+          conn.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", id)
+          {id, reserved, new_mac}
+        end
+      rescue error : SQLite3::Exception
+        raise ValidationError.new("there's already a VM named #{name}") if VMs.unique_violation?(error) && error.message.to_s.includes?("vms.name")
+        raise error
       end
 
       private def self.validate_sizes(params : CreateParams) : Nil
@@ -236,7 +257,17 @@ module Hotdish
           return host
         end
 
-        candidates = Hosts.all.sort_by(&.id).compact_map { |host| candidate_for(host, params) }
+        online = Hosts.all.sort_by(&.id).select { |host| online?(host) }
+        raise ValidationError.new("no host is online to create the VM on") if online.empty?
+        addressable = online.select { |host| address_available?(host, params.address) }
+        if addressable.empty?
+          if requested = params.address.presence
+            raise ValidationError.new("#{requested} isn't in any online host's IP pool")
+          end
+          raise PoolEmptyError.new("the IP pool has no free addresses left on any online host. add a subnet or free one up on the Network page")
+        end
+
+        candidates = addressable.compact_map { |host| candidate_for(host, params) }
         raise ValidationError.new("no host is online to create the VM on") if candidates.empty?
         fitting = candidates.select { |candidate| candidate.reasons.empty? }
         if fitting.empty?
@@ -250,10 +281,25 @@ module Hotdish
         best.host
       end
 
+      private def self.online?(host : Host) : Bool
+        host.online?
+      rescue Host::Error
+        false
+      end
+
+      private def self.address_available?(host : Host, address : String?) : Bool
+        if requested = address.presence
+          found = IpPool.find_address?(host.id, requested)
+          !found.nil? && found.free?
+        else
+          IpPool.free_count(host.id) > 0
+        end
+      end
+
       private def self.candidate_for(host : Host, params : CreateParams) : HostCandidate?
-        return nil unless host.online?
         cap = host.capacity
-        HostCandidate.new(host, Capacity.free_ram_mb(cap), Capacity.evaluate(cap, params.vcpus, params.ram_mb, params.disk_gb))
+        free = Capacity.free_ram_mb(cap) - Capacity.pending(host.id).ram_mb
+        HostCandidate.new(host, free, Capacity.evaluate(cap, params.vcpus, params.ram_mb, params.disk_gb, 0_i64, host.id))
       rescue Host::Error
         nil
       end
@@ -296,8 +342,24 @@ module Hotdish
 
       private def self.enqueue_create(host : Host, vm_id : Int64, spec : HostTypes::ProvisionSpec, address : IpPool::Address, actor : Audit::Actor) : Int64
         params = {"image" => spec.image.name, "address" => address.address, "vcpus" => spec.vcpus.to_s, "ram_mb" => spec.ram_mb.to_s, "disk_gb" => spec.disk_gb.to_s}
-        Jobs.enqueue("vm.create", host_id: host.id, actor: actor.name, vm_id: vm_id, vm_name: spec.name, params: params) do |reporter|
+        enqueue_claimed("vm.create", host, vm_id, spec.name, actor, params) do |reporter|
           run_create(host, vm_id, spec, address, actor, reporter)
+        end
+      end
+
+      def self.enqueue_claimed(kind : String, host : Host, vm_id : Int64, name : String, actor : Audit::Actor, params : Hash(String, String), &block : Jobs::DatabaseReporter -> Nil) : Int64
+        Locks.claim(host.id, name)
+        begin
+          Jobs.enqueue(kind, host_id: host.id, actor: actor.name, vm_id: vm_id, vm_name: name, params: params) do |reporter|
+            begin
+              block.call(reporter)
+            ensure
+              Locks.release(host.id, name)
+            end
+          end
+        rescue error
+          Locks.release(host.id, name)
+          raise error
         end
       end
 
@@ -320,46 +382,79 @@ module Hotdish
         end
       end
 
-      private def self.enqueue_removal(vm : VM, actor : Audit::Actor, kind : String, done_action : String) : Int64
+      private def self.begin_removal(vm : VM, actor : Audit::Actor, kind : String, done_action : String) : Int64
         host = host_for(vm)
-        vm_id = vm.id
-        name = vm.name
-        Jobs.enqueue(kind, host_id: host.id, actor: actor.name, vm_id: vm_id, vm_name: name) do |reporter|
-          begin
-            reporter.phase("removing the domain and disk")
-            begin
-              host.remove_domain(name)
-            rescue Host::NotFound
-              reporter.log("no domain named #{name} on the host, nothing to remove there")
-            end
-            remove_tailscale_device(name, reporter)
-            reporter.phase("releasing its address")
-            Hotdish.db.transaction do |conn|
-              IpPool.release_in(conn, vm_id)
-              conn.exec("DELETE FROM vms WHERE id = ?", vm_id)
-            end
-            Events.publish("vm:#{name}", "deleted", {name: name})
-            Audit.record(done_action, actor, name, {"host" => host.name})
-          rescue error
-            Repo.set_status(vm_id, "failed")
-            Audit.record(done_action, actor, name, {"error" => error.message.to_s}, Audit::Result::Failed)
-            raise error
-          end
+        previous = vm.status
+        Repo.set_status(vm.id, "deleting")
+        begin
+          enqueue_removal(vm, host, actor, kind, done_action)
+        rescue error
+          Repo.set_status(vm.id, previous)
+          raise error
         end
       end
 
-      private def self.remove_tailscale_device(name : String, reporter : Jobs::Reporter) : Nil
+      private def self.enqueue_removal(vm : VM, host : Host, actor : Audit::Actor, kind : String, done_action : String) : Int64
+        enqueue_claimed(kind, host, vm.id, vm.name, actor, {} of String => String) do |reporter|
+          run_removal(vm, host, actor, done_action, reporter)
+        end
+      end
+
+      private def self.run_removal(vm : VM, host : Host, actor : Audit::Actor, done_action : String, reporter : Jobs::Reporter) : Nil
+        begin
+          reporter.phase("removing the domain and disk")
+          begin
+            host.remove_domain(vm.name)
+          rescue Host::NotFound
+            reporter.log("#{vm.name} isn't on the host anymore, nothing to remove there")
+          end
+          remove_tailscale_device(vm, reporter)
+          forget_known_hosts(vm, reporter)
+          reporter.phase("releasing its address")
+          Hotdish.db.transaction do |conn|
+            IpPool.release_in(conn, vm.id)
+            conn.exec("DELETE FROM vms WHERE id = ?", vm.id)
+          end
+          Events.publish("vm:#{vm.name}", "deleted", {name: vm.name})
+          Audit.record(done_action, actor, vm.name, {"host" => host.name})
+        rescue error
+          Repo.set_status(vm.id, "failed")
+          Audit.record(done_action, actor, vm.name, {"error" => error.message.to_s}, Audit::Result::Failed)
+          raise error
+        end
+      end
+
+      private def self.remove_tailscale_device(vm : VM, reporter : Jobs::Reporter) : Nil
         client = Tailscale.client?
         return unless client
-        device = client.find_by_hostname(name)
-        unless device
-          reporter.log("no tailscale device named #{name}")
+        if device_id = vm.tailscale_device_id
+          client.delete_device(device_id)
+          reporter.log("deleted #{vm.name}'s Tailscale device")
           return
         end
-        client.delete_device(device.id)
-        reporter.log("deleted the tailscale device for #{name}")
+        tailscale_ip = vm.tailscale_ip
+        device = client.find_by_hostname(vm.name)
+        if device && tailscale_ip && device.addresses.includes?(tailscale_ip)
+          client.delete_device(device.id)
+          reporter.log("deleted #{vm.name}'s Tailscale device")
+        elsif device
+          reporter.log("there's a Tailscale device named #{vm.name} but it doesn't have this VM's address, so it was left alone")
+        else
+          reporter.log("no Tailscale device named #{vm.name} to delete")
+        end
       rescue error
-        reporter.log("couldn't delete the tailscale device for #{name}: #{error.message}")
+        reporter.log("couldn't delete #{vm.name}'s Tailscale device: #{error.message}")
+      end
+
+      private def self.forget_known_hosts(vm : VM, reporter : Jobs::Reporter) : Nil
+        path = Keys.known_hosts_path
+        return unless File.exists?(path)
+        [vm.tailscale_ip, vm.ip_address].compact.uniq.each do |address|
+          Shell.run("ssh-keygen", ["-R", address, "-f", path])
+        end
+        Hotdish.delete_file?("#{path}.old")
+      rescue error
+        reporter.log("couldn't clean #{vm.name} out of known_hosts: #{error.message}")
       end
     end
   end

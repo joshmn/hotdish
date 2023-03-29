@@ -116,11 +116,13 @@ module Hotdish
 
       def self.remove_subnet(id : Int64, actor : Audit::Actor) : Nil
         subnet = find_subnet?(id) || raise NotFoundError.new("that subnet is gone")
-        in_use = Hotdish.db.reader.scalar("SELECT COUNT(*) FROM ips WHERE subnet_id = ? AND state IN ('reserved', 'used')", id).as(Int64)
-        if in_use > 0
-          raise Error.new("#{subnet.cidr} still has #{in_use} address#{in_use == 1 ? "" : "es"} in use, so it can't be removed")
+        Hotdish.db.transaction do |conn|
+          in_use = conn.scalar("SELECT COUNT(*) FROM ips WHERE subnet_id = ? AND state IN ('reserved', 'used')", id).as(Int64)
+          if in_use > 0
+            raise Error.new("#{subnet.cidr} still has #{in_use} address#{in_use == 1 ? "" : "es"} in use, so it can't be removed")
+          end
+          conn.exec("DELETE FROM subnets WHERE id = ?", id)
         end
-        Hotdish.db.writer.exec("DELETE FROM subnets WHERE id = ?", id)
         Audit.record("ip_pool.remove_subnet", actor, subnet.cidr, {"host_id" => subnet.host_id.to_s})
       end
 
@@ -131,6 +133,12 @@ module Hotdish
       def self.address_for(vm_id : Int64) : Address?
         Hotdish.db.reader.query_one?(
           "#{ADDRESS_SELECT} WHERE i.vm_id = ? AND i.state IN ('used', 'reserved') ORDER BY i.state = 'reserved', i.id LIMIT 1", vm_id
+        ) { |rs| Address.from_rs(rs) }
+      end
+
+      def self.reserved_for(vm_id : Int64) : Address?
+        Hotdish.db.reader.query_one?(
+          "#{ADDRESS_SELECT} WHERE i.vm_id = ? AND i.state = 'reserved' ORDER BY i.id LIMIT 1", vm_id
         ) { |rs| Address.from_rs(rs) }
       end
 
@@ -174,10 +182,10 @@ module Hotdish
         Hotdish.db.writer.exec(RELEASE_ADDRESS_SQL, address_id)
       end
 
-      def self.complete_change(old_address_id : Int64, new_address_id : Int64) : Nil
+      def self.complete_change(old_address_id : Int64, new_address_id : Int64, vm_id : Int64) : Nil
         Hotdish.db.transaction do |conn|
-          conn.exec(RELEASE_ADDRESS_SQL, old_address_id)
-          conn.exec("UPDATE ips SET state = 'used', updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ? AND vm_id IS NOT NULL", new_address_id)
+          conn.exec("#{RELEASE_ADDRESS_SQL} AND vm_id = ?", old_address_id, vm_id)
+          conn.exec("UPDATE ips SET state = 'used', updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ? AND vm_id = ?", new_address_id, vm_id)
         end
       end
 

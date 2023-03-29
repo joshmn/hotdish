@@ -182,6 +182,41 @@ describe Hotdish::VMs::Service do
       VMSpec.wait_idle
     end
 
+    it "skips hosts with no free addresses and hosts that don't have the requested address" do
+      full = VMSpec::StubHost.new(1_i64, "local", 65536_i64, 0_i64)
+      other = VMSpec::StubHost.new(2_i64, "pv2", 16384_i64, 0_i64)
+      Hotdish.db.writer.exec("INSERT INTO hosts (id, name, kind) VALUES (2, 'pv2', 'remote')")
+      VMSpec.setup(full)
+      Hotdish::Hosts.register(other)
+      VMSpec.seed_pool(2_i64, "10.0.1.0/28", "10.0.1.1")
+      vm, _ = Hotdish::VMs::Service.create(VMSpec.params("web01"), VMSpec.actor)
+      vm.host_id.should eq(2)
+      VMSpec.wait_idle
+      VMSpec.seed_pool(1_i64, "10.0.0.0/28", "10.0.0.1")
+      vm, _ = Hotdish::VMs::Service.create(VMSpec.params("web02", address: "10.0.1.9"), VMSpec.actor)
+      vm.host_id.should eq(2)
+      VMSpec.wait_idle
+      expect_raises(Hotdish::VMs::ValidationError, /isn't in any online host's IP pool/) { Hotdish::VMs::Service.create(VMSpec.params("web03", address: "172.16.0.9"), VMSpec.actor) }
+    end
+
+    it "counts VMs that are still provisioning when checking capacity" do
+      VMSpec.setup(VMSpec::StubHost.new(total_mb: 8192_i64))
+      VMSpec.seed_pool
+      Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, mac, image_id, vcpus, ram_mb, disk_gb, status) VALUES (1, 'queued', '52:54:00:00:00:01', 1, 1, 5000, 10, 'provisioning')")
+      expect_raises(Hotdish::VMs::CapacityError, /RAM/) { Hotdish::VMs::Service.create(VMSpec.params("web01", ram_mb: 2048_i64), VMSpec.actor) }
+      Hotdish::VMs::Service.create(VMSpec.params("web02", ram_mb: 1024_i64), VMSpec.actor)
+      VMSpec.wait_idle
+    end
+
+    it "stores the username on the VM" do
+      host = VMSpec.setup
+      VMSpec.seed_pool
+      Hotdish::Settings.set("vm.username", "deploy")
+      vm, _ = Hotdish::VMs::Service.create(VMSpec.params("web01"), VMSpec.actor)
+      VMSpec.wait_idle
+      Hotdish::VMs::Repo.find!(vm.id).username.should eq("deploy")
+    end
+
     it "honors an explicit host id" do
       first = VMSpec::StubHost.new(1_i64, "local", 8192_i64, 0_i64)
       second = VMSpec::StubHost.new(2_i64, "pv2", 65536_i64, 0_i64)

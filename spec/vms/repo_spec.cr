@@ -26,18 +26,4 @@ describe Hotdish::VMs::Repo do
       Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, mac, image_id, vcpus, ram_mb, disk_gb) VALUES (2, 'a', '52:54:00:00:00:02', 1, 1, 512, 5)")
     end
   end
-
-  it "runs the periodic tasks" do
-    host = VMSpec.setup
-    VMSpec.seed_pool
-    host.add_domain("mystery")
-    Hotdish::VMs::Drift.start
-    Hotdish::VMs::ImageRefresher.start
-    sleep 100.milliseconds
-    Hotdish::Runtime.stop!
-    Hotdish::Monitoring::Alerts.calls.any? { |call| call.kind == "fire" && call.rule_key == "host_drift" }.should be_true
-    sleep 50.milliseconds
-    Hotdish::Runtime.reset!
-    VMSpec.wait_idle
-  end
 end

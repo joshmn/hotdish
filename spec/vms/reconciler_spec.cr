@@ -12,39 +12,34 @@ private def provisioning_vm(name : String = "web01") : {Int64, Int64}
   {vm_id, job_id}
 end
 
-describe Hotdish::VMs::Reconciler do
-  it "finishes a create when the domain is up and the agent answers" do
-    host = VMSpec.setup
-    VMSpec.seed_pool
-    vm_id, job_id = provisioning_vm
-    host.add_domain("web01")
-    host.interfaces["web01"] = [Hotdish::HostTypes::GuestInterface.new("tailscale0", nil, ["100.70.1.2/32"])]
-    Hotdish::VMs::Reconciler.run_on_boot
-    vm = Hotdish::VMs::Repo.find!(vm_id)
-    vm.status.should eq("ready")
-    vm.uuid.should eq("uuid-web01")
-    vm.tailscale_ip.should eq("100.70.1.2")
-    Hotdish::VMs::IpPool.address_for(vm_id).not_nil!.state.should eq("used")
-    job = Hotdish::Jobs.find(job_id).not_nil!
-    job.status.should eq("succeeded")
-    job.log.should contain("finished")
-  end
+private def ready_vm_with_pending_change(host : VMSpec::StubHost) : {Int64, Hotdish::VMs::IpPool::Address, Hotdish::VMs::IpPool::Address, Int64}
+  vm_id, create_job = provisioning_vm
+  Hotdish.db.writer.exec("UPDATE vms SET status = 'ready' WHERE id = ?", vm_id)
+  Hotdish.db.writer.exec("UPDATE jobs SET status = 'succeeded' WHERE id = ?", create_job)
+  old = Hotdish::VMs::IpPool.address_for(vm_id).not_nil!
+  Hotdish::VMs::IpPool.mark_used(old.id)
+  fresh = Hotdish::VMs::IpPool.reserve(1_i64, vm_id)
+  job_id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, actor) VALUES (1, ?, 'web01', 'vm.change_ip', 'running', 'josh')", vm_id).last_insert_id
+  host.add_domain("web01")
+  {vm_id, old, fresh, job_id}
+end
 
-  it "fails the job and the VM when the agent doesn't answer" do
+describe Hotdish::VMs::Reconciler do
+  it "never auto finishes a create, even when the domain is up and the agent answers" do
     host = VMSpec.setup
     VMSpec.seed_pool
     vm_id, job_id = provisioning_vm
     host.add_domain("web01")
-    host.agent_alive = false
     Hotdish::VMs::Reconciler.run_on_boot
     Hotdish::VMs::Repo.find!(vm_id).status.should eq("failed")
     job = Hotdish::Jobs.find(job_id).not_nil!
     job.status.should eq("failed")
     job.error.should eq("interrupted by restart")
+    job.log.should contain("post-boot steps")
     Hotdish::VMs::IpPool.address_for(vm_id).not_nil!.state.should eq("reserved")
   end
 
-  it "fails the job when the domain is gone or stopped" do
+  it "fails the job and the VM when the domain is gone, stopped or the agent is dead" do
     host = VMSpec.setup
     VMSpec.seed_pool
     first_vm, first_job = provisioning_vm("web01")
@@ -55,39 +50,88 @@ describe Hotdish::VMs::Reconciler do
     {first_job, second_job}.each { |id| Hotdish::Jobs.find(id).not_nil!.status.should eq("failed") }
   end
 
-  it "fails the job when the host isn't registered" do
+  it "leaves jobs alone while their host isn't registered and handles them in reconcile_host" do
     VMSpec.setup
     Hotdish::Hosts.clear
     VMSpec.seed_pool
     vm_id, job_id = provisioning_vm
     Hotdish::VMs::Reconciler.run_on_boot
+    Hotdish::VMs::Repo.find!(vm_id).status.should eq("provisioning")
+    Hotdish::Jobs.find(job_id).not_nil!.status.should eq("running")
+    Hotdish::VMs::Reconciler.reconcile_host(1_i64)
+    Hotdish::VMs::Repo.find!(vm_id).status.should eq("provisioning")
+    Hotdish::Hosts.register(VMSpec::StubHost.new)
+    Hotdish::VMs::Reconciler.reconcile_host(2_i64)
+    Hotdish::Jobs.find(job_id).not_nil!.status.should eq("running")
+    Hotdish::VMs::Reconciler.reconcile_host(1_i64)
     Hotdish::VMs::Repo.find!(vm_id).status.should eq("failed")
     Hotdish::Jobs.find(job_id).not_nil!.error.should eq("interrupted by restart")
   end
 
-  it "fails interrupted jobs of other kinds without touching a ready VM" do
-    host = VMSpec.setup
+  it "ignores jobs created after boot" do
+    VMSpec.setup
     VMSpec.seed_pool
-    vm_id, _ = provisioning_vm
+    vm_id, job_id = provisioning_vm
+    Hotdish::VMs::Reconciler.boot_at = 0_i64
+    Hotdish::VMs::Reconciler.run_on_boot
+    Hotdish::Jobs.find(job_id).not_nil!.status.should eq("running")
+  end
+
+  it "fails interrupted jobs of other kinds without touching a ready VM" do
+    VMSpec.setup
+    VMSpec.seed_pool
+    vm_id, create_job = provisioning_vm
     Hotdish.db.writer.exec("UPDATE vms SET status = 'ready' WHERE id = ?", vm_id)
+    Hotdish.db.writer.exec("UPDATE jobs SET status = 'succeeded' WHERE id = ?", create_job)
     other = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, actor) VALUES (1, ?, 'web01', 'backup.run', 'queued', 'system')", vm_id).last_insert_id
-    Hotdish.db.writer.exec("UPDATE jobs SET status = 'succeeded' WHERE kind = 'vm.create'")
     Hotdish::VMs::Reconciler.run_on_boot
     Hotdish::Jobs.find(other).not_nil!.status.should eq("failed")
     Hotdish::VMs::Repo.find!(vm_id).status.should eq("ready")
   end
 
-  it "frees a reserved address left by an interrupted ip change" do
-    VMSpec.setup
+  it "finishes an interrupted ip change when the guest already shows the new address" do
+    host = VMSpec.setup
     VMSpec.seed_pool
-    vm_id, _ = provisioning_vm
-    Hotdish.db.writer.exec("UPDATE vms SET status = 'ready' WHERE id = ?", vm_id)
-    Hotdish.db.writer.exec("UPDATE jobs SET status = 'succeeded'")
-    Hotdish::VMs::IpPool.mark_used(Hotdish::VMs::IpPool.address_for(vm_id).not_nil!.id)
-    pending = Hotdish::VMs::IpPool.reserve(1_i64, vm_id)
-    Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, actor) VALUES (1, ?, 'web01', 'vm.change_ip', 'running', 'josh')", vm_id)
+    vm_id, old, fresh, job_id = ready_vm_with_pending_change(host)
+    host.interfaces["web01"] = [Hotdish::HostTypes::GuestInterface.new("eth0", nil, ["#{fresh.address}/28"])]
     Hotdish::VMs::Reconciler.run_on_boot
-    Hotdish::VMs::IpPool.find_address?(1_i64, pending.address).not_nil!.state.should eq("free")
+    Hotdish::VMs::IpPool.address_for(vm_id).not_nil!.address.should eq(fresh.address)
     Hotdish::VMs::IpPool.address_for(vm_id).not_nil!.state.should eq("used")
+    Hotdish::VMs::IpPool.find_address?(1_i64, old.address).not_nil!.state.should eq("free")
+    host.filters.map(&.[2]).should eq([fresh.address])
+    Hotdish::Jobs.find(job_id).not_nil!.status.should eq("failed")
+  end
+
+  it "releases the reserved address when the guest still shows the old one" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    vm_id, old, fresh, _ = ready_vm_with_pending_change(host)
+    host.interfaces["web01"] = [Hotdish::HostTypes::GuestInterface.new("eth0", nil, [old.address])]
+    Hotdish::VMs::Reconciler.run_on_boot
+    Hotdish::VMs::IpPool.find_address?(1_i64, fresh.address).not_nil!.state.should eq("free")
+    Hotdish::VMs::IpPool.address_for(vm_id).not_nil!.address.should eq(old.address)
+    host.filters.should be_empty
+  end
+
+  it "holds both addresses and logs it when the agent is dead" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    vm_id, old, fresh, job_id = ready_vm_with_pending_change(host)
+    host.agent_alive = false
+    Hotdish::VMs::Reconciler.run_on_boot
+    Hotdish::VMs::IpPool.find_address?(1_i64, fresh.address).not_nil!.state.should eq("reserved")
+    Hotdish::VMs::IpPool.find_address?(1_i64, old.address).not_nil!.state.should eq("used")
+    Hotdish::Jobs.find(job_id).not_nil!.log.should contain("isn't answering")
+  end
+
+  it "marks an interrupted delete failed so cleanup is offered" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    vm_id, create_job = provisioning_vm
+    Hotdish.db.writer.exec("UPDATE vms SET status = 'deleting' WHERE id = ?", vm_id)
+    Hotdish.db.writer.exec("UPDATE jobs SET status = 'succeeded' WHERE id = ?", create_job)
+    Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, actor) VALUES (1, ?, 'web01', 'vm.delete', 'running', 'josh')", vm_id)
+    Hotdish::VMs::Reconciler.run_on_boot
+    Hotdish::VMs::Repo.find!(vm_id).status.should eq("failed")
   end
 end

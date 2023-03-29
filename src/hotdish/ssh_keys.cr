@@ -63,7 +63,13 @@ module Hotdish
       existing = Hotdish.db.reader.query_one?("SELECT name FROM ssh_keys WHERE fingerprint = ?", fingerprint, as: String)
       raise DuplicateKey.new("that key is already added as #{existing}") if existing
 
-      id = Hotdish.db.writer.exec("INSERT INTO ssh_keys (name, public_key, fingerprint) VALUES (?, ?, ?)", label, text, fingerprint).last_insert_id
+      id = begin
+        Hotdish.db.writer.exec("INSERT INTO ssh_keys (name, public_key, fingerprint) VALUES (?, ?, ?)", label, text, fingerprint).last_insert_id
+      rescue error : SQLite3::Exception
+        raise error unless error.message.to_s.includes?("UNIQUE constraint failed")
+        Audit.record("ssh_key.add", actor, label, {"error" => "duplicate key", "fingerprint" => fingerprint}, Audit::Result::Failed)
+        raise DuplicateKey.new("that key is already added")
+      end
       Audit.record("ssh_key.add", actor, label, {"fingerprint" => fingerprint})
       find?(id).not_nil!
     end

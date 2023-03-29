@@ -27,5 +27,12 @@ module Hotdish
 
     class NotFoundError < Error
     end
+
+    class BusyError < Error
+    end
+
+    def self.unique_violation?(error : Exception) : Bool
+      error.message.to_s.includes?("UNIQUE constraint failed")
+    end
   end
 end

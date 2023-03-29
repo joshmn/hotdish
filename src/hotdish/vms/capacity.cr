@@ -6,11 +6,29 @@ module Hotdish
       GIB = 1024_i64 * 1024 * 1024
 
       def self.check(host : Host, vcpus : Int32, ram_mb : Int64, disk_gb : Int64, scratch_bytes : Int64 = 0_i64) : Array(String)
-        evaluate(host.capacity, vcpus, ram_mb, disk_gb, scratch_bytes)
+        evaluate(host.capacity, vcpus, ram_mb, disk_gb, scratch_bytes, host.id)
       end
 
-      def self.evaluate(cap : HostTypes::Capacity, vcpus : Int32, ram_mb : Int64, disk_gb : Int64, scratch_bytes : Int64 = 0_i64) : Array(String)
+      record Pending, vcpus : Int32, ram_mb : Int64, disk_gb : Int64
+
+      def self.pending(host_id : Int64) : Pending
+        Hotdish.db.reader.query_one(
+          "SELECT COALESCE(SUM(vcpus), 0), COALESCE(SUM(ram_mb), 0), COALESCE(SUM(disk_gb), 0) FROM vms WHERE host_id = ? AND status = 'provisioning' AND uuid IS NULL",
+          host_id
+        ) { |rs| Pending.new(rs.read(Int64).to_i32, rs.read(Int64), rs.read(Int64)) }
+      end
+
+      def self.evaluate(cap : HostTypes::Capacity, vcpus : Int32, ram_mb : Int64, disk_gb : Int64, scratch_bytes : Int64 = 0_i64, host_id : Int64? = nil) : Array(String)
         reasons = [] of String
+        if host_id
+          queued = pending(host_id)
+          cap = HostTypes::Capacity.new(
+            cap.storage_path, cap.disk_total_bytes, cap.disk_free_bytes,
+            cap.disk_allocated_virtual_bytes + queued.disk_gb * GIB,
+            cap.memory_total_mb, cap.memory_allocated_mb + queued.ram_mb,
+            cap.cpu_count, cap.vcpus_allocated + queued.vcpus, cap.scratch_free_bytes
+          )
+        end
         check_disk(cap, disk_gb, reasons) if disk_gb > 0
         check_scratch(cap, scratch_bytes, reasons) if scratch_bytes > 0
         check_ram(cap, ram_mb, reasons) if ram_mb > 0
@@ -25,12 +43,12 @@ module Hotdish
       private def self.check_disk(cap : HostTypes::Capacity, disk_gb : Int64, reasons : Array(String)) : Nil
         overcommit = Settings.float("capacity.disk_overcommit")
         min_free_percent = Settings.float("capacity.disk_min_free_percent")
-        needed = (disk_gb * GIB * overcommit).to_i64
         floor = (cap.disk_total_bytes * min_free_percent / 100.0).to_i64
-        free_after = cap.disk_free_bytes - needed
-        return if free_after >= floor
-        reasons << "not enough disk: a #{disk_gb} GB disk counts as #{gb(needed)} GB at #{overcommit}x overcommit, " \
-                   "the host has #{gb(cap.disk_free_bytes)} GB free and must keep #{gb(floor)} GB (#{min_free_percent.to_i}%) free"
+        limit = cap.disk_total_bytes - floor
+        wanted = ((cap.disk_allocated_virtual_bytes + disk_gb * GIB) * overcommit).to_i64
+        return if wanted <= limit
+        reasons << "not enough disk: #{gb(cap.disk_allocated_virtual_bytes)} GB is already allocated, and adding #{disk_gb} GB takes that to #{gb(wanted)} GB at #{overcommit}x overcommit. " \
+                   "The limit is #{gb(limit)} GB (#{gb(cap.disk_total_bytes)} GB total, #{min_free_percent.to_i}% kept free)"
       end
 
       private def self.check_scratch(cap : HostTypes::Capacity, scratch_bytes : Int64, reasons : Array(String)) : Nil

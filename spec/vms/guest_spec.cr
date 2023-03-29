@@ -34,6 +34,65 @@ describe Hotdish::VMs::Netplan do
   end
 end
 
+private def run_key_script(script : String, args : Array(String), authorized : String?) : {Process::Status, String}
+  dir = SpecSupport.tmpdir
+  bin = File.join(dir, "bin")
+  home = File.join(dir, "home")
+  Dir.mkdir_p(bin)
+  Dir.mkdir_p(home)
+  File.write(File.join(bin, "getent"), "#!/bin/sh\necho \"$2:x:1000:1000::#{home}:/bin/bash\"\n", perm: 0o755)
+  File.write(File.join(bin, "id"), "#!/bin/sh\necho users\n", perm: 0o755)
+  File.write(File.join(bin, "chown"), "#!/bin/sh\nexit 0\n", perm: 0o755)
+  File.write(File.join(bin, "install"), "#!/bin/sh\nfor last; do :; done\nmkdir -p \"$last\"\n", perm: 0o755)
+  file = File.join(home, ".ssh", "authorized_keys")
+  if authorized
+    Dir.mkdir_p(File.dirname(file))
+    File.write(file, authorized)
+  end
+  output = IO::Memory.new
+  status = Process.run("bash", ["-c", script, "hotdish"] + args, env: {"PATH" => "#{bin}:#{ENV["PATH"]}"}, output: output, error: output)
+  {status, File.exists?(file) ? File.read(file) : ""}
+end
+
+describe "guest key scripts" do
+  key_a = "ssh-ed25519 AAAAblobA laptop"
+  key_b = "ssh-ed25519 AAAAblobB desktop"
+
+  it "appends a key to a file with no trailing newline without gluing lines together" do
+    status, content = run_key_script(Hotdish::VMs::Service::AUTHORIZE_KEY_SCRIPT, ["ubuntu", key_b, "AAAAblobB"], key_a)
+    status.success?.should be_true
+    content.should eq("#{key_a}\n#{key_b}\n")
+  end
+
+  it "creates the file and is idempotent" do
+    status, content = run_key_script(Hotdish::VMs::Service::AUTHORIZE_KEY_SCRIPT, ["ubuntu", key_a, "AAAAblobA"], nil)
+    status.success?.should be_true
+    content.should eq("#{key_a}\n")
+    status, content = run_key_script(Hotdish::VMs::Service::AUTHORIZE_KEY_SCRIPT, ["ubuntu", key_a, "AAAAblobA"], content)
+    content.should eq("#{key_a}\n")
+  end
+
+  it "does not treat a blob that is only a substring of another key as present" do
+    longer = "ssh-ed25519 AAAAblobAextra other\n"
+    _, content = run_key_script(Hotdish::VMs::Service::AUTHORIZE_KEY_SCRIPT, ["ubuntu", key_a, "AAAAblobA"], longer)
+    content.should eq("#{longer}#{key_a}\n")
+  end
+
+  it "revokes keys with an options prefix and leaves the others" do
+    existing = "#{key_b}\ncommand=\"/bin/true\",no-pty ssh-ed25519 AAAAblobA laptop\n#{key_a}\n"
+    status, content = run_key_script(Hotdish::VMs::Service::REVOKE_KEY_SCRIPT, ["ubuntu", "AAAAblobA"], existing)
+    status.success?.should be_true
+    content.should eq("#{key_b}\n")
+  end
+
+  it "revokes cleanly when the key is the only line or the file is missing" do
+    _, content = run_key_script(Hotdish::VMs::Service::REVOKE_KEY_SCRIPT, ["ubuntu", "AAAAblobA"], key_a)
+    content.should eq("")
+    status, _ = run_key_script(Hotdish::VMs::Service::REVOKE_KEY_SCRIPT, ["ubuntu", "AAAAblobA"], nil)
+    status.success?.should be_true
+  end
+end
+
 describe Hotdish::VMs::Service do
   describe "change_ip" do
     it "raises AgentDeadError pointing at the web console when the agent is dead" do
@@ -90,6 +149,14 @@ describe Hotdish::VMs::Service do
       Hotdish::VMs::IpPool.find_address?(1_i64, "10.0.0.9").not_nil!.state.should eq("free")
       host.filters.should be_empty
       YAML.parse(host.written["/etc/netplan/50-hotdish.yaml"][0])["network"]["ethernets"]["eth0"]["addresses"].as_a.first.as_s.should start_with(old.not_nil!)
+    end
+
+    it "refuses while a reserved address from an earlier change is still held" do
+      host = VMSpec.setup
+      VMSpec.seed_pool
+      vm = make_vm(host)
+      Hotdish::VMs::IpPool.reserve(1_i64, vm.id)
+      expect_raises(Hotdish::VMs::Error, /still has .* reserved/) { service.change_ip(vm, nil, VMSpec.actor) }
     end
 
     it "refuses the address it already has and taken addresses" do
@@ -188,6 +255,18 @@ describe Hotdish::VMs::Service do
       ]
       service.refresh_guest_info(vm)
       Hotdish::VMs::Repo.find!(vm.id).tailscale_ip.should eq("100.64.5.6")
+    end
+
+    it "stores the tailscale device id matching the address" do
+      host = VMSpec.setup
+      VMSpec.seed_pool
+      vm = make_vm(host)
+      client = Hotdish::Tailscale::Client.new
+      client.devices << Hotdish::Tailscale::Device.new("dev-a", "web01", ["100.1.1.1"], true, nil)
+      client.devices << Hotdish::Tailscale::Device.new("dev-b", "web01", ["100.101.102.103"], true, nil)
+      Hotdish::Tailscale.stub_client = client
+      service.refresh_guest_info(vm)
+      Hotdish::VMs::Repo.find!(vm.id).tailscale_device_id.should eq("dev-b")
     end
 
     it "ignores addresses outside the tailscale range and tolerates a dead agent" do

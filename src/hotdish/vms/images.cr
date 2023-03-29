@@ -58,20 +58,12 @@ module Hotdish
       end
 
       def self.arch_for(host : Host) : String
-        Settings.get("host.#{host.id}.arch").presence || local_arch
-      end
-
-      def self.local_arch : String
-        {% if flag?(:aarch64) %}
-          "arm64"
-        {% else %}
-          "amd64"
-        {% end %}
+        host.arch
       end
 
       def self.username_for(image : Image) : String
-        explicit = Hotdish.db.reader.query_one?("SELECT value FROM settings WHERE key = 'vm.username'", as: String)
-        explicit.try(&.strip.presence) || image.default_username
+        explicit = Settings.stored?("vm.username") ? Settings.string("vm.username").strip.presence : nil
+        explicit || image.default_username
       end
 
       def self.disk_path(image : Image) : String

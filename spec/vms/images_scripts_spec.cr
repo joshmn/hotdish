@@ -42,6 +42,12 @@ describe Hotdish::VMs::Images do
     Hotdish::VMs::Images.default_for("riscv").should be_nil
   end
 
+  it "takes the arch from the host" do
+    host = VMSpec::StubHost.new
+    host.arch = "arm64"
+    Hotdish::VMs::Images.arch_for(host).should eq("arm64")
+  end
+
   it "converts to an image spec with the local path and username" do
     VMSpec.setup
     image = Hotdish::VMs::Images.default_for("amd64").not_nil!
@@ -52,6 +58,8 @@ describe Hotdish::VMs::Images do
     spec.guest_agent_package.should eq("qemu-guest-agent")
     Hotdish::Settings.set("vm.username", "deploy")
     Hotdish::VMs::Images.to_spec(image).username.should eq("deploy")
+    Hotdish::Settings.set("vm.username", "  ")
+    Hotdish::VMs::Images.to_spec(image).username.should eq("ubuntu")
   end
 end
 

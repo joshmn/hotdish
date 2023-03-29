@@ -8,68 +8,69 @@ module Hotdish
     module Reconciler
       INTERRUPTED = "interrupted by restart"
 
+      class_property boot_at : Int64 = Time.utc.to_unix
+
       def self.run_on_boot : Nil
-        Jobs.orphaned.each do |job|
-          reconcile(job)
-        rescue error
-          Log.error(exception: error) { "couldn't reconcile job #{job.id}" }
-          Jobs.finish(job.id, "failed", INTERRUPTED)
-        end
+        Jobs.orphaned.each { |job| reconcile_safely(job) if Hosts.get?(job.host_id) }
+      end
+
+      def self.reconcile_host(host_id : Int64) : Nil
+        return unless Hosts.get?(host_id)
+        Jobs.orphaned.each { |job| reconcile_safely(job) if job.host_id == host_id }
+      end
+
+      private def self.reconcile_safely(job : Jobs::Job) : Nil
+        return unless job.created_at < boot_at
+        reconcile(job)
+      rescue error
+        Log.error(exception: error) { "couldn't reconcile job #{job.id}" }
+        Jobs.finish(job.id, "failed", INTERRUPTED)
       end
 
       private def self.reconcile(job : Jobs::Job) : Nil
         vm = job.vm_id.try { |id| Repo.find?(id) }
-        if vm && job.kind == "vm.create" && created?(vm, job)
-          finish_create(vm, job)
-        else
-          interrupt(vm, job)
-        end
-      end
-
-      private def self.created?(vm : VM, job : Jobs::Job) : Bool
-        host = Hosts.get?(job.host_id)
-        return false unless host
-        info = host.domain(vm.name)
-        return false unless info && info.state.up?
-        host.agent_ping(vm.name)
-      rescue Host::Error
-        false
-      end
-
-      private def self.finish_create(vm : VM, job : Jobs::Job) : Nil
-        reporter = Jobs::DatabaseReporter.new(job.id)
-        reporter.log("hotdish restarted while #{vm.name} was being created, but the domain is up and the guest agent answers, so it is finished")
-        host = Hosts.get(job.host_id)
-        info = host.domain(vm.name)
-        Hotdish.db.writer.exec("UPDATE vms SET uuid = COALESCE(?, uuid), updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", info.try(&.uuid), vm.id)
-        IpPool.address_for(vm.id).try { |address| IpPool.mark_used(address.id) }
-        Service.refresh_guest_info(vm)
-        Repo.set_status(vm.id, "ready")
-        Audit.record("vm.created", Audit::Actor.system, vm.name, {"recovered" => "true", "job_id" => job.id.to_s})
-        Jobs.finish(job.id, "succeeded")
-      end
-
-      private def self.interrupt(vm : VM?, job : Jobs::Job) : Nil
         reporter = Jobs::DatabaseReporter.new(job.id)
         reporter.log(INTERRUPTED)
         if vm
           case job.kind
-          when "vm.create", "vm.delete", "vm.cleanup"
+          when "vm.create"
+            reporter.log("the post-boot steps (startup scripts, tailscale) may not have run. Clean up #{vm.name} and create it again")
+            Repo.set_status(vm.id, "failed")
+          when "vm.delete", "vm.cleanup"
             Repo.set_status(vm.id, "failed")
           when "vm.change_ip"
-            release_pending_address(vm)
+            settle_ip_change(vm, job, reporter)
           end
           Audit.record(job.kind, Audit::Actor.system, vm.name, {"error" => INTERRUPTED, "job_id" => job.id.to_s}, Audit::Result::Failed)
         end
         Jobs.finish(job.id, "failed", INTERRUPTED)
       end
 
-      private def self.release_pending_address(vm : VM) : Nil
-        used = Hotdish.db.reader.scalar("SELECT COUNT(*) FROM ips WHERE vm_id = ? AND state = 'used'", vm.id).as(Int64)
-        return if used == 0
-        Hotdish.db.writer.exec(
-          "UPDATE ips SET state = 'free', vm_id = NULL, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE vm_id = ? AND state = 'reserved'", vm.id
-        )
+      private def self.settle_ip_change(vm : VM, job : Jobs::Job, reporter : Jobs::Reporter) : Nil
+        pending = IpPool.reserved_for(vm.id)
+        return unless pending
+        old = IpPool.address_for(vm.id)
+        host = Hosts.get(job.host_id)
+        interfaces = begin
+          host.guest_interfaces(vm.name)
+        rescue Host::Error
+          [] of HostTypes::GuestInterface
+        end
+        seen = interfaces.flat_map(&.addresses).map { |entry| IPv4.strip_prefix(entry) }
+        if seen.empty?
+          reporter.log("the guest agent isn't answering, so #{pending.address} stays reserved next to the current address until Hot Dish can check")
+        elsif seen.includes?(pending.address) && old && old.id != pending.id
+          host.set_ip_filter(vm.name, vm.mac, pending.address)
+          IpPool.complete_change(old.id, pending.id, vm.id)
+          reporter.log("#{vm.name} already uses #{pending.address}, so Hot Dish finished the change and released #{old.address}")
+        elsif old.nil? || seen.includes?(old.address)
+          IpPool.release_address(pending.id)
+          reporter.log("#{vm.name} still uses its old address, so Hot Dish released #{pending.address}")
+        else
+          reporter.log("#{vm.name} shows neither #{pending.address} nor its old address, so both stay reserved")
+        end
+      rescue error : Host::Error
+        reporter.log("couldn't settle the address change: #{error.message}")
       end
     end
   end

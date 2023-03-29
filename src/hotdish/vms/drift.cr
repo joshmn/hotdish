@@ -52,6 +52,17 @@ module Hotdish
       end
 
       def self.adopt(name : String, host_id : Int64, actor : Audit::Actor) : VM
+        vm_id = begin
+          adopt_checked(name, host_id)
+        rescue error : Error
+          Audit.record("drift.adopt", actor, name, {"error" => error.message.to_s}, Audit::Result::Failed)
+          raise error
+        end
+        Audit.record("drift.adopt", actor, name, {"host_id" => host_id.to_s})
+        Repo.find!(vm_id)
+      end
+
+      private def self.adopt_checked(name : String, host_id : Int64) : Int64
         raise ValidationError.new("Hot Dish already manages a VM named #{name}") if Repo.find_by_name?(name)
         host = Hosts.get?(host_id) || raise ValidationError.new("host #{host_id} isn't connected")
         info = begin
@@ -61,19 +72,22 @@ module Hotdish
         end
         image = Images.default_for(Images.arch_for(host)) || Images.all.first? || raise Error.new("add an image before adopting a domain")
         desired = info.state.up? ? "running" : "stopped"
-        vm_id = insert_adopted(host_id, name, info, image, desired)
-        Audit.record("drift.adopt", actor, name, {"host" => host.name, "uuid" => info.uuid})
-        Repo.find!(vm_id)
+        insert_adopted(host_id, name, info, image, desired)
+      rescue error : SQLite3::Exception
+        raise ValidationError.new("Hot Dish already manages a VM with the name #{name} or the same MAC address") if VMs.unique_violation?(error)
+        raise error
       end
 
       private def self.insert_adopted(host_id : Int64, name : String, info : HostTypes::DomainInfo, image : Image, desired : String) : Int64
         Hotdish.db.transaction do |conn|
           mac = info.macs.first?.try(&.downcase)
-          mac = nil if mac && conn.query_one?("SELECT 1 FROM vms WHERE mac = ?", mac, as: Int32)
+          if mac && conn.query_one?("SELECT 1 FROM vms WHERE mac = ?", mac, as: Int32)
+            raise ValidationError.new("the MAC address of #{name} (#{mac}) already belongs to another VM")
+          end
           mac ||= Service.unique_mac(conn)
-          id = conn.exec(<<-SQL, host_id, name, info.uuid, mac, image.id, info.vcpus, info.max_memory_kb // 1024, desired).last_insert_id
-            INSERT INTO vms (host_id, name, uuid, mac, image_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status)
-            VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?, 0, ?, 'ready')
+          id = conn.exec(<<-SQL, host_id, name, info.uuid, mac, image.id, info.vcpus, info.max_memory_kb // 1024, desired, Images.username_for(image)).last_insert_id
+            INSERT INTO vms (host_id, name, uuid, mac, image_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, username)
+            VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?, 0, ?, 'ready', ?)
             SQL
           conn.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", id)
           id

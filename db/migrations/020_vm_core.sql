@@ -4,8 +4,8 @@ INSERT INTO scripts (name, body, builtin) VALUES ('Guest baseline', '#!/bin/bash
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
-apt-get update -y
-apt-get install -y unattended-upgrades ufw
+apt-get -o DPkg::Lock::Timeout=600 update -y
+apt-get -o DPkg::Lock::Timeout=600 install -y unattended-upgrades ufw
 
 echo "unattended-upgrades unattended-upgrades/enable_auto_updates boolean true" | debconf-set-selections
 dpkg-reconfigure -f noninteractive unattended-upgrades

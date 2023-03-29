@@ -3,7 +3,7 @@ require "../service"
 module Hotdish
   module VMs
     module Service
-      def self.resize(vm : VM, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, restart : Bool, actor : Audit::Actor) : Nil
+      def self.resize(vm : VM, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, restart : Bool, actor : Audit::Actor) : Int64?
         details = {
           "vcpus"   => vcpus.to_s,
           "ram_mb"  => ram_mb.to_s,
@@ -11,15 +11,18 @@ module Hotdish
           "restart" => restart.to_s,
         }
         guarded(vm, actor, "vm.resize", details) do |current|
-          apply_resize(current, vcpus, ram_mb, disk_gb, restart)
+          apply_resize(current, vcpus, ram_mb, disk_gb, restart, actor)
         end
       end
 
-      private def self.apply_resize(current : VM, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, restart : Bool) : Nil
+      private def self.apply_resize(current : VM, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, restart : Bool, actor : Audit::Actor) : Int64?
         if vcpus && (vcpus < 1 || vcpus > MAX_VCPUS)
           raise ValidationError.new("vCPUs must be between 1 and #{MAX_VCPUS}")
         end
         raise ValidationError.new("RAM must be at least #{MIN_RAM_MB} MB") if ram_mb && ram_mb < MIN_RAM_MB
+        if disk_gb && current.disk_gb == 0
+          raise ValidationError.new("#{current.name} was adopted and its disk size is unknown, so its disk can't be resized from here")
+        end
         if disk_gb && disk_gb < current.disk_gb
           raise ValidationError.new("disks can only grow. #{current.name} has #{current.disk_gb} GB, so #{disk_gb} GB would shrink it")
         end
@@ -49,21 +52,39 @@ module Hotdish
           host.grow_disk(current.name, new_disk)
           Hotdish.db.writer.exec("UPDATE vms SET disk_gb = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", new_disk, current.id)
         end
-        restart_domain(host, current) if restart
         Repo.publish_state(current.id)
+        restart ? enqueue_restart(host, current, actor) : nil
       end
 
-      private def self.restart_domain(host : Host, vm : VM) : Nil
+      private def self.enqueue_restart(host : Host, vm : VM, actor : Audit::Actor) : Int64
+        enqueue_claimed("vm.restart", host, vm.id, vm.name, actor, {"reason" => "resize"}) do |reporter|
+          begin
+            restart_domain(host, Repo.find!(vm.id), reporter)
+            Audit.record("vm.restart", actor, vm.name, {"reason" => "resize"})
+          rescue error
+            Audit.record("vm.restart", actor, vm.name, {"reason" => "resize", "error" => error.message.to_s}, Audit::Result::Failed)
+            raise error
+          end
+        end
+      end
+
+      private def self.restart_domain(host : Host, vm : VM, reporter : Jobs::Reporter) : Nil
         info = host.domain(vm.name)
-        return unless info && info.state.up?
+        unless info && info.state.up?
+          reporter.log("#{vm.name} isn't running, the new size applies when it next starts")
+          return
+        end
+        reporter.phase("shutting down #{vm.name}")
         host.power(vm.name, HostTypes::PowerAction::Shutdown)
         unless wait_for_shut_off(host, vm.name, shutdown_timeout)
           if vm.protected?
             raise ProtectedError.new("#{vm.name} didn't shut down in #{shutdown_timeout.total_seconds.to_i} seconds and it is protected, so it wasn't forced off. the new size applies on its next restart")
           end
+          reporter.log("#{vm.name} didn't shut down in time, forcing it off")
           host.power(vm.name, HostTypes::PowerAction::ForceOff)
           raise Error.new("#{vm.name} didn't turn off even after being forced off") unless wait_for_shut_off(host, vm.name, force_off_timeout)
         end
+        reporter.phase("starting #{vm.name}")
         host.power(vm.name, HostTypes::PowerAction::Start)
       end
 

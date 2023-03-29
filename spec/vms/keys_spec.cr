@@ -83,6 +83,31 @@ describe Hotdish::Keys do
     runner.calls.size.should eq(count)
   end
 
+  it "regenerates only the public key when the private key exists" do
+    with_paths
+    runner = KeygenRunner.new
+    Hotdish::Shell.runner = runner
+    Hotdish::Keys.ensure!
+    private_before = File.read(Hotdish::Keys.ssh_private_key_path)
+    File.delete(Hotdish::Keys.ssh_public_key_path)
+    runner.on("ssh-keygen", ["-y", "-f", Hotdish::Keys.ssh_private_key_path], stdout: "ssh-ed25519 AAAArestored\n")
+    Hotdish::Keys.ensure!
+    Hotdish::Keys.ssh_public_key.should eq("ssh-ed25519 AAAArestored")
+    File.read(Hotdish::Keys.ssh_private_key_path).should eq(private_before)
+    runner.calls.count { |call| call.command == "ssh-keygen" && call.args.includes?("-t") }.should eq(1)
+  end
+
+  it "generates a fresh pair when the private key is missing" do
+    with_paths
+    runner = KeygenRunner.new
+    Hotdish::Shell.runner = runner
+    Hotdish::Keys.ensure!
+    File.delete(Hotdish::Keys.ssh_private_key_path)
+    Hotdish::Keys.ensure!
+    File.exists?(Hotdish::Keys.ssh_private_key_path).should be_true
+    runner.calls.count { |call| call.command == "ssh-keygen" && call.args.includes?("-t") }.should eq(2)
+  end
+
   it "builds a recovery kit that opens with the passphrase" do
     with_paths
     Hotdish::Shell.runner = KeygenRunner.new

@@ -2,8 +2,8 @@ require "./support/all"
 
 GIB = 1024_i64 * 1024 * 1024
 
-private def cap(total_mb : Int64 = 16384_i64, allocated_mb : Int64 = 0_i64, cpus : Int32 = 4, vcpus : Int32 = 0, disk_total : Int64 = 1000_i64 * GIB, disk_free : Int64 = 500_i64 * GIB, scratch : Int64 = 100_i64 * GIB) : Hotdish::HostTypes::Capacity
-  Hotdish::HostTypes::Capacity.new("/var/lib/hotdish/host", disk_total, disk_free, 0_i64, total_mb, allocated_mb, cpus, vcpus, scratch)
+private def cap(total_mb : Int64 = 16384_i64, allocated_mb : Int64 = 0_i64, cpus : Int32 = 4, vcpus : Int32 = 0, disk_total : Int64 = 1000_i64 * GIB, disk_free : Int64 = 500_i64 * GIB, scratch : Int64 = 100_i64 * GIB, virtual : Int64 = 0_i64) : Hotdish::HostTypes::Capacity
+  Hotdish::HostTypes::Capacity.new("/var/lib/hotdish/host", disk_total, disk_free, virtual, total_mb, allocated_mb, cpus, vcpus, scratch)
 end
 
 describe Hotdish::VMs::Capacity do
@@ -31,19 +31,18 @@ describe Hotdish::VMs::Capacity do
     reasons.first.should contain("vCPUs")
   end
 
-  it "keeps the minimum free disk percentage after counting overcommit" do
+  it "counts allocated virtual disk and the overcommit against total minus the free floor" do
     total = 1000_i64 * GIB
-    free = 300_i64 * GIB
-    Hotdish::VMs::Capacity.evaluate(cap(disk_total: total, disk_free: free), 0, 0_i64, 133_i64).should be_empty
-    reasons = Hotdish::VMs::Capacity.evaluate(cap(disk_total: total, disk_free: free), 0, 0_i64, 134_i64)
+    Hotdish::VMs::Capacity.evaluate(cap(disk_total: total, virtual: 200_i64 * GIB), 0, 0_i64, 400_i64).should be_empty
+    reasons = Hotdish::VMs::Capacity.evaluate(cap(disk_total: total, virtual: 200_i64 * GIB), 0, 0_i64, 401_i64)
     reasons.first.should contain("disk")
   end
 
-  it "allows landing exactly on the minimum free line" do
+  it "allows landing exactly on the limit" do
     Hotdish::Settings.set("capacity.disk_overcommit", "1.0")
     total = 1000_i64 * GIB
-    Hotdish::VMs::Capacity.evaluate(cap(disk_total: total, disk_free: 200_i64 * GIB), 0, 0_i64, 100_i64).should be_empty
-    Hotdish::VMs::Capacity.evaluate(cap(disk_total: total, disk_free: 200_i64 * GIB), 0, 0_i64, 101_i64).should_not be_empty
+    Hotdish::VMs::Capacity.evaluate(cap(disk_total: total), 0, 0_i64, 900_i64).should be_empty
+    Hotdish::VMs::Capacity.evaluate(cap(disk_total: total), 0, 0_i64, 901_i64).should_not be_empty
   end
 
   it "checks scratch space" do
@@ -53,8 +52,20 @@ describe Hotdish::VMs::Capacity do
   end
 
   it "reports every failing dimension" do
-    reasons = Hotdish::VMs::Capacity.evaluate(cap(total_mb: 4096_i64, cpus: 1, disk_free: 10_i64 * GIB), 8, 8192_i64, 100_i64)
+    reasons = Hotdish::VMs::Capacity.evaluate(cap(total_mb: 4096_i64, cpus: 1, virtual: 950_i64 * GIB), 8, 8192_i64, 100_i64)
     reasons.size.should eq(3)
+  end
+
+  it "counts VMs that are still provisioning without a uuid" do
+    VMSpec.setup
+    Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, mac, image_id, vcpus, ram_mb, disk_gb, status) VALUES (1, 'queued', '52:54:00:00:00:01', 1, 6, 10000, 300, 'provisioning')")
+    Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, mac, image_id, vcpus, ram_mb, disk_gb, status, uuid) VALUES (1, 'started', '52:54:00:00:00:02', 1, 6, 10000, 300, 'provisioning', 'abc')")
+    Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, mac, image_id, vcpus, ram_mb, disk_gb, status) VALUES (1, 'other', '52:54:00:00:00:03', 1, 6, 10000, 300, 'ready')")
+    pending = Hotdish::VMs::Capacity.pending(1_i64)
+    {pending.vcpus, pending.ram_mb, pending.disk_gb}.should eq({6, 10000_i64, 300_i64})
+    host = VMSpec::StubHost.new(total_mb: 16384_i64)
+    Hotdish::VMs::Capacity.check(host, 1, 4000_i64, 5_i64).should be_empty
+    Hotdish::VMs::Capacity.check(host, 1, 4400_i64, 5_i64).first.should contain("RAM")
   end
 
   it "reads capacity from the host" do

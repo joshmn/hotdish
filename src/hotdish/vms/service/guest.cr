@@ -22,7 +22,10 @@ module Hotdish
         install -d -m 700 -o "$user" -g "$group" "$home/.ssh"
         file="$home/.ssh/authorized_keys"
         touch "$file"
-        if ! grep -qF -- "$blob" "$file"; then echo "$key" >> "$file"; fi
+        if [ -s "$file" ] && [ -n "$(tail -c 1 "$file")" ]; then printf '\n' >> "$file"; fi
+        if ! awk -v blob="$blob" 'BEGIN { found = 1 } { line = " " $0 " "; if (index(line, " " blob " ") > 0) found = 0 } END { exit found }' "$file"; then
+          printf '%s\n' "$key" >> "$file"
+        fi
         chown "$user:$group" "$file"
         chmod 600 "$file"
         BASH
@@ -36,7 +39,7 @@ module Hotdish
         file="$home/.ssh/authorized_keys"
         if [ ! -f "$file" ]; then exit 0; fi
         tmp=$(mktemp)
-        awk -v blob="$blob" '$2 != blob' "$file" > "$tmp"
+        awk -v blob="$blob" '{ line = " " $0 " "; if (index(line, " " blob " ") == 0) print }' "$file" > "$tmp"
         cat "$tmp" > "$file"
         rm -f "$tmp"
         BASH
@@ -46,6 +49,9 @@ module Hotdish
         guarded(vm, actor, "vm.change_ip", details) do |current|
           host = host_for(current)
           old = IpPool.address_for(current.id) || raise Error.new("#{current.name} has no address in the IP pool, so there's nothing to change")
+          if pending = IpPool.reserved_for(current.id)
+            raise Error.new("#{current.name} still has #{pending.address} reserved from an earlier change. Check the jobs page and clear it by hand before trying again")
+          end
           if address && IPv4.parse?(address) == IPv4.parse?(old.address)
             raise ValidationError.new("#{current.name} already uses #{old.address}")
           end
@@ -59,25 +65,31 @@ module Hotdish
           end
           fresh = IpPool.reserve(host.id, current.id, address)
           params = {"from" => old.address, "to" => fresh.address}
-          Jobs.enqueue("vm.change_ip", host_id: host.id, actor: actor.name, vm_id: current.id, vm_name: current.name, params: params) do |reporter|
-            run_change_ip(host, current, old, fresh, actor, reporter)
+          begin
+            enqueue_claimed("vm.change_ip", host, current.id, current.name, actor, params) do |reporter|
+              run_change_ip(host, current, old, fresh, actor, reporter)
+            end
+          rescue error
+            IpPool.release_address(fresh.id)
+            raise error
           end
         end
       end
 
       def self.run_command(vm : VM, command : String, actor : Audit::Actor) : HostTypes::ExecResult
         raise ValidationError.new("type a command to run") if command.strip.empty?
-        current = Repo.find!(vm.id)
-        host = host_for(current)
+        name = vm.name
         begin
+          current = Repo.find!(vm.id)
+          name = current.name
           ensure_ready!(current)
-          result = host.exec(current.name, ["/bin/bash", "-lc", command])
+          result = host_for(current).exec(current.name, ["/bin/bash", "-lc", command])
         rescue error : Error | Host::Error
-          Audit.record("vm.run_command", actor, current.name, {"command" => command, "error" => error.message.to_s}, Audit::Result::Failed)
-          raise error.is_a?(Error) ? error : Error.new("couldn't run the command on #{current.name}: #{error.message}")
+          Audit.record("vm.run_command", actor, name, {"command" => command, "error" => error.message.to_s}, Audit::Result::Failed)
+          raise error.is_a?(Error) ? error : Error.new("couldn't run the command on #{name}: #{error.message}")
         end
         output = result.stdout + result.stderr
-        Audit.record("vm.run_command", actor, current.name, {
+        Audit.record("vm.run_command", actor, name, {
           "command"   => command,
           "exit_code" => result.exit_code.to_s,
           "timed_out" => result.timed_out.to_s,
@@ -108,11 +120,25 @@ module Hotdish
         interfaces = host.guest_interfaces(vm.name)
         return if interfaces.empty?
         address = tailscale_address(interfaces)
-        return if address == vm.tailscale_ip
-        Hotdish.db.writer.exec("UPDATE vms SET tailscale_ip = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", address, vm.id)
-        Repo.publish_state(vm.id)
+        if address != vm.tailscale_ip
+          Hotdish.db.writer.exec("UPDATE vms SET tailscale_ip = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", address, vm.id)
+          Repo.publish_state(vm.id)
+        end
+        record_tailscale_device(vm, address)
       rescue error : Host::Error
         Log.debug { "couldn't read #{vm.name}'s network interfaces: #{error.message}" }
+      end
+
+      private def self.record_tailscale_device(vm : VM, address : String?) : Nil
+        return unless address
+        client = Tailscale.client?
+        return unless client
+        device = client.devices.find { |candidate| candidate.addresses.includes?(address) }
+        return unless device
+        return if device.id == vm.tailscale_device_id
+        Hotdish.db.writer.exec("UPDATE vms SET tailscale_device_id = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", device.id, vm.id)
+      rescue error
+        Log.warn { "couldn't look up #{vm.name}'s Tailscale device: #{error.message}" }
       end
 
       def self.tailscale_address(interfaces : Array(HostTypes::GuestInterface)) : String?
@@ -127,8 +153,7 @@ module Hotdish
       end
 
       private def self.guest_user(vm : VM) : String
-        image = Images.find?(vm.image_id)
-        image ? Images.username_for(image) : Settings.string("vm.username")
+        vm.username.presence || Images.find?(vm.image_id).try { |image| Images.username_for(image) } || Settings.string("vm.username")
       end
 
       private def self.key_blob(public_key : String) : String
@@ -159,7 +184,7 @@ module Hotdish
           end
           reporter.phase("updating the traffic filter")
           host.set_ip_filter(vm.name, vm.mac, fresh.address)
-          IpPool.complete_change(old.id, fresh.id)
+          IpPool.complete_change(old.id, fresh.id, vm.id)
           reporter.log("#{vm.name} now uses #{fresh.address}, and #{old.address} is released")
           Repo.publish_state(vm.id)
           Audit.record("vm.changed_ip", actor, vm.name, details)

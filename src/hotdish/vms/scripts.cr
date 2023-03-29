@@ -35,7 +35,11 @@ module Hotdish
         name = validate_name(name)
         body = validate_body(body)
         ensure_unique(name, nil)
-        id = Hotdish.db.writer.exec("INSERT INTO scripts (name, body) VALUES (?, ?)", name, body).last_insert_id
+        id = begin
+          Hotdish.db.writer.exec("INSERT INTO scripts (name, body) VALUES (?, ?)", name, body).last_insert_id
+        rescue error : SQLite3::Exception
+          raise duplicate(error, name, "script.create", actor)
+        end
         Audit.record("script.create", actor, name, {"id" => id.to_s})
         find?(id).not_nil!
       end
@@ -45,7 +49,11 @@ module Hotdish
         name = validate_name(name)
         body = validate_body(body)
         ensure_unique(name, id)
-        Hotdish.db.writer.exec("UPDATE scripts SET name = ?, body = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", name, body, id)
+        begin
+          Hotdish.db.writer.exec("UPDATE scripts SET name = ?, body = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", name, body, id)
+        rescue error : SQLite3::Exception
+          raise duplicate(error, name, "script.update", actor)
+        end
         Audit.record("script.update", actor, name, {"id" => id.to_s, "previous_name" => existing.name})
         find?(id).not_nil!
       end
@@ -55,6 +63,12 @@ module Hotdish
         raise Error.new("#{existing.name} is a built-in script, so it can't be deleted. You can still edit it") if existing.builtin?
         Hotdish.db.writer.exec("DELETE FROM scripts WHERE id = ?", id)
         Audit.record("script.delete", actor, existing.name, {"id" => id.to_s})
+      end
+
+      private def self.duplicate(error : SQLite3::Exception, name : String, action : String, actor : Audit::Actor) : Exception
+        return error unless VMs.unique_violation?(error)
+        Audit.record(action, actor, name, {"error" => "name already taken"}, Audit::Result::Failed)
+        ValidationError.new("a script named #{name} already exists")
       end
 
       private def self.validate_name(name : String) : String

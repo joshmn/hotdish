@@ -101,7 +101,7 @@ describe Hotdish::VMs::IpPool do
     Pool.reserve(1_i64, insert_vm("b")).address.should eq(address.address)
   end
 
-  it "never double books under concurrent reservations" do
+  it "hands every address out once to 20 competing fibers" do
     VMSpec.seed_pool(cidr: "10.0.0.0/28", gateway: "10.0.0.1", excluded: ["10.0.0.12", "10.0.0.13", "10.0.0.14"])
     Pool.free_count(1_i64).should eq(10)
     vm_ids = (1..20).map { |index| insert_vm("vm#{index}") }
@@ -122,6 +122,22 @@ describe Hotdish::VMs::IpPool do
     addresses.uniq.size.should eq(10)
     failures.size.should eq(10)
     failures.all?(Hotdish::VMs::PoolEmptyError).should be_true
+  end
+
+  it "completes a change only for the owning vm" do
+    VMSpec.seed_pool
+    owner = insert_vm("a")
+    stranger = insert_vm("b")
+    old = Pool.reserve(1_i64, owner)
+    Pool.mark_used(old.id)
+    fresh = Pool.reserve(1_i64, owner)
+    Pool.complete_change(old.id, fresh.id, stranger)
+    Pool.find_address?(1_i64, old.address).not_nil!.state.should eq("used")
+    Pool.find_address?(1_i64, fresh.address).not_nil!.state.should eq("reserved")
+    Pool.complete_change(old.id, fresh.id, owner)
+    Pool.find_address?(1_i64, old.address).not_nil!.state.should eq("free")
+    Pool.address_for(owner).not_nil!.address.should eq(fresh.address)
+    Pool.reserved_for(owner).should be_nil
   end
 
   it "refuses to remove a subnet with addresses in use" do
