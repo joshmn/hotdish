@@ -48,9 +48,9 @@ module Hotdish
             conn.exec("UPDATE alerts SET message = ? WHERE id = ?", message, existing[0]) unless existing[1] == message
             nil
           else
-            conn.exec(<<-SQL, rule_key, host_id, subject, print, message, now, now).last_insert_id
-              INSERT INTO alerts (rule_key, host_id, subject, fingerprint, status, message, started_at, last_notified_at)
-              VALUES (?, ?, ?, ?, 'firing', ?, ?, ?)
+            conn.exec(<<-SQL, rule_key, host_id, subject, print, message, now).last_insert_id
+              INSERT INTO alerts (rule_key, host_id, subject, fingerprint, status, message, started_at)
+              VALUES (?, ?, ?, ?, 'firing', ?, ?)
               SQL
           end
         end
@@ -92,18 +92,22 @@ module Hotdish
 
       def self.renotify : Int32
         hours = Settings.int("alerts.renotify_hours")
-        return 0 if hours <= 0
         now = Monitoring.now_unix
         cutoff = now - hours * 3600
-        due = Hotdish.db.reader.query_all(<<-SQL, cutoff) { |rs| Alert.from_rs(rs) }
-          SELECT #{Alert::COLUMNS} FROM alerts
-          WHERE status = 'firing' AND acknowledged_at IS NULL AND COALESCE(last_notified_at, started_at) <= ?
+        pending = Hotdish.db.reader.query_all(<<-SQL) { |rs| Alert.from_rs(rs) }
+          SELECT #{Alert::COLUMNS} FROM alerts WHERE status = 'firing' AND acknowledged_at IS NULL
           SQL
-        due.each do |alert|
-          Hotdish.db.writer.exec("UPDATE alerts SET last_notified_at = ? WHERE id = ?", now, alert.id)
-          Notifier.dispatch(notification_for(alert, "reminder"))
+        due = pending.select do |alert|
+          next false if Notifier.pending?(alert.id)
+          last = alert.last_notified_at
+          last.nil? || (hours > 0 && last <= cutoff)
         end
+        due.each { |alert| Notifier.dispatch(notification_for(alert, alert.last_notified_at.nil? ? "firing" : "reminder")) }
         due.size
+      end
+
+      def self.mark_notified(id : Int64) : Nil
+        Hotdish.db.writer.exec("UPDATE alerts SET last_notified_at = ? WHERE id = ? AND status = 'firing'", Monitoring.now_unix, id)
       end
 
       def self.find(id : Int64) : Alert?
@@ -131,7 +135,7 @@ module Hotdish
       def self.notification_for(alert : Alert, kind : String) : Notification
         host = alert.host_id.try { |id| Hotdish.db.reader.query_one?("SELECT name FROM hosts WHERE id = ?", id, as: String) }
         status = kind == "resolved" ? "resolved" : "firing"
-        Notification.new(kind, alert.rule_key, Rules.name_for(alert.rule_key), alert.subject, status, alert.message, host, alert.started_at, alert.resolved_at)
+        Notification.new(kind, alert.rule_key, Rules.name_for(alert.rule_key), alert.subject, status, alert.message, host, alert.started_at, alert.resolved_at, alert.id)
       end
     end
   end

@@ -20,6 +20,7 @@ module Hotdish
       @agents = {} of {Int64, String} => AgentState
       @smart = {} of Int64 => SmartCache
       @tailscale = {} of String => Bool
+      @sampled = Set(Int64).new
       @mutex = Mutex.new
 
       def record_host(host_id : Int64, stats : HostTypes::HostStats, now : Int64) : Nil
@@ -36,12 +37,13 @@ module Hotdish
         }
         @mutex.synchronize do
           @hosts[host_id] = LatestHost.new(stats, now)
-          values.each { |metric, value| ring_for(host_id, "host", metric).push(now, value) }
+          values.each { |metric, value| ring_for(host_id, "host", metric).push(now, value) if value.finite? }
         end
       end
 
       def record_domains(host_id : Int64, domains : Array(HostTypes::DomainStats), now : Int64) : Nil
         @mutex.synchronize do
+          @sampled << host_id
           domains.each do |domain|
             subject = "vm:#{domain.name}"
             @vms[domain.name] = LatestVM.new(domain, host_id, now)
@@ -52,13 +54,28 @@ module Hotdish
               "net_rx"     => domain.net_rx_bps.to_f,
               "net_tx"     => domain.net_tx_bps.to_f,
             }
-            values.each { |metric, value| ring_for(host_id, subject, metric).push(now, value) }
+            values.each { |metric, value| ring_for(host_id, subject, metric).push(now, value) if value.finite? }
             used = domain.memory_used_kb
             if used && domain.memory_total_kb > 0
               ring_for(host_id, subject, "mem").push(now, (used * 100.0 / domain.memory_total_kb).round(1))
             end
           end
         end
+      end
+
+      def domains_sampled?(host_id : Int64) : Bool
+        @mutex.synchronize { @sampled.includes?(host_id) }
+      end
+
+      def retain_vms(host_id : Int64, names : Set(String)) : Nil
+        @mutex.synchronize do
+          @vm_states.reject! { |(id, name), _| id == host_id && !names.includes?(name) }
+          @agents.reject! { |(id, name), _| id == host_id && !names.includes?(name) }
+        end
+      end
+
+      def retain_tailscale(names : Set(String)) : Nil
+        @mutex.synchronize { @tailscale.reject! { |name, _| !names.includes?(name) } }
       end
 
       def ring(host_id : Int64, subject : String, metric : String) : RingBuffer?
@@ -160,6 +177,7 @@ module Hotdish
           @agents.clear
           @smart.clear
           @tailscale.clear
+          @sampled.clear
         end
       end
 

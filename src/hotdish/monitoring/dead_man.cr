@@ -17,8 +17,13 @@ module Hotdish
         Runtime.every(5.seconds, "monitoring-deadman") { tick }
       end
 
+      def self.local_host? : Bool
+        ids = Hotdish.db.reader.query_all("SELECT id FROM hosts WHERE kind = 'local'", as: Int64)
+        Hosts.all.any? { |host| ids.includes?(host.id) }
+      end
+
       def self.tick(now : Int64 = Monitoring.now_unix) : Bool
-        return false unless configured?
+        return false unless configured? && local_host?
         interval = {Settings.int("deadman.interval_seconds"), MIN_INTERVAL}.max
         return false if now - @@last_ping < interval
         @@last_ping = now
@@ -31,8 +36,12 @@ module Hotdish
 
       def self.ping : Bool
         return false unless configured?
-        url = Settings.string("deadman.url").strip
-        uri = URI.parse(url)
+        ping(Settings.string("deadman.url"))
+      end
+
+      def self.ping(url : String) : Bool
+        return false unless Webhook.valid_url?(url)
+        uri = URI.parse(url.strip)
         client = HTTP::Client.new(uri)
         client.connect_timeout = TIMEOUT
         client.read_timeout = TIMEOUT

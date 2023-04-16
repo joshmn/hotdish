@@ -32,6 +32,7 @@ module Hotdish
           minute += 60
           flushed += 1
         end
+        Monitoring.store.prune_stale(unix) if flushed > 0
         @@last_minute = minute - 60
         hourly(unix)
         day = unix // 86400
@@ -63,6 +64,7 @@ module Hotdish
 
       def self.hourly(now : Int64) : Int32
         current_hour = now // 3600 * 3600
+        return 0 if @@hour_cursor == current_hour
         last_done = Hotdish.db.reader.query_one("SELECT MAX(ts) FROM metrics_1h", as: Int64?)
         start = if last_done
                   last_done + 3600

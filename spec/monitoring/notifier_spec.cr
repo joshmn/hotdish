@@ -34,7 +34,7 @@ describe Hotdish::Monitoring::Webhook do
   it "builds ntfy requests with a text body and headers" do
     request = Hotdish::Monitoring::Webhook.build("ntfy", notification)
     request.headers["Content-Type"].should eq "text/plain"
-    request.headers["Title"].should eq "[firing] Host disk usage over threshold (%)"
+    request.headers["Title"].should eq "[firing] Host disk filling up: / on local"
     request.headers["Priority"].should eq "high"
     request.headers["Tags"].should eq "rotating_light"
     request.body.should contain "/ is 91% full (limit 85%)"
@@ -80,7 +80,7 @@ describe Hotdish::Monitoring::Webhook do
       Hotdish::Monitoring::Webhook.deliver("ntfy", "http://127.0.0.1:#{port}/hotdish", notification)
     end
     requests[0].path.should eq "/hotdish"
-    requests[0].headers["Title"].should eq "[firing] Host disk usage over threshold (%)"
+    requests[0].headers["Title"].should eq "[firing] Host disk filling up: / on local"
     requests[0].body.should start_with "/ is 91% full"
   end
 
@@ -179,9 +179,57 @@ describe Hotdish::Monitoring::AlertChannels do
     requests.map(&.path).should eq ["/a"]
   end
 
-  it "does not block the caller when the default sink delivers in a fiber" do
-    Hotdish::Monitoring::Notifier.reset!
-    Hotdish::Monitoring::Notifier.dispatch(notification)
+  it "delivers from the default sink in a fiber and stamps last_notified_at only after a channel took it" do
+    requests = [] of CapturedRequest
+    capture_server(requests) do |port|
+      Hotdish::Monitoring::AlertChannels.create("Chat", "slack", "http://127.0.0.1:#{port}/a", MonitoringSpec.actor)
+      Hotdish::Monitoring::Notifier.reset!
+      started = Time.monotonic
+      Hotdish::Monitoring::Alerts.fire("vm_stopped", "vm:web01", "down")
+      (Time.monotonic - started).should be < 1.seconds
+      Hotdish::Monitoring::Alerts.firing[0].last_notified_at.should be_nil
+      50.times do
+        break if Hotdish::Monitoring::Alerts.firing[0].last_notified_at
+        sleep 20.milliseconds
+      end
+    end
+    requests.size.should eq 1
+    Hotdish::Monitoring::Alerts.firing[0].last_notified_at.should eq clock.now
+  end
+
+  it "retries on the next tick when no channel took the notification" do
+    sink.succeed = false
+    Hotdish::Monitoring::Alerts.fire("vm_stopped", "vm:web01", "down")
+    Hotdish::Monitoring::Alerts.firing[0].last_notified_at.should be_nil
+    Hotdish::Monitoring::Alerts.renotify.should eq 1
+    sink.kinds.should eq ["firing", "firing"]
+    sink.succeed = true
+    Hotdish::Monitoring::Alerts.renotify.should eq 1
+    Hotdish::Monitoring::Alerts.firing[0].last_notified_at.should eq clock.now
+    Hotdish::Monitoring::Alerts.renotify.should eq 0
+  end
+
+  it "does not dispatch again while a delivery is still pending" do
+    held = [] of Hotdish::Monitoring::Notification
+    Hotdish::Monitoring::Notifier.sink = ->(notification : Hotdish::Monitoring::Notification) { held << notification; nil }
+    Hotdish::Monitoring::Alerts.fire("vm_stopped", "vm:web01", "down")
+    Hotdish::Monitoring::Alerts.renotify.should eq 0
+    held.size.should eq 1
+    Hotdish::Monitoring::Notifier.finish(held[0], true)
+    Hotdish::Monitoring::Alerts.renotify.should eq 0
+  end
+
+  it "sends to the smtp recipients when smtp is configured and there is no email channel" do
+    Hotdish::Settings.set("smtp.host", "127.0.0.1")
+    Hotdish::Settings.set("smtp.from", "hotdish@example.com")
+    Hotdish::Settings.set("smtp.recipients", "ops@example.com")
+    Hotdish::Monitoring::Notifier.targets.map(&.name).should eq ["SMTP recipients"]
+    Hotdish::Monitoring::AlertChannels.create("Mail", "email", "", MonitoringSpec.actor)
+    Hotdish::Monitoring::Notifier.targets.map(&.name).should eq ["Mail"]
+  end
+
+  it "puts the subject in the email subject" do
+    notification("firing").headline.should eq "[firing] Host disk filling up: / on local"
   end
 
   it "uses smtp recipients and reports mail errors for email channels without smtp set up" do

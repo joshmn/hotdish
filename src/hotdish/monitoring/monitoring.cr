@@ -32,6 +32,7 @@ module Hotdish
 
     def self.reset! : Nil
       store.clear
+      @@in_flight.clear
       @@clock = ->{ Time.utc }
     end
 
@@ -43,7 +44,17 @@ module Hotdish
       store.latest_vm(name).try(&.stats)
     end
 
-    def self.with_timeout(span : Time::Span, &block : -> T) : T? forall T
+    @@in_flight = Set(String).new
+
+    def self.in_flight?(key : String) : Bool
+      @@in_flight.includes?(key)
+    end
+
+    def self.with_timeout(span : Time::Span, key : String? = nil, &block : -> T) : T? forall T
+      if key
+        return nil if @@in_flight.includes?(key)
+        @@in_flight << key
+      end
       channel = Channel(T?).new(1)
       spawn(name: "monitoring-timeout") do
         begin
@@ -51,6 +62,8 @@ module Hotdish
         rescue error
           Log.warn(exception: error) { "a background call failed" }
           channel.send(nil)
+        ensure
+          @@in_flight.delete(key) if key
         end
       end
       select
@@ -60,6 +73,10 @@ module Hotdish
         Log.warn { "a background call gave up after #{span.total_seconds.to_i}s" }
         nil
       end
+    end
+
+    def self.finite?(*values : Float64) : Bool
+      values.all?(&.finite?)
     end
 
     def self.span_text(seconds : Int | Float) : String

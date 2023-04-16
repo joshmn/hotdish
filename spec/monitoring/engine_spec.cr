@@ -132,20 +132,25 @@ describe Hotdish::Monitoring::Engine do
   end
 
   describe "smart_failure" do
-    it "fires for unhealthy devices and caches the helper result for an hour" do
+    it "fires for unhealthy devices, reading only the cache the refresher fills hourly" do
       host.smart_reports = [
         Hotdish::HostTypes::SmartReport.new("/dev/sda", true, "PASSED"),
         Hotdish::HostTypes::SmartReport.new("/dev/sdb", false, "FAILED"),
       ]
       Hotdish::Monitoring::Engine.run
+      host.smart_calls.should eq 0
+      firing_subjects("smart_failure").should be_empty
+      Hotdish::Monitoring::Engine.refresh_smart(host, clock.now)
+      Hotdish::Monitoring::Engine.run
       firing_subjects("smart_failure").should eq ["host:local:/dev/sdb"]
       clock.advance(1800)
-      Hotdish::Monitoring::Engine.run
+      Hotdish::Monitoring::Engine.refresh_smart(host, clock.now)
       host.smart_calls.should eq 1
       clock.advance(1800)
       host.smart_reports = [Hotdish::HostTypes::SmartReport.new("/dev/sdb", true, "PASSED")]
-      Hotdish::Monitoring::Engine.run
+      Hotdish::Monitoring::Engine.refresh_smart(host, clock.now)
       host.smart_calls.should eq 2
+      Hotdish::Monitoring::Engine.run
       firing_subjects("smart_failure").should be_empty
     end
   end
@@ -271,6 +276,16 @@ describe Hotdish::Monitoring::Engine do
       firing_subjects("ip_pool_low").should be_empty
     end
 
+    it "resolves when the subnet goes away" do
+      Hotdish.db.writer.exec("INSERT INTO subnets (host_id, cidr, gateway, dns) VALUES (1, '10.0.0.0/24', '10.0.0.1', '1.1.1.1')")
+      Hotdish::VMs::IpPool.free = {1_i64 => 0}
+      Hotdish::Monitoring::Engine.run
+      firing_subjects("ip_pool_low").size.should eq 1
+      Hotdish.db.writer.exec("DELETE FROM subnets")
+      Hotdish::Monitoring::Engine.run
+      firing_subjects("ip_pool_low").should be_empty
+    end
+
     it "skips hosts without a subnet" do
       Hotdish::VMs::IpPool.free = {1_i64 => 0}
       Hotdish::Monitoring::Engine.run
@@ -324,6 +339,13 @@ describe Hotdish::Monitoring::Engine do
       Hotdish::Monitoring::Engine.run
       firing_subjects("host_offline").should be_empty
     end
+  end
+
+  it "resolves firing alerts of disabled rules owned by other areas" do
+    Hotdish::Monitoring::Alerts.fire("backup_failed", "vm:web01", "backup failed")
+    MonitoringSpec.set_rule("backup_failed", enabled: false)
+    Hotdish::Monitoring::Engine.run
+    firing_subjects("backup_failed").should be_empty
   end
 
   it "leaves alerts raised by other areas alone" do

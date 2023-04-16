@@ -53,6 +53,11 @@ describe Hotdish::Mailer do
     config.auth_password.should eq "s3cret"
   end
 
+  it "refuses a login without encryption" do
+    configure_smtp(username: "mailer", tls: "none")
+    expect_raises(Hotdish::Mailer::Error, "needs encryption") { Hotdish::Mailer.build_config }
+  end
+
   it "sets timeouts so a dead server can't hang the engine" do
     configure_smtp
     config = Hotdish::Mailer.build_config

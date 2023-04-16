@@ -11,6 +11,7 @@ module MonitoringSpec
     property? hang_stats : Bool = false
     property? hang_ping : Bool = false
     getter smart_calls = 0
+    getter stats_calls = 0
     getter ping_calls = [] of String
 
     def initialize(id : Int64 = 1_i64, name : String = "local")
@@ -23,6 +24,7 @@ module MonitoringSpec
     end
 
     def host_stats : Hotdish::HostTypes::HostStats
+      @stats_calls += 1
       sleep 30.seconds if @hang_stats
       raise Hotdish::Host::Error.new("stats failed") if @fail_stats
       @stats

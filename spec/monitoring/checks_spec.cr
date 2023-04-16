@@ -132,6 +132,22 @@ describe Hotdish::Monitoring::Checks do
       Hotdish::Monitoring::Checks.due(clock.now).map(&.id).should eq [second.id]
     end
 
+    it "probes without a stored check for the remote agent" do
+      MonitoringSpec.with_server(responder({"/bad" => 503})) do |port|
+        Hotdish::Monitoring::Checks.probe("http", "http://127.0.0.1:#{port}/ok", nil).ok.should be_true
+        Hotdish::Monitoring::Checks.probe("http", "http://127.0.0.1:#{port}/bad", 503).ok.should be_true
+        Hotdish::Monitoring::Checks.probe("http", "http://127.0.0.1:#{port}/bad", nil).error.should eq "got HTTP 503, expected 200"
+      end
+    end
+
+    it "leaves checks on remote hosts to the agent" do
+      Hotdish.db.writer.exec("INSERT INTO hosts (id, name, kind, status) VALUES (2, 'rack2', 'remote', 'online')")
+      remote_vm = MonitoringSpec.insert_vm("far01", 2_i64)
+      near = check_for(vm_id, "tcp", "127.0.0.1:1")
+      check_for(remote_vm, "tcp", "127.0.0.1:1")
+      Hotdish::Monitoring::Checks.due(clock.now).map(&.id).should eq [near.id]
+    end
+
     it "runs due checks in the background" do
       server = TCPServer.new("127.0.0.1", 0)
       spawn { while client = server.accept?
@@ -213,6 +229,22 @@ describe Hotdish::Monitoring::DeadMan do
     methods.should eq ["GET /ping/abc"]
   end
 
+  it "only runs on controllers that have a local host" do
+    Hotdish::Settings.set("deadman.url", "http://127.0.0.1:1/ping")
+    Hotdish::Monitoring::DeadMan.tick(clock.now).should be_false
+  end
+
+  it "pings an explicit url for the remote agent" do
+    handler = ->(context : HTTP::Server::Context) do
+      context.response.print "ok"
+      nil
+    end
+    MonitoringSpec.with_server(handler) do |port|
+      Hotdish::Monitoring::DeadMan.ping("http://127.0.0.1:#{port}/").should be_true
+    end
+    Hotdish::Monitoring::DeadMan.ping("nonsense").should be_false
+  end
+
   it "reports failures without raising" do
     Hotdish::Settings.set("deadman.url", "http://127.0.0.1:1/ping")
     Hotdish::Monitoring::DeadMan.ping.should be_false
@@ -227,6 +259,7 @@ describe Hotdish::Monitoring::DeadMan do
   end
 
   it "pings on the configured interval only" do
+    Hotdish::Hosts.register(MonitoringSpec::StubHost.new)
     count = 0
     handler = ->(context : HTTP::Server::Context) do
       count += 1

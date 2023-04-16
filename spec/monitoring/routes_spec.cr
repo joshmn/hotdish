@@ -1,0 +1,129 @@
+require "kemal"
+require "./support/helpers"
+require "../../src/hotdish/web/helpers"
+require "../../src/hotdish/web/routes/monitoring"
+
+record RouteResponse, status : Int32, body : String, location : String?
+
+private def call_route(method : String, path : String, form : String? = nil) : RouteResponse
+  io = IO::Memory.new
+  headers = HTTP::Headers.new
+  headers["Content-Type"] = "application/x-www-form-urlencoded" if form
+  request = HTTP::Request.new(method, path, headers, form)
+  response = HTTP::Server::Response.new(io)
+  context = HTTP::Server::Context.new(request, response)
+  context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "tester", 1_i64, "csrf-token", true)
+  Kemal::ExceptionHandler::INSTANCE.next = Kemal::RouteHandler::INSTANCE
+  Kemal::ExceptionHandler::INSTANCE.call(context)
+  response.close
+  io.rewind
+  parsed = HTTP::Client::Response.from_io(io)
+  RouteResponse.new(parsed.status_code, parsed.body, parsed.headers["Location"]?)
+end
+
+Hotdish::Web::Routes::Monitoring.draw
+
+describe Hotdish::Web::Routes::Monitoring do
+  clock = MonitoringSpec::TestClock.new
+  sink = MonitoringSpec::Sink.new
+
+  before_each do
+    clock = MonitoringSpec::TestClock.new
+    sink = MonitoringSpec::Sink.new
+    MonitoringSpec.reset(clock, sink)
+  end
+
+  describe "GET /api/v1/metrics" do
+    it "returns points for a host" do
+      Hotdish.db.writer.exec("INSERT INTO metrics_1m VALUES (1, 'host', 'cpu', ?, 5.0, 9.0)", clock.now - 600)
+      response = call_route("GET", "/api/v1/metrics?host_id=1&subject=host&metric=cpu&range=24h")
+      response.status.should eq 200
+      JSON.parse(response.body)["points"].as_a.size.should eq 1
+    end
+
+    it "validates its parameters" do
+      call_route("GET", "/api/v1/metrics?metric=cpu").status.should eq 400
+      call_route("GET", "/api/v1/metrics?host_id=1&metric=bogus").status.should eq 400
+      call_route("GET", "/api/v1/metrics?host_id=1&metric=load1&subject=vm:web01").status.should eq 400
+      call_route("GET", "/api/v1/metrics?host_id=1&metric=cpu&range=5d").status.should eq 400
+      call_route("GET", "/api/v1/metrics?host_id=1&metric=cpu&subject=bad%20subject").status.should eq 400
+      JSON.parse(call_route("GET", "/api/v1/metrics?host_id=1&metric=bogus").body)["error"].as_s.should eq "unknown metric"
+    end
+
+    it "uses the vm's host and answers 404 for an unknown vm" do
+      MonitoringSpec.insert_vm("web01")
+      call_route("GET", "/api/v1/metrics?subject=vm:web01&metric=cpu&range=1h").status.should eq 200
+      response = call_route("GET", "/api/v1/metrics?subject=vm:ghost&metric=cpu&host_id=1&range=1h")
+      response.status.should eq 404
+      JSON.parse(response.body)["error"].as_s.should eq "no VM with that name"
+    end
+  end
+
+  describe "alerts api" do
+    it "lists firing alerts" do
+      Hotdish::Monitoring::Alerts.fire("vm_stopped", "vm:web01", "down")
+      body = JSON.parse(call_route("GET", "/api/v1/alerts").body)
+      body["alerts"].as_a.size.should eq 1
+      call_route("GET", "/api/v1/alerts?status=bogus").status.should eq 400
+    end
+
+    it "acknowledges, then conflicts on a resolved alert, and 404s on an unknown one" do
+      Hotdish::Monitoring::Alerts.fire("vm_stopped", "vm:web01", "down")
+      id = Hotdish::Monitoring::Alerts.firing[0].id
+      ok = call_route("POST", "/api/v1/alerts/#{id}/ack")
+      ok.status.should eq 200
+      JSON.parse(ok.body)["alert"]["acknowledged_by"].as_s.should eq "tester"
+      Hotdish::Monitoring::Alerts.resolve("vm_stopped", "vm:web01")
+      call_route("POST", "/api/v1/alerts/#{id}/ack").status.should eq 409
+      call_route("POST", "/api/v1/alerts/9999/ack").status.should eq 404
+      call_route("POST", "/api/v1/alerts/abc/ack").status.should eq 404
+    end
+
+    it "returns the latest host stats or 404" do
+      call_route("GET", "/api/v1/host/1/stats").status.should eq 404
+      Hotdish::Monitoring.store.record_host(1_i64, MonitoringSpec.host_stats(cpu: 12.0), clock.now)
+      response = call_route("GET", "/api/v1/host/1/stats")
+      response.status.should eq 200
+      JSON.parse(response.body)["cpu_percent"].as_f.should eq 12.0
+    end
+  end
+
+  describe "POST /monitoring/rules" do
+    it "saves changed rules and audits them" do
+      response = call_route("POST", "/monitoring/rules", "threshold_host_disk=90&duration_host_ram=600&enabled_host_disk=1&enabled_host_ram=1")
+      response.status.should eq 302
+      Hotdish::Monitoring::Rules.find("host_disk").not_nil!.threshold.should eq 90.0
+      Hotdish::Monitoring::Rules.find("host_ram").not_nil!.duration_seconds.should eq 600
+      Hotdish::Monitoring::Rules.find("host_disk").not_nil!.enabled.should be_true
+      Hotdish::Monitoring::Rules.find("smart_failure").not_nil!.enabled.should be_false
+      Hotdish.db.reader.query_one("SELECT COUNT(*) FROM audit_log WHERE action = 'alert_rule.update'", as: Int64).should be > 0
+    end
+
+    it "re-renders with an error for a bad number and saves nothing" do
+      response = call_route("POST", "/monitoring/rules", "threshold_host_disk=abc&enabled_host_disk=1")
+      response.status.should eq 200
+      response.body.should contain "the threshold has to be a number"
+      response.body.should contain %(value="abc")
+      Hotdish::Monitoring::Rules.find("host_disk").not_nil!.threshold.should eq 85.0
+    end
+
+    it "re-renders when a duration is out of range" do
+      response = call_route("POST", "/monitoring/rules", "duration_host_ram=7200&enabled_host_ram=1")
+      response.status.should eq 200
+      response.body.should contain "3600"
+      Hotdish::Monitoring::Rules.find("host_ram").not_nil!.duration_seconds.should eq 300
+    end
+  end
+
+  describe "pages" do
+    it "renders every tab" do
+      ["/monitoring", "/monitoring/rules", "/monitoring/channels", "/monitoring/checks", "/monitoring/host"].each do |path|
+        call_route("GET", path).status.should eq 200
+      end
+    end
+
+    it "loads the chart stylesheet through the layout on the host tab" do
+      call_route("GET", "/monitoring/host").body.should contain "/assets/vendor/uplot/uPlot.min.css"
+    end
+  end
+end

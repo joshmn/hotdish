@@ -14,6 +14,7 @@ module Hotdish
 
     module Rules
       DURATION_KEYS = Set{"host_ram", "vm_stopped", "agent_unresponsive"}
+      DURATION_MAX  = {"host_ram" => 3600}
 
       UNITS = {
         "host_disk"         => "percent",
@@ -56,6 +57,8 @@ module Hotdish
         duration = duration_seconds || rule.duration_seconds
         raise ValidationError.new("the threshold can't be negative") if threshold && threshold < 0
         raise ValidationError.new("the duration can't be negative") if duration < 0
+        limit = DURATION_MAX[key]?
+        raise ValidationError.new("duration can't be more than #{limit} seconds, the in-memory history only keeps an hour") if limit && duration > limit
         Hotdish.db.writer.exec(<<-SQL, threshold, duration, enabled ? 1 : 0, key)
           UPDATE alert_rules SET threshold = ?, duration_seconds = ?, enabled = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE key = ?
           SQL

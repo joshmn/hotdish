@@ -83,7 +83,7 @@ module Hotdish
         if channel.email?
           recipients = channel.recipients
           recipients = nil if recipients.empty?
-          Mailer.deliver(notification.title, notification.body, recipients)
+          Mailer.deliver(notification.headline, notification.body, recipients)
         else
           "Webhook answered #{Webhook.deliver(channel.format, channel.target, notification)}."
         end

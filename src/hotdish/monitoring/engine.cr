@@ -10,6 +10,7 @@ module Hotdish
       SMART_REFRESH        = 3600_i64
       SMART_RETRY          =  300_i64
       SMART_TIMEOUT        = 30.seconds
+      PERCENT_BAND         =   2.0
       DEFAULT_DISK_PERCENT =  85.0
       DEFAULT_RAM_PERCENT  =  90.0
       DEFAULT_CHECK_RUNS   =   3.0
@@ -33,10 +34,20 @@ module Hotdish
         end
       end
 
+      class_property clear_after : Int32 = 3
+
+      @@streaks = Hash({String, String}, Int32).new
+
+      def self.reset! : Nil
+        @@streaks.clear
+        @@clear_after = 3
+      end
+
       record Observed, host : Host, stats : HostTypes::HostStats
 
       def self.run_loops : Nil
         Runtime.every(30.seconds, "monitoring-alerts") { tick }
+        Runtime.every(60.seconds, "monitoring-smart") { refresh_smart_everywhere }
       end
 
       def self.tick : Nil
@@ -46,18 +57,18 @@ module Hotdish
 
       def self.run : Nil
         now = Monitoring.now_unix
-        rules = Rules.all.to_h { |rule| {rule.key, rule} }
-        LOCAL_RULES.each do |key|
-          rule = rules[key]?
-          next unless rule
+        Rules.all.each do |rule|
           begin
-            if rule.enabled
-              reconcile(key, evaluate(rule, now))
-            else
-              Alerts.firing_for(key).each { |alert| Alerts.resolve(key, alert.subject) }
+            if !rule.enabled
+              Alerts.firing_for(rule.key).each do |alert|
+                @@streaks.delete({rule.key, alert.subject})
+                Alerts.resolve(rule.key, alert.subject)
+              end
+            elsif LOCAL_RULES.includes?(rule.key)
+              reconcile(rule.key, evaluate(rule, now))
             end
           rescue error
-            Log.warn(exception: error) { "evaluating #{key} failed" }
+            Log.warn(exception: error) { "couldn't evaluate rule #{rule.key}" }
           end
         end
       end
@@ -79,13 +90,27 @@ module Hotdish
       end
 
       def self.reconcile(rule_key : String, findings : Findings) : Nil
-        findings.bad.each { |subject, (message, host_id)| Alerts.fire(rule_key, subject, message, host_id) }
+        findings.bad.each do |subject, (message, host_id)|
+          @@streaks.delete({rule_key, subject})
+          Alerts.fire(rule_key, subject, message, host_id)
+        end
         scope = findings.scope
         Alerts.firing_for(rule_key).each do |alert|
-          next if findings.bad.has_key?(alert.subject) || findings.hold.includes?(alert.subject)
+          streak_key = {rule_key, alert.subject}
+          next if findings.bad.has_key?(alert.subject)
+          if findings.hold.includes?(alert.subject)
+            @@streaks.delete(streak_key)
+            next
+          end
           host_id = alert.host_id
           next if scope && host_id && !scope.includes?(host_id)
-          Alerts.resolve(rule_key, alert.subject)
+          streak = (@@streaks[streak_key]? || 0) + 1
+          if streak >= clear_after
+            @@streaks.delete(streak_key)
+            Alerts.resolve(rule_key, alert.subject)
+          else
+            @@streaks[streak_key] = streak
+          end
         end
       end
 
@@ -107,6 +132,7 @@ module Hotdish
         findings = Findings.new(scope_of(seen))
         seen.each do |entry|
           entry.stats.disks.each do |disk|
+            findings.keep("host:#{entry.host.name}:#{disk.mount}") if disk.percent > threshold - PERCENT_BAND
             next unless disk.percent > threshold
             findings.add("host:#{entry.host.name}:#{disk.mount}", "#{disk.mount} on #{entry.host.name} is #{Monitoring.number_text(disk.percent)}% full (limit #{Monitoring.number_text(threshold)}%)", entry.host.id)
           end
@@ -122,8 +148,8 @@ module Hotdish
         seen.each do |entry|
           subject = "host:#{entry.host.name}"
           current = entry.stats.memory_percent
+          findings.keep(subject) if current > threshold - PERCENT_BAND
           next unless current > threshold
-          findings.keep(subject)
           points = Monitoring.store.window(entry.host.id, "host", "mem", now - duration)
           sustained = duration == 0 || (!points.empty? && points.first[0] <= now - duration + SAMPLE_SLOP && points.all? { |(_, value)| value > threshold })
           next unless sustained
@@ -132,16 +158,25 @@ module Hotdish
         findings
       end
 
-      def self.smart_reports(host : Host, now : Int64) : Array(HostTypes::SmartReport)?
+      def self.refresh_smart_everywhere : Nil
+        Hosts.all.each do |host|
+          spawn(name: "monitoring-smart-#{host.id}") do
+            refresh_smart(host)
+          rescue error
+            Log.warn(exception: error) { "couldn't refresh smart data on host #{host.id}" }
+          end
+        end
+      end
+
+      def self.refresh_smart(host : Host, now : Int64 = Monitoring.now_unix) : Nil
+        return unless host.online?
         cache = Monitoring.store.smart(host.id)
-        return cache.reports if cache && cache.next_at > now
-        fetched = Monitoring.with_timeout(SMART_TIMEOUT) { host.smart }
+        return if cache && cache.next_at > now
+        fetched = Monitoring.with_timeout(SMART_TIMEOUT, "smart:#{host.id}") { host.smart }
         if fetched
           Monitoring.store.store_smart(host.id, Store::SmartCache.new(fetched, now + SMART_REFRESH))
-          fetched
         else
           Monitoring.store.store_smart(host.id, Store::SmartCache.new(cache.try(&.reports), now + SMART_RETRY))
-          cache.try(&.reports)
         end
       end
 
@@ -149,8 +184,7 @@ module Hotdish
         scope = Set(Int64).new
         findings = Findings.new(scope)
         Hosts.all.each do |host|
-          next unless host.online?
-          reports = smart_reports(host, now)
+          reports = Monitoring.store.smart(host.id).try(&.reports)
           next unless reports
           scope << host.id
           reports.reject(&.healthy).each do |report|
@@ -170,6 +204,11 @@ module Hotdish
         findings = Findings.new(scope)
         vm_rows("desired_state = 'running' AND status = 'ready'").each do |(host_id, name)|
           next unless scope.includes?(host_id)
+          state = Monitoring.store.vm_state(host_id, name)
+          unless state
+            findings.keep("vm:#{name}")
+            next
+          end
           since = Monitoring.store.vm_down_since(host_id, name)
           next unless since
           down_for = now - since
@@ -188,6 +227,12 @@ module Hotdish
         findings = Findings.new(scope)
         vm_rows("status = 'ready'").each do |(host_id, name)|
           next unless scope.includes?(host_id)
+          vm_state = Monitoring.store.vm_state(host_id, name)
+          agent = Monitoring.store.agent_state(host_id, name)
+          if agent.nil?
+            findings.keep("vm:#{name}") unless vm_state && !vm_state.up
+            next
+          end
           since = Monitoring.store.agent_bad_since(host_id, name)
           next unless since
           silent_for = now - since
@@ -212,15 +257,15 @@ module Hotdish
 
       def self.ip_pool_low(rule : Rule) : Findings
         threshold = rule.threshold || DEFAULT_POOL_FREE
-        scope = Set(Int64).new
+        scope = Hotdish.db.reader.query_all("SELECT id FROM hosts", as: Int64).to_set
         findings = Findings.new(scope)
         rows = Hotdish.db.reader.query_all("SELECT DISTINCT h.id, h.name FROM subnets s JOIN hosts h ON h.id = s.host_id") { |rs| {rs.read(Int64), rs.read(String)} }
         rows.each do |(host_id, host_name)|
           free = VMs::IpPool.free_count(host_id)
-          scope << host_id
           next unless free < threshold
           findings.add("host:#{host_name}", "The IP pool on #{host_name} has only #{free} free address#{free == 1 ? "" : "es"} left (limit #{Monitoring.number_text(threshold)})", host_id)
         rescue error
+          scope.delete(host_id)
           Log.warn(exception: error) { "couldn't count free addresses on host #{host_id}" }
         end
         findings

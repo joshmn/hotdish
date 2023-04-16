@@ -22,7 +22,7 @@ module Hotdish
         when "ntfy"
           headers = HTTP::Headers{
             "Content-Type" => "text/plain",
-            "Title"        => notification.title,
+            "Title"        => notification.headline,
             "Priority"     => notification.priority,
             "Tags"         => notification.tags,
           }

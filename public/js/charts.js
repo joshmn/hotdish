@@ -1,19 +1,8 @@
 (function () {
   "use strict";
 
-  var CSS_ID = "hotdish-uplot-css";
-  var CSS_HREF = "/assets/vendor/uplot/uPlot.min.css";
   var DEFAULT_HEIGHT = 180;
   var registry = [];
-
-  function ensureCss() {
-    if (document.getElementById(CSS_ID)) return;
-    var link = document.createElement("link");
-    link.id = CSS_ID;
-    link.rel = "stylesheet";
-    link.href = CSS_HREF;
-    document.head.appendChild(link);
-  }
 
   function cssVar(name, fallback) {
     var value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -120,7 +109,6 @@
   }
 
   function timeseries(el, options) {
-    ensureCss();
     var series = options.series || [{ url: options.url, label: options.label || "" }];
     var unit = unitFor(options.unit);
     var height = options.height || DEFAULT_HEIGHT;
@@ -144,7 +132,7 @@
         width: Math.max(el.clientWidth, 200),
         height: height,
         cursor: { drag: { x: false, y: false } },
-        legend: { show: series.length > 1 || !!options.label },
+        legend: { show: true },
         scales: { x: { time: true }, y: { range: function (u, min, max) { return unit.range(min, max); } } },
         axes: [
           axis,
@@ -225,7 +213,6 @@
   }
 
   function sparkline(el, points, options) {
-    ensureCss();
     options = options || {};
     var height = options.height || 32;
     var state = { data: sparkSeries(points || []), plot: null };
@@ -279,9 +266,14 @@
   function live(handle, topic, pick) {
     if (!window.Hotdish || typeof window.Hotdish.subscribe !== "function") return function () {};
     var listener = function (event) {
-      var data = event && event.data !== undefined && event.type !== undefined ? event.data : event;
+      var data = event;
+      if (event && event.type !== undefined && event.data !== undefined) {
+        if (event.type !== "stats") return;
+        data = event.data;
+      }
+      if (!data) return;
       var values = pick(data);
-      if (values) handle.append(Math.floor(Date.now() / 1000), values);
+      if (values) handle.append(data.ts || Math.floor(Date.now() / 1000), values);
     };
     window.Hotdish.subscribe(topic, listener);
     return function () {

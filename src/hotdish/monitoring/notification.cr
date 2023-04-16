@@ -11,7 +11,13 @@ module Hotdish
       message : String,
       host : String?,
       started_at : Int64,
-      resolved_at : Int64? do
+      resolved_at : Int64?,
+      alert_id : Int64? = nil do
+      def headline : String
+        label = subject_label
+        (label.empty? ? title : "#{title}: #{label}").gsub(/[\r\n]+/, " ")
+      end
+
       def title : String
         case kind
         when "resolved" then "[resolved] #{rule_name}"

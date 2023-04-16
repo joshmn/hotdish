@@ -25,9 +25,14 @@ module MonitoringSpec
 
   class Sink
     getter notifications = [] of Hotdish::Monitoring::Notification
+    property? succeed : Bool = true
 
     def to_proc : Proc(Hotdish::Monitoring::Notification, Nil)
-      ->(notification : Hotdish::Monitoring::Notification) { @notifications << notification; nil }
+      ->(notification : Hotdish::Monitoring::Notification) do
+        @notifications << notification
+        Hotdish::Monitoring::Notifier.finish(notification, @succeed)
+        nil
+      end
     end
 
     def kinds : Array(String)
@@ -41,6 +46,9 @@ module MonitoringSpec
     Hotdish::Monitoring.clock = clock.to_proc
     Hotdish::Monitoring::Rollup.reset!
     Hotdish::Monitoring::DeadMan.reset!
+    Hotdish::Monitoring::Notifier.reset!
+    Hotdish::Monitoring::Engine.reset!
+    Hotdish::Monitoring::Engine.clear_after = 1
     Hotdish::Monitoring::Notifier.sink = sink.to_proc
     Hotdish::VMs::Repo.all = [] of Hotdish::VMs::VM
     Hotdish::VMs::IpPool.free = {} of Int64 => Int32

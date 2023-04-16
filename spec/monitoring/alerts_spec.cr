@@ -164,6 +164,11 @@ describe Hotdish::Monitoring::Rules do
     rule.threshold.should be_nil
   end
 
+  it "rejects a host ram duration longer than the in-memory history" do
+    expect_raises(Hotdish::Monitoring::ValidationError, "3600") { Hotdish::Monitoring::Rules.update("host_ram", 90.0, 3601, true, MonitoringSpec.actor) }
+    Hotdish::Monitoring::Rules.update("host_ram", 90.0, 3600, true, MonitoringSpec.actor).duration_seconds.should eq 3600
+  end
+
   it "rejects negative values and unknown rules" do
     expect_raises(Hotdish::Monitoring::ValidationError) { Hotdish::Monitoring::Rules.update("host_ram", -1.0, 0, true, MonitoringSpec.actor) }
     expect_raises(Hotdish::Monitoring::ValidationError) { Hotdish::Monitoring::Rules.update("nope", 1.0, 0, true, MonitoringSpec.actor) }

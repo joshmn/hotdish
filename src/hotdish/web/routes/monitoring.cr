@@ -10,6 +10,7 @@ module Hotdish
 
         PAGE_SIZE      = 25
         CHART_SCRIPTS  = "vendor/uplot/uPlot.iife.min.js js/charts.js js/monitoring.js"
+        CHART_STYLES   = "vendor/uplot/uPlot.min.css"
         PAGE_SCRIPTS   = "js/monitoring.js"
         SUBJECT_FORMAT = /\Avm:[A-Za-z0-9][A-Za-z0-9_.-]*\z/
 
@@ -162,8 +163,10 @@ module Hotdish
             end
             next json_error(env, 400, "unknown metric") unless valid_metrics.includes?(metric)
             next json_error(env, 400, "range must be 1h, 24h, 7d or 90d") unless range
-            if host_id.nil? && subject != "host"
-              host_id = Hotdish.db.reader.query_one?("SELECT host_id FROM vms WHERE name = ?", subject.lchop("vm:"), as: Int64)
+            if subject != "host"
+              vm_host = Hotdish.db.reader.query_one?("SELECT host_id FROM vms WHERE name = ?", subject.lchop("vm:"), as: Int64)
+              next json_error(env, 404, "no VM with that name") unless vm_host
+              host_id ||= vm_host
             end
             next json_error(env, 400, "host_id is required") unless host_id
             env.response.content_type = "application/json"
@@ -321,6 +324,7 @@ module Hotdish
           stats = host.try { |row| Hotdish::Monitoring.latest_host(row.id) }
           vm_health = host ? vm_health_for(host.id) : [] of VMHealth
           env.set "scripts", CHART_SCRIPTS
+          env.set "styles", CHART_STYLES
           render "src/views/monitoring/host.ecr", "src/views/layout.ecr"
         end
 

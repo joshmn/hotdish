@@ -45,12 +45,12 @@ module Hotdish
       end
     end
 
+    record CheckResult, ok : Bool, error : String?
+
     module Checks
       KINDS        = %w(http tcp)
       MIN_INTERVAL =    10
       MAX_INTERVAL = 86400
-
-      record Result, ok : Bool, error : String?
 
       @@running = Set(Int64).new
 
@@ -69,8 +69,13 @@ module Hotdish
         Hotdish.db.reader.query_one?("SELECT #{Check::COLUMNS} FROM checks c JOIN vms v ON v.id = c.vm_id WHERE c.id = ?", id) { |rs| Check.from_rs(rs) }
       end
 
+      def self.local_host_ids : Set(Int64)
+        Hotdish.db.reader.query_all("SELECT id FROM hosts WHERE kind = 'local'", as: Int64).to_set
+      end
+
       def self.due(now : Int64 = Monitoring.now_unix) : Array(Check)
-        all.select { |check| check.due?(now) && !@@running.includes?(check.id) }
+        local = local_host_ids
+        all.select { |check| check.due?(now) && local.includes?(check.host_id) && !@@running.includes?(check.id) }
       end
 
       def self.run_due(now : Int64 = Monitoring.now_unix) : Int32
@@ -90,7 +95,7 @@ module Hotdish
         checks.size
       end
 
-      def self.run_check(check : Check, now : Int64 = Monitoring.now_unix) : Result
+      def self.run_check(check : Check, now : Int64 = Monitoring.now_unix) : CheckResult
         result = probe(check)
         if result.ok
           Hotdish.db.writer.exec("UPDATE checks SET last_ok = ?, last_checked_at = ?, last_error = NULL, consecutive_failures = 0 WHERE id = ?", now, now, check.id)
@@ -100,15 +105,19 @@ module Hotdish
         result
       end
 
-      def self.probe(check : Check) : Result
-        case check.kind
-        when "http" then probe_http(check.target, check.expected_status || 200)
-        when "tcp"  then probe_tcp(check.target)
-        else             Result.new(false, "unknown check kind #{check.kind}")
+      def self.probe(check : Check) : CheckResult
+        probe(check.kind, check.target, check.expected_status)
+      end
+
+      def self.probe(kind : String, target : String, expected_status : Int32? = nil) : CheckResult
+        case kind
+        when "http" then probe_http(target, expected_status || 200)
+        when "tcp"  then probe_tcp(target)
+        else             CheckResult.new(false, "unknown check type #{kind}")
         end
       end
 
-      def self.probe_http(target : String, expected : Int32) : Result
+      def self.probe_http(target : String, expected : Int32) : CheckResult
         outcome = Monitoring.with_timeout(http_timeout + 2.seconds) do
           begin
             uri = URI.parse(target)
@@ -119,32 +128,32 @@ module Hotdish
             begin
               response = client.get(uri.request_target)
               if response.status_code == expected
-                Result.new(true, nil)
+                CheckResult.new(true, nil)
               else
-                Result.new(false, "got HTTP #{response.status_code}, expected #{expected}")
+                CheckResult.new(false, "got HTTP #{response.status_code}, expected #{expected}")
               end
             ensure
               client.close
             end
           rescue error
-            Result.new(false, error.message || error.class.name)
+            CheckResult.new(false, error.message || error.class.name)
           end
         end
-        outcome || Result.new(false, "no response after #{http_timeout.total_seconds.to_i}s")
+        outcome || CheckResult.new(false, "no response after #{http_timeout.total_seconds.to_i}s")
       end
 
-      def self.probe_tcp(target : String) : Result
+      def self.probe_tcp(target : String) : CheckResult
         host, port = split_host_port(target)
-        return Result.new(false, "the target has to look like host:port") unless host && port
+        return CheckResult.new(false, "the target has to look like host:port") unless host && port
         outcome = Monitoring.with_timeout(tcp_timeout + 2.seconds) do
           begin
             TCPSocket.new(host, port, connect_timeout: tcp_timeout).close
-            Result.new(true, nil)
+            CheckResult.new(true, nil)
           rescue error
-            Result.new(false, error.message || error.class.name)
+            CheckResult.new(false, error.message || error.class.name)
           end
         end
-        outcome || Result.new(false, "no response after #{tcp_timeout.total_seconds.to_i}s")
+        outcome || CheckResult.new(false, "no response after #{tcp_timeout.total_seconds.to_i}s")
       end
 
       def self.split_host_port(target : String) : {String?, Int32?}

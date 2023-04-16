@@ -32,8 +32,9 @@ module Hotdish
     def self.build_config(log : ::Log? = nil) : EMail::Client::Config
       raise Error.new("smtp host and from address aren't set") unless configured?
       config = EMail::Client::Config.new(Settings.string("smtp.host").strip, Settings.int("smtp.port"), helo_domain: helo_domain)
-      config.use_tls(tls_mode)
       username = Settings.string("smtp.username")
+      raise Error.new("SMTP login needs encryption, set Encryption to STARTTLS or Implicit TLS") if !username.empty? && tls_mode.none?
+      config.use_tls(tls_mode)
       password = Settings.secret("smtp.password")
       config.use_auth(username, password || "") unless username.empty?
       config.dns_timeout = 5

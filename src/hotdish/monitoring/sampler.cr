@@ -11,6 +11,7 @@ module Hotdish
       class_property agent_timeout : Time::Span = 5.seconds
 
       @@inflight = Set(Int64).new
+      @@agent_inflight = Set(Int64).new
 
       def self.start : Nil
         Monitoring.start
@@ -43,13 +44,15 @@ module Hotdish
         stats_channel = Channel(HostTypes::HostStats?).new(1)
         domains_channel = Channel(Array(HostTypes::DomainStats)?).new(1)
         spawn(name: "monitoring-host-stats-#{host.id}") do
-          stats_channel.send(Monitoring.with_timeout(stats_timeout) { host.host_stats })
+          stats_channel.send(Monitoring.with_timeout(stats_timeout, "host_stats:#{host.id}") { host.host_stats })
         end
         spawn(name: "monitoring-domain-stats-#{host.id}") do
-          domains_channel.send(Monitoring.with_timeout(stats_timeout) { host.domain_stats })
+          domains_channel.send(Monitoring.with_timeout(stats_timeout, "domain_stats:#{host.id}") { host.domain_stats })
         end
         stats = stats_channel.receive
         domains = domains_channel.receive
+        stats = nil unless finite_host?(stats)
+        domains = domains.try(&.select { |domain| finite_domain?(domain) })
         if stats
           Monitoring.store.record_host(host.id, stats, now)
           Events.publish("host:#{host.id}", "stats", stats)
@@ -62,11 +65,21 @@ module Hotdish
         !stats.nil? || !domains.nil?
       end
 
+      def self.finite_host?(stats : HostTypes::HostStats?) : Bool
+        return true unless stats
+        Monitoring.finite?(stats.cpu_percent, stats.load1, stats.load5, stats.load15) && stats.temperatures.all? { |sensor| sensor.celsius.finite? }
+      end
+
+      def self.finite_domain?(domain : HostTypes::DomainStats) : Bool
+        domain.cpu_percent.finite?
+      end
+
       def self.observe_domains(host_id : Int64, domains : Array(HostTypes::DomainStats), now : Int64) : Nil
         up = {} of String => Bool
         domains.each { |domain| up[domain.name] = domain.state.up? }
         known_vm_names(host_id).each { |name| up[name] ||= false }
         up.each { |name, is_up| Monitoring.store.observe_vm(host_id, name, is_up, now) }
+        Monitoring.store.retain_vms(host_id, up.keys.to_set)
       end
 
       def self.known_vm_names(host_id : Int64) : Array(String)
@@ -79,26 +92,35 @@ module Hotdish
 
       def self.check_agents_everywhere : Nil
         Hosts.all.each do |host|
+          next if @@agent_inflight.includes?(host.id)
+          @@agent_inflight << host.id
           spawn(name: "monitoring-agents-#{host.id}") do
-            check_agents(host)
-          rescue error
-            Log.warn(exception: error) { "couldn't run the guest agent checks on host #{host.id}" }
+            begin
+              check_agents(host)
+            rescue error
+              Log.warn(exception: error) { "couldn't run the guest agent checks on host #{host.id}" }
+            ensure
+              @@agent_inflight.delete(host.id)
+            end
           end
         end
       end
 
       def self.check_agents(host : Host, now : Int64 = Monitoring.now_unix) : Nil
         return unless host.online?
+        return unless Monitoring.store.domains_sampled?(host.id)
         names = ready_vm_names(host.id)
         running = names.select { |name| Monitoring.store.vm_up?(host.id, name) }
         (names - running).each { |name| Monitoring.store.clear_agent(host.id, name) }
         slots = Channel(Nil).new(AGENT_CONCURRENCY)
         FiberGroup.wait do |group|
           running.each do |name|
+            key = "ping:#{host.id}:#{name}"
+            next if Monitoring.in_flight?(key)
             slots.send(nil)
             group.spawn do
               begin
-                answered = Monitoring.with_timeout(agent_timeout) { host.agent_ping(name) } || false
+                answered = Monitoring.with_timeout(agent_timeout, key) { host.agent_ping(name) } || false
                 Monitoring.store.observe_agent(host.id, name, answered, now)
               ensure
                 slots.receive
@@ -119,12 +141,15 @@ module Hotdish
       def self.apply_tailscale(devices : Array(Tailscale::Device)) : Nil
         by_id = devices.to_h { |device| {device.id, device} }
         by_hostname = devices.to_h { |device| {device.hostname, device} }
+        names = Set(String).new
         Hotdish.db.reader.query_each("SELECT name, tailscale_device_id FROM vms") do |rs|
           name = rs.read(String)
+          names << name
           device_id = rs.read(String?)
           device = (device_id && by_id[device_id]?) || by_hostname[name]?
           Monitoring.store.set_tailscale(name, device.online) if device
         end
+        Monitoring.store.retain_tailscale(names)
       end
     end
   end
