@@ -17,7 +17,7 @@
     <form method="post" action="/system/defaults">
       <%= csrf_field(env) %>
       <% cards.each do |card| %>
-      <section class="border-top border-dark pt-3 mb-5">
+      <section class="border-top border-dark pt-3 mt-5">
         <h2 class="h4"><%= h(card.title) %></h2>
         <p class="text-body-secondary"><%= h(card.intro) %></p>
         <% card.fields.each do |field| %>

@@ -9,6 +9,8 @@ module Hotdish
       module SSHKeys
         extend Helpers
 
+        Log = ::Log.for("ssh_keys")
+
         def self.draw : Nil
           get "/system/ssh-keys" do |env|
             page(env)
@@ -58,8 +60,8 @@ module Hotdish
           begin
             key = Hotdish::SSHKeys.add(name, public_key, actor(env))
             redirect_with(env, "/system/ssh-keys", "success", "Added key #{key.name}.")
-          rescue error
-            Log.for("ssh_keys").warn { "couldn't add ssh key: #{error.message}" }
+          rescue error : Hotdish::SSHKeys::Error
+            Log.warn { "couldn't add ssh key: #{error.message}" }
             env.response.status_code = 422
             page(env, error.message || "That key could not be added.", name, public_key)
           end
@@ -74,8 +76,8 @@ module Hotdish
           begin
             Hotdish::SSHKeys.remove(id, actor(env))
             redirect_with(env, "/system/ssh-keys", "success", "Removed key #{key.name}.")
-          rescue error
-            Log.for("ssh_keys").warn { "couldn't remove ssh key: #{error.message}" }
+          rescue error : Hotdish::SSHKeys::Error
+            Log.warn { "couldn't remove ssh key: #{error.message}" }
             redirect_with(env, "/system/ssh-keys", "error", error.message || "That key could not be removed.")
           end
         end
@@ -96,8 +98,8 @@ module Hotdish
             key = Hotdish::SSHKeys.add(name, public_key, actor(env))
             env.response.status_code = 201
             {ssh_key: key_json(key)}.to_json
-          rescue error
-            Log.for("ssh_keys").warn { "couldn't add ssh key: #{error.message}" }
+          rescue error : Hotdish::SSHKeys::Error
+            Log.warn { "couldn't add ssh key: #{error.message}" }
             env.response.status_code = 422
             {error: error.message || "that key could not be added"}.to_json
           end

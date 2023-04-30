@@ -42,10 +42,23 @@ module Hotdish
 
       TLS_MODES = [Option.new("starttls", "STARTTLS"), Option.new("implicit", "Implicit TLS"), Option.new("none", "None")]
 
+      def self.effective(key : String) : String
+        if key == "vm.username" && !Settings.stored?(key)
+          image = Hotdish.db.reader.query_one?("SELECT default_username FROM images WHERE name = ?", Settings.string("vm.image"), as: String)
+          return image if image
+        end
+        Settings.string(key)
+      end
+
       def self.current_values(fields : Array(Field)) : Hash(String, String)
         values = {} of String => String
-        fields.each { |field| values[field.key] = Settings.string(field.key) unless field.secret? }
+        fields.each { |field| values[field.key] = effective(field.key) unless field.secret? }
         values
+      end
+
+      def self.redact(text : String) : String
+        secrets = Settings::SECRETS.compact_map { |key| Settings.secret(key) }.reject(&.empty?)
+        Shell.redact(text, secrets)
       end
 
       def self.submitted_values(fields : Array(Field), params : Hash(String, String)) : Hash(String, String)
@@ -61,12 +74,22 @@ module Hotdish
         !value.nil? && value.in?("true", "on", "1")
       end
 
-      def self.apply(fields : Array(Field), params : Hash(String, String), actor : Hotdish::Audit::Actor, target : String, record_values : Bool = false) : Result
+      def self.apply(fields : Array(Field), params : Hash(String, String), actor : Hotdish::Audit::Actor, target : String, record_values : Bool = false, clear : Array(String) = [] of String) : Result
         changes = {} of String => {String, String}
         errors = [] of String
         writes = [] of {Field, String}
+        cleared = [] of String
+        clear.uniq.each do |key|
+          field = fields.find { |candidate| candidate.key == key && candidate.secret? }
+          if field
+            cleared << key if Settings.secret_set?(key)
+          else
+            errors << "#{key} can't be cleared."
+          end
+        end
         fields.each do |field|
           if field.secret?
+            next if cleared.includes?(field.key)
             replacement = params[field.key]?
             next if replacement.nil? || replacement.empty?
             writes << {field, replacement}
@@ -79,7 +102,7 @@ module Hotdish
             errors << "#{field.label}: #{problem}"
             next
           end
-          previous = Settings.string(field.key)
+          previous = effective(field.key)
           next if previous == normalized
           writes << {field, normalized}
           changes[field.key] = {previous, normalized}
@@ -88,11 +111,18 @@ module Hotdish
         writes.each do |(field, value)|
           field.secret? ? Settings.set_secret(field.key, value) : Settings.set(field.key, value)
         end
+        cleared.each do |key|
+          Settings.delete(key)
+          changes[key] = {"", ""}
+        end
         unless changes.empty?
+          names = changes.keys - cleared
           details = if record_values
-                      {fields: changes.keys, changes: changes.reject { |key, _| fields.find { |field| field.key == key }.try(&.secret?) }.transform_values { |pair| {from: pair[0], to: pair[1]} }}
+                      {fields: names, changes: changes.reject { |key, _| fields.find { |field| field.key == key }.try(&.secret?) }.transform_values { |pair| {from: pair[0], to: pair[1]} }}
+                    elsif cleared.empty?
+                      {fields: names}
                     else
-                      {fields: changes.keys}
+                      {fields: names, cleared: cleared}
                     end
           Hotdish::Audit.record("settings.update", actor, target: target, details: details)
         end
@@ -183,6 +213,8 @@ module Hotdish
       module Integrations
         extend Helpers
 
+        Log = ::Log.for("integrations")
+
         CARDS = [
           SettingsForm::Card.new("s3", "S3 backups", "Where backups and the nightly database copy go. Any S3-compatible store works.", [
             SettingsForm::Field.new("s3.endpoint", "Endpoint", "text", help: "Empty means AWS. Anywhere else, the full URL, like https://s3.example.com.", rule: "url"),
@@ -250,7 +282,7 @@ module Hotdish
           card = find_card(env.params.url["card"]?)
           return not_found(env) unless card
           params = SettingsForm.params_hash(env.params.body)
-          result = SettingsForm.apply(card.fields, params, actor(env), "integrations.#{card.id}")
+          result = SettingsForm.apply(card.fields, params, actor(env), "integrations.#{card.id}", clear: env.params.body.fetch_all("clear[]"))
           unless result.ok?
             env.response.status_code = 422
             return page(env, {card.id => result.errors}, SettingsForm.submitted_values(card.fields, params))
@@ -264,7 +296,7 @@ module Hotdish
           return not_found(env) unless card && card.test_label
           ok, message = perform_test(card.id)
           Hotdish::Audit.record("integration.test", actor(env), target: card.id, details: {ok: ok}, result: ok ? Hotdish::Audit::Result::Ok : Hotdish::Audit::Result::Failed)
-          redirect_with(env, "/system/integrations", ok ? "success" : "error", "#{card.title} test: #{message[0, 600]}")
+          redirect_with(env, "/system/integrations", ok ? "success" : "error", "#{card.title} test: #{SettingsForm.redact(message)[0, 600]}")
         end
 
         def self.perform_test(card_id : String) : {Bool, String}
@@ -279,9 +311,10 @@ module Hotdish
             {false, "there's no test for this card"}
           end
         rescue error : Hotdish::Mailer::Error
+          Log.error { "test email failed: #{SettingsForm.redact(error.message || "no details")}" }
           {false, error.message || "the mail server turned the message down"}
         rescue error
-          Log.for("integrations").error(exception: error) { "integration test failed for #{card_id}" }
+          Log.error { "#{card_id} test failed: #{SettingsForm.redact(error.message || "no details")}" }
           {false, error.message || "the test failed with no details"}
         end
 

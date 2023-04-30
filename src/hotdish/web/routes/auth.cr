@@ -10,7 +10,9 @@ module Hotdish
       module Auth
         extend Helpers
 
-        LOGIN_COOKIE = "hotdish_login"
+        LOGIN_COOKIE   = "hotdish_login"
+        LOCKED_MESSAGE = "Too many failed attempts. Try again in a few minutes."
+        BUSY_MESSAGE   = "Too many sign-in attempts at once. Try again in a few seconds."
 
         def self.draw : Nil
           get "/login" do |env|
@@ -82,32 +84,37 @@ module Hotdish
           password = env.params.body["password"]? || ""
           submitted = env.params.body["_csrf"]? || ""
           expected = env.request.cookies[LOGIN_COOKIE]?.try(&.value) || ""
-          unless !expected.empty? && Crypto::Subtle.constant_time_compare(expected, submitted)
+          if expected.empty? || !Crypto::Subtle.constant_time_compare(expected, submitted)
             env.response.status_code = 400
             return login_page(env, "That form expired. Reload the page and try again.", username)
           end
-          who = Hotdish::Audit::Actor.new(Hotdish::Auth::Lockout.key(username).presence || "unknown", ip)
-          if Hotdish::Auth::Lockout.locked?(username)
-            announce = Hotdish::Auth::Lockout.first_refusal?(username)
-            Hotdish::Auth::Lockout.record(username, false, ip)
-            Hotdish::Audit.record("auth.login", who, details: {stage: "password", reason: "locked"}, result: Hotdish::Audit::Result::Failed) if announce
+          if Hotdish::Auth::Lockout.locked?(username, ip)
             env.response.status_code = 429
-            return login_page(env, "Too many failed attempts. Try again in a few minutes.", username)
+            return login_page(env, LOCKED_MESSAGE, username)
+          end
+          unless Hotdish::Auth.bcrypt_limiter.take?
+            env.response.status_code = 429
+            return login_page(env, BUSY_MESSAGE, username)
           end
           user = Hotdish::Auth.authenticate(username, password)
           unless user
-            Hotdish::Auth::Lockout.record(username, false, ip)
-            Hotdish::Audit.record("auth.login", who, details: {stage: "password", reason: "bad credentials"}, result: Hotdish::Audit::Result::Failed)
+            who = Hotdish::Audit::Actor.new(Hotdish::Auth::Lockout.key(username).presence || "unknown", ip)
+            audit_failure(who, "password", "bad credentials", Hotdish::Auth::Lockout.record_failure(username, ip))
             env.response.status_code = 401
             return login_page(env, "Wrong username or password.", username)
           end
-          Hotdish::Auth::Lockout.record(username, true, ip)
           if previous = env.current_user.try(&.session_id)
             Hotdish::Auth::Sessions.destroy_by_id(previous)
           end
           token, _ = Hotdish::Auth::Sessions.create(user.id, ip, env.request.headers["User-Agent"]?)
           Web.set_session_cookie(env, token)
           redirect_to(env, Hotdish::Auth::TwoFactor.enabled?(user.id) ? "/login/totp" : "/account/totp/setup", 303)
+        end
+
+        def self.audit_failure(who : Hotdish::Audit::Actor, stage : String, reason : String, kind : Hotdish::Auth::Lockout::Failure) : Nil
+          return if kind.repeat?
+          reason = "locked out" if kind.locked?
+          Hotdish::Audit.record("auth.login", who, details: {stage: stage, reason: reason}, result: Hotdish::Audit::Result::Failed)
         end
 
         def self.attempt_totp(env : HTTP::Server::Context) : String?
@@ -118,22 +125,22 @@ module Hotdish
           ip = Web.client_ip(env)
           who = Hotdish::Audit::Actor.new(user.username, ip)
           code = (env.params.body["code"]? || "").strip
-          if Hotdish::Auth::Lockout.locked?(user.username)
-            announce = Hotdish::Auth::Lockout.first_refusal?(user.username)
-            Hotdish::Auth::Lockout.record(user.username, false, ip)
-            Hotdish::Audit.record("auth.login", who, details: {stage: "totp", reason: "locked"}, result: Hotdish::Audit::Result::Failed) if announce
+          if Hotdish::Auth::Lockout.locked?(user.username, ip)
             env.response.status_code = 429
-            return totp_page(env, "Too many failed attempts. Try again in a few minutes.")
+            return totp_page(env, LOCKED_MESSAGE)
           end
           recovery = Hotdish::Auth::RecoveryCodes.looks_like_code?(code)
+          if recovery && !Hotdish::Auth.bcrypt_limiter.take?
+            env.response.status_code = 429
+            return totp_page(env, BUSY_MESSAGE)
+          end
           accepted = recovery ? Hotdish::Auth::RecoveryCodes.consume(user.user_id, code) : Hotdish::Auth::TwoFactor.verify(user.user_id, code)
           unless accepted
-            Hotdish::Auth::Lockout.record(user.username, false, ip)
-            Hotdish::Audit.record("auth.login", who, details: {stage: "totp", reason: recovery ? "bad recovery code" : "bad code"}, result: Hotdish::Audit::Result::Failed)
+            audit_failure(who, "totp", recovery ? "bad recovery code" : "bad code", Hotdish::Auth::Lockout.record_failure(user.username, ip))
             env.response.status_code = 401
             return totp_page(env, "That code isn't valid.")
           end
-          Hotdish::Auth::Lockout.record(user.username, true, ip)
+          Hotdish::Auth::Lockout.clear(user.username)
           session_id = user.session_id
           if session_id
             Web.set_session_cookie(env, Hotdish::Auth::Sessions.verify_totp(session_id))

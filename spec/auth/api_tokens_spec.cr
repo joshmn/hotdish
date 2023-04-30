@@ -13,6 +13,14 @@ describe Hotdish::Auth::APITokens do
     Hotdish::Auth::APITokens.all.first.scope.should eq("full")
   end
 
+  it "refuses a second active token with the same name" do
+    Hotdish::Auth::APITokens.create("laptop", "full")
+    expect_raises(Hotdish::Auth::ValidationError, /already exists/) { Hotdish::Auth::APITokens.create("Laptop", "read") }
+    token = Hotdish::Auth::APITokens.all.first
+    Hotdish::Auth::APITokens.revoke(token.id)
+    Hotdish::Auth::APITokens.create("laptop", "read").should_not be_nil
+  end
+
   it "authenticates by raw value and carries the scope" do
     raw, _ = Hotdish::Auth::APITokens.create("reader", "read")
     found = Hotdish::Auth::APITokens.authenticate(raw).as(Hotdish::Auth::APITokens::Token)

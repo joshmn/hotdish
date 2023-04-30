@@ -65,8 +65,9 @@ module HandlerSupport
   end
 
   def self.enable_totp(user_id : Int64) : Nil
-    secret = Hotdish::Auth::TwoFactor.begin_setup(user_id)
-    Hotdish::Auth::TwoFactor.confirm_setup(user_id, Hotdish::Auth::TOTP.code_at(secret), Time.utc)
+    _, session_id = Hotdish::Auth::Sessions.create(user_id)
+    secret = Hotdish::Auth::TwoFactor.begin_setup(user_id, session_id)
+    Hotdish::Auth::TwoFactor.confirm_setup(user_id, session_id, Hotdish::Auth::TOTP.code_at(secret), Time.utc)
   end
 end
 

@@ -99,19 +99,23 @@ module Hotdish
           Hotdish.db.reader.query_all("SELECT #{COLUMNS} FROM audit_log #{where} ORDER BY id #{order} LIMIT ? OFFSET ?", args: args) { |row| read(row) }
         end
 
+        MAX_SINCE_SECONDS = 3650_i64 * 86400
+
         def self.parse_since(value : String?, now : Time = Time.utc) : Time?
           return if value.nil? || value.empty?
           match = value.match(/\A(\d+)([smhdw])\z/)
           return unless match
-          amount = match[1].to_i64
-          span = case match[2]
-                 when "s" then amount.seconds
-                 when "m" then amount.minutes
-                 when "h" then amount.hours
-                 when "d" then amount.days
-                 else          (amount * 7).days
+          amount = match[1].to_i64?
+          return unless amount
+          unit = case match[2]
+                 when "s" then 1_i64
+                 when "m" then 60_i64
+                 when "h" then 3600_i64
+                 when "d" then 86400_i64
+                 else          604800_i64
                  end
-          now - span
+          return if amount > MAX_SINCE_SECONDS // unit
+          now - (amount * unit).seconds
         end
 
         def self.csv_cell(value : String?) : String

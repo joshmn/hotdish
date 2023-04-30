@@ -11,6 +11,7 @@
   <div class="input-group" data-secret-set>
     <input class="form-control" type="text" value="set" aria-label="<%= h(field.label) %> is saved" disabled>
     <button class="btn btn-outline-secondary" type="button" data-secret-replace>Replace</button>
+    <button class="btn btn-outline-secondary" type="submit" name="clear[]" value="<%= h(field.key) %>" formnovalidate>Clear</button>
   </div>
   <div class="input-group d-none" data-secret-edit>
     <input class="form-control" id="<%= h(field.input_id) %>" name="<%= h(field.key) %>" type="password" autocomplete="new-password" spellcheck="false" placeholder="Paste the new value" disabled data-secret-input>

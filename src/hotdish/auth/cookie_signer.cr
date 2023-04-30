@@ -7,13 +7,24 @@ module Hotdish
     module CookieSigner
       KEY_NAME = "auth.cookie_key"
 
+      @@key : Bytes? = nil
+      @@mutex = Mutex.new
+
       def self.key : Bytes
-        stored = read_key
-        unless stored
-          Hotdish.db.writer.exec("INSERT OR IGNORE INTO settings (key, value, encrypted) VALUES (?, ?, 1)", KEY_NAME, Hotdish.secret_box.encrypt(Random::Secure.hex(32)))
-          stored = read_key
+        @@mutex.synchronize do
+          cached = @@key
+          return cached if cached
+          stored = Settings.secret(KEY_NAME)
+          if stored.nil? || stored.empty?
+            stored = Random::Secure.hex(32)
+            Settings.set_secret(KEY_NAME, stored)
+          end
+          @@key = stored.hexbytes
         end
-        Hotdish.secret_box.decrypt(stored.as(String)).hexbytes
+      end
+
+      def self.reset_cache : Nil
+        @@mutex.synchronize { @@key = nil }
       end
 
       def self.sign(value : String) : String
@@ -30,10 +41,6 @@ module Hotdish
 
       private def self.signature(value : String) : String
         OpenSSL::HMAC.hexdigest(:sha256, key, value)
-      end
-
-      private def self.read_key : String?
-        Hotdish.db.reader.query_one?("SELECT value FROM settings WHERE key = ? AND encrypted = 1", KEY_NAME, as: String)
       end
     end
   end

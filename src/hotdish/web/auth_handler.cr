@@ -162,7 +162,7 @@ module Hotdish
         user = context.current_user
         if user && user.session_id && !AuthHandler::SAFE_METHODS.includes?(context.request.method) && !EXEMPT.includes?(context.request.path)
           expected = user.csrf_token
-          supplied = context.request.headers[HEADER]? || context.params.body[FIELD]?
+          supplied = context.request.headers[HEADER]? || context.params.body[FIELD]? || context.params.json[FIELD]?.try(&.as?(String))
           unless expected && supplied && Crypto::Subtle.constant_time_compare(expected, supplied)
             context.response.status_code = 403
             context.response.content_type = "text/plain"

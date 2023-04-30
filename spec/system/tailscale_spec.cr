@@ -3,7 +3,7 @@ require "http/server"
 require "../../src/hotdish/tailscale/**"
 
 class FakeTailscaleAPI
-  record Seen, method : String, path : String, headers : HTTP::Headers, body : String
+  record Seen, method : String, path : String, query : String?, headers : HTTP::Headers, body : String
 
   getter requests = [] of Seen
   property token_lifetime : Int32 = 3600
@@ -38,7 +38,7 @@ class FakeTailscaleAPI
   private def handle(context : HTTP::Server::Context) : Nil
     request = context.request
     body = request.body.try(&.gets_to_end) || ""
-    @requests << Seen.new(request.method, request.path, request.headers.dup, body)
+    @requests << Seen.new(request.method, request.path, request.query, request.headers.dup, body)
     context.response.content_type = "application/json"
     case {request.method, request.path}
     when {"POST", "/api/v2/oauth/token"}
@@ -49,7 +49,7 @@ class FakeTailscaleAPI
         context.response.status_code = status
         context.response.print({message: "denied"}.to_json)
       else
-        context.response.print(%({"devices":[{"id":"1111","nodeId":"nABC","hostname":"web01","name":"web01.tail.ts.net","addresses":["100.64.0.5","fd7a::5"],"lastSeen":"2026-11-30T10:00:00Z","connectedToControl":true},{"id":"2222","hostname":"Db01","addresses":["100.64.0.6"],"connectedToControl":false}]}))
+        context.response.print(%({"devices":[{"id":"1111","nodeId":"nABC","hostname":"web01","name":"web01.tail.ts.net","addresses":["100.64.0.5","fd7a::5"],"lastSeen":"2026-11-30T10:00:00Z","connectedToControl":true,"tags":["tag:hotdish"]},{"id":"2222","hostname":"Db01","addresses":["100.64.0.6"],"connectedToControl":false},{"id":"3333","hostname":"web01","addresses":["100.64.0.7"],"lastSeen":"2026-11-30T12:00:00Z","connectedToControl":false,"tags":["tag:other"]},{"id":"4444","hostname":"web01","addresses":["100.64.0.8"],"lastSeen":"2026-11-29T12:00:00Z","connectedToControl":false,"tags":["tag:hotdish"]},{"id":"5555","hostname":"stale","addresses":[],"lastSeen":"2020-01-01T00:00:00Z","connectedToControl":false,"tags":["tag:hotdish"]},{"id":"6666","hostname":"nostatus","addresses":[],"tags":["tag:hotdish"]}]}))
       end
     when {"POST", "/api/v2/tailnet/example.com/keys"}, {"POST", "/api/v2/tailnet/-/keys"}
       context.response.status_code = @key_status
@@ -116,7 +116,7 @@ describe Hotdish::Tailscale::Client do
     api.device_statuses = [401]
     begin
       client = tailscale_client(api)
-      client.devices.size.should eq(2)
+      client.devices.size.should eq(6)
       api.tokens_issued.should eq(2)
       api.seen("GET", "/api/v2/tailnet/example.com/devices").last.headers["Authorization"].should eq("Bearer tskey-api-token-2")
     ensure
@@ -128,24 +128,33 @@ describe Hotdish::Tailscale::Client do
     api = FakeTailscaleAPI.new
     begin
       devices = tailscale_client(api).devices
-      devices.map(&.hostname).should eq(["web01", "Db01"])
+      devices.map(&.hostname).should eq(["web01", "Db01", "web01", "web01", "stale", "nostatus"])
+      api.seen("GET", "/api/v2/tailnet/example.com/devices").first.query.should eq("fields=all")
+      devices[0].tags.should eq(["tag:hotdish"])
+      devices[1].tags.should be_empty
       devices[0].id.should eq("1111")
       devices[0].addresses.should eq(["100.64.0.5", "fd7a::5"])
       devices[0].online.should be_true
       devices[0].last_seen.should eq("2026-11-30T10:00:00Z")
       devices[1].online.should be_false
       devices[1].last_seen.should be_nil
+      devices[4].online.should be_false
+      devices[5].online.should be_false
     ensure
       api.close
     end
   end
 
-  it "finds a device by hostname ignoring case" do
+  it "only matches devices carrying one of the configured tags" do
     api = FakeTailscaleAPI.new
     begin
       client = tailscale_client(api)
-      client.find_by_hostname("db01").try(&.id).should eq("2222")
+      client.find_by_hostname("db01").should be_nil
       client.find_by_hostname("nope").should be_nil
+      client.find_by_hostname("WEB01").try(&.id).should eq("1111")
+      Hotdish::Settings.set("tailscale.tags", "tag:other")
+      client.find_by_hostname("web01").try(&.id).should eq("3333")
+      Hotdish::Settings.set("tailscale.tags", "tag:hotdish")
     ensure
       api.close
     end
@@ -165,8 +174,18 @@ describe Hotdish::Tailscale::Client do
       create["ephemeral"].as_bool.should be_false
       create["preauthorized"].as_bool.should be_true
       create["tags"].as_a.map(&.as_s).should eq(["tag:hotdish", "tag:vm"])
-      body["expirySeconds"].as_i.should be > 0
+      body["expirySeconds"].as_i.should eq(86400)
       body["description"].as_s.should eq("hotdish web01")
+    ensure
+      api.close
+    end
+  end
+
+  it "scrubs the key description" do
+    api = FakeTailscaleAPI.new
+    begin
+      tailscale_client(api).mint_auth_key(["tag:hotdish"], "hotdish \"web_01\"\n<b>x</b>")
+      JSON.parse(api.seen("POST", "/api/v2/tailnet/example.com/keys").first.body)["description"].as_s.should eq("hotdish web01bxb")
     ensure
       api.close
     end

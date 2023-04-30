@@ -96,33 +96,51 @@ describe Hotdish::Auth::CookieSigner do
     Hotdish::Auth::CookieSigner.verify("abc123.").should be_nil
   end
 
-  it "keeps one key across calls and encrypts it at rest" do
+  it "keeps one memoized key and stores it encrypted" do
+    Hotdish::Auth::CookieSigner.reset_cache
     first = Hotdish::Auth::CookieSigner.key
     Hotdish::Auth::CookieSigner.key.should eq(first)
+    Hotdish::Settings.secret(Hotdish::Auth::CookieSigner::KEY_NAME).should eq(first.hexstring)
     stored = Hotdish.db.reader.query_one("SELECT value FROM settings WHERE key = ?", Hotdish::Auth::CookieSigner::KEY_NAME, as: String)
     stored.should start_with("v1:")
     stored.should_not contain(first.hexstring)
+    Hotdish::Auth::CookieSigner.reset_cache
+    Hotdish::Auth::CookieSigner.key.should eq(first)
   end
 end
 
 describe Hotdish::Auth::Lockout do
-  it "locks a username after five failures inside ten minutes" do
+  it "locks one source ip after five failures inside ten minutes" do
     start = Time.utc
     4.times { Hotdish::Auth::Lockout.record("admin", false, "10.0.0.1", start) }
-    Hotdish::Auth::Lockout.locked?("admin", start).should be_false
+    Hotdish::Auth::Lockout.locked?("admin", "10.0.0.1", start).should be_false
     Hotdish::Auth::Lockout.record("admin", false, "10.0.0.1", start)
-    Hotdish::Auth::Lockout.locked?("admin", start).should be_true
-    Hotdish::Auth::Lockout.locked?("ADMIN ", start + 5.minutes).should be_true
-    Hotdish::Auth::Lockout.locked?("admin", start + 10.minutes + 1.second).should be_false
+    Hotdish::Auth::Lockout.locked?("admin", "10.0.0.1", start).should be_true
+    Hotdish::Auth::Lockout.locked?("ADMIN ", "10.0.0.1", start + 5.minutes).should be_true
+    Hotdish::Auth::Lockout.locked?("admin", "10.0.0.1", start + 10.minutes + 1.second).should be_false
+  end
+
+  it "does not lock other source ips out" do
+    start = Time.utc
+    5.times { Hotdish::Auth::Lockout.record("admin", false, "10.0.0.1", start) }
+    Hotdish::Auth::Lockout.locked?("admin", "10.0.0.2", start).should be_false
+    Hotdish::Auth::Lockout.locked?("admin", nil, start).should be_false
+  end
+
+  it "has a higher ceiling per username across all addresses" do
+    start = Time.utc
+    49.times { |index| Hotdish::Auth::Lockout.record("admin", false, "10.1.#{index // 4}.#{index % 4}", start) }
+    Hotdish::Auth::Lockout.locked?("admin", "10.9.9.9", start).should be_false
+    Hotdish::Auth::Lockout.record("admin", false, "10.8.8.8", start)
+    Hotdish::Auth::Lockout.locked?("admin", "10.9.9.9", start).should be_true
   end
 
   it "ignores successes and other usernames" do
     start = Time.utc
-    10.times { Hotdish::Auth::Lockout.record("admin", true, nil, start) }
-    5.times { Hotdish::Auth::Lockout.record("someone", false, nil, start) }
-    Hotdish::Auth::Lockout.locked?("admin", start).should be_false
-    Hotdish::Auth::Lockout.locked?("other", start).should be_false
-    Hotdish::Auth::Lockout.locked?("someone", start).should be_true
+    10.times { Hotdish::Auth::Lockout.record("admin", true, "10.0.0.1", start) }
+    5.times { Hotdish::Auth::Lockout.record("someone", false, "10.0.0.1", start) }
+    Hotdish::Auth::Lockout.locked?("admin", "10.0.0.1", start).should be_false
+    Hotdish::Auth::Lockout.locked?("someone", "10.0.0.1", start).should be_true
   end
 
   it "only counts failures inside the window" do
@@ -130,21 +148,28 @@ describe Hotdish::Auth::Lockout do
     3.times { Hotdish::Auth::Lockout.record("admin", false, nil, start - 11.minutes) }
     2.times { Hotdish::Auth::Lockout.record("admin", false, nil, start) }
     Hotdish::Auth::Lockout.failures("admin", start).should eq(2)
-    Hotdish::Auth::Lockout.locked?("admin", start).should be_false
+    Hotdish::Auth::Lockout.locked?("admin", nil, start).should be_false
   end
 
-  it "records every attempt with its source ip" do
-    Hotdish::Auth::Lockout.record("admin", false, "10.0.0.9")
-    Hotdish::Auth::Lockout.record("admin", true, "10.0.0.9")
-    Hotdish.db.reader.query_one("SELECT COUNT(*) FROM login_attempts WHERE source_ip = '10.0.0.9'", as: Int64).should eq(2)
-  end
-
-  it "flags the first refusal once" do
+  it "classifies failures so only the first and the lock are audited" do
     start = Time.utc
-    5.times { Hotdish::Auth::Lockout.record("admin", false, nil, start) }
-    Hotdish::Auth::Lockout.first_refusal?("admin", start).should be_true
-    Hotdish::Auth::Lockout.record("admin", false, nil, start)
-    Hotdish::Auth::Lockout.first_refusal?("admin", start).should be_false
+    kinds = 6.times.map { Hotdish::Auth::Lockout.record_failure("admin", "10.0.0.1", start) }.to_a
+    kinds.should eq([
+      Hotdish::Auth::Lockout::Failure::First,
+      Hotdish::Auth::Lockout::Failure::Repeat,
+      Hotdish::Auth::Lockout::Failure::Repeat,
+      Hotdish::Auth::Lockout::Failure::Repeat,
+      Hotdish::Auth::Lockout::Failure::Locked,
+      Hotdish::Auth::Lockout::Failure::Repeat,
+    ])
+  end
+
+  it "clears failures but keeps other usernames" do
+    5.times { Hotdish::Auth::Lockout.record("admin", false, "10.0.0.1") }
+    Hotdish::Auth::Lockout.record("other", false, "10.0.0.1")
+    Hotdish::Auth::Lockout.clear("Admin")
+    Hotdish::Auth::Lockout.locked?("admin", "10.0.0.1").should be_false
+    Hotdish::Auth::Lockout.failures("other").should eq(1)
   end
 
   it "purges old attempts" do
@@ -152,5 +177,47 @@ describe Hotdish::Auth::Lockout do
     Hotdish::Auth::Lockout.record("admin", false, nil)
     Hotdish::Auth::Lockout.purge
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM login_attempts", as: Int64).should eq(1)
+  end
+end
+
+describe Hotdish::Auth::RateLimiter do
+  it "allows a burst, then refills over time" do
+    limiter = Hotdish::Auth::RateLimiter.new(5.0, 5.0)
+    start = Time.monotonic
+    5.times { limiter.take?(start).should be_true }
+    limiter.take?(start).should be_false
+    limiter.take?(start + 200.milliseconds).should be_true
+    limiter.take?(start + 200.milliseconds).should be_false
+    limiter.take?(start + 10.seconds).should be_true
+  end
+end
+
+describe "session revocation hook" do
+  it "reports every revoked session" do
+    id = make_user
+    revoked = [] of Int64
+    Hotdish::Auth::Sessions.on_revoke = ->(session_id : Int64) { revoked << session_id; nil }
+    begin
+      token, first = Hotdish::Auth::Sessions.create(id)
+      _, second = Hotdish::Auth::Sessions.create(id)
+      _, third = Hotdish::Auth::Sessions.create(id)
+      Hotdish::Auth::Sessions.destroy(token)
+      Hotdish::Auth::Sessions.destroy_for_user(id, except: third)
+      revoked.should eq([first, second])
+      _, expired = Hotdish::Auth::Sessions.create(id, now: Time.utc - 8.days)
+      Hotdish::Auth::Sessions.purge_expired
+      revoked.should contain(expired)
+      revoked.should_not contain(third)
+    ensure
+      Hotdish::Auth::Sessions.on_revoke = nil
+    end
+  end
+
+  it "rotates tokens without changing the session" do
+    id = make_user
+    token, session_id = Hotdish::Auth::Sessions.create(id)
+    fresh = Hotdish::Auth::Sessions.rotate(session_id)
+    Hotdish::Auth::Sessions.find(token).should be_nil
+    Hotdish::Auth::Sessions.find(fresh).as(Hotdish::Auth::Sessions::Session).id.should eq(session_id)
   end
 end

@@ -1,3 +1,4 @@
+require "./sessions"
 require "./errors"
 require "./totp"
 require "./users"
@@ -9,25 +10,34 @@ module Hotdish
         Hotdish.db.reader.query_one?("SELECT totp_enabled FROM users WHERE id = ?", user_id, as: Int64) == 1
       end
 
-      def self.begin_setup(user_id : Int64) : String
+      def self.begin_setup(user_id : Int64, session_id : Int64) : String
         raise Error.new("two factor is already enabled") if enabled?(user_id)
-        existing = secret_for(user_id)
+        existing = Sessions.pending_totp(session_id)
         return existing if existing
         secret = TOTP.generate_secret
-        Hotdish.db.writer.exec("UPDATE users SET totp_secret = ?, totp_last_step = 0, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", Hotdish.secret_box.encrypt(secret), user_id)
+        Sessions.set_pending_totp(session_id, secret)
         secret
       end
 
-      def self.pending_secret(user_id : Int64) : String?
-        enabled?(user_id) ? nil : secret_for(user_id)
+      def self.pending_secret(user_id : Int64, session_id : Int64) : String?
+        enabled?(user_id) ? nil : Sessions.pending_totp(session_id)
       end
 
-      def self.confirm_setup(user_id : Int64, code : String, now : Time = Time.utc) : Bool
+      def self.confirm_setup(user_id : Int64, session_id : Int64, code : String, now : Time = Time.utc) : Bool
         return false if enabled?(user_id)
-        step = consume(user_id, code, now)
+        secret = Sessions.pending_totp(session_id)
+        return false unless secret
+        step = TOTP.verify(secret, code, now)
         return false unless step
-        Hotdish.db.writer.exec("UPDATE users SET totp_enabled = 1, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", user_id)
-        true
+        Hotdish.db.transaction do |conn|
+          result = conn.exec("UPDATE users SET totp_secret = ?, totp_enabled = 1, totp_last_step = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ? AND totp_enabled = 0", Hotdish.secret_box.encrypt(secret), step, user_id)
+          if result.rows_affected == 1
+            conn.exec("UPDATE sessions SET pending_totp_secret = NULL WHERE user_id = ?", user_id)
+            true
+          else
+            false
+          end
+        end
       end
 
       def self.verify(user_id : Int64, code : String, now : Time = Time.utc) : Bool

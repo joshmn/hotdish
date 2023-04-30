@@ -32,6 +32,8 @@ module Hotdish
         raise ValidationError.new("name is required") if clean.empty?
         raise ValidationError.new("name must be 60 characters or fewer") if clean.size > 60
         raise ValidationError.new("scope must be read or full") unless SCOPES.includes?(scope)
+        taken = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM api_tokens WHERE lower(name) = lower(?) AND revoked_at IS NULL", clean, as: Int64)
+        raise ValidationError.new("a token with that name already exists") if taken > 0
         raw = generate
         id = Hotdish.db.writer.exec("INSERT INTO api_tokens (name, token_hash, scope) VALUES (?, ?, ?)", clean, hash_token(raw), scope).last_insert_id
         Audit.record("token.create", actor, target: clean, details: {scope: scope, token_id: id})

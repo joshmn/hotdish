@@ -5,6 +5,8 @@ require "./errors"
 module Hotdish
   module Auth
     module Sessions
+      Log = ::Log.for("auth")
+
       IDLE_TIMEOUT      = 12.hours
       ABSOLUTE_LIFETIME = 7.days
       TOUCH_INTERVAL    = 60
@@ -39,6 +41,12 @@ module Hotdish
         {token, id}
       end
 
+      @@on_revoke : Proc(Int64, Nil)? = nil
+
+      def self.on_revoke=(callback : Proc(Int64, Nil)?) : Nil
+        @@on_revoke = callback
+      end
+
       def self.find(token : String, now : Time = Time.utc) : Session?
         digest = hash_token(token)
         session = Hotdish.db.reader.query_one?(<<-SQL, digest) { |row| read(row) }
@@ -58,31 +66,61 @@ module Hotdish
         session
       end
 
-      def self.verify_totp(session_id : Int64) : String
+      def self.rotate(session_id : Int64, verified : Bool = false) : String
         token = new_token
-        Hotdish.db.writer.exec("UPDATE sessions SET token_hash = ?, csrf_token = ?, totp_verified = 1 WHERE id = ?", hash_token(token), new_token, session_id)
+        if verified
+          Hotdish.db.writer.exec("UPDATE sessions SET token_hash = ?, csrf_token = ?, totp_verified = 1 WHERE id = ?", hash_token(token), new_token, session_id)
+        else
+          Hotdish.db.writer.exec("UPDATE sessions SET token_hash = ?, csrf_token = ? WHERE id = ?", hash_token(token), new_token, session_id)
+        end
         token
       end
 
+      def self.verify_totp(session_id : Int64) : String
+        rotate(session_id, true)
+      end
+
+      def self.set_pending_totp(session_id : Int64, secret : String) : Nil
+        Hotdish.db.writer.exec("UPDATE sessions SET pending_totp_secret = ? WHERE id = ?", Hotdish.secret_box.encrypt(secret), session_id)
+      end
+
+      def self.pending_totp(session_id : Int64) : String?
+        stored = Hotdish.db.reader.query_one?("SELECT pending_totp_secret FROM sessions WHERE id = ?", session_id, as: String?)
+        stored.try { |value| Hotdish.secret_box.decrypt(value) }
+      end
+
       def self.destroy(token : String) : Nil
-        Hotdish.db.writer.exec("DELETE FROM sessions WHERE token_hash = ?", hash_token(token))
+        id = Hotdish.db.reader.query_one?("SELECT id FROM sessions WHERE token_hash = ?", hash_token(token), as: Int64)
+        destroy_by_id(id) if id
       end
 
       def self.destroy_by_id(id : Int64) : Nil
         Hotdish.db.writer.exec("DELETE FROM sessions WHERE id = ?", id)
+        revoked([id])
       end
 
       def self.destroy_for_user(user_id : Int64, except : Int64? = nil) : Nil
-        if except
-          Hotdish.db.writer.exec("DELETE FROM sessions WHERE user_id = ? AND id != ?", user_id, except)
-        else
-          Hotdish.db.writer.exec("DELETE FROM sessions WHERE user_id = ?", user_id)
-        end
+        ids = Hotdish.db.reader.query_all("SELECT id FROM sessions WHERE user_id = ? AND id != ?", user_id, except || 0_i64, as: Int64)
+        Hotdish.db.writer.exec("DELETE FROM sessions WHERE user_id = ? AND id != ?", user_id, except || 0_i64)
+        revoked(ids)
       end
 
       def self.purge_expired(now : Time = Time.utc) : Nil
         stamp = now.to_unix
-        Hotdish.db.writer.exec("DELETE FROM sessions WHERE expires_at <= ? OR last_seen_at <= ?", stamp, stamp - IDLE_TIMEOUT.total_seconds.to_i64)
+        idle = stamp - IDLE_TIMEOUT.total_seconds.to_i64
+        ids = Hotdish.db.reader.query_all("SELECT id FROM sessions WHERE expires_at <= ? OR last_seen_at <= ?", stamp, idle, as: Int64)
+        Hotdish.db.writer.exec("DELETE FROM sessions WHERE expires_at <= ? OR last_seen_at <= ?", stamp, idle)
+        revoked(ids)
+      end
+
+      private def self.revoked(ids : Array(Int64)) : Nil
+        callback = @@on_revoke
+        return unless callback
+        ids.each do |id|
+          callback.call(id)
+        rescue error
+          Log.warn(exception: error) { "session revoke hook failed" }
+        end
       end
 
       def self.count_for(user_id : Int64) : Int64

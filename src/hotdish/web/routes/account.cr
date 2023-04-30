@@ -67,23 +67,32 @@ module Hotdish
           nil
         end
 
-        def self.password_ok?(env : HTTP::Server::Context, password : String, action : String) : Bool?
+        def self.check_password(env : HTTP::Server::Context, password : String, action : String) : Symbol
           current = env.current_user.as(CurrentUser)
           ip = Web.client_ip(env)
-          who = actor(env)
-          if Hotdish::Auth::Lockout.locked?(current.username)
-            announce = Hotdish::Auth::Lockout.first_refusal?(current.username)
-            Hotdish::Auth::Lockout.record(current.username, false, ip)
-            Hotdish::Audit.record(action, who, details: {reason: "locked"}, result: Hotdish::Audit::Result::Failed) if announce
-            return nil
-          end
+          return :locked if Hotdish::Auth::Lockout.locked?(current.username, ip)
+          return :busy unless Hotdish::Auth.bcrypt_limiter.take?
           user = Hotdish::Auth.find_user(current.user_id).as(Hotdish::Auth::User)
-          matches = Hotdish::Auth.password_matches?(user, password)
-          unless matches
-            Hotdish::Auth::Lockout.record(current.username, false, ip)
-            Hotdish::Audit.record(action, who, details: {reason: "bad password"}, result: Hotdish::Audit::Result::Failed)
+          return :ok if Hotdish::Auth.password_matches?(user, password)
+          kind = Hotdish::Auth::Lockout.record_failure(current.username, ip)
+          unless kind.repeat?
+            Hotdish::Audit.record(action, actor(env), details: {reason: kind.locked? ? "locked out" : "bad password"}, result: Hotdish::Audit::Result::Failed)
           end
-          matches
+          :bad
+        end
+
+        def self.refuse_password(env : HTTP::Server::Context, verdict : Symbol, form : String, wrong : String) : String?
+          case verdict
+          when :locked
+            env.response.status_code = 429
+            account_page(env, "Too many failed attempts. Try again in a few minutes.", form)
+          when :busy
+            env.response.status_code = 429
+            account_page(env, "Too many password checks at once. Try again in a few seconds.", form)
+          when :bad
+            env.response.status_code = 401
+            account_page(env, wrong, form)
+          end
         end
 
         def self.change_password(env : HTTP::Server::Context) : String?
@@ -101,31 +110,19 @@ module Hotdish
             env.response.status_code = 422
             return account_page(env, error.message.to_s.capitalize + ".", "password")
           end
-          verdict = password_ok?(env, existing, "auth.password_change")
-          if verdict.nil?
-            env.response.status_code = 429
-            return account_page(env, "Too many failed attempts. Try again in a few minutes.", "password")
-          end
-          unless verdict
-            env.response.status_code = 401
-            return account_page(env, "That isn't your current password.", "password")
-          end
-          Hotdish::Auth.set_password(current.username, replacement, keep_session_id: current.session_id)
+          verdict = check_password(env, existing, "auth.password_change")
+          return refuse_password(env, verdict, "password", "That isn't your current password.") unless verdict == :ok
+          session_id = current.session_id
+          Hotdish::Auth.set_password(current.username, replacement, keep_session_id: session_id)
+          Web.set_session_cookie(env, Hotdish::Auth::Sessions.rotate(session_id, true)) if session_id
           Hotdish::Audit.record("auth.password_change", actor(env))
           redirect_with(env, "/account", "success", "Password changed. Every other session is signed out.")
         end
 
         def self.regenerate_codes(env : HTTP::Server::Context) : String?
           current = env.current_user.as(CurrentUser)
-          verdict = password_ok?(env, env.params.body["password"]? || "", "auth.recovery_codes_regenerate")
-          if verdict.nil?
-            env.response.status_code = 429
-            return account_page(env, "Too many failed attempts. Try again in a few minutes.", "codes")
-          end
-          unless verdict
-            env.response.status_code = 401
-            return account_page(env, "That password is wrong.", "codes")
-          end
+          verdict = check_password(env, env.params.body["password"]? || "", "auth.recovery_codes_regenerate")
+          return refuse_password(env, verdict, "codes", "That password is wrong.") unless verdict == :ok
           unless Hotdish::Auth::TwoFactor.enabled?(current.user_id)
             return redirect_to(env, "/account/totp/setup")
           end
@@ -139,40 +136,38 @@ module Hotdish
           if Hotdish::Auth::TwoFactor.enabled?(current.user_id)
             return redirect_to(env, current.totp_verified ? "/account" : "/login/totp")
           end
-          setup_page(env, Hotdish::Auth::TwoFactor.begin_setup(current.user_id))
+          setup_page(env, Hotdish::Auth::TwoFactor.begin_setup(current.user_id, current.session_id.as(Int64)))
         end
 
         def self.confirm_setup(env : HTTP::Server::Context) : String?
           current = env.current_user.as(CurrentUser)
+          session_id = current.session_id.as(Int64)
           if Hotdish::Auth::TwoFactor.enabled?(current.user_id)
             return redirect_to(env, current.totp_verified ? "/account" : "/login/totp", 303)
           end
-          secret = Hotdish::Auth::TwoFactor.begin_setup(current.user_id)
+          secret = Hotdish::Auth::TwoFactor.begin_setup(current.user_id, session_id)
           ip = Web.client_ip(env)
-          who = actor(env)
-          if Hotdish::Auth::Lockout.locked?(current.username)
-            Hotdish::Auth::Lockout.record(current.username, false, ip)
+          if Hotdish::Auth::Lockout.locked?(current.username, ip)
             env.response.status_code = 429
             return setup_page(env, secret, "Too many failed attempts. Try again in a few minutes.")
           end
           code = (env.params.body["code"]? || "").strip
-          unless Hotdish::Auth::TwoFactor.confirm_setup(current.user_id, code)
-            Hotdish::Auth::Lockout.record(current.username, false, ip)
-            Hotdish::Audit.record("auth.totp_enable", who, details: {reason: "bad code"}, result: Hotdish::Audit::Result::Failed)
+          unless Hotdish::Auth::TwoFactor.confirm_setup(current.user_id, session_id, code)
+            kind = Hotdish::Auth::Lockout.record_failure(current.username, ip)
+            unless kind.repeat?
+              Hotdish::Audit.record("auth.totp_enable", actor(env), details: {reason: kind.locked? ? "locked out" : "bad code"}, result: Hotdish::Audit::Result::Failed)
+            end
             env.response.status_code = 422
             return setup_page(env, secret, "That code is wrong. If it keeps failing, check that your phone's clock is right.")
           end
-          Hotdish::Auth::Lockout.record(current.username, true, ip)
+          Hotdish::Auth::Lockout.clear(current.username)
           codes = Hotdish::Auth::RecoveryCodes.generate(current.user_id)
-          session_id = current.session_id
-          if session_id
-            token = Hotdish::Auth::Sessions.verify_totp(session_id)
-            Web.set_session_cookie(env, token)
-            if session = Hotdish::Auth::Sessions.find(token)
-              env.current_user = CurrentUser.new(session.user_id, session.username, session.id, session.csrf_token, true)
-            end
+          token = Hotdish::Auth::Sessions.verify_totp(session_id)
+          Web.set_session_cookie(env, token)
+          if session = Hotdish::Auth::Sessions.find(token)
+            env.current_user = CurrentUser.new(session.user_id, session.username, session.id, session.csrf_token, true)
           end
-          Hotdish::Audit.record("auth.totp_enable", who)
+          Hotdish::Audit.record("auth.totp_enable", actor(env))
           codes_page(env, codes, true)
         end
       end

@@ -88,6 +88,10 @@ describe AuditRoutes do
     AuditRoutes.parse_since(nil, now).should be_nil
     AuditRoutes.parse_since("yesterday", now).should be_nil
     AuditRoutes.parse_since("-5h", now).should be_nil
+    AuditRoutes.parse_since("99999999999999999999d", now).should be_nil
+    AuditRoutes.parse_since("9223372036854775807w", now).should be_nil
+    AuditRoutes.parse_since("4000d", now).should be_nil
+    AuditRoutes.parse_since("3650d", now).should_not be_nil
   end
 
   it "neutralizes spreadsheet formulas in csv cells" do

@@ -47,35 +47,57 @@ describe Hotdish::Auth do
   end
 end
 
+def two_factor_user : {Int64, Int64}
+  id = Hotdish::Auth.create_user("admin", "correct horse battery")
+  _, session_id = Hotdish::Auth::Sessions.create(id)
+  {id, session_id}
+end
+
 describe Hotdish::Auth::TwoFactor do
-  it "keeps the pending secret stable and encrypted at rest" do
-    id = Hotdish::Auth.create_user("admin", "correct horse battery")
-    secret = Hotdish::Auth::TwoFactor.begin_setup(id)
-    Hotdish::Auth::TwoFactor.begin_setup(id).should eq(secret)
-    Hotdish::Auth::TwoFactor.pending_secret(id).should eq(secret)
-    stored = Hotdish.db.reader.query_one("SELECT totp_secret FROM users WHERE id = ?", id, as: String)
+  it "binds the pending secret to one session and keeps it encrypted" do
+    id, first = two_factor_user
+    _, second = Hotdish::Auth::Sessions.create(id)
+    secret = Hotdish::Auth::TwoFactor.begin_setup(id, first)
+    Hotdish::Auth::TwoFactor.begin_setup(id, first).should eq(secret)
+    other = Hotdish::Auth::TwoFactor.begin_setup(id, second)
+    other.should_not eq(secret)
+    Hotdish::Auth::TwoFactor.pending_secret(id, first).should eq(secret)
+    stored = Hotdish.db.reader.query_one("SELECT pending_totp_secret FROM sessions WHERE id = ?", first, as: String)
     stored.should_not contain(secret)
+    Hotdish.db.reader.query_one("SELECT totp_secret FROM users WHERE id = ?", id, as: String?).should be_nil
     Hotdish::Auth::TwoFactor.enabled?(id).should be_false
   end
 
+  it "does not let another session capture an enrollment" do
+    id, victim = two_factor_user
+    _, attacker = Hotdish::Auth::Sessions.create(id)
+    victim_secret = Hotdish::Auth::TwoFactor.begin_setup(id, victim)
+    attacker_secret = Hotdish::Auth::TwoFactor.begin_setup(id, attacker)
+    now = Time.utc
+    Hotdish::Auth::TwoFactor.confirm_setup(id, attacker, Hotdish::Auth::TOTP.code_at(victim_secret, now), now).should be_false
+    Hotdish::Auth::TwoFactor.enabled?(id).should be_false
+    Hotdish::Auth::TwoFactor.confirm_setup(id, victim, Hotdish::Auth::TOTP.code_at(victim_secret, now), now).should be_true
+    Hotdish::Auth::TwoFactor.verify(id, Hotdish::Auth::TOTP.code_at(attacker_secret, now + 30.seconds), now + 30.seconds).should be_false
+    Hotdish::Auth::TwoFactor.pending_secret(id, attacker).should be_nil
+  end
+
   it "enables after one good code and then refuses to replay it" do
-    id = Hotdish::Auth.create_user("admin", "correct horse battery")
-    secret = Hotdish::Auth::TwoFactor.begin_setup(id)
+    id, session_id = two_factor_user
+    secret = Hotdish::Auth::TwoFactor.begin_setup(id, session_id)
     now = Time.utc
     code = Hotdish::Auth::TOTP.code_at(secret, now)
-    Hotdish::Auth::TwoFactor.confirm_setup(id, "000000", now).should be_false
-    Hotdish::Auth::TwoFactor.confirm_setup(id, code, now).should be_true
+    Hotdish::Auth::TwoFactor.confirm_setup(id, session_id, "000000", now).should be_false
+    Hotdish::Auth::TwoFactor.confirm_setup(id, session_id, code, now).should be_true
     Hotdish::Auth::TwoFactor.enabled?(id).should be_true
     Hotdish::Auth::TwoFactor.verify(id, code, now).should be_false
-    Hotdish::Auth::TwoFactor.pending_secret(id).should be_nil
-    expect_raises(Hotdish::Auth::Error) { Hotdish::Auth::TwoFactor.begin_setup(id) }
+    expect_raises(Hotdish::Auth::Error) { Hotdish::Auth::TwoFactor.begin_setup(id, session_id) }
   end
 
   it "accepts the next step once and rejects an older step afterwards" do
-    id = Hotdish::Auth.create_user("admin", "correct horse battery")
-    secret = Hotdish::Auth::TwoFactor.begin_setup(id)
+    id, session_id = two_factor_user
+    secret = Hotdish::Auth::TwoFactor.begin_setup(id, session_id)
     now = Time.utc
-    Hotdish::Auth::TwoFactor.confirm_setup(id, Hotdish::Auth::TOTP.code_at(secret, now), now).should be_true
+    Hotdish::Auth::TwoFactor.confirm_setup(id, session_id, Hotdish::Auth::TOTP.code_at(secret, now), now).should be_true
     later = now + 30.seconds
     next_code = Hotdish::Auth::TOTP.code_at(secret, later)
     Hotdish::Auth::TwoFactor.verify(id, next_code, later).should be_true
@@ -84,15 +106,15 @@ describe Hotdish::Auth::TwoFactor do
   end
 
   it "does not verify before setup is confirmed" do
-    id = Hotdish::Auth.create_user("admin", "correct horse battery")
-    secret = Hotdish::Auth::TwoFactor.begin_setup(id)
+    id, session_id = two_factor_user
+    secret = Hotdish::Auth::TwoFactor.begin_setup(id, session_id)
     Hotdish::Auth::TwoFactor.verify(id, Hotdish::Auth::TOTP.code_at(secret), Time.utc).should be_false
   end
 
   it "resets everything" do
-    id = Hotdish::Auth.create_user("admin", "correct horse battery")
-    secret = Hotdish::Auth::TwoFactor.begin_setup(id)
-    Hotdish::Auth::TwoFactor.confirm_setup(id, Hotdish::Auth::TOTP.code_at(secret), Time.utc)
+    id, session_id = two_factor_user
+    secret = Hotdish::Auth::TwoFactor.begin_setup(id, session_id)
+    Hotdish::Auth::TwoFactor.confirm_setup(id, session_id, Hotdish::Auth::TOTP.code_at(secret), Time.utc)
     Hotdish::Auth::RecoveryCodes.generate(id)
     Hotdish::Auth::Sessions.create(id)
     Hotdish::Auth::TwoFactor.reset(id)
