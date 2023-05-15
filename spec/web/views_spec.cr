@@ -1,0 +1,371 @@
+require "./support/all"
+
+private XSS     = WebSpec::XSS
+private ESCAPED = "&lt;script&gt;alert(1)&lt;/script&gt;"
+
+private def clean(html : String) : Nil
+  html.should_not contain("<script>alert")
+  html.should contain(ESCAPED)
+end
+
+private def page(vm : Hotdish::VMs::VM, tab : String, state : String = "running") : Hotdish::Web::VmPage
+  page = Hotdish::Web::VmPage.new(vm, tab)
+  page.host_name = "local"
+  page.image_name = "ubuntu-22.04"
+  page.state = state
+  page
+end
+
+describe "vm list" do
+  it "renders rows, filters and the new VM button" do
+    vm = WebSpec.vm
+    html = WebSpec.render_vms_index([WebSpec.row(vm)], states: ["running", "failed"], state_filter: "failed", filtered: true)
+    html.should contain(%(href="/vms/new"))
+    html.should contain(%(href="/vms/web01"))
+    html.should contain("10.0.0.5")
+    html.should contain("100.64.0.9")
+    html.should contain(%(<option value="failed" selected>))
+    html.should contain("Clear")
+    html.should_not contain("filter_host")
+  end
+
+  it "shows the host filter and column with more than one host" do
+    html = WebSpec.render_vms_index([WebSpec.row(WebSpec.vm)], hosts: [WebSpec.host, WebSpec.host("pv1", "remote", id: 2_i64)])
+    html.should contain("filter_host")
+    html.should contain("pv1")
+  end
+
+  it "escapes user data" do
+    html = WebSpec.render_vms_index([WebSpec.row(WebSpec.vm(name: XSS, ip: XSS))])
+    clean(html)
+  end
+
+  it "says so when there are no VMs" do
+    WebSpec.render_vms_index([] of Hotdish::Web::VmRow).should contain("No VMs yet")
+  end
+end
+
+describe "new vm form" do
+  it "renders the fields, csrf and the image dropdown with one option" do
+    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults)
+    html.should contain(%(name="_csrf" value="csrf-token-value"))
+    html.should contain(%(action="/vms"))
+    html.should contain(%(name="image_id"))
+    html.scan(/<option value="\d+"[^>]*>ubuntu-22\.04 /).size.should eq(1)
+    html.should contain(%(name="vcpus"))
+    html.should contain(%(name="ram"))
+    html.should contain(%(name="disk"))
+    html.should contain(%(name="baseline"))
+    html.should contain(%(name="protected"))
+    html.should contain(%(name="ssh_key_ids[]"))
+    html.should contain("10.0.0.20")
+    html.should_not contain("vm_host")
+  end
+
+  it "checks every SSH key by default and honors a narrowed list" do
+    WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults).should match(/name="ssh_key_ids\[\]" value="1" checked/)
+    narrowed = Hotdish::Web::CreateForm.from_fields(Hotdish::Web::Params.from_form(HTTP::Params.parse("name=a&ssh_keys_sent=1")))
+    WebSpec.render_vms_new(narrowed).should_not match(/name="ssh_key_ids\[\]" value="1" checked/)
+  end
+
+  it "shows the host select with more than one host" do
+    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, hosts: [WebSpec.host, WebSpec.host("pv1", "remote", id: 2_i64)])
+    html.should contain(%(name="host_id"))
+    html.should contain("pv1")
+  end
+
+  it "lists capacity reasons as a list and a single error as text" do
+    many = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, ["Not enough RAM.", "Not enough disk."])
+    many.should contain("<li>Not enough RAM.</li>")
+    many.should contain("<li>Not enough disk.</li>")
+    one = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, ["The IP pool has no free addresses left."])
+    one.should contain("The IP pool has no free addresses left.")
+    one.should_not contain("<li>")
+  end
+
+  it "keeps typed values and escapes them" do
+    form = Hotdish::Web::CreateForm.from_fields(Hotdish::Web::Params.from_form(HTTP::Params.parse("name=#{URI.encode_www_form(XSS)}")))
+    clean(WebSpec.render_vms_new(form))
+  end
+
+  it "disables picking when no addresses are free" do
+    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, free_addresses: [] of Hotdish::Web::FreeAddress)
+    html.should contain("There are no free addresses")
+    html.should match(/id="vm_ip_pick"[^>]* disabled/)
+  end
+end
+
+describe "vm page" do
+  it "renders the overview with power buttons, protection and sparklines" do
+    vm = WebSpec.vm(notes: XSS)
+    pg = page(vm, "overview")
+    pg.sparks = [Hotdish::Web::Spark.new("cpu", "CPU", "percent", [1.0, 2.5]), Hotdish::Web::Spark.new("net", "Network", "rate", [] of Float64)]
+    html = WebSpec.render_vm_show(pg)
+    html.should contain(">web01</h1>")
+    html.should contain(%(action="/vms/web01/start"))
+    html.should contain(%(action="/vms/web01/force-off"))
+    html.should contain(%(action="/vms/web01/reboot"))
+    html.should contain(%(data-protect-switch))
+    html.should contain(%(data-confirm-name="web01"))
+    html.should contain(%(data-spark="cpu"))
+    html.should contain(%(data-points="[1.0,2.5]"))
+    html.should contain("ubuntu")
+    html.should contain("100.64.0.9")
+    clean(html)
+    html.should contain(%(<button class="btn btn-outline-secondary" type="submit" disabled>Stop</button>))
+  end
+
+  it "offers protection on when the VM is unprotected and enables stop" do
+    html = WebSpec.render_vm_show(page(WebSpec.vm(locked: false), "overview"))
+    html.should contain("data-submit-on-change")
+    html.should_not contain("protect-off-modal")
+    html.should_not contain(%(type="submit" disabled>Stop))
+  end
+
+  it "shows provisioning progress through data-job-id" do
+    pg = page(WebSpec.vm(status: "provisioning"), "overview", "provisioning")
+    pg.active_job = WebSpec.job(log: "#{XSS}\n")
+    html = WebSpec.render_vm_show(pg)
+    html.should contain(%(data-job-id="7"))
+    html.should contain("data-job-log")
+    html.should contain("data-job-progress")
+    html.should contain("width: 40.0%")
+    clean(html)
+  end
+
+  it "shows the log and a clean up button when provisioning failed" do
+    pg = page(WebSpec.vm(status: "failed"), "overview", "failed")
+    pg.failed_job = WebSpec.job(status: "failed", log: "#{XSS}\n", error: "disk full")
+    html = WebSpec.render_vm_show(pg)
+    html.should contain(%(action="/vms/web01/cleanup"))
+    html.should contain("Clean up")
+    html.should contain("disk full")
+    clean(html)
+  end
+
+  it "renders the charts tab with ranges and series" do
+    pg = page(WebSpec.vm, "charts")
+    pg.range = "24h"
+    pg.charts = [Hotdish::Web::ChartSpec.new("CPU", "percent", %([{"url":"/api/v1/metrics?x=1","label":"CPU","metric":"cpu"}]))]
+    html = WebSpec.render_vm_show(pg)
+    html.should contain("data-vm-charts")
+    html.should contain(%(data-range="24h"))
+    html.should contain(%(href="/vms/web01?tab=charts&amp;range=7d"))
+    html.should contain("&quot;metric&quot;:&quot;cpu&quot;")
+  end
+
+  it "renders the console tab with links and escaped output" do
+    pg = page(WebSpec.vm, "console")
+    pg.console_text = XSS
+    html = WebSpec.render_vm_show(pg)
+    html.should contain(%(href="/vms/web01/terminal"))
+    html.should contain(%(href="/vms/web01/vnc"))
+    html.should contain(%(data-console="web01"))
+    clean(html)
+  end
+
+  it "renders the run tab with a result and escapes the output" do
+    pg = page(WebSpec.vm, "run")
+    pg.run_command = XSS
+    pg.run = Hotdish::Web::RunResult.new(XSS, 2, "out #{XSS}", "err #{XSS}", false)
+    html = WebSpec.render_vm_show(pg)
+    html.should contain(%(action="/vms/web01/run"))
+    html.should contain("as root")
+    html.should contain("audit log")
+    html.should contain(">2</span>")
+    html.should contain("data-run-stdout")
+    html.should_not contain("<script>alert")
+  end
+
+  it "hides the run result until there is one" do
+    html = WebSpec.render_vm_show(page(WebSpec.vm, "run"))
+    html.should match(/class="mt-4 d-none" data-run-result/)
+  end
+
+  it "renders the backups tab" do
+    pg = page(WebSpec.vm, "backups")
+    pg.last_backup = 1_700_000_000_i64
+    pg.backups = [Hotdish::Web::BackupRow.new(1_i64, "manual", "succeeded", 1_048_576_i64, 65_000_i64, 1_700_000_000_i64)]
+    html = WebSpec.render_vm_show(pg)
+    html.should contain(%(href="/backups/vms/web01"))
+    html.should contain("succeeded")
+    html.should contain("1 MB")
+    html.should contain("Not scheduled")
+  end
+
+  it "renders the settings tab with resize, IP, keys and a disabled delete while protected" do
+    pg = page(WebSpec.vm, "settings")
+    pg.ssh_keys = [WebSpec.key]
+    pg.free_addresses = [Hotdish::Web::FreeAddress.new("10.0.0.20", 1_i64, "10.0.0.0/24")]
+    html = WebSpec.render_vm_show(pg)
+    html.should contain(%(action="/vms/web01/resize"))
+    html.should contain(%(name="restart" value="true">Save and restart))
+    html.should contain(%(name="restart" value="false">Save))
+    html.should contain(%(action="/vms/web01/ip"))
+    html.should contain(%(action="/vms/web01/ssh-keys/1/push"))
+    html.should contain(%(action="/vms/web01/ssh-keys/1/revoke"))
+    html.should contain(%(type="button" disabled>Delete VM))
+    html.should_not contain(%(action="/vms/web01/delete"))
+  end
+
+  it "renders the delete modal when unprotected" do
+    html = WebSpec.render_vm_show(page(WebSpec.vm(locked: false), "settings"))
+    html.should contain(%(action="/vms/web01/delete"))
+    html.should contain(%(data-confirm-name="web01"))
+    html.should contain(%(name="confirm_name"))
+  end
+
+  it "points to the web console when the agent is dead" do
+    pg = page(WebSpec.vm, "settings")
+    pg.error = "The guest agent isn't answering."
+    pg.agent_dead = true
+    html = WebSpec.render_vm_show(pg)
+    html.should contain("The guest agent isn&#39;t answering.")
+    html.should contain(%(href="/vms/web01/vnc"))
+  end
+
+  it "renders history rows escaped" do
+    pg = page(WebSpec.vm, "history")
+    pg.history = [Hotdish::Web::HistoryRow.new(1_700_000_000_i64, "admin", "vm.start", XSS, "ok")]
+    clean(WebSpec.render_vm_show(pg))
+  end
+
+  it "puts a csrf field in every post form" do
+    ["overview", "run", "settings", "backups"].each do |tab|
+      pg = page(WebSpec.vm(locked: false), tab)
+      pg.ssh_keys = [WebSpec.key]
+      html = WebSpec.render_vm_show(pg)
+      html.scan(/<form [^>]*method="post"/).size.should eq(html.scan(/name="_csrf"/).size)
+    end
+  end
+end
+
+describe "dashboard" do
+  it "renders host cards, alerts and the VM table with live hooks" do
+    vm = WebSpec.vm
+    stats = WebSpec.domain_stats
+    alerts = [Hotdish::Web::AlertRow.new(1_i64, "host_disk", "host:1", "Disk is at 91%", 1_700_000_000_i64, false)]
+    html = WebSpec.render_dashboard([WebSpec.host(stats: WebSpec.host_stats)], alerts, [WebSpec.row(vm, stats: stats)])
+    html.should contain(%(data-live="host:1|cpu_percent|percent"))
+    html.should contain(%(data-live="host:1|load1|number"))
+    html.should contain(%(data-host-metric="ram"))
+    html.should contain("33.3%")
+    html.should contain("50%")
+    html.should contain("25%")
+    html.should contain("Disk is at 91%")
+    html.should contain(%(data-live="vm:web01|cpu_percent|percent"))
+    html.should contain(%(data-vm-row="web01"))
+    html.should contain("12.5%")
+    html.should contain("10.0.0.5")
+    html.should contain("ago")
+  end
+
+  it "shows banners for remote hosts that are offline or catching up" do
+    hosts = [WebSpec.host, WebSpec.host("pv1", "remote", "offline", id: 2_i64), WebSpec.host("pv2", "remote", "catching_up", id: 3_i64)]
+    html = WebSpec.render_dashboard(hosts, [] of Hotdish::Web::AlertRow, [] of Hotdish::Web::VmRow)
+    html.should contain("pv1 is offline")
+    html.should contain("pv2 is catching up")
+    html.should_not contain("local is offline")
+    html.should_not contain("Active alerts")
+  end
+
+  it "renders without samples and escapes alert text and names" do
+    alerts = [Hotdish::Web::AlertRow.new(1_i64, "x", XSS, XSS, 1_700_000_000_i64, true)]
+    html = WebSpec.render_dashboard([WebSpec.host(XSS)], alerts, [WebSpec.row(WebSpec.vm(name: XSS))])
+    clean(html)
+  end
+end
+
+describe "jobs" do
+  it "lists jobs" do
+    html = WebSpec.render_jobs_index([WebSpec.job, WebSpec.job(8_i64, "failed", vm_name: nil)])
+    html.should contain(%(href="/jobs/7"))
+    html.should contain("Creating VM")
+  end
+
+  it "shows a running job with cancel and live hooks" do
+    html = WebSpec.render_job_show(WebSpec.job(log: "#{XSS}\n"))
+    html.should contain(%(action="/jobs/7/cancel"))
+    html.should contain(%(data-job-id="7"))
+    html.should contain("data-job-log")
+    clean(html)
+  end
+
+  it "hides cancel once a job has finished and shows the error" do
+    html = WebSpec.render_job_show(WebSpec.job(status: "failed", error: XSS))
+    html.should_not contain("/cancel")
+    clean(html)
+  end
+end
+
+describe "scripts" do
+  it "lists scripts and marks the built in one" do
+    scripts = Hotdish::VMs::Scripts.all
+    html = WebSpec.render_scripts_index(scripts)
+    html.should contain("Guest baseline")
+    html.should contain("built in")
+    html.should contain(%(href="/scripts/new"))
+  end
+
+  it "renders the form with a monospace textarea and no delete for the baseline" do
+    baseline = Hotdish::VMs::Scripts.baseline
+    html = WebSpec.render_script_form(baseline, baseline.name, baseline.body)
+    html.should contain("font-monospace")
+    html.should contain("readonly")
+    html.should_not contain("/delete")
+  end
+
+  it "offers delete for a saved script and escapes the body" do
+    script = Hotdish::VMs::Scripts.create("rails", XSS, Hotdish::Audit::Actor.system)
+    html = WebSpec.render_script_form(script, script.name, script.body)
+    html.should contain(%(action="/scripts/#{script.id}/delete"))
+    clean(html)
+  end
+
+  it "renders a new form with an error" do
+    html = WebSpec.render_script_form(nil, "", "", "The script is empty.")
+    html.should contain("The script is empty.")
+    html.should contain(%(action="/scripts"))
+  end
+end
+
+describe "network" do
+  it "renders subnets, addresses and the add form" do
+    actor = Hotdish::Audit::Actor.system
+    Hotdish::VMs::IpPool.add_subnet(1_i64, "10.0.0.0/29", "10.0.0.1", ["1.1.1.1"], [] of String, actor)
+    Hotdish::VMs::IpPool.reserve(1_i64, 1_i64) rescue nil
+    networks = Hotdish::Web::NetworkPresenter.networks
+    html = WebSpec.render_network(networks, {1_i64 => XSS})
+    html.should contain("10.0.0.0/29")
+    html.should contain("free")
+    html.should contain(%(action="/system/network/subnets"))
+    html.should contain(%(action="/system/network/subnets/))
+    html.should contain("10.0.0.2")
+  end
+
+  it "escapes form values and errors" do
+    html = WebSpec.render_network([] of Hotdish::Web::HostNetwork, {} of Int64 => String, Hotdish::Web::SubnetForm.new(nil, XSS, "", "", ""), XSS)
+    clean(html)
+  end
+end
+
+describe "drift" do
+  it "renders unknown domains with adopt buttons, orphans, mismatches and missing domains" do
+    domain = Hotdish::HostTypes::DomainInfo.new(XSS, "u", Hotdish::HostTypes::DomainState::Running, 2, 2_097_152_i64, 2_097_152_i64, true, true)
+    report = Hotdish::VMs::Drift::Report.new(1_i64, [domain], [Hotdish::VMs::Drift::OrphanIp.new("10.0.0.7", "used", "10.0.0.0/24")], [Hotdish::VMs::Drift::IpMismatch.new("web01", "10.0.0.5", ["10.0.0.6"])], ["gone01"])
+    html = WebSpec.render_drift([Hotdish::Web::HostDrift.new(WebSpec.host, report, nil)])
+    html.should contain(%(action="/system/drift/adopt"))
+    html.should contain("Adopt")
+    html.should contain("10.0.0.7")
+    html.should contain("10.0.0.6")
+    html.should contain("gone01")
+    clean(html)
+  end
+
+  it "says nothing drifted and shows host problems" do
+    empty = Hotdish::VMs::Drift::Report.new(1_i64, [] of Hotdish::HostTypes::DomainInfo, [] of Hotdish::VMs::Drift::OrphanIp, [] of Hotdish::VMs::Drift::IpMismatch, [] of String)
+    html = WebSpec.render_drift([Hotdish::Web::HostDrift.new(WebSpec.host, empty, nil), Hotdish::Web::HostDrift.new(WebSpec.host("pv1", "remote", id: 2_i64), nil, "pv1 isn't connected right now.")])
+    html.should contain("Nothing has drifted")
+    html.should contain("pv1 isn&#39;t connected right now.")
+  end
+end

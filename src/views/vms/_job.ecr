@@ -1,0 +1,29 @@
+<% if job = page.active_job %>
+<div class="card mb-4" data-job-id="<%= job.id %>" data-reload-on-finish>
+  <div class="card-body">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+      <span class="fw-medium"><%= h(Hotdish::Web::JobText.label(job.kind)) %></span>
+      <span class="badge bg-info-subtle text-info-emphasis" data-job-status><%= h(job.status.tr("_", " ")) %></span>
+      <span class="small text-body-secondary" data-job-phase><%= h(job.phase) %></span>
+      <a class="btn btn-sm btn-outline-secondary ms-auto" href="/jobs/<%= job.id %>">Open job</a>
+    </div>
+    <% percent_done = (job.percent || 0.0).clamp(0.0, 100.0) %>
+    <div class="progress mb-3" role="progressbar" aria-label="Progress" aria-valuenow="<%= percent_done.round.to_i %>" aria-valuemin="0" aria-valuemax="100" data-job-progress>
+      <div class="progress-bar" style="width: <%= percent_done.round(1) %>%"></div>
+    </div>
+    <pre class="bg-body-tertiary rounded p-3 small mb-0 overflow-auto" style="max-height: 20rem" data-job-log><%= h(job.log) %></pre>
+  </div>
+</div>
+<% elsif page.vm.failed? %>
+<div class="alert alert-danger" role="alert">
+  <p class="mb-2"><%= h(page.vm.name) %> didn't finish provisioning.<% if failed = page.failed_job %> <%= h(failed.error) %><% end %></p>
+  <form class="d-flex align-items-center gap-2" method="post" action="/vms/<%= h(page.vm.name) %>/cleanup">
+    <%= csrf_field(env) %>
+    <button class="btn btn-sm btn-danger" type="submit">Clean up</button>
+    <span class="small">Destroys the domain, deletes the disk and releases the IP address.</span>
+  </form>
+</div>
+<% if failed = page.failed_job %>
+<pre class="bg-body-tertiary rounded p-3 small mb-4 overflow-auto" style="max-height: 20rem"><%= h(failed.log) %></pre>
+<% end %>
+<% end %>

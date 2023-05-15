@@ -1,0 +1,281 @@
+(() => {
+  "use strict";
+
+  const hd = () => window.Hotdish;
+  const charts = () => window.HotdishCharts;
+  const FINISHED = new Set(["succeeded", "failed", "cancelled", "canceled"]);
+  const SPARK_POINTS = 600;
+
+  const STATE_CLASSES = {
+    running: "bg-success-subtle text-success-emphasis",
+    ready: "bg-success-subtle text-success-emphasis",
+    failed: "bg-danger-subtle text-danger-emphasis",
+    crashed: "bg-danger-subtle text-danger-emphasis",
+    provisioning: "bg-warning-subtle text-warning-emphasis",
+    deleting: "bg-warning-subtle text-warning-emphasis",
+    shutdown: "bg-warning-subtle text-warning-emphasis",
+    paused: "bg-warning-subtle text-warning-emphasis"
+  };
+  const NEUTRAL = "bg-body-secondary text-body-secondary";
+  const BADGE_PREFIX = /\b(bg|text)-[a-z-]+/g;
+
+  const LIVE = {
+    cpu: (stats) => stats.cpu_percent,
+    mem: (stats) =>
+      stats.memory_total_kb > 0 && stats.memory_used_kb !== null && stats.memory_used_kb !== undefined
+        ? Math.round((stats.memory_used_kb * 1000) / stats.memory_total_kb) / 10
+        : null,
+    disk_read: (stats) => stats.disk_read_bps,
+    disk_write: (stats) => stats.disk_write_bps,
+    net_rx: (stats) => stats.net_rx_bps,
+    net_tx: (stats) => stats.net_tx_bps
+  };
+
+  const SPARK_METRICS = {
+    cpu: ["cpu"],
+    mem: ["mem"],
+    disk: ["disk_read", "disk_write"],
+    net: ["net_rx", "net_tx"]
+  };
+
+  const isStats = (data) => data && typeof data.cpu_percent === "number";
+
+  const capitalize = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
+
+  const setBadge = (container, state) => {
+    let badge = container.querySelector(".badge");
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.className = "badge";
+      container.appendChild(badge);
+    }
+    const key = String(state || "unknown").replace(/ /g, "_");
+    const classes = badge.className.replace(BADGE_PREFIX, "").replace(/\s+/g, " ").trim();
+    badge.className = `${classes} ${STATE_CLASSES[key] || NEUTRAL}`.trim();
+    badge.textContent = key.replace(/_/g, " ");
+  };
+
+  const wireIpPicker = (picker) => {
+    const radios = picker.querySelectorAll("[data-ip-mode]");
+    const select = picker.querySelector("[data-ip-select]");
+    if (!select) return;
+    const sync = () => {
+      const pick = Array.from(radios).some((radio) => radio.checked && radio.value === "pick");
+      select.disabled = !pick;
+    };
+    radios.forEach((radio) => radio.addEventListener("change", sync));
+    sync();
+  };
+
+  const wireHostFilter = (hostSelect) => {
+    const form = hostSelect.closest("form");
+    const select = form ? form.querySelector("[data-ip-select]") : null;
+    if (!select) return;
+    const filter = () => {
+      const host = hostSelect.value;
+      Array.from(select.options).forEach((option) => {
+        const hidden = host !== "" && option.dataset.hostId !== host;
+        option.hidden = hidden;
+        option.disabled = hidden;
+      });
+      const current = select.options[select.selectedIndex];
+      if (current && current.disabled) {
+        const first = Array.from(select.options).find((option) => !option.disabled);
+        select.value = first ? first.value : "";
+      }
+    };
+    hostSelect.addEventListener("change", filter);
+    filter();
+  };
+
+  const wireSubmitOnChange = () => {
+    document.addEventListener("change", (event) => {
+      const target = event.target;
+      if (!target.matches || !target.matches("[data-submit-on-change]")) return;
+      const form = target.closest("form");
+      if (form) form.requestSubmit();
+    });
+  };
+
+  const wireProtectSwitch = () => {
+    document.addEventListener("hidden.bs.modal", (event) => {
+      document.querySelectorAll("[data-protect-switch]").forEach((toggle) => {
+        if (toggle.dataset.bsTarget === `#${event.target.id}`) toggle.checked = true;
+      });
+    });
+  };
+
+  const wireJobReload = (element) => {
+    const api = hd();
+    if (!api || element.dataset.reloadBound === "1") return;
+    element.dataset.reloadBound = "1";
+    const topic = `job:${element.dataset.jobId}`;
+    const handler = (message) => {
+      if (message.type !== "status") return;
+      const status = String((message.data || {}).status || "");
+      if (!FINISHED.has(status)) return;
+      api.unsubscribe(topic, handler);
+      setTimeout(() => location.reload(), 800);
+    };
+    api.subscribe(topic, handler);
+  };
+
+  const wireSparks = () => {
+    const api = hd();
+    const lib = charts();
+    const holders = document.querySelectorAll("[data-spark]");
+    if (!api || !lib || typeof window.uPlot === "undefined" || holders.length === 0) return;
+    const handles = {};
+    let name = null;
+    holders.forEach((element) => {
+      name = element.dataset.vm;
+      let points = [];
+      try {
+        points = JSON.parse(element.dataset.points || "[]");
+      } catch (_error) {
+        points = [];
+      }
+      handles[element.dataset.spark] = lib.sparkline(element, points.slice(-SPARK_POINTS), { max: SPARK_POINTS });
+    });
+    if (!name) return;
+    const formatters = {
+      percent: lib.unit("percent").format,
+      rate: lib.unit("bytes_per_second").format
+    };
+    const units = { cpu: "percent", mem: "percent", disk: "rate", net: "rate" };
+    api.subscribe(`vm:${name}`, (message) => {
+      if (message.type !== "stats" || !isStats(message.data)) return;
+      Object.keys(SPARK_METRICS).forEach((key) => {
+        const values = SPARK_METRICS[key].map((metric) => LIVE[metric](message.data));
+        if (values.some((value) => value === null || value === undefined)) return;
+        const total = values.reduce((sum, value) => sum + value, 0);
+        if (handles[key]) handles[key].append(total);
+        const label = document.querySelector(`[data-spark-value="${key}"]`);
+        if (label) label.textContent = formatters[units[key]](total);
+      });
+    });
+  };
+
+  const wireCharts = (root) => {
+    const lib = charts();
+    const api = hd();
+    if (!lib || typeof window.uPlot === "undefined") return;
+    const name = root.dataset.vm;
+    const range = root.dataset.range;
+    root.querySelectorAll("[data-chart]").forEach((element) => {
+      let series = [];
+      try {
+        series = JSON.parse(element.dataset.series || "[]");
+      } catch (_error) {
+        series = [];
+      }
+      const handle = lib.timeseries(element, {
+        series,
+        unit: element.dataset.unit,
+        windowSeconds: range === "1h" ? 3600 : null
+      });
+      if (range === "1h" && api) {
+        lib.live(handle, `vm:${name}`, (stats) => {
+          if (!isStats(stats)) return null;
+          return series.map((entry) => {
+            const read = LIVE[entry.metric];
+            return read ? read(stats) : null;
+          });
+        });
+      }
+    });
+  };
+
+  const wireConsole = (element) => {
+    const api = hd();
+    if (!api) return;
+    element.scrollTop = element.scrollHeight;
+    api.subscribe(`console:${element.dataset.console}`, (message) => {
+      if (message.type !== "chunk" || !message.data || typeof message.data.text !== "string") return;
+      const nearBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 40;
+      element.appendChild(document.createTextNode(message.data.text));
+      if (nearBottom) element.scrollTop = element.scrollHeight;
+    });
+  };
+
+  const wireVmState = (element) => {
+    const api = hd();
+    if (!api) return;
+    let status = "ready";
+    api.subscribe(`vm:${element.dataset.vmState}`, (message) => {
+      if (message.type === "state" && message.data) {
+        status = message.data.status || status;
+        if (status !== "ready") setBadge(element, status);
+      } else if (message.type === "stats" && isStats(message.data) && status === "ready") {
+        setBadge(element, message.data.state);
+      }
+    });
+  };
+
+  const wireRun = (form) => {
+    const api = hd();
+    if (!api || !window.fetch) return;
+    const submit = form.querySelector("[data-run-submit]");
+    const page = form.parentElement;
+    const result = page.querySelector("[data-run-result]");
+    const failure = page.querySelector("[data-run-error]");
+    const code = page.querySelector("[data-run-code]");
+    const timeout = page.querySelector("[data-run-timeout]");
+    const stdout = page.querySelector("[data-run-stdout]");
+    const stderr = page.querySelector("[data-run-stderr]");
+
+    const showError = (text) => {
+      result.classList.add("d-none");
+      failure.textContent = text;
+      failure.classList.remove("d-none");
+    };
+
+    const showResult = (body) => {
+      failure.classList.add("d-none");
+      const ok = body.exit_code === 0 && !body.timed_out;
+      code.textContent = String(body.exit_code);
+      code.className = `badge ${ok ? "bg-success-subtle text-success-emphasis" : "bg-danger-subtle text-danger-emphasis"}`;
+      timeout.classList.toggle("d-none", !body.timed_out);
+      stdout.textContent = body.stdout || "";
+      stderr.textContent = body.stderr || "";
+      result.classList.remove("d-none");
+    };
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const command = form.elements.command.value;
+      if (!command.trim()) return;
+      submit.disabled = true;
+      api
+        .post(`/api/v1/vms/${encodeURIComponent(form.dataset.vm)}/exec`, { command })
+        .then((response) => response.json().then((body) => ({ ok: response.ok, body })))
+        .then(({ ok, body }) => {
+          if (ok) showResult(body);
+          else showError(capitalize(String(body.error || "No reason was given")) + ".");
+        })
+        .catch(() => showError("Couldn't reach the panel."))
+        .finally(() => {
+          submit.disabled = false;
+        });
+    });
+  };
+
+  const init = () => {
+    document.querySelectorAll("[data-ip-picker]").forEach(wireIpPicker);
+    document.querySelectorAll("[data-host-select]").forEach(wireHostFilter);
+    document.querySelectorAll("[data-job-id][data-reload-on-finish]").forEach(wireJobReload);
+    document.querySelectorAll("[data-vm-charts]").forEach(wireCharts);
+    document.querySelectorAll("[data-console]").forEach(wireConsole);
+    document.querySelectorAll("[data-vm-state]").forEach(wireVmState);
+    document.querySelectorAll("[data-run-form]").forEach(wireRun);
+    wireSparks();
+    wireSubmitOnChange();
+    wireProtectSwitch();
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();

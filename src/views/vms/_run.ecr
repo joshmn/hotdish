@@ -1,0 +1,29 @@
+<% vm = page.vm %>
+<div class="row">
+  <div class="col-lg-9">
+    <p class="text-body-secondary">Runs through the guest agent as root. Every command and the start of its output is saved in the audit log.</p>
+    <form method="post" action="/vms/<%= h(vm.name) %>/run" data-run-form data-vm="<%= h(vm.name) %>">
+      <%= csrf_field(env) %>
+      <div class="mb-3">
+        <label class="form-label" for="run_command">Command</label>
+        <textarea class="form-control font-monospace" id="run_command" name="command" rows="3" spellcheck="false" required><%= h(page.run_command) %></textarea>
+      </div>
+      <button class="btn btn-primary" type="submit" data-run-submit>Run</button>
+    </form>
+
+    <% result = page.run %>
+    <div class="mt-4<%= result ? "" : " d-none" %>" data-run-result>
+      <div class="d-flex align-items-center gap-2 mb-2">
+        <span class="fw-medium">Exit code</span>
+        <% code_ok = result ? result.exit_code == 0 && !result.timed_out : true %>
+        <span class="badge <%= code_ok ? "bg-success-subtle text-success-emphasis" : "bg-danger-subtle text-danger-emphasis" %>" data-run-code><%= result ? result.exit_code : "" %></span>
+        <span class="small text-body-secondary<%= result && result.timed_out ? "" : " d-none" %>" data-run-timeout>Timed out</span>
+      </div>
+      <h2 class="h6 text-body-secondary">Output</h2>
+      <pre class="bg-body-tertiary rounded p-3 small overflow-auto" style="max-height: 24rem" data-run-stdout><%= h(result.try(&.stdout) || "") %></pre>
+      <h2 class="h6 text-body-secondary">Errors</h2>
+      <pre class="bg-body-tertiary rounded p-3 small overflow-auto mb-0" style="max-height: 24rem" data-run-stderr><%= h(result.try(&.stderr) || "") %></pre>
+    </div>
+    <div class="alert alert-danger mt-4 d-none" role="alert" data-run-error></div>
+  </div>
+</div>

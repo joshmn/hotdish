@@ -1,0 +1,51 @@
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb mb-2">
+    <li class="breadcrumb-item"><a href="/jobs">Jobs</a></li>
+    <li class="breadcrumb-item active" aria-current="page">#<%= job.id %></li>
+  </ol>
+</nav>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+  <h1 class="mb-0"><%= h(Hotdish::Web::JobText.label(job.kind)) %></h1>
+  <% if name = job.vm_name %>
+  <a class="text-body-secondary" href="/vms/<%= h(name) %>"><%= h(name) %></a>
+  <% end %>
+  <% unless job.finished? %>
+  <form class="ms-auto" method="post" action="/jobs/<%= job.id %>/cancel">
+    <%= csrf_field(env) %>
+    <button class="btn btn-outline-secondary" type="submit">Cancel job</button>
+  </form>
+  <% end %>
+</div>
+
+<div data-job-id="<%= job.id %>"<%= job.finished? ? "" : " data-reload-on-finish" %>>
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <span class="badge <%= job.status == "succeeded" ? "bg-success-subtle text-success-emphasis" : (job.status == "failed" ? "bg-danger-subtle text-danger-emphasis" : (job.finished? ? "bg-body-secondary text-body-secondary" : "bg-info-subtle text-info-emphasis")) %>" data-job-status><%= h(job.status.tr("_", " ")) %></span>
+    <span class="small text-body-secondary" data-job-phase><%= h(job.phase) %></span>
+  </div>
+  <% percent_done = (job.percent || (job.status == "succeeded" ? 100.0 : 0.0)).clamp(0.0, 100.0) %>
+  <div class="progress mb-3" role="progressbar" aria-label="Progress" aria-valuenow="<%= percent_done.round.to_i %>" aria-valuemin="0" aria-valuemax="100" data-job-progress>
+    <div class="progress-bar" style="width: <%= percent_done.round(1) %>%"></div>
+  </div>
+  <% if error = job.error %>
+  <div class="alert alert-danger" role="alert"><%= h(error) %></div>
+  <% end %>
+  <pre class="bg-body-tertiary rounded p-3 small overflow-auto" style="max-height: 32rem" data-job-log><%= h(job.log) %></pre>
+</div>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Details</h2>
+  <div class="row">
+    <div class="col-lg-8 col-xl-6">
+      <dl class="row mb-0">
+        <dt class="col-sm-4 fw-normal text-body-secondary">Started by</dt><dd class="col-sm-8"><%= h(job.actor) %></dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Queued</dt><dd class="col-sm-8"><%= h(timestamp(job.created_at)) %></dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Started</dt><dd class="col-sm-8"><%= h(timestamp(job.started_at)) %></dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Finished</dt><dd class="col-sm-8"><%= h(timestamp(job.finished_at)) %></dd>
+        <% if job.bytes_total %>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Transferred</dt><dd class="col-sm-8"><%= h(bytes(job.bytes_done)) %> of <%= h(bytes(job.bytes_total)) %></dd>
+        <% end %>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Parameters</dt><dd class="col-sm-8 font-monospace small text-break"><%= h(job.params) %></dd>
+      </dl>
+    </div>
+  </div>
+</section>

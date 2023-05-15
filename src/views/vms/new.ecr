@@ -1,0 +1,126 @@
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb mb-2">
+    <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
+    <li class="breadcrumb-item active" aria-current="page">New VM</li>
+  </ol>
+</nav>
+<h1 class="mb-4">New VM</h1>
+
+<% unless errors.empty? %>
+<div class="alert alert-danger" role="alert">
+  <% if errors.size == 1 %>
+  <%= h(errors.first) %>
+  <% else %>
+  <p class="mb-2">Couldn't create the VM:</p>
+  <ul class="mb-0">
+    <% errors.each do |message| %>
+    <li><%= h(message) %></li>
+    <% end %>
+  </ul>
+  <% end %>
+</div>
+<% end %>
+
+<div class="row">
+  <div class="col-lg-7">
+    <form method="post" action="/vms">
+      <%= csrf_field(env) %>
+      <div class="mb-3">
+        <label class="form-label" for="vm_name">Name</label>
+        <input class="form-control" id="vm_name" name="name" type="text" maxlength="63" pattern="[a-z][a-z0-9\-]*" autocomplete="off" spellcheck="false" value="<%= h(form.name) %>" required>
+        <div class="form-text">Lowercase letters, numbers and hyphens, and it has to start with a letter. Two VMs can't share a name, even on different hosts.</div>
+      </div>
+
+      <% if hosts.size > 1 %>
+      <div class="mb-3">
+        <label class="form-label" for="vm_host">Host</label>
+        <select class="form-select" id="vm_host" name="host_id" data-host-select>
+          <option value="">Pick for me</option>
+          <% hosts.each do |host| %>
+          <option value="<%= host.id %>"<%= selected(host.id == form.host_id) %><%= host.online? ? "" : " disabled" %>><%= h(host.name) %><%= host.online? ? "" : " (#{host.status.tr("_", " ")})" %></option>
+          <% end %>
+        </select>
+      </div>
+      <% end %>
+
+      <div class="mb-3">
+        <label class="form-label" for="vm_image">Image</label>
+        <select class="form-select" id="vm_image" name="image_id">
+          <% images.each do |image| %>
+          <option value="<%= image.id %>"<%= selected(image.id == form.image_id) %>><%= h(image.name) %> (<%= h(image.arch) %>)</option>
+          <% end %>
+        </select>
+      </div>
+
+      <div class="row g-3 mb-3">
+        <div class="col-sm-4">
+          <label class="form-label" for="vm_vcpus">vCPUs</label>
+          <input class="form-control" id="vm_vcpus" name="vcpus" type="number" min="1" step="1" value="<%= h(form.vcpus) %>" required>
+        </div>
+        <div class="col-sm-4">
+          <label class="form-label" for="vm_ram">RAM</label>
+          <input class="form-control" id="vm_ram" name="ram" type="text" autocomplete="off" value="<%= h(form.ram) %>" required>
+          <div class="form-text">Something like 4G or 512M.</div>
+        </div>
+        <div class="col-sm-4">
+          <label class="form-label" for="vm_disk">Disk</label>
+          <input class="form-control" id="vm_disk" name="disk" type="text" autocomplete="off" value="<%= h(form.disk) %>" required>
+          <div class="form-text">Something like 40G. You can grow a disk later but never shrink it.</div>
+        </div>
+      </div>
+
+      <div class="mb-3">
+        <span class="form-label d-block">IP address</span>
+        <% ip_id = "vm_ip" %>
+        <% ip_address = form.address %>
+        <%= render "src/views/vms/_ip_picker.ecr" %>
+      </div>
+
+      <section class="border-top border-dark pt-3 mt-4 mb-4">
+        <h2 class="h4 mb-3">SSH keys</h2>
+        <input type="hidden" name="ssh_keys_sent" value="1">
+        <% if keys.empty? %>
+        <p class="text-body-secondary mb-0">No SSH keys yet. Add one on the <a href="/system/ssh-keys">SSH keys</a> page, or you will only get in through the web console.</p>
+        <% else %>
+        <% keys.each do |key| %>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="vm_key_<%= key.id %>" name="ssh_key_ids[]" value="<%= key.id %>"<%= checked(form.ssh_key_ids.nil? || form.ssh_key_ids.try(&.includes?(key.id)) || false) %>>
+          <label class="form-check-label" for="vm_key_<%= key.id %>"><%= h(key.name) %> <span class="text-body-secondary font-monospace small"><%= h(key.fingerprint) %></span></label>
+        </div>
+        <% end %>
+        <% end %>
+      </section>
+
+      <section class="border-top border-dark pt-3 mb-4">
+        <h2 class="h4 mb-3">Setup</h2>
+        <div class="form-check form-switch mb-3">
+          <input type="hidden" name="baseline" value="false">
+          <input class="form-check-input" type="checkbox" role="switch" id="vm_baseline" name="baseline" value="true"<%= checked(form.baseline) %>>
+          <label class="form-check-label" for="vm_baseline">Guest baseline</label>
+          <div class="form-text">Automatic security updates, plus a firewall that only lets in web traffic and Tailscale SSH.</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="vm_script">Startup script</label>
+          <select class="form-select" id="vm_script" name="script_id">
+            <option value="">None</option>
+            <% saved_scripts.each do |script| %>
+            <option value="<%= script.id %>"<%= selected(script.id == form.script_id) %>><%= h(script.name) %></option>
+            <% end %>
+          </select>
+          <div class="form-text">Runs once after the first boot, after the baseline. Manage them on the <a href="/scripts">Startup scripts</a> page.</div>
+        </div>
+        <div class="form-check form-switch">
+          <input type="hidden" name="protected" value="false">
+          <input class="form-check-input" type="checkbox" role="switch" id="vm_protected" name="protected" value="true"<%= checked(form.protected) %>>
+          <label class="form-check-label" for="vm_protected">Protected</label>
+          <div class="form-text">Stop, force off, reinstall, delete, restore in place and snapshot roll-back are blocked until you switch this off.</div>
+        </div>
+      </section>
+
+      <div class="d-flex gap-2">
+        <button class="btn btn-primary" type="submit">Create VM</button>
+        <a class="btn btn-outline-secondary" href="/vms">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>

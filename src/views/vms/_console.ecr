@@ -1,0 +1,9 @@
+<% vm = page.vm %>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <p class="text-body-secondary mb-0">Boot and cloud-init output from the serial port.</p>
+  <div class="ms-auto d-flex gap-2">
+    <a class="btn btn-outline-secondary" href="/vms/<%= h(vm.name) %>/terminal">Open terminal</a>
+    <a class="btn btn-outline-secondary" href="/vms/<%= h(vm.name) %>/vnc">Open graphical console</a>
+  </div>
+</div>
+<pre class="bg-body-tertiary rounded p-3 small overflow-auto mb-0" style="max-height: 32rem" data-console="<%= h(vm.name) %>"><%= h(page.console_text) %></pre>

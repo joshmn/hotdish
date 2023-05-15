@@ -1,0 +1,23 @@
+<div data-ip-picker>
+  <div class="btn-group mb-2" role="group" aria-label="Address">
+    <input class="btn-check" type="radio" name="address_mode" id="<%= h(ip_id) %>_auto" value="auto" autocomplete="off" data-ip-mode<%= checked(ip_address.nil?) %>>
+    <label class="btn btn-outline-secondary" for="<%= h(ip_id) %>_auto">Next free address</label>
+    <input class="btn-check" type="radio" name="address_mode" id="<%= h(ip_id) %>_pick" value="pick" autocomplete="off" data-ip-mode<%= checked(!ip_address.nil?) %><%= free_addresses.empty? ? " disabled" : "" %>>
+    <label class="btn btn-outline-secondary" for="<%= h(ip_id) %>_pick">Pick one</label>
+  </div>
+  <label class="visually-hidden" for="<%= h(ip_id) %>_address">Address</label>
+  <select class="form-select" id="<%= h(ip_id) %>_address" name="address" data-ip-select<%= ip_address.nil? ? " disabled" : "" %>>
+    <% free_addresses.each do |free| %>
+    <option value="<%= h(free.address) %>" data-host-id="<%= free.host_id %>"<%= selected(free.address == ip_address) %>><%= h(free.address) %> (<%= h(free.subnet) %>)</option>
+    <% end %>
+  </select>
+  <div class="form-text">
+    <% if free_addresses.empty? %>
+    There are no free addresses. Add a subnet on the <a href="/system/network">Network</a> page.
+    <% elsif ip_truncated %>
+    Only the first <%= Hotdish::Web::VMPresenter::ADDRESS_LIMIT %> free addresses per host are listed.
+    <% else %>
+    Addresses come from the pools on the <a href="/system/network">Network</a> page.
+    <% end %>
+  </div>
+</div>

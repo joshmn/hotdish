@@ -1,0 +1,119 @@
+require "kemal"
+
+module WebSpec
+  extend self
+  include Hotdish::Web::Helpers
+
+  XSS = "<script>alert(1)</script>"
+
+  def env : HTTP::Server::Context
+    context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/"), HTTP::Server::Response.new(IO::Memory.new))
+    context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "admin", 1_i64, "csrf-token-value", true)
+    context
+  end
+
+  def vm(name : String = "web01", status : String = "ready", locked : Bool = true, notes : String = "", ip : String? = "10.0.0.5", id : Int64 = 1_i64) : Hotdish::VMs::VM
+    Hotdish::VMs::VM.new(id, 1_i64, name, "uuid-#{name}", "52:54:00:00:00:01", 1_i64, nil, true, locked, 2, 4096_i64, 40_i64, "running", status, "100.64.0.9", nil, notes, 1_700_000_000_i64, 1_700_000_100_i64, ip, "ubuntu")
+  end
+
+  def domain_stats(name : String = "web01", state : Hotdish::HostTypes::DomainState = Hotdish::HostTypes::DomainState::Running) : Hotdish::HostTypes::DomainStats
+    Hotdish::HostTypes::DomainStats.new(1_700_000_200_i64, name, state, 12.5, 2, 4_194_304_i64, 1_048_576_i64, 100_i64, 200_i64, 300_i64, 400_i64)
+  end
+
+  def host_stats : Hotdish::HostTypes::HostStats
+    Hotdish::HostTypes::HostStats.new(
+      1_700_000_200_i64, 33.3, 8, 16_777_216_i64, 8_388_608_i64, 0.5, 0.4, 0.3, 86_400_i64,
+      [Hotdish::HostTypes::DiskUsage.new("/", "/dev/sda1", 1_000_000_000_000_i64, 250_000_000_000_i64)],
+      10_i64, 20_i64,
+      [Hotdish::HostTypes::NetRate.new("lo", 5_i64, 5_i64), Hotdish::HostTypes::NetRate.new("br0", 1000_i64, 2000_i64)],
+      [] of Hotdish::HostTypes::Temperature, [] of Hotdish::HostTypes::RaidArray, true
+    )
+  end
+
+  def row(vm : Hotdish::VMs::VM, state : String = "running", stats : Hotdish::HostTypes::DomainStats? = nil) : Hotdish::Web::VmRow
+    Hotdish::Web::VmRow.new(vm, "local", "ubuntu-22.04", state, stats, 1_699_990_000_i64, nil)
+  end
+
+  def host(name : String = "local", kind : String = "local", status : String = "online", stats : Hotdish::HostTypes::HostStats? = nil, id : Int64 = 1_i64) : Hotdish::Web::HostRow
+    Hotdish::Web::HostRow.new(id, name, kind, status, 1_699_999_000_i64, stats)
+  end
+
+  def key : Hotdish::SSHKeys::Key
+    Hotdish::SSHKeys::Key.new(1_i64, "laptop", "ssh-ed25519 AAAA laptop", "SHA256:abc", 1_700_000_000_i64)
+  end
+
+  def job(id : Int64 = 7_i64, status : String = "running", kind : String = "vm.create", log : String = "line one\n", error : String? = nil, vm_name : String? = "web01", percent : Float64? = 40.0) : Hotdish::Jobs::Job
+    Hotdish::Jobs::Job.new(id, 1_i64, 1_i64, vm_name, kind, status, "copying disk", percent, nil, nil, nil, nil, "{}", error, log, "admin", 1_700_000_000_i64, 1_700_000_010_i64, nil)
+  end
+
+  def render_vms_index(rows : Array(Hotdish::Web::VmRow), hosts : Array(Hotdish::Web::HostRow) = [host], states : Array(String) = ["running"], state_filter : String = "", host_filter : Int64? = nil, filtered : Bool = false) : String
+    env = self.env
+    io = IO::Memory.new
+    ECR.embed "src/views/vms/index.ecr", io
+    io.to_s
+  end
+
+  def render_vms_new(form : Hotdish::Web::CreateForm, errors : Array(String) = [] of String, hosts : Array(Hotdish::Web::HostRow) = [host], images : Array(Hotdish::VMs::Image) = Hotdish::VMs::Images.enabled, saved_scripts : Array(Hotdish::VMs::Script) = [] of Hotdish::VMs::Script, keys : Array(Hotdish::SSHKeys::Key) = [key], free_addresses : Array(Hotdish::Web::FreeAddress) = [Hotdish::Web::FreeAddress.new("10.0.0.20", 1_i64, "10.0.0.0/24")], ip_truncated : Bool = false) : String
+    env = self.env
+    io = IO::Memory.new
+    ECR.embed "src/views/vms/new.ecr", io
+    io.to_s
+  end
+
+  def render_vm_show(page : Hotdish::Web::VmPage) : String
+    env = self.env
+    io = IO::Memory.new
+    ECR.embed "src/views/vms/show.ecr", io
+    io.to_s
+  end
+
+  def render_dashboard(hosts : Array(Hotdish::Web::HostRow), alerts : Array(Hotdish::Web::AlertRow), rows : Array(Hotdish::Web::VmRow)) : String
+    env = self.env
+    io = IO::Memory.new
+    ECR.embed "src/views/dashboard/index.ecr", io
+    io.to_s
+  end
+
+  def render_jobs_index(jobs : Array(Hotdish::Jobs::Job)) : String
+    env = self.env
+    io = IO::Memory.new
+    ECR.embed "src/views/jobs/index.ecr", io
+    io.to_s
+  end
+
+  def render_job_show(job : Hotdish::Jobs::Job) : String
+    env = self.env
+    io = IO::Memory.new
+    ECR.embed "src/views/jobs/show.ecr", io
+    io.to_s
+  end
+
+  def render_scripts_index(scripts : Array(Hotdish::VMs::Script)) : String
+    env = self.env
+    io = IO::Memory.new
+    ECR.embed "src/views/scripts/index.ecr", io
+    io.to_s
+  end
+
+  def render_script_form(script : Hotdish::VMs::Script?, name : String, body : String, error : String? = nil) : String
+    env = self.env
+    io = IO::Memory.new
+    ECR.embed "src/views/scripts/form.ecr", io
+    io.to_s
+  end
+
+  def render_network(networks : Array(Hotdish::Web::HostNetwork), vm_names : Hash(Int64, String), form : Hotdish::Web::SubnetForm = Hotdish::Web::SubnetForm.defaults, error : String? = nil) : String
+    env = self.env
+    hosts = networks.map(&.host)
+    io = IO::Memory.new
+    ECR.embed "src/views/network/index.ecr", io
+    io.to_s
+  end
+
+  def render_drift(drifts : Array(Hotdish::Web::HostDrift)) : String
+    env = self.env
+    io = IO::Memory.new
+    ECR.embed "src/views/drift/index.ecr", io
+    io.to_s
+  end
+end

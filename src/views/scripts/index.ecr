@@ -1,0 +1,26 @@
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="mb-0">Startup scripts</h1>
+  <a class="btn btn-primary ms-auto" href="/scripts/new">New script</a>
+</div>
+<p class="text-body-secondary">Bash scripts that run as root after a VM's first boot. Pick one when you create a VM. The Guest baseline can be switched on or off per VM.</p>
+
+<div class="table-responsive">
+  <table class="table table-hover align-middle">
+    <thead class="small">
+      <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary d-none d-md-table-cell">Lines</th><th class="text-body-secondary d-none d-md-table-cell">Updated</th><th class="pe-0"></th></tr>
+    </thead>
+    <tbody>
+      <% if scripts.empty? %>
+      <tr><td class="ps-0 text-body-secondary" colspan="4">No scripts yet.</td></tr>
+      <% end %>
+      <% scripts.each do |script| %>
+      <tr>
+        <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/scripts/<%= script.id %>/edit"><%= h(script.name) %></a><% if script.builtin? %> <span class="badge bg-body-secondary text-body-secondary">built in</span><% end %></td>
+        <td class="d-none d-md-table-cell text-body-secondary"><%= script.body.lines.size %></td>
+        <td class="d-none d-md-table-cell text-body-secondary"><%= h(time_ago(script.updated_at)) %></td>
+        <td class="pe-0 text-end"><a class="btn btn-sm btn-outline-secondary" href="/scripts/<%= script.id %>/edit">Edit</a></td>
+      </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>

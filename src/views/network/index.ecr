@@ -1,0 +1,120 @@
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="mb-0">Network</h1>
+</div>
+<p class="text-body-secondary">New VMs get an address from these pools. Hotdish never changes the host's own network config.</p>
+
+<% networks.each do |network| %>
+<section class="border-top border-dark pt-3 mt-5">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <h2 class="h4 mb-0"><%= h(network.host.name) %></h2>
+    <span class="badge <%= network.free_count < 2 ? "bg-warning-subtle text-warning-emphasis" : "bg-success-subtle text-success-emphasis" %>"><%= network.free_count %> free</span>
+  </div>
+  <% if network.blocks.empty? %>
+  <p class="text-body-secondary">No subnets yet. Add one below before you create a VM on this host.</p>
+  <% else %>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small">
+        <tr>
+          <th class="ps-0 text-body-secondary">Subnet</th>
+          <th class="text-body-secondary d-none d-md-table-cell">Gateway</th>
+          <th class="text-body-secondary d-none d-lg-table-cell">DNS</th>
+          <th class="text-body-secondary">Free</th>
+          <th class="text-body-secondary d-none d-md-table-cell">In use</th>
+          <th class="pe-0"></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% network.blocks.each do |block| %>
+        <tr>
+          <td class="ps-0 font-monospace"><%= h(block.subnet.cidr) %></td>
+          <td class="d-none d-md-table-cell font-monospace small"><%= h(block.subnet.gateway) %></td>
+          <td class="d-none d-lg-table-cell font-monospace small"><%= h(block.subnet.dns.join(", ")) %></td>
+          <td><%= block.count("free") %></td>
+          <td class="d-none d-md-table-cell"><%= block.count("used") + block.count("reserved") %></td>
+          <td class="pe-0 text-end">
+            <div class="d-inline-flex gap-1">
+              <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#subnet-<%= block.subnet.id %>" aria-expanded="false" aria-controls="subnet-<%= block.subnet.id %>">Addresses</button>
+              <form method="post" action="/system/network/subnets/<%= block.subnet.id %>/remove">
+                <%= csrf_field(env) %>
+                <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        <tr class="collapse" id="subnet-<%= block.subnet.id %>">
+          <td class="ps-0 pe-0" colspan="6">
+            <div class="table-responsive">
+              <table class="table table-sm align-middle mb-0">
+                <thead class="small">
+                  <tr><th class="ps-0 text-body-secondary">Address</th><th class="text-body-secondary">State</th><th class="pe-0 text-body-secondary">VM</th></tr>
+                </thead>
+                <tbody>
+                  <% block.addresses.each do |address| %>
+                  <% badge = {"free" => "bg-success-subtle text-success-emphasis", "used" => "bg-info-subtle text-info-emphasis", "reserved" => "bg-warning-subtle text-warning-emphasis"}[address.state]? || "bg-body-secondary text-body-secondary" %>
+                  <tr>
+                    <td class="ps-0 font-monospace small"><%= h(address.address) %></td>
+                    <td><span class="badge <%= badge %>"><%= h(address.state) %></span></td>
+                    <td class="pe-0"><% if (vm_id = address.vm_id) && (name = vm_names[vm_id]?) %><a href="/vms/<%= h(name) %>"><%= h(name) %></a><% else %><span class="text-body-tertiary">-</span><% end %></td>
+                  </tr>
+                  <% end %>
+                </tbody>
+              </table>
+            </div>
+          </td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% end %>
+</section>
+<% end %>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Add a subnet</h2>
+  <% if error %>
+  <div class="alert alert-danger" role="alert"><%= h(error) %></div>
+  <% end %>
+  <div class="row">
+    <div class="col-lg-7">
+      <form method="post" action="/system/network/subnets">
+        <%= csrf_field(env) %>
+        <% if hosts.size > 1 %>
+        <div class="mb-3">
+          <label class="form-label" for="subnet_host">Host</label>
+          <select class="form-select" id="subnet_host" name="host_id">
+            <% hosts.each do |host| %>
+            <option value="<%= host.id %>"<%= selected(host.id == form.host_id) %>><%= h(host.name) %></option>
+            <% end %>
+          </select>
+        </div>
+        <% else %>
+        <input type="hidden" name="host_id" value="<%= hosts.first?.try(&.id) || 0 %>">
+        <% end %>
+        <div class="row g-3 mb-3">
+          <div class="col-sm-6">
+            <label class="form-label" for="subnet_cidr">Subnet</label>
+            <input class="form-control font-monospace" id="subnet_cidr" name="cidr" type="text" placeholder="192.168.1.0/24" autocomplete="off" value="<%= h(form.cidr) %>" required>
+            <div class="form-text">Up to a /22.</div>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="subnet_gateway">Gateway</label>
+            <input class="form-control font-monospace" id="subnet_gateway" name="gateway" type="text" placeholder="192.168.1.1" autocomplete="off" value="<%= h(form.gateway) %>" required>
+          </div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="subnet_dns">DNS servers</label>
+          <input class="form-control font-monospace" id="subnet_dns" name="dns" type="text" autocomplete="off" value="<%= h(form.dns) %>">
+          <div class="form-text">Separate with commas.</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="subnet_excluded">Excluded addresses</label>
+          <textarea class="form-control font-monospace" id="subnet_excluded" name="excluded" rows="2" spellcheck="false"><%= h(form.excluded) %></textarea>
+          <div class="form-text">Addresses Hotdish must never hand out, like the host's own. The gateway is always excluded.</div>
+        </div>
+        <button class="btn btn-primary" type="submit">Add subnet</button>
+      </form>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,36 @@
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="mb-0">Jobs</h1>
+</div>
+<p class="text-body-secondary">The last 100 jobs, newest first.</p>
+
+<div class="table-responsive">
+  <table class="table table-hover align-middle">
+    <thead class="small">
+      <tr>
+        <th class="ps-0 text-body-secondary">Job</th>
+        <th class="text-body-secondary">What</th>
+        <th class="text-body-secondary d-none d-md-table-cell">VM</th>
+        <th class="text-body-secondary">Status</th>
+        <th class="text-body-secondary d-none d-lg-table-cell">Progress</th>
+        <th class="text-body-secondary d-none d-md-table-cell">Started</th>
+        <th class="pe-0 text-body-secondary d-none d-lg-table-cell">By</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% if jobs.empty? %>
+      <tr><td class="ps-0 text-body-secondary" colspan="7">No jobs yet.</td></tr>
+      <% end %>
+      <% jobs.each do |job| %>
+      <tr>
+        <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/jobs/<%= job.id %>">#<%= job.id %></a></td>
+        <td><%= h(Hotdish::Web::JobText.label(job.kind)) %></td>
+        <td class="d-none d-md-table-cell"><% if name = job.vm_name %><a href="/vms/<%= h(name) %>"><%= h(name) %></a><% else %><span class="text-body-tertiary">-</span><% end %></td>
+        <td><%= state_badge(job.status) %></td>
+        <td class="d-none d-lg-table-cell text-body-secondary"><%= h(job.phase || "-") %><% if percent_done = job.percent %> (<%= h(percent(percent_done)) %>)<% end %></td>
+        <td class="d-none d-md-table-cell text-body-secondary"><%= h(time_ago(job.started_at || job.created_at)) %></td>
+        <td class="pe-0 d-none d-lg-table-cell text-body-secondary"><%= h(job.actor) %></td>
+      </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>

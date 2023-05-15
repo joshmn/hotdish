@@ -1,0 +1,106 @@
+<% vm = page.vm %>
+<div class="row">
+  <div class="col-lg-8 col-xl-6">
+    <dl class="row mb-0">
+      <dt class="col-sm-4 fw-normal text-body-secondary">State</dt><dd class="col-sm-8"><%= state_badge(page.state) %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">IP address</dt><dd class="col-sm-8 font-monospace"><%= h(vm.ip_address || "-") %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Tailscale IP</dt><dd class="col-sm-8 font-monospace"><%= h(vm.tailscale_ip || "-") %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Login user</dt><dd class="col-sm-8 font-monospace"><%= h(vm.username) %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Image</dt><dd class="col-sm-8"><%= h(page.image_name) %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Size</dt><dd class="col-sm-8"><%= vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(vm.ram_mb)) %> RAM, <%= vm.disk_gb %> GB disk</dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Host</dt><dd class="col-sm-8"><%= h(page.host_name) %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Startup</dt>
+      <dd class="col-sm-8">
+        <%= vm.baseline? ? "Guest baseline" : "No baseline" %><% if name = page.script_name %>, <%= h(name) %><% end %>
+      </dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Created</dt><dd class="col-sm-8"><%= h(timestamp(vm.created_at)) %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Protection</dt>
+      <dd class="col-sm-8">
+        <% if vm.protected? %>
+        <div class="form-check form-switch mb-0">
+          <input class="form-check-input" type="checkbox" role="switch" id="vm_protected" checked data-protect-switch data-bs-toggle="modal" data-bs-target="#protect-off-modal">
+          <label class="form-check-label" for="vm_protected">On</label>
+        </div>
+        <div class="form-text mt-0">Stop, force off, delete and disk shrink are refused while this is on.</div>
+        <% else %>
+        <form method="post" action="/vms/<%= h(vm.name) %>/protect">
+          <%= csrf_field(env) %>
+          <input type="hidden" name="protected" value="true">
+          <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" role="switch" id="vm_protected" data-submit-on-change>
+            <label class="form-check-label" for="vm_protected">Off</label>
+          </div>
+        </form>
+        <% end %>
+      </dd>
+    </dl>
+  </div>
+</div>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Power</h2>
+  <% usable = vm.ready? %>
+  <% running = page.state == "running" %>
+  <div class="d-flex flex-wrap gap-2">
+    <% [{"start", "Start", false}, {"stop", "Stop", true}, {"reboot", "Reboot", false}, {"force-off", "Force off", true}].each do |(action, label, guarded)| %>
+    <form method="post" action="/vms/<%= h(vm.name) %>/<%= action %>">
+      <%= csrf_field(env) %>
+      <% off = !usable || (action == "start" && running) || (guarded && vm.protected?) %>
+      <button class="btn btn-outline-secondary" type="submit"<%= off ? " disabled" : "" %>><%= label %></button>
+    </form>
+    <% end %>
+  </div>
+  <% if vm.protected? %>
+  <div class="form-text">Stop and force off are disabled while protection is on.</div>
+  <% end %>
+</section>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Last hour</h2>
+  <div class="row g-4">
+    <% page.sparks.each do |spark| %>
+    <% last = spark.points.last? %>
+    <div class="col-sm-6 col-xl-3">
+      <div class="d-flex justify-content-between align-items-baseline">
+        <span class="small text-body-secondary"><%= h(spark.label) %></span>
+        <span class="small" data-spark-value="<%= h(spark.key) %>"><%= h(spark.unit == "percent" ? percent(last) : rate(last)) %></span>
+      </div>
+      <div data-spark="<%= h(spark.key) %>" data-vm="<%= h(vm.name) %>" data-points="<%= h(spark.points.to_json) %>"></div>
+    </div>
+    <% end %>
+  </div>
+</section>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Notes</h2>
+  <form method="post" action="/vms/<%= h(vm.name) %>/notes">
+    <%= csrf_field(env) %>
+    <label class="visually-hidden" for="vm_notes">Notes</label>
+    <textarea class="form-control mb-3" id="vm_notes" name="notes" rows="4"><%= h(vm.notes) %></textarea>
+    <button class="btn btn-outline-secondary" type="submit">Save notes</button>
+  </form>
+</section>
+
+<% if vm.protected? %>
+<div class="modal fade" id="protect-off-modal" tabindex="-1" aria-labelledby="protect-off-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="/vms/<%= h(vm.name) %>/protect" data-confirm-name="<%= h(vm.name) %>">
+      <%= csrf_field(env) %>
+      <input type="hidden" name="protected" value="false">
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="protect-off-title">Turn off protection</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>With protection off, <%= h(vm.name) %> can be stopped, forced off and deleted. This is recorded in the audit log.</p>
+        <label class="form-label" for="protect_confirm">Type <span class="fw-medium"><%= h(vm.name) %></span> to confirm</label>
+        <input class="form-control" id="protect_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-danger" disabled>Turn off protection</button>
+      </div>
+    </form>
+  </div>
+</div>
+<% end %>

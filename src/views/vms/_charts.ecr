@@ -1,0 +1,16 @@
+<% vm = page.vm %>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <div class="btn-group ms-auto" role="group" aria-label="Range">
+    <% Hotdish::Web::VMPresenter::RANGES.each do |key| %>
+    <a class="btn btn-outline-secondary<%= key == page.range ? " active" : "" %>" href="/vms/<%= h(vm.name) %>?tab=charts&amp;range=<%= h(key) %>"<%= key == page.range ? %( aria-current="page") : "" %>><%= h(key) %></a>
+    <% end %>
+  </div>
+</div>
+<div class="row g-4" data-vm-charts data-vm="<%= h(vm.name) %>" data-range="<%= h(page.range) %>">
+  <% page.charts.each do |chart| %>
+  <div class="col-xl-6">
+    <h2 class="h6 text-body-secondary mb-2"><%= h(chart.title) %></h2>
+    <div data-chart data-unit="<%= h(chart.unit) %>" data-series="<%= h(chart.series_json) %>"></div>
+  </div>
+  <% end %>
+</div>

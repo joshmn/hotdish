@@ -1,0 +1,127 @@
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="mb-0">Dashboard</h1>
+  <a class="btn btn-primary ms-auto" href="/vms/new">New VM</a>
+</div>
+
+<% hosts.each do |host| %>
+<% if host.kind == "remote" && host.status == "offline" %>
+<div class="alert alert-danger" role="alert"><%= h(host.name) %> is offline. Last heard from it <%= h(time_ago(host.last_seen_at)) %>. Its VMs keep running, and the numbers here are the last ones received.</div>
+<% elsif host.kind == "remote" && host.status == "catching_up" %>
+<div class="alert alert-warning" role="alert"><%= h(host.name) %> is catching up after a reconnect. Recent history may have gaps for a few minutes.</div>
+<% end %>
+<% end %>
+
+<% unless alerts.empty? %>
+<section class="mb-5" data-alerts>
+  <h2 class="h4 mb-3">Active alerts</h2>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small">
+        <tr><th class="ps-0 text-body-secondary">Alert</th><th class="text-body-secondary d-none d-md-table-cell">Subject</th><th class="text-body-secondary">Since</th><th class="pe-0"></th></tr>
+      </thead>
+      <tbody>
+        <% alerts.each do |alert| %>
+        <tr>
+          <td class="ps-0"><%= h(alert.message) %></td>
+          <td class="d-none d-md-table-cell font-monospace small"><%= h(alert.subject) %></td>
+          <td class="text-body-secondary"><%= h(time_ago(alert.started_at)) %><% if alert.acknowledged %> <span class="badge bg-body-secondary text-body-secondary">acknowledged</span><% end %></td>
+          <td class="pe-0 text-end"><a class="btn btn-sm btn-outline-secondary" href="/monitoring/alerts">Open</a></td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<% end %>
+
+<% hosts.each do |host| %>
+<% stats = host.stats %>
+<% disk = stats.try { |current| current.disks.find { |entry| entry.mount == "/" } || current.disks.first? } %>
+<% receive = stats ? stats.network.reject { |entry| entry.interface == "lo" }.sum(&.rx_bps) : nil %>
+<% send = stats ? stats.network.reject { |entry| entry.interface == "lo" }.sum(&.tx_bps) : nil %>
+<section class="mb-5" data-host="<%= host.id %>">
+  <div class="d-flex align-items-center gap-2 mb-3">
+    <h2 class="h4 mb-0"><%= h(host.name) %></h2>
+    <%= state_badge(host.status) %>
+    <a class="btn btn-sm btn-outline-secondary ms-auto" href="/monitoring/host?host=<%= host.id %>">Details</a>
+  </div>
+  <div class="row row-cols-2 row-cols-lg-5 g-3">
+    <div class="col">
+      <div class="card h-100"><div class="card-body">
+        <div class="small text-body-secondary">CPU</div>
+        <div class="fs-4" data-live="host:<%= host.id %>|cpu_percent|percent"><%= h(stats ? percent(stats.cpu_percent) : "-") %></div>
+        <div class="small text-body-secondary"><%= stats ? "#{stats.cpu_count} cores" : "No stats yet" %></div>
+      </div></div>
+    </div>
+    <div class="col">
+      <div class="card h-100"><div class="card-body">
+        <div class="small text-body-secondary">RAM</div>
+        <div class="fs-4" data-host-metric="ram"><%= h(stats ? percent(stats.memory_percent) : "-") %></div>
+        <div class="small text-body-secondary" data-host-metric="ram_detail"><%= h(stats ? "#{bytes(stats.memory_used_kb * 1024)} of #{bytes(stats.memory_total_kb * 1024)}" : "") %></div>
+      </div></div>
+    </div>
+    <div class="col">
+      <div class="card h-100"><div class="card-body">
+        <div class="small text-body-secondary">Disk</div>
+        <div class="fs-4" data-host-metric="disk"><%= h(disk ? percent(disk.percent) : "-") %></div>
+        <div class="small text-body-secondary" data-host-metric="disk_detail"><%= h(disk ? "#{bytes(disk.used_bytes)} of #{bytes(disk.total_bytes)}" : "") %></div>
+      </div></div>
+    </div>
+    <div class="col">
+      <div class="card h-100"><div class="card-body">
+        <div class="small text-body-secondary">Network</div>
+        <div><span class="text-body-secondary">In</span> <span data-host-metric="net_rx"><%= h(rate(receive)) %></span></div>
+        <div><span class="text-body-secondary">Out</span> <span data-host-metric="net_tx"><%= h(rate(send)) %></span></div>
+      </div></div>
+    </div>
+    <div class="col">
+      <div class="card h-100"><div class="card-body">
+        <div class="small text-body-secondary">Load</div>
+        <div class="fs-4" data-live="host:<%= host.id %>|load1|number"><%= h(stats ? stats.load1 : "-") %></div>
+        <div class="small text-body-secondary"><%= h(stats ? "#{stats.load5} / #{stats.load15}" : "") %></div>
+      </div></div>
+    </div>
+  </div>
+</section>
+<% end %>
+
+<section class="border-top border-dark pt-3 mt-5" data-vm-table>
+  <div class="d-flex align-items-center gap-2 mb-3">
+    <h2 class="h4 mb-0">VMs</h2>
+    <a class="btn btn-sm btn-outline-secondary ms-auto" href="/vms">All VMs</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small">
+        <tr>
+          <th class="ps-0 text-body-secondary">Name</th>
+          <th class="text-body-secondary">State</th>
+          <th class="text-body-secondary d-none d-md-table-cell">IP address</th>
+          <th class="text-body-secondary d-none d-lg-table-cell">Tailscale IP</th>
+          <th class="text-body-secondary text-end">CPU</th>
+          <th class="text-body-secondary text-end d-none d-md-table-cell">RAM</th>
+          <th class="text-body-secondary d-none d-xl-table-cell">Last backup</th>
+          <th class="pe-0 text-body-secondary d-none d-xl-table-cell">Next backup</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if rows.empty? %>
+        <tr><td class="ps-0 text-body-secondary" colspan="8">No VMs yet. <a href="/vms/new">Create one</a>.</td></tr>
+        <% end %>
+        <% rows.each do |row| %>
+        <% stats = row.stats %>
+        <tr data-vm-row="<%= h(row.vm.name) %>" data-status="<%= h(row.vm.status) %>" data-ram-total-kb="<%= row.vm.ram_mb * 1024 %>">
+          <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/vms/<%= h(row.vm.name) %>"><%= h(row.vm.name) %></a></td>
+          <td data-vm-field="state"><%= state_badge(row.state) %></td>
+          <td class="d-none d-md-table-cell font-monospace small" data-vm-field="ip_address"><%= h(row.vm.ip_address || "-") %></td>
+          <td class="d-none d-lg-table-cell font-monospace small" data-vm-field="tailscale_ip"><%= h(row.vm.tailscale_ip || "-") %></td>
+          <td class="text-end" data-live="vm:<%= h(row.vm.name) %>|cpu_percent|percent"><%= h(stats ? percent(stats.cpu_percent) : "-") %></td>
+          <td class="text-end d-none d-md-table-cell" data-vm-field="ram"><%= h(stats && (used = stats.memory_used_kb) ? "#{bytes(used * 1024)} of #{bytes(row.vm.ram_mb * 1024 * 1024)}" : bytes(row.vm.ram_mb * 1024 * 1024)) %></td>
+          <td class="d-none d-xl-table-cell text-body-secondary"><%= h(time_ago(row.last_backup)) %></td>
+          <td class="pe-0 d-none d-xl-table-cell text-body-secondary"><%= h(row.next_backup ? time_ago(row.next_backup) : "Not scheduled") %></td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+</section>
