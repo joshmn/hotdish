@@ -8,6 +8,8 @@ require "./connections"
 require "./idle_guard"
 require "./recordings"
 require "./sink"
+require "./liveness"
+require "./rfb_tracker"
 
 module Hotdish
   module Realtime
@@ -17,8 +19,6 @@ module Hotdish
       class Session
         include Connection
 
-        CHECK_INTERVAL = 15.seconds
-
         getter web_session_id : Int64?
         getter id : Int64 = 0_i64
         getter? closed : Bool = false
@@ -26,15 +26,17 @@ module Hotdish
         @upstream : IO? = nil
         @started : Time::Span
 
-        def initialize(@vm_name : String, @opener : Opener, @sink : Sink, @actor : Audit::Actor, @web_session_id : Int64?, idle_limit : Time::Span = 30.minutes, @clock : Clock = Realtime.clock, @check_interval : Time::Span = CHECK_INTERVAL)
+        def initialize(@vm_name : String, @opener : Opener, @sink : Sink, @actor : Audit::Actor, @web_session_id : Int64?, idle_limit : Time::Span = 30.minutes, @clock : Clock = Realtime.clock, @check_interval : Time::Span = Liveness::INTERVAL, @alive : Proc(Bool) = ->{ true })
           @guard = IdleGuard.new(idle_limit, @clock)
+          @tracker = RfbClientTracker.new
           @done = Channel(Nil).new
           @close_flag = AtomicFlag.new(false)
           @started = @clock.call
         end
 
         def start : Nil
-          upstream = @opener.call
+          upstream = open_upstream
+          return unless upstream
           begin
             @upstream = upstream
             @id = Recordings.begin_session(@vm_name, @actor.name, "vnc", false).id
@@ -43,15 +45,14 @@ module Hotdish
             spawn(name: "vnc-pump") { pump(upstream) }
             spawn(name: "vnc-watchdog") { watch }
           rescue error
-            @upstream = nil
-            upstream.close rescue nil
-            raise error
+            Log.error(exception: error) { "couldn't start a vnc session for #{@vm_name}" }
+            close("couldn't start the session", CloseCode::ERROR)
           end
         end
 
         def input(bytes : Bytes) : Nil
           return if closed?
-          @guard.touch
+          @guard.touch if @tracker.feed(bytes)
           upstream = @upstream
           return unless upstream
           upstream.write(bytes)
@@ -64,6 +65,12 @@ module Hotdish
           return false unless @guard.expired?
           close("idle too long")
           true
+        end
+
+        def tick : Nil
+          return if closed?
+          return shutdown("signed out") unless @alive.call
+          check_idle
         end
 
         def shutdown(reason : String) : Nil
@@ -92,6 +99,16 @@ module Hotdish
           @sink.close(code, reason)
         end
 
+        private def open_upstream : IO?
+          @opener.call
+        rescue error
+          Log.warn { "couldn't open vnc for #{@vm_name}: #{error.message}" }
+          @close_flag.set(true)
+          @closed = true
+          @sink.close(CloseCode::ERROR, "couldn't open the console: #{error.message}")
+          nil
+        end
+
         private def pump(upstream : IO) : Nil
           buffer = Bytes.new(16384)
           loop do
@@ -111,7 +128,7 @@ module Hotdish
               break
             when timeout(@check_interval)
               break if Runtime.stopping?
-              check_idle
+              tick
             end
           end
         end

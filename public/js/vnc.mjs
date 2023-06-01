@@ -15,7 +15,23 @@ if (root) {
     status.textContent = text;
   };
 
-  const connect = () => {
+  const sizeScreen = () => {
+    const top = screen.getBoundingClientRect().top;
+    screen.style.height = `${Math.max(240, window.innerHeight - top - 24)}px`;
+  };
+
+  const preflight = async () => {
+    try {
+      const response = await fetch(`/api/v1/vms/${encodeURIComponent(name)}/vnc`, { credentials: "same-origin", headers: { Accept: "application/json" } });
+      if (response.ok) return null;
+      const body = await response.json().catch(() => ({}));
+      return body.error || `Console unavailable (${response.status})`;
+    } catch (_error) {
+      return "Could not reach the server";
+    }
+  };
+
+  const connect = async () => {
     if (rfb) {
       rfb.disconnect();
       rfb = null;
@@ -24,6 +40,13 @@ if (root) {
     reconnect.classList.add("d-none");
     cad.disabled = true;
     setStatus("Connecting");
+    sizeScreen();
+    const problem = await preflight();
+    if (problem) {
+      setStatus(problem);
+      reconnect.classList.remove("d-none");
+      return;
+    }
     const protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const current = new RFB(screen, `${protocol}//${location.host}/ws/vnc/${encodeURIComponent(name)}`, {});
     rfb = current;
@@ -64,6 +87,7 @@ if (root) {
   });
 
   reconnect.addEventListener("click", connect);
+  window.addEventListener("resize", sizeScreen);
 
   window.addEventListener("beforeunload", () => {
     if (rfb) rfb.disconnect();

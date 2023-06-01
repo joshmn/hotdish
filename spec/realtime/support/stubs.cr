@@ -22,8 +22,8 @@ module RealtimeSpec
       @reads << offset
       raise Hotdish::Host::Error.new("console unavailable") if fail_reads?
       bytes = @log.to_slice
-      start = offset.clamp(0_i64, bytes.size.to_i64).to_i
-      {String.new(bytes[start, bytes.size - start]), bytes.size.to_i64}
+      start = offset < 0 ? Math.max(0_i64, bytes.size + offset).to_i : offset.clamp(0_i64, bytes.size.to_i64).to_i
+      {String.new(bytes[start, bytes.size - start]).scrub, bytes.size.to_i64}
     end
 
     def console_log(name : String, bytes : Int32 = 65536) : String
@@ -168,6 +168,41 @@ module RealtimeSpec
 
     def json(type : String) : Array(JSON::Any)
       @texts.map { |text| JSON.parse(text) }.select { |message| message["type"]?.try(&.as_s?) == type }
+    end
+  end
+
+  class HungSink < Hotdish::Realtime::Sink
+    getter close_code : Int32? = nil
+    getter close_reason : String? = nil
+
+    def initialize
+      @stuck = Channel(Nil).new
+    end
+
+    def text(message : String) : Nil
+      @stuck.receive?
+    end
+
+    def binary(bytes : Bytes) : Nil
+      @stuck.receive?
+    end
+
+    def ping : Nil
+      @stuck.receive?
+    end
+
+    def close(code : Int32, reason : String) : Nil
+      return if closed?
+      @close_code = code
+      @close_reason = reason
+    end
+
+    def closed? : Bool
+      !@close_code.nil?
+    end
+
+    def release : Nil
+      @stuck.close
     end
   end
 

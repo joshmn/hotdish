@@ -5,11 +5,6 @@
   const playerRoot = document.querySelector("[data-player]");
   if (!terminalRoot && !playerRoot) return;
 
-  const link = document.createElement("link");
-  link.rel = "stylesheet";
-  link.href = "/assets/vendor/xterm/xterm.css";
-  document.head.appendChild(link);
-
   const FONT = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
   const THEME = { background: "#000000", foreground: "#e8e8e5", cursor: "#e8e8e5" };
 
@@ -25,11 +20,18 @@
     const term = new Terminal({ cursorBlink: true, fontSize: 14, fontFamily: FONT, scrollback: 5000, theme: THEME });
     const fit = new FitAddon.FitAddon();
     term.loadAddon(fit);
+    sizeScreen();
     term.open(screen);
 
     let socket = null;
     let mode = root.dataset.mode || "ssh";
     let closing = false;
+    let lastError = "";
+
+    const sizeScreen = () => {
+      const top = screen.getBoundingClientRect().top;
+      screen.style.height = `${Math.max(240, window.innerHeight - top - 24)}px`;
+    };
 
     const setStatus = (text) => {
       status.textContent = text;
@@ -49,6 +51,7 @@
     };
 
     const refit = () => {
+      sizeScreen();
       try {
         fit.fit();
       } catch (_error) {
@@ -66,10 +69,9 @@
       if (message.type === "mode") {
         setMode(message.mode);
         setStatus(`Switched to ${message.mode}: ${message.reason}`);
-      } else if (message.type === "closed") {
-        setStatus(`Session closed: ${message.reason}`);
       } else if (message.type === "error") {
-        setStatus(message.message || "Error");
+        lastError = message.message || "Error";
+        setStatus(lastError);
       }
     };
 
@@ -80,6 +82,7 @@
         socket = null;
       }
       reconnect.classList.add("d-none");
+      lastError = "";
       refit();
       setStatus(`Connecting (${mode})`);
       const query = new URLSearchParams({ mode, cols: String(term.cols), rows: String(term.rows) });
@@ -98,13 +101,14 @@
         if (typeof event.data === "string") handleControl(event.data);
         else term.write(new Uint8Array(event.data));
       });
-      ws.addEventListener("close", () => {
+      ws.addEventListener("close", (event) => {
         if (socket !== ws) return;
         socket = null;
-        if (!closing) {
-          if (!/closed|switched|error/i.test(status.textContent)) setStatus("Disconnected");
-          reconnect.classList.remove("d-none");
-        }
+        if (closing) return;
+        const reason = event.reason || lastError;
+        if (event.code === 1000 || event.code === 1001) setStatus(reason ? `Session closed: ${reason}` : "Session closed");
+        else setStatus(reason ? `Disconnected: ${reason}` : "Disconnected");
+        reconnect.classList.remove("d-none");
       });
     };
 
@@ -160,12 +164,33 @@
     const speeds = Array.from(root.querySelectorAll('input[name="speed"]'));
     const MAX_GAP = 2;
 
+    const limit = Number(root.dataset.maxBytes) || 0;
     let events = [];
     let header = null;
     try {
       const response = await fetch(root.dataset.castUrl, { credentials: "same-origin" });
       if (!response.ok) throw new Error(String(response.status));
-      const lines = (await response.text()).split("\n").filter((line) => line.length > 0);
+      const declared = Number(response.headers.get("Content-Length"));
+      if (limit > 0 && declared > limit) {
+        if (response.body) await response.body.cancel();
+        time.textContent = "This recording is too big to play in the browser. Download it instead.";
+        return;
+      }
+      const chunks = [];
+      let received = 0;
+      const reader = response.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += value.length;
+        if (limit > 0 && received > limit) {
+          await reader.cancel();
+          time.textContent = "This recording is too big to play in the browser. Download it instead.";
+          return;
+        }
+        chunks.push(value);
+      }
+      const lines = (await new Blob(chunks).text()).split("\n").filter((line) => line.length > 0);
       header = JSON.parse(lines[0]);
       events = lines.slice(1).map((line) => JSON.parse(line));
     } catch (_error) {
@@ -202,6 +227,8 @@
     const apply = (event) => {
       if (event[1] === "o") {
         term.write(event[2]);
+      } else if (event[1] === "m") {
+        time.dataset.marker = String(event[2]);
       } else if (event[1] === "r") {
         const [cols, rows] = String(event[2]).split("x").map(Number);
         if (cols > 0 && rows > 0) term.resize(cols, rows);

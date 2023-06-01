@@ -4,7 +4,7 @@ require "../../src/hotdish/realtime/vnc"
 require "./support/stubs"
 
 private def target(ip : String? = "100.64.0.9", username : String = "ubuntu") : Hotdish::Realtime::Target
-  Hotdish::Realtime::Target.new("web01", RealtimeSpec::StubHost.new, ip, username)
+  Hotdish::Realtime::Target.new("web01", RealtimeSpec::StubHost.new, ip, username, "5f0c2c0e-1111-4222-8333-944455556666")
 end
 
 private def audit_actions : Array(String)
@@ -35,6 +35,8 @@ describe Hotdish::Realtime::Terminal do
       argv = Hotdish::Realtime::Terminal.ssh_argv(target, "/keys/id", "/keys/known_hosts")
       argv.first.should eq("ssh")
       argv.should contain("-tt")
+      argv[argv.index!("-F") + 1].should eq("/dev/null")
+      argv.should contain("HostKeyAlias=hotdish-5f0c2c0e-1111-4222-8333-944455556666")
       argv[argv.index!("-i") + 1].should eq("/keys/id")
       argv.should contain("StrictHostKeyChecking=accept-new")
       argv.should contain("UserKnownHostsFile=/keys/known_hosts")
@@ -65,7 +67,7 @@ describe Hotdish::Realtime::Terminal do
       Hotdish::Realtime::Terminal.close_for_session(11_i64).should eq(1)
       sink.close_code.should eq(1001)
       session.closed?.should be_true
-      sink.json("closed").first["reason"].as_s.should eq("signed out")
+      sink.close_reason.should eq("signed out")
     end
   end
 
@@ -207,7 +209,7 @@ describe Hotdish::Realtime::Terminal do
       spawner.serial_error = Hotdish::Host::Error.new("virsh is gone")
       session = build(sink, spawner, Hotdish::Realtime::Terminal::Mode::Serial)
       session.start
-      sink.json("error").first["message"].as_s.should contain("virsh is gone")
+      sink.close_reason.to_s.should contain("virsh is gone")
       sink.close_code.should eq(1011)
       session.closed?.should be_true
     end
@@ -243,7 +245,6 @@ describe Hotdish::Realtime::Terminal do
       session.check_idle.should be_false
       clock.advance(2.minutes)
       session.check_idle.should be_true
-      sink.json("closed").first["reason"].as_s.should eq("idle")
       sink.close_reason.should eq("idle too long")
       session.closed?.should be_true
     end
@@ -257,6 +258,103 @@ describe Hotdish::Realtime::Terminal do
       session.start
       clock.advance(2.minutes)
       RealtimeSpec.eventually { sink.closed? }.should be_true
+    end
+
+    it "shuts down with signed out when the web session is gone" do
+      alive = true
+      sink = RealtimeSpec::FakeSink.new
+      spawner = RealtimeSpec::FakeSpawner.new
+      backend = RealtimeSpec::FakeBackend.new
+      spawner.ssh_backend = backend
+      session = Hotdish::Realtime::Terminal::Session.new(target, Hotdish::Realtime::Terminal::Mode::Ssh, sink, Hotdish::Audit::Actor.new("josh"), 11_i64, spawner, 80, 24, 30.minutes, alive: ->{ alive })
+      session.start
+      session.tick
+      session.closed?.should be_false
+      alive = false
+      session.tick
+      session.closed?.should be_true
+      sink.close_reason.should eq("signed out")
+      backend.closed?.should be_true
+      audit_actions.should eq(["terminal.open", "terminal.close"])
+    end
+
+    it "polls the session check from its own watchdog" do
+      alive = true
+      sink = RealtimeSpec::FakeSink.new
+      spawner = RealtimeSpec::FakeSpawner.new
+      spawner.ssh_backend = RealtimeSpec::FakeBackend.new
+      session = Hotdish::Realtime::Terminal::Session.new(target, Hotdish::Realtime::Terminal::Mode::Ssh, sink, Hotdish::Audit::Actor.new("josh"), 11_i64, spawner, 80, 24, 30.minutes, check_interval: 10.milliseconds, alive: ->{ alive })
+      session.start
+      alive = false
+      RealtimeSpec.eventually { sink.closed? }.should be_true
+    end
+
+    it "closes an idle session even when the client socket is hung" do
+      sink = RealtimeSpec::HungSink.new
+      spawner = RealtimeSpec::FakeSpawner.new
+      backend = RealtimeSpec::FakeBackend.new
+      spawner.ssh_backend = backend
+      clock = RealtimeSpec::FakeClock.new
+      session = build(sink, spawner, clock: clock, idle: 1.minute)
+      session.start
+      backend.push("output the client never reads")
+      sleep 20.milliseconds
+      clock.advance(2.minutes)
+      finished = Channel(Bool).new
+      spawn { finished.send(session.check_idle) }
+      select
+      when result = finished.receive
+        result.should be_true
+      when timeout(2.seconds)
+        fail "check_idle blocked on a hung sink"
+      end
+      backend.closed?.should be_true
+      sink.close_reason.should eq("idle too long")
+      sink.release
+    end
+
+    it "shuts down a hung session for logout" do
+      sink = RealtimeSpec::HungSink.new
+      spawner = RealtimeSpec::FakeSpawner.new
+      backend = RealtimeSpec::FakeBackend.new
+      spawner.ssh_backend = backend
+      session = build(sink, spawner)
+      session.start
+      backend.push("stuck")
+      sleep 20.milliseconds
+      finished = Channel(Nil).new
+      spawn do
+        Hotdish::Realtime::Terminal.close_for_session(11_i64)
+        finished.send(nil)
+      end
+      select
+      when finished.receive
+      when timeout(2.seconds)
+        fail "shutdown blocked on a hung sink"
+      end
+      backend.closed?.should be_true
+      sink.release
+    end
+
+    it "stops recording at the size cap but keeps the session" do
+      Hotdish::Settings.set("terminal.recording_max_mb", "1")
+      sink = RealtimeSpec::FakeSink.new
+      spawner = RealtimeSpec::FakeSpawner.new
+      backend = RealtimeSpec::FakeBackend.new
+      spawner.ssh_backend = backend
+      session = build(sink, spawner)
+      session.start
+      chunk = "x" * 4000
+      400.times { backend.push(chunk) }
+      RealtimeSpec.eventually { sink.binaries.sum(&.size) >= 400 * 4000 }.should be_true
+      session.closed?.should be_false
+      session.input("still works".to_slice)
+      String.new(backend.written.to_slice).should eq("still works")
+      session.close("client closed")
+      path = recording_of(session.id)
+      File.size(path).should be <= 1024 * 1024
+      last = JSON.parse(File.read_lines(path).last)
+      last[1].as_s.should eq("m")
     end
 
     it "serial mode skips ssh entirely" do
@@ -371,11 +469,63 @@ describe Hotdish::Realtime::Vnc::Session do
     other_sink.close_code.should eq(1001)
   end
 
+  it "does not treat protocol traffic as activity for the idle timer" do
+    clock = RealtimeSpec::FakeClock.new
+    sink = RealtimeSpec::FakeSink.new
+    upstream = Duplex.new
+    session = Hotdish::Realtime::Vnc::Session.new("web01", ->{ upstream.as(IO) }, sink, Hotdish::Audit::Actor.new("josh"), 5_i64, 10.minutes, clock.clock, 1.hour)
+    session.start
+    session.input("RFB 003.008\n".to_slice)
+    session.input(Bytes[1_u8])
+    session.input(Bytes[1_u8])
+    request = Bytes[3_u8, 1_u8, 0_u8, 0_u8, 0_u8, 0_u8, 3_u8, 0_u8, 2_u8, 0_u8]
+    9.times do
+      clock.advance(1.minute)
+      session.input(request)
+    end
+    clock.advance(2.minutes)
+    session.check_idle.should be_true
+    sink.close_reason.should eq("idle too long")
+  end
+
+  it "keeps the session alive while the user types" do
+    clock = RealtimeSpec::FakeClock.new
+    sink = RealtimeSpec::FakeSink.new
+    upstream = Duplex.new
+    session = Hotdish::Realtime::Vnc::Session.new("web01", ->{ upstream.as(IO) }, sink, Hotdish::Audit::Actor.new("josh"), 5_i64, 10.minutes, clock.clock, 1.hour)
+    session.start
+    session.input("RFB 003.008\n".to_slice)
+    session.input(Bytes[1_u8])
+    session.input(Bytes[1_u8])
+    clock.advance(9.minutes)
+    session.input(Bytes[5_u8, 0_u8, 0_u8, 1_u8, 0_u8, 1_u8])
+    clock.advance(9.minutes)
+    session.check_idle.should be_false
+  end
+
+  it "shuts down when the web session is gone" do
+    alive = true
+    sink = RealtimeSpec::FakeSink.new
+    upstream = Duplex.new
+    session = Hotdish::Realtime::Vnc::Session.new("web01", ->{ upstream.as(IO) }, sink, Hotdish::Audit::Actor.new("josh"), 5_i64, alive: ->{ alive })
+    session.start
+    session.tick
+    session.closed?.should be_false
+    alive = false
+    session.tick
+    session.closed?.should be_true
+    sink.close_reason.should eq("signed out")
+    upstream.shut?.should be_true
+  end
+
   it "does not open anything when the host refuses" do
     sink = RealtimeSpec::FakeSink.new
     opener = -> : IO { raise Hotdish::Host::Error.new("vnc is off") }
     session = Hotdish::Realtime::Vnc::Session.new("web01", opener, sink, Hotdish::Audit::Actor.new("josh"), 5_i64)
-    expect_raises(Hotdish::Host::Error) { session.start }
+    session.start
+    sink.close_code.should eq(1011)
+    sink.close_reason.to_s.should contain("vnc is off")
+    session.closed?.should be_true
     audit_actions.should be_empty
   end
 end

@@ -33,11 +33,11 @@ describe Hotdish::Realtime::ConsoleTail do
     tail = Hotdish::Realtime::ConsoleTail.new("web01", reader_for(host), hub, 1.hour)
     subscription = collect(hub, "console:web01")
     tail.attach(subscription)
-    host.reads.should eq([0_i64])
+    host.reads.should eq([-65536_i64])
     tail.offset.should eq(3_i64)
     host.log = "abcdef"
     tail.poll_once
-    host.reads.should eq([0_i64, 3_i64])
+    host.reads.should eq([-65536_i64, 3_i64])
     tail.offset.should eq(6_i64)
     drain(subscription).should eq(["abc", "def"])
     tail.stop

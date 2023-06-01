@@ -21,7 +21,7 @@
   <dt class="col-sm-2 text-body-secondary fw-normal">Duration</dt>
   <dd class="col-sm-10"><%= h(length) %></dd>
 </dl>
-<div data-player data-cast-url="/recordings/<%= h(row.id) %>.cast">
+<div data-player data-cast-url="/recordings/<%= h(row.id) %>.cast" data-max-bytes="<%= h(limit) %>">
   <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
     <button class="btn btn-primary" type="button" data-player-toggle disabled>Play</button>
     <div class="btn-group" role="group" aria-label="Speed">

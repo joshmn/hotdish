@@ -85,6 +85,19 @@ module Hotdish
         removed
       end
 
+      def self.max_bytes : Int64?
+        megabytes = Settings.get("terminal.recording_max_mb", "256").to_i64? || 256_i64
+        megabytes > 0 ? megabytes * 1024 * 1024 : nil
+      end
+
+      def self.player_limit : Int64
+        max_bytes || 256_i64 * 1024 * 1024
+      end
+
+      def self.close_orphans : Int32
+        Hotdish.db.writer.exec("UPDATE terminal_sessions SET ended_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE ended_at IS NULL").rows_affected.to_i32
+      end
+
       def self.start_pruning : Nil
         return if @@pruning
         @@pruning = true

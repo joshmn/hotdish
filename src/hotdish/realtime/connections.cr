@@ -7,6 +7,10 @@ module Hotdish
       abstract def shutdown(reason : String) : Nil
     end
 
+    def self.shutdown_all(reason : String = "the panel is shutting down") : Int32
+      Connections.close_all(reason)
+    end
+
     module Connections
       @@items = Set(Connection).new
       @@mutex = Mutex.new

@@ -5,7 +5,7 @@
     <li class="breadcrumb-item active" aria-current="page">Web console</li>
   </ol>
 </nav>
-<div class="d-flex flex-column vh-100" data-vnc data-vm-name="<%= h(name) %>">
+<div data-vnc data-vm-name="<%= h(name) %>">
   <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
     <h1 class="mb-0"><%= h(name) %></h1>
     <span class="small text-body-secondary" role="status" data-vnc-status>Connecting</span>
@@ -19,5 +19,5 @@
       <a class="btn btn-outline-secondary" href="/vms/<%= h(name) %>/terminal">Terminal</a>
     </div>
   </div>
-  <div class="flex-grow-1 overflow-hidden rounded bg-black" data-vnc-screen></div>
+  <div class="overflow-hidden rounded bg-black" data-vnc-screen></div>
 </div>

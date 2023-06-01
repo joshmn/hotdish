@@ -78,3 +78,30 @@ describe Hotdish::Realtime::Pty do
     expect_raises(Hotdish::Realtime::Pty::SpawnError) { Hotdish::Realtime::Pty.spawn(["/nonexistent/program"]) }
   end
 end
+
+private def open_fds : Int32
+  Dir.children(File.exists?("/proc/self/fd") ? "/proc/self/fd" : "/dev/fd").size
+end
+
+describe "Hotdish::Realtime::Pty descriptors" do
+  it "does not leak descriptors across spawn cycles" do
+    run = ->do
+      pty = Hotdish::Realtime::Pty.spawn(["/bin/echo", "x"])
+      pty.io.read_timeout = 3.seconds
+      buffer = Bytes.new(64)
+      pty.io.read(buffer) rescue nil
+      pty.terminate
+      begin
+        Hotdish::Realtime::Pty.spawn(["/nonexistent/program"])
+      rescue Hotdish::Realtime::Pty::SpawnError
+        nil
+      end
+    end
+    run.call
+    GC.collect
+    before = open_fds
+    30.times { run.call }
+    GC.collect
+    open_fds.should be <= before
+  end
+end

@@ -1,5 +1,12 @@
+require "../atomic_flag"
 require "http/web_socket"
 require "./realtime"
+
+class HTTP::WebSocket
+  def underlying_io : IO
+    @ws.@io
+  end
+end
 
 module Hotdish
   module Realtime
@@ -12,9 +19,16 @@ module Hotdish
     end
 
     class WebSocketSink < Sink
-      def initialize(@socket : HTTP::WebSocket)
+      WRITE_TIMEOUT = 10.seconds
+      CLOSE_GRACE   = 2.seconds
+      MAX_REASON    = 120
+
+      def initialize(@socket : HTTP::WebSocket, write_timeout : Time::Span = WRITE_TIMEOUT, @close_grace : Time::Span = CLOSE_GRACE)
+        @io = @socket.underlying_io
+        io = @io
+        io.write_timeout = write_timeout if io.responds_to?(:write_timeout=)
         @mutex = Mutex.new
-        @closed = false
+        @closed = AtomicFlag.new(false)
       end
 
       def text(message : String) : Nil
@@ -30,30 +44,40 @@ module Hotdish
       end
 
       def close(code : Int32, reason : String) : Nil
-        @mutex.synchronize do
-          return if @closed
-          @closed = true
+        return unless @closed.compare_and_set(false, true).last
+        text = reason.bytesize > MAX_REASON ? reason.byte_slice(0, MAX_REASON).scrub : reason
+        spawn(name: "ws-close") do
           begin
-            @socket.close(code, reason)
+            @socket.close(code, text)
           rescue IO::Error
             nil
           end
+          sleep @close_grace
+          force_close
         end
       end
 
       def closed? : Bool
-        @closed || @socket.closed?
+        @closed.get || @socket.closed?
       end
 
       private def write(& : ->) : Nil
+        return if closed?
         @mutex.synchronize do
-          return if @closed
+          return if closed?
           begin
             yield
           rescue IO::Error
-            @closed = true
+            @closed.set(true)
+            force_close
           end
         end
+      end
+
+      private def force_close : Nil
+        @io.close unless @io.closed?
+      rescue IO::Error
+        nil
       end
     end
 

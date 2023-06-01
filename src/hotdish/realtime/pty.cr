@@ -25,8 +25,6 @@ module Hotdish
         TIOCGWINSZ = 0x5413_u64
       {% end %}
 
-      SIGPIPE = 13
-
       class SpawnError < Error
       end
 
@@ -47,17 +45,25 @@ module Hotdish
         status_reader, status_writer = IO.pipe
         status_fd = status_writer.fd
         failure = 1_u8
+        blocked = uninitialized LibC::SigsetT
+        previous = uninitialized LibC::SigsetT
+        LibC.sigfillset(pointerof(blocked))
+        LibC.pthread_sigmask(LibC::SIG_SETMASK, pointerof(blocked), pointerof(previous))
         pid = LibUtil.forkpty(pointerof(master), nil, nil, pointerof(size))
+        if pid == 0
+          dfl = Proc(Int32, Void).new(Pointer(Void).null, Pointer(Void).null)
+          1.upto(31) { |signal| LibC.signal(signal, dfl) }
+          LibC.sigemptyset(pointerof(blocked))
+          LibC.pthread_sigmask(LibC::SIG_SETMASK, pointerof(blocked), Pointer(LibC::SigsetT).null)
+          LibC.execvp(pointers[0], pointers.to_unsafe)
+          LibC.write(status_fd, pointerof(failure), 1)
+          LibC._exit(127)
+        end
+        LibC.pthread_sigmask(LibC::SIG_SETMASK, pointerof(previous), Pointer(LibC::SigsetT).null)
         if pid < 0
           status_reader.close
           status_writer.close
           raise SpawnError.new("couldn't fork a pty: #{Errno.value.message}")
-        end
-        if pid == 0
-          LibC.signal(SIGPIPE, Proc(Int32, Void).new(Pointer(Void).null, Pointer(Void).null))
-          LibC.execvp(pointers[0], pointers.to_unsafe)
-          LibC.write(status_fd, pointerof(failure), 1)
-          LibC._exit(127)
         end
         status_writer.close
         LibC.fcntl(master, LibC::F_SETFD, LibC::FD_CLOEXEC)
@@ -134,8 +140,7 @@ module Hotdish
 
       def kill(signal : Signal = Signal::HUP) : Nil
         return if exited?
-        Process.signal(signal, @pid)
-      rescue Error | RuntimeError
+        LibC.kill(-@pid, signal.value) == 0 || LibC.kill(@pid, signal.value)
         nil
       end
 

@@ -12,7 +12,12 @@ module Hotdish
     class NotFound < Error
     end
 
+    @@started = false
+
     def self.start : Nil
+      return if @@started
+      @@started = true
+      Recordings.close_orphans
       Recordings.start_pruning
     end
 
@@ -23,19 +28,13 @@ module Hotdish
       def self.target(name : String) : Target
         vm = VMs::Repo.find_by_name?(name) || raise NotFound.new("no VM named #{name}")
         host = Hosts.get?(vm.host_id) || raise NotFound.new("the host for #{name} isn't connected")
-        Target.new(vm.name, host, vm.tailscale_ip, username_for(vm))
+        Target.new(vm.name, host, vm.tailscale_ip, vm.username.presence || Settings.string("vm.username"), vm.uuid)
       end
 
       def self.target?(name : String) : Target?
         target(name)
       rescue NotFound
         nil
-      end
-
-      def self.username_for(vm : VMs::VM) : String
-        image = vm.image_id.try { |id| VMs::Images.find?(id) }
-        from_image = image.try { |found| VMs::Images.to_spec(found).username }
-        from_image.presence || Settings.string("vm.username")
       end
 
       def self.console_reader(name : String) : ConsoleTail::Reader

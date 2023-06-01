@@ -72,7 +72,7 @@ module Hotdish
       end
 
       private def prime : Nil
-        text, next_offset = @reader.call(0_i64)
+        text, next_offset = @reader.call(-BACKLOG_BYTES.to_i64)
         @offset = next_offset
         @backlog = trim(text)
         @primed = true

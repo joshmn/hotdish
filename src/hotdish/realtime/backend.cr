@@ -79,6 +79,7 @@ module Hotdish
       vm_name : String,
       host : Host,
       tailscale_ip : String?,
-      username : String
+      username : String,
+      uuid : String? = nil
   end
 end

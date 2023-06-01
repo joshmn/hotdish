@@ -12,6 +12,7 @@ require "./fallback"
 require "./idle_guard"
 require "./recordings"
 require "./sink"
+require "./liveness"
 
 module Hotdish
   module Realtime
@@ -42,6 +43,7 @@ module Hotdish
         raise Error.new("the Tailscale address for this VM isn't valid") unless ::Hotdish.valid_ip?(ip)
         [
           "ssh", "-tt",
+          "-F", "/dev/null",
           "-i", identity,
           "-o", "StrictHostKeyChecking=accept-new",
           "-o", "UserKnownHostsFile=#{known_hosts}",
@@ -49,6 +51,7 @@ module Hotdish
           "-o", "ServerAliveInterval=15",
           "-o", "IdentitiesOnly=yes",
           "-o", "BatchMode=yes",
+          "-o", "HostKeyAlias=hotdish-#{(target.uuid || target.vm_name).gsub(/[^A-Za-z0-9._-]/, "_")}",
           "#{target.username}@#{ip}",
         ]
       end
@@ -75,8 +78,6 @@ module Hotdish
       class Session
         include Connection
 
-        CHECK_INTERVAL = 15.seconds
-
         getter web_session_id : Int64?
         getter mode : Mode
         getter id : Int64 = 0_i64
@@ -86,7 +87,7 @@ module Hotdish
         @cast : CastWriter? = nil
         @started : Time::Span
 
-        def initialize(@target : Target, @mode : Mode, @sink : Sink, @actor : Audit::Actor, @web_session_id : Int64?, @spawner : Spawner, @cols : Int32 = 80, @rows : Int32 = 24, idle_limit : Time::Span = 30.minutes, @clock : Clock = Realtime.clock, @check_interval : Time::Span = CHECK_INTERVAL)
+        def initialize(@target : Target, @mode : Mode, @sink : Sink, @actor : Audit::Actor, @web_session_id : Int64?, @spawner : Spawner, @cols : Int32 = 80, @rows : Int32 = 24, idle_limit : Time::Span = 30.minutes, @clock : Clock = Realtime.clock, @check_interval : Time::Span = Liveness::INTERVAL, @alive : Proc(Bool) = ->{ true }, @recording_cap : Int64? = Recordings.max_bytes)
           @guard = IdleGuard.new(idle_limit, @clock)
           @done = Channel(Nil).new
           @close_flag = AtomicFlag.new(false)
@@ -101,6 +102,9 @@ module Hotdish
           Connections.add(self)
           spawn(name: "terminal-watchdog") { watch }
           begin_backend
+        rescue error
+          Log.error(exception: error) { "couldn't start a terminal session for #{@target.vm_name}" }
+          close("couldn't start the session", CloseCode::ERROR)
         end
 
         def input(bytes : Bytes) : Nil
@@ -141,13 +145,17 @@ module Hotdish
 
         def check_idle : Bool
           return false unless @guard.expired?
-          notify_closed("idle")
           close("idle too long")
           true
         end
 
+        def tick : Nil
+          return if closed?
+          return shutdown("signed out") unless @alive.call
+          check_idle
+        end
+
         def shutdown(reason : String) : Nil
-          notify_closed(reason)
           close(reason, CloseCode::GOING_AWAY)
         end
 
@@ -170,7 +178,7 @@ module Hotdish
           path = row.recording_path
           return unless path
           file = File.open(path, "w", perm: 0o600)
-          CastWriter.new(file, @cols, @rows, "#{@target.vm_name} #{@mode.label}", Time.utc.to_unix, @clock)
+          CastWriter.new(file, @cols, @rows, "#{@target.vm_name} #{@mode.label}", Time.utc.to_unix, @clock, @recording_cap)
         rescue error : File::Error
           Log.warn { "couldn't open the recording for #{@target.vm_name}: #{error.message}" }
           nil
@@ -203,8 +211,7 @@ module Hotdish
         private def launch_serial : Nil
           attach(@spawner.serial(@target))
         rescue error : Error | Host::Error | IO::Error
-          @sink.text({type: "error", message: "couldn't open the serial console: #{error.message}"}.to_json)
-          close("serial unavailable", CloseCode::ERROR)
+          close("couldn't open the serial console: #{error.message}", CloseCode::ERROR)
         end
 
         private def switch_to_serial(reason : String) : Nil
@@ -239,6 +246,9 @@ module Hotdish
           ended(backend, @clock.call - began, String.new(head.to_slice).scrub)
         rescue IO::Error
           close("connection lost", CloseCode::ERROR)
+        rescue error
+          Log.error(exception: error) { "terminal pump died for #{@target.vm_name}" }
+          close("terminal stopped working", CloseCode::ERROR)
         end
 
         private def ended(backend : Backend, elapsed : Time::Span, output : String) : Nil
@@ -252,12 +262,7 @@ module Hotdish
               return
             end
           end
-          notify_closed("session ended")
           close("session ended")
-        end
-
-        private def notify_closed(reason : String) : Nil
-          @sink.text({type: "closed", reason: reason}.to_json) unless @sink.closed?
         end
 
         private def watch : Nil
@@ -267,7 +272,7 @@ module Hotdish
               break
             when timeout(@check_interval)
               break if Runtime.stopping?
-              check_idle
+              tick
             end
           end
         end

@@ -14,6 +14,10 @@ private def build(hub : Hotdish::Events::Hub, sink : RealtimeSpec::FakeSink, hos
   {session, consoles}
 end
 
+private def host_unused(name : String, offset : Int64) : {String, Int64}
+  {"", 0_i64}
+end
+
 private def subscribe(session, topic : String)
   session.handle({op: "subscribe", topic: topic}.to_json)
 end
@@ -143,6 +147,21 @@ describe Hotdish::Realtime::SocketSession do
     count = sink.pings
     sleep 60.milliseconds
     sink.pings.should eq(count)
+  end
+
+  it "shuts the socket down when the web session is gone" do
+    hub = Hotdish::Events::Hub.new
+    sink = RealtimeSpec::FakeSink.new
+    alive = true
+    consoles = Hotdish::Realtime::ConsoleTails.new(->(name : String) { ->(offset : Int64) { host_unused(name, offset) } }, hub)
+    session = Hotdish::Realtime::SocketSession.new(sink, consoles, hub, 7_i64, 1.hour, ->{ alive }, 10.milliseconds)
+    session.start
+    sleep 40.milliseconds
+    sink.closed?.should be_false
+    alive = false
+    RealtimeSpec.eventually { sink.closed? }.should be_true
+    sink.close_reason.should eq("signed out")
+    session.closed?.should be_true
   end
 
   it "closes the sink when shut down for a session" do

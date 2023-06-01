@@ -1,10 +1,13 @@
 require "../atomic_flag"
 require "json"
+require "http/server"
+require "../web/current"
 require "../events"
 require "./realtime"
 require "./sink"
 require "./connections"
 require "./console_tail"
+require "./liveness"
 
 module Hotdish
   module Realtime
@@ -18,7 +21,7 @@ module Hotdish
       getter web_session_id : Int64?
       getter topics = Set(String).new
 
-      def initialize(@sink : Sink, @consoles : ConsoleTails, @hub : Events::Hub = Events.hub, @web_session_id : Int64? = nil, @ping_interval : Time::Span = 25.seconds)
+      def initialize(@sink : Sink, @consoles : ConsoleTails, @hub : Events::Hub = Events.hub, @web_session_id : Int64? = nil, @ping_interval : Time::Span = 25.seconds, @alive : Proc(Bool) = ->{ true }, @check_interval : Time::Span = Liveness::INTERVAL)
         @subscription = @hub.subscribe
         @done = Channel(Nil).new
         @closed = AtomicFlag.new(false)
@@ -116,13 +119,25 @@ module Hotdish
       end
 
       private def ping_loop : Nil
+        tick = Math.min(@ping_interval, @check_interval)
+        since_ping = Time::Span.zero
+        since_check = Time::Span.zero
         loop do
           select
           when @done.receive?
             break
-          when timeout(@ping_interval)
+          when timeout(tick)
             break if closed? || @sink.closed?
-            @sink.ping
+            since_ping += tick
+            since_check += tick
+            if since_check >= @check_interval
+              since_check = Time::Span.zero
+              break shutdown("signed out") unless @alive.call
+            end
+            if since_ping >= @ping_interval
+              since_ping = Time::Span.zero
+              @sink.ping
+            end
           end
         end
       rescue IO::Error
@@ -131,9 +146,9 @@ module Hotdish
     end
 
     module Socket
-      def self.attach(socket : HTTP::WebSocket, consoles : ConsoleTails, session_id : Int64?) : SocketSession
+      def self.attach(socket : HTTP::WebSocket, consoles : ConsoleTails, user : Web::CurrentUser) : SocketSession
         sink = WebSocketSink.new(socket)
-        session = SocketSession.new(sink, consoles, web_session_id: session_id)
+        session = SocketSession.new(sink, consoles, web_session_id: user.session_id, alive: Liveness.for(user.session_id, user.token_name))
         socket.on_message { |raw| session.handle(raw) }
         socket.on_close { |_code, _reason| session.close }
         session.start

@@ -95,6 +95,22 @@ describe Hotdish::Realtime::CastWriter do
     JSON.parse(lines(io)[1])[2].as_s.should eq("\e[31mred\e[0m\r\n\"q\"")
   end
 
+  it "stops writing at the cap with a marker event" do
+    io = IO::Memory.new
+    clock = RealtimeSpec::FakeClock.new
+    writer = Hotdish::Realtime::CastWriter.new(io, 80, 24, "t", 0_i64, clock.clock, 2000_i64)
+    200.times { writer.output("abcdefghij".to_slice) }
+    writer.truncated?.should be_true
+    io.size.should be <= 2000
+    writer.output("more".to_slice)
+    before = io.size
+    writer.output("more".to_slice)
+    io.size.should eq(before)
+    last = JSON.parse(lines(io).last)
+    last[1].as_s.should eq("m")
+    last[2].as_s.should contain("cut off")
+  end
+
   it "records resizes" do
     io = IO::Memory.new
     clock = RealtimeSpec::FakeClock.new
