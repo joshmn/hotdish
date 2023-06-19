@@ -38,7 +38,7 @@ describe "Hotdish::LocalHost console" do
     path = Hotdish::Paths.console_log("web01")
     File.write(path, "fresh\n")
     harness.host.console_read("web01", 5000_i64).should eq({"fresh\n", 6_i64})
-    harness.host.console_read("web01", -3_i64).should eq({"fresh\n", 6_i64})
+    harness.host.console_read("web01", -3_i64).should eq({"sh\n", 6_i64})
   end
 
   it "does not split a multibyte character across reads" do
@@ -54,6 +54,24 @@ describe "Hotdish::LocalHost console" do
     text, offset = harness.host.console_read("web01", offset)
     text.should eq("☃")
     offset.should eq(bytes.size)
+  end
+
+  it "goes through the privileged helper with the documented arguments" do
+    harness = SpecSupport::Harness.new
+    Dir.mkdir_p(Hotdish::Paths.console_logs)
+    File.write(Hotdish::Paths.console_log("web01"), "hello")
+    harness.host.console_read("web01", 2_i64)
+    call = harness.runner.calls.find { |entry| entry.args.includes?("console-read") }.not_nil!
+    call.command.should eq("sudo")
+    call.args.should eq(["-n", Hotdish::Paths.helper, "console-read", "web01", "2", "262144"])
+    harness.runner.calls.none? { |entry| entry.command == "cat" || entry.command == "tail" }.should be_true
+  end
+
+  it "refuses odd vm names and surfaces helper failures" do
+    harness = SpecSupport::Harness.new
+    expect_raises(Hotdish::Host::Error, /isn't a valid VM name/) { harness.host.console_read("../etc", 0_i64) }
+    harness.runner.on("sudo", ["-n"], stderr: "boom", exit_code: 3)
+    expect_raises(Hotdish::Host::Error, /boom/) { harness.host.console_read("web01", 0_i64) }
   end
 
   it "scrubs invalid bytes" do
@@ -178,7 +196,52 @@ describe "Hotdish::LocalHost#apt_upgrade" do
   end
 end
 
+private def plain_fetcher : Hotdish::LocalHost::ImageFetcher
+  fetcher = Hotdish::LocalHost::ImageFetcher.new
+  fetcher.require_https = false
+  fetcher
+end
+
 describe Hotdish::LocalHost::ImageFetcher do
+  it "refuses plain http urls by default and leaves the old image alone" do
+    path = File.join(SpecSupport.tmpdir, "a.img")
+    File.write(path, "old")
+    image = SpecSupport::Builders.image
+    image = Hotdish::HostTypes::ImageSpec.new(image.name, path, image.osinfo, image.family, image.arch, image.username, image.guest_agent_package)
+    expect_raises(Hotdish::Host::Error, /must be https/) do
+      Hotdish::LocalHost::ImageFetcher.new.fetch(image, "http://example.test/a.img", "https://example.test/sums", Hotdish::Jobs::MemoryReporter.new)
+    end
+    expect_raises(Hotdish::Host::Error, /must be https/) do
+      Hotdish::LocalHost::ImageFetcher.new.fetch(image, "https://example.test/a.img", "http://example.test/sums", Hotdish::Jobs::MemoryReporter.new)
+    end
+    File.read(path).should eq("old")
+  end
+
+  it "removes the partial file when the download is cancelled midway" do
+    body = "x" * (2 * 1024 * 1024)
+    server = HTTP::Server.new do |context|
+      case context.request.path
+      when "/a.img"
+        context.response.content_length = body.bytesize
+        context.response.print(body)
+      when "/sums" then context.response.print("#{Digest::SHA256.hexdigest(body)} *a.img\n")
+      end
+    end
+    address = server.bind_tcp("127.0.0.1", 0)
+    spawn { server.listen }
+    Fiber.yield
+    path = File.join(SpecSupport.tmpdir, "a.img")
+    image = SpecSupport::Builders.image
+    image = Hotdish::HostTypes::ImageSpec.new(image.name, path, image.osinfo, image.family, image.arch, image.username, image.guest_agent_package)
+    reporter = Hotdish::Jobs::MemoryReporter.new
+    reporter.cancelled = true
+    base = "http://127.0.0.1:#{address.port}"
+    expect_raises(Hotdish::Jobs::Cancelled) { plain_fetcher.fetch(image, "#{base}/a.img", "#{base}/sums", reporter) }
+    File.exists?("#{path}.partial").should be_false
+    File.exists?(path).should be_false
+    server.close
+  end
+
   it "downloads, follows redirects, verifies the checksum and swaps atomically" do
     body = "pretend this is a cloud image\n" * 1000
     digest = Digest::SHA256.hexdigest(body)
@@ -208,7 +271,7 @@ describe Hotdish::LocalHost::ImageFetcher do
     image = Hotdish::HostTypes::ImageSpec.new(image.name, path, image.osinfo, image.family, image.arch, image.username, image.guest_agent_package)
     reporter = Hotdish::Jobs::MemoryReporter.new
     base = "http://127.0.0.1:#{address.port}"
-    result = Hotdish::LocalHost::ImageFetcher.new.fetch(image, "#{base}/files/jammy.img", "#{base}/images/SHA256SUMS", reporter)
+    result = plain_fetcher.fetch(image, "#{base}/files/jammy.img", "#{base}/images/SHA256SUMS", reporter)
     result.should eq(digest)
     File.read(path).should eq(body)
     File.exists?("#{path}.partial").should be_false
@@ -240,7 +303,7 @@ describe Hotdish::LocalHost::ImageFetcher do
     image = SpecSupport::Builders.image
     image = Hotdish::HostTypes::ImageSpec.new(image.name, path, image.osinfo, image.family, image.arch, image.username, image.guest_agent_package)
     base = "http://127.0.0.1:#{address.port}"
-    Hotdish::LocalHost::ImageFetcher.new.fetch(image, "#{base}/latest.img", "#{base}/sums", Hotdish::Jobs::MemoryReporter.new).should eq(digest)
+    plain_fetcher.fetch(image, "#{base}/latest.img", "#{base}/sums", Hotdish::Jobs::MemoryReporter.new).should eq(digest)
     File.read(path).should eq(body)
     server.close
   end
@@ -262,7 +325,7 @@ describe Hotdish::LocalHost::ImageFetcher do
     image = Hotdish::HostTypes::ImageSpec.new(image.name, path, image.osinfo, image.family, image.arch, image.username, image.guest_agent_package)
     base = "http://127.0.0.1:#{address.port}"
     expect_raises(Hotdish::Host::Error, /checksum mismatch/) do
-      Hotdish::LocalHost::ImageFetcher.new.fetch(image, "#{base}/a.img", "#{base}/sums", Hotdish::Jobs::MemoryReporter.new)
+      plain_fetcher.fetch(image, "#{base}/a.img", "#{base}/sums", Hotdish::Jobs::MemoryReporter.new)
     end
     File.read(path).should eq("old")
     File.exists?("#{path}.partial").should be_false
@@ -284,7 +347,7 @@ describe Hotdish::LocalHost::ImageFetcher do
     image = Hotdish::HostTypes::ImageSpec.new(image.name, path, image.osinfo, image.family, image.arch, image.username, image.guest_agent_package)
     base = "http://127.0.0.1:#{address.port}"
     expect_raises(Hotdish::Host::Error, /no checksum for a.img/) do
-      Hotdish::LocalHost::ImageFetcher.new.fetch(image, "#{base}/a.img", "#{base}/sums", Hotdish::Jobs::MemoryReporter.new)
+      plain_fetcher.fetch(image, "#{base}/a.img", "#{base}/sums", Hotdish::Jobs::MemoryReporter.new)
     end
     server.close
   end
@@ -305,7 +368,7 @@ describe Hotdish::LocalHost::ImageFetcher do
     image = Hotdish::HostTypes::ImageSpec.new(image.name, path, image.osinfo, image.family, image.arch, image.username, image.guest_agent_package)
     base = "http://127.0.0.1:#{address.port}"
     expect_raises(Hotdish::Host::Error, /404/) do
-      Hotdish::LocalHost::ImageFetcher.new.fetch(image, "#{base}/a.img", "#{base}/sums", Hotdish::Jobs::MemoryReporter.new)
+      plain_fetcher.fetch(image, "#{base}/a.img", "#{base}/sums", Hotdish::Jobs::MemoryReporter.new)
     end
     server.close
   end

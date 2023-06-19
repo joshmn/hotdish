@@ -72,7 +72,7 @@ describe "Hotdish::LocalHost domains" do
 
     it "treats start on a running domain and stop on a stopped one as done" do
       harness = SpecSupport::Harness.new
-      harness.runner.on("virsh", host_args("start"), stderr: "error: Requested operation is not valid: domain is already active", exit_code: 1)
+      harness.runner.on("virsh", host_args("start"), stderr: "error: Requested operation is not valid: Domain is already active", exit_code: 1)
       harness.runner.on("virsh", host_args("destroy"), stderr: "error: Requested operation is not valid: domain is not running", exit_code: 1)
       harness.host.power("web01", Hotdish::HostTypes::PowerAction::Start)
       harness.host.power("web01", Hotdish::HostTypes::PowerAction::ForceOff)
@@ -88,7 +88,7 @@ describe "Hotdish::LocalHost domains" do
   describe "#set_resources" do
     it "raises vcpus by setting the maximum first" do
       harness = SpecSupport::Harness.new
-      harness.runner.on("virsh", host_args("dominfo", "web01"), stdout: fx("dominfo_running.txt"))
+      stub_inactive_xml(harness)
       harness.host.set_resources("web01", 4, nil)
       calls = harness.runner.commands.select(&.includes?("setvcpus"))
       calls.should eq(["virsh -c qemu:///system setvcpus web01 4 --config --maximum", "virsh -c qemu:///system setvcpus web01 4 --config"])
@@ -96,21 +96,21 @@ describe "Hotdish::LocalHost domains" do
 
     it "lowers vcpus by setting the current count first" do
       harness = SpecSupport::Harness.new
-      harness.runner.on("virsh", host_args("dominfo", "web01"), stdout: fx("dominfo_running.txt"))
+      stub_inactive_xml(harness)
       harness.host.set_resources("web01", 1, nil)
       harness.runner.commands.select(&.includes?("setvcpus")).should eq(["virsh -c qemu:///system setvcpus web01 1 --config", "virsh -c qemu:///system setvcpus web01 1 --config --maximum"])
     end
 
     it "sets memory in kib, raising the maximum first" do
       harness = SpecSupport::Harness.new
-      harness.runner.on("virsh", host_args("dominfo", "web01"), stdout: fx("dominfo_running.txt"))
+      stub_inactive_xml(harness)
       harness.host.set_resources("web01", nil, 4096_i64)
       harness.runner.commands.select { |c| c.includes?("setmem") || c.includes?("setmaxmem") }.should eq(["virsh -c qemu:///system setmaxmem web01 4194304 --config", "virsh -c qemu:///system setmem web01 4194304 --config"])
     end
 
     it "lowers memory current first" do
       harness = SpecSupport::Harness.new
-      harness.runner.on("virsh", host_args("dominfo", "web01"), stdout: fx("dominfo_running.txt"))
+      stub_inactive_xml(harness)
       harness.host.set_resources("web01", nil, 1024_i64)
       harness.runner.commands.select { |c| c.includes?("setmem") || c.includes?("setmaxmem") }.should eq(["virsh -c qemu:///system setmem web01 1048576 --config", "virsh -c qemu:///system setmaxmem web01 1048576 --config"])
     end
@@ -341,5 +341,13 @@ describe "Hotdish::LocalHost domains" do
       harness.host.journal(0)
       harness.runner.calls.last.args[3].should eq("1")
     end
+  end
+end
+
+private def stub_inactive_xml(harness : SpecSupport::Harness, vcpus : Int32 = 2, memory_kb : Int64 = 2097152_i64) : Nil
+  xml = "<domain><memory unit='KiB'>#{memory_kb}</memory><currentMemory unit='KiB'>#{memory_kb // 2}</currentMemory><vcpu placement='static' current='1'>#{vcpus}</vcpu><devices/></domain>"
+  harness.runner.handle do |command, args, _|
+    next unless command == "virsh" && args[2]? == "dumpxml" && args[3]? == "--inactive"
+    SpecSupport::ScriptedRunner.result(xml)
   end
 end

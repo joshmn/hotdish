@@ -1,5 +1,7 @@
+require "../ip_address"
 require "ecr"
 require "json"
+require "socket"
 require "../host"
 
 module Hotdish
@@ -79,6 +81,21 @@ module Hotdish
         }
       end
 
+      private def self.family(address : String) : Socket::Family?
+        return unless Hotdish.valid_ip?(address)
+        Socket::IPAddress.new(address, 0).family
+      rescue Socket::Error
+        nil
+      end
+
+      private def self.validate_network(network : HostTypes::NetworkSpec) : Nil
+        address_family = family(network.address) || raise Error.new("invalid address #{network.address}")
+        family(network.gateway) || raise Error.new("invalid gateway #{network.gateway}")
+        limit = address_family.inet6? ? 128 : 32
+        raise Error.new("invalid prefix #{network.prefix}") unless (1..limit).includes?(network.prefix)
+        network.dns.each { |server| family(server) || raise Error.new("#{server} isn't a valid dns server address") }
+      end
+
       private def self.validate(spec : HostTypes::ProvisionSpec) : Nil
         family = spec.image.family
         raise Error.new("Hot Dish has no cloud-init templates for the #{family} image family") unless FAMILIES.includes?(family)
@@ -86,7 +103,7 @@ module Hotdish
         raise Error.new("#{spec.username} isn't a valid username") unless USERNAME_PATTERN.matches?(spec.username)
         raise Error.new("#{spec.image.guest_agent_package} isn't a valid guest agent package name") unless PACKAGE_PATTERN.matches?(spec.image.guest_agent_package)
         raise Error.new("#{spec.network.mac} isn't a valid MAC address") unless spec.network.mac.matches?(/\A(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\z/i)
-        raise Error.new("invalid prefix #{spec.network.prefix}") unless (1..128).includes?(spec.network.prefix)
+        validate_network(spec.network)
         raise Error.new("the VM needs at least one ssh key") if (spec.ssh_keys + [spec.hotdish_public_key]).all?(&.strip.empty?)
       end
     end

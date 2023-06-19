@@ -113,7 +113,7 @@ describe Hotdish::LocalHost::Parsers do
       running.vcpus.should eq(2)
       running.cpu_time_ns.should eq(568954977000)
       running.memory_kb.should eq(2097152)
-      running.memory_used_kb.should eq(2000388 - 1645936)
+      running.memory_used_kb.should eq(2000388 - 1757280)
       running.disk_read_bytes.should eq(251944960 + 333824)
       running.disk_write_bytes.should eq(173587968)
       running.net_rx_bytes.should eq(12046)
@@ -147,18 +147,36 @@ describe Hotdish::LocalHost::Parsers do
       interfaces.first.filter.should be_nil
     end
 
-    it "reads a bridge interface and builds a filtered device xml" do
+    it "replaces the filterref and keeps every other child of the interface" do
       xml = fx("dumpxml_bridge_shutoff.xml")
-      interface = Hotdish::LocalHost::Parsers::DomainXml.find_interface(xml, "52:54:00:AA:BB:04").not_nil!
-      device = Hotdish::LocalHost::Parsers::DomainXml.filtered_interface_xml(interface, "clean-traffic", "10.77.0.44")
+      device = Hotdish::LocalHost::Parsers::DomainXml.with_filter(xml, "52:54:00:AA:BB:04", "clean-traffic", "10.77.0.44").not_nil!
       parsed = XML.parse(device)
       parsed.xpath_node("/interface").not_nil!["type"].should eq("bridge")
       parsed.xpath_node("/interface/mac").not_nil!["address"].should eq("52:54:00:aa:bb:04")
       parsed.xpath_node("/interface/source").not_nil!["bridge"].should eq("br0")
       parsed.xpath_node("/interface/model").not_nil!["type"].should eq("virtio")
+      parsed.xpath_nodes("/interface/filterref").size.should eq(1)
       parsed.xpath_node("/interface/filterref").not_nil!["filter"].should eq("clean-traffic")
       parsed.xpath_node("/interface/filterref/parameter").not_nil!["name"].should eq("IP")
       parsed.xpath_node("/interface/filterref/parameter").not_nil!["value"].should eq("10.77.0.44")
+    end
+
+    it "keeps bandwidth, vlan, target and address children when filtering" do
+      xml = "<domain><devices><interface type='bridge'><mac address='52:54:00:00:00:01'/><source bridge='br0'/><vlan><tag id='7'/></vlan><bandwidth><inbound average='1000'/></bandwidth><target dev='vnet3'/><model type='virtio'/><filterref filter='old'/><address type='pci' domain='0x0000' bus='0x01' slot='0x00' function='0x0'/></interface></devices></domain>"
+      device = Hotdish::LocalHost::Parsers::DomainXml.with_filter(xml, "52:54:00:00:00:01", "clean-traffic", "10.0.0.9").not_nil!
+      parsed = XML.parse(device)
+      parsed.xpath_node("/interface/vlan/tag").not_nil!["id"].should eq("7")
+      parsed.xpath_node("/interface/bandwidth/inbound").not_nil!["average"].should eq("1000")
+      parsed.xpath_node("/interface/target").not_nil!["dev"].should eq("vnet3")
+      parsed.xpath_node("/interface/address").not_nil!["bus"].should eq("0x01")
+      parsed.xpath_nodes("/interface/filterref").size.should eq(1)
+      parsed.xpath_node("/interface/filterref").not_nil!["filter"].should eq("clean-traffic")
+    end
+
+    it "reads vcpu and memory counts from the inactive xml" do
+      xml = "<domain><memory unit='MiB'>2</memory><currentMemory unit='KiB'>1024</currentMemory><vcpu current='1'>4</vcpu></domain>"
+      Hotdish::LocalHost::Parsers::DomainXml.vcpus(xml).should eq(Hotdish::LocalHost::Parsers::DomainXml::Counts.new(4_i64, 1_i64))
+      Hotdish::LocalHost::Parsers::DomainXml.memory_kb(xml).should eq(Hotdish::LocalHost::Parsers::DomainXml::Counts.new(2048_i64, 1024_i64))
     end
 
     it "reads existing filter parameters" do

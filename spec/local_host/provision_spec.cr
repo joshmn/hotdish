@@ -147,6 +147,7 @@ describe "Hotdish::LocalHost#provision" do
     update = harness.runner.find("virsh", "-c", "qemu:///system", "update-device").not_nil!
     update.args.should eq(["-c", "qemu:///system", "update-device", "web01", "/dev/stdin", "--config", "--live"])
     xml = XML.parse(update.input.not_nil!)
+    xml.xpath_node("/interface/address").should_not be_nil
     xml.xpath_node("/interface/filterref").not_nil!["filter"].should eq("clean-traffic")
     xml.xpath_node("/interface/filterref/parameter").not_nil!["value"].should eq("10.77.0.10")
   end
@@ -171,13 +172,16 @@ describe "Hotdish::LocalHost#provision" do
 
   it "installs tailscale and passes the key only through redaction" do
     harness = SpecSupport::Harness.new
-    harness.agent.exec_results["tailscale up --auth-key=tskey-auth-xyz --hostname=web01"] = {0, "Success tskey-auth-xyz\n", ""}
+    harness.agent.exec_results["tailscale up --auth-key=file:/root/.hotdish-ts-key --hostname=web01"] = {0, "Success tskey-auth-xyz\n", ""}
     harness.host.provision(SpecSupport::Builders.spec(tailscale_key: "tskey-auth-xyz"), harness.reporter)
     argvs = harness.agent.exec_argvs
     argvs.should contain(["curl", "-fsSL", "https://tailscale.com/install.sh", "-o", "/root/ts.sh"])
     argvs.should contain(["sh", "/root/ts.sh"])
-    argvs.should contain(["tailscale", "up", "--auth-key=tskey-auth-xyz", "--hostname=web01"])
-    argvs.last.should eq(["rm", "-f", "/root/ts.sh"])
+    argvs.should contain(["tailscale", "up", "--auth-key=file:/root/.hotdish-ts-key", "--hostname=web01"])
+    argvs.last.should eq(["rm", "-f", "/root/ts.sh", "/root/.hotdish-ts-key"])
+    harness.agent.written["/root/.hotdish-ts-key"].should eq("tskey-auth-xyz")
+    harness.runner.calls.none? { |call| call.args.join(" ").includes?("tskey-auth-xyz") }.should be_true
+    harness.runner.agent_calls.none? { |call| call.input.not_nil!.includes?("tskey-auth-xyz") }.should be_true
     harness.reporter.lines.none?(&.includes?("tskey-auth-xyz")).should be_true
   end
 
@@ -211,7 +215,7 @@ describe "Hotdish::LocalHost#provision" do
 
   it "gives up waiting for the agent" do
     harness = SpecSupport::Harness.new
-    harness.runner.on("virsh", "-c", "qemu:///system", "qemu-agent-command", stderr: "error: Guest agent is not responding: QEMU guest agent is not connected", exit_code: 1)
+    harness.runner.agent_failure("error: Guest agent is not responding: QEMU guest agent is not connected")
     harness.host.agent_wait_override = 40.milliseconds
     expect_raises(Hotdish::Host::AgentUnavailable, /did not answer/) { harness.host.provision(SpecSupport::Builders.spec, harness.reporter) }
     harness.reporter.lines.any?(&.includes?("still waiting for the guest agent")).should be_true
@@ -220,10 +224,10 @@ describe "Hotdish::LocalHost#provision" do
   it "starts the domain again if it went off while waiting" do
     harness = SpecSupport::Harness.new(domain_state: "shut off")
     pings = 0
-    harness.runner.handle do |command, args, _|
-      next unless command == "virsh" && args[2]? == "qemu-agent-command" && args[4].includes?("guest-ping")
+    harness.runner.handle do |command, args, input|
+      next unless command == "virsh" && args[0]? == "-q" && input.not_nil!.includes?("guest-ping")
       pings += 1
-      pings < 3 ? SpecSupport::ScriptedRunner.result("", "error: Guest agent is not responding: QEMU guest agent is not connected", 1) : SpecSupport::ScriptedRunner.result(%({"return":{}}))
+      pings < 3 ? SpecSupport::ScriptedRunner.result("", "error: Guest agent is not responding: QEMU guest agent is not connected", 0) : SpecSupport::ScriptedRunner.result("virsh # x\n{\"return\":{}}\nvirsh # quit\n")
     end
     harness.host.provision(SpecSupport::Builders.spec, harness.reporter)
     harness.runner.ran?("virsh", "-c", "qemu:///system", "start", "web01").should be_true
@@ -259,5 +263,87 @@ describe "Hotdish::LocalHost#provision" do
     harness = SpecSupport::Harness.new
     harness.runner.on("virt-install", [] of String, stderr: "ERROR    Unknown OS name 'nope'", exit_code: 1)
     expect_raises(Hotdish::Shell::Error, /Unknown OS name/) { harness.host.provision(SpecSupport::Builders.spec, harness.reporter) }
+    Dir.exists?(File.join(Hotdish::Paths.seeds, "web01")).should be_false
+  end
+
+  it "refuses an existing domain before touching the disk or the seed dir" do
+    harness = SpecSupport::Harness.new
+    harness.runner.on("virsh", "-c", "qemu:///system", "dominfo", "web01", stdout: SpecSupport.fixture("local_host/dominfo_running.txt"))
+    expect_raises(Hotdish::Host::Error, /already has a VM named web01/) { harness.host.provision(SpecSupport::Builders.spec, harness.reporter) }
+    harness.runner.ran?("qemu-img").should be_false
+    harness.runner.ran?("virt-install").should be_false
+    Dir.exists?(Hotdish::Paths.seeds).should be_false
+    Dir.exists?(Hotdish::Paths.disks).should be_false
+  end
+
+  it "makes the seed directories traversable for libvirt" do
+    harness = SpecSupport::Harness.new
+    LibC.umask(0o077)
+    modes = [] of Int32
+    harness.runner.handle do |command, args, _|
+      next unless command == "virt-install"
+      modes << (File.info(Hotdish::Paths.seeds).permissions.value & 0o777)
+      modes << (File.info(File.join(Hotdish::Paths.seeds, "web01")).permissions.value & 0o777)
+      SpecSupport::ScriptedRunner.result
+    end
+    harness.host.provision(SpecSupport::Builders.spec, harness.reporter)
+    LibC.umask(0o022)
+    modes.should eq([0o711, 0o711])
+  end
+
+  it "validates the spec before doing any work" do
+    harness = SpecSupport::Harness.new
+    expect_raises(Hotdish::LocalHost::CloudInit::Error) { harness.host.provision(SpecSupport::Builders.spec(name: "Bad Name"), harness.reporter) }
+    harness.runner.ran?("qemu-img").should be_false
+  end
+
+  it "puts explicit timeouts on the long commands" do
+    harness = SpecSupport::Harness.new
+    harness.host.provision(SpecSupport::Builders.spec, harness.reporter)
+    harness.runner.find("qemu-img", "convert").not_nil!.timeout.should eq(30.minutes)
+    harness.runner.find("virt-install").not_nil!.timeout.should eq(10.minutes)
+    harness.runner.find("virsh", "-c", "qemu:///system", "domuuid").not_nil!.timeout.should eq(10.seconds)
+  end
+
+  it "keeps autostart on success and turns it off when provisioning fails" do
+    ok = SpecSupport::Harness.new
+    ok.host.provision(SpecSupport::Builders.spec, ok.reporter)
+    ok.runner.ran?("virsh", "-c", "qemu:///system", "autostart", "web01").should be_true
+    ok.runner.ran?("virsh", "-c", "qemu:///system", "autostart", "--disable").should be_false
+
+    bad = SpecSupport::Harness.new
+    bad.agent.exec_results["cloud-init status --wait"] = {1, "status: error\n", ""}
+    expect_raises(Hotdish::Host::Error) { bad.host.provision(SpecSupport::Builders.spec, bad.reporter) }
+    bad.runner.ran?("virsh", "-c", "qemu:///system", "autostart", "--disable", "web01").should be_true
+    bad.runner.ran?("virsh", "-c", "qemu:///system", "autostart", "web01").should be_false
+  end
+
+  it "wraps long guest steps in timeout with a kill-after" do
+    harness = SpecSupport::Harness.new
+    scripts = [Hotdish::HostTypes::StartupScript.new("baseline", "echo hi")]
+    harness.host.provision(SpecSupport::Builders.spec(scripts: scripts), harness.reporter)
+    wrapped = harness.agent.raw_argvs.select { |argv| argv.first == "timeout" }
+    wrapped.map { |argv| argv[0, 3] }.should contain(["timeout", "--kill-after=10", "1800"])
+    wrapped.any? { |argv| argv[3..] == ["/bin/bash", "/root/hotdish-startup-1.sh"] }.should be_true
+  end
+
+  it "treats a guest timeout exit as a failure" do
+    harness = SpecSupport::Harness.new
+    harness.agent.exec_results["/bin/bash /root/hotdish-startup-1.sh"] = {124, "", ""}
+    scripts = [Hotdish::HostTypes::StartupScript.new("slow", "sleep 9999")]
+    expect_raises(Hotdish::Host::Error, /timed out/) { harness.host.provision(SpecSupport::Builders.spec(scripts: scripts), harness.reporter) }
+  end
+
+  it "stops waiting for the agent when the job is cancelled" do
+    harness = SpecSupport::Harness.new
+    pings = 0
+    harness.runner.handle do |command, args, input|
+      next unless command == "virsh" && args[0]? == "-q" && input.not_nil!.includes?("guest-ping")
+      pings += 1
+      harness.reporter.cancelled = true if pings >= 2
+      SpecSupport::ScriptedRunner.result("", "error: Guest agent is not responding: QEMU guest agent is not connected", 0)
+    end
+    expect_raises(Hotdish::Jobs::Cancelled) { harness.host.provision(SpecSupport::Builders.spec, harness.reporter) }
+    pings.should eq(2)
   end
 end

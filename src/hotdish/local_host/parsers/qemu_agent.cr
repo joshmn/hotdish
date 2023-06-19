@@ -17,12 +17,14 @@ module Hotdish
             raise Error.new(failure["desc"]?.try(&.as_s?) || failure.to_s)
           end
           parsed["return"]? || raise Error.new("the guest agent's reply has no return value")
-        rescue error : JSON::ParseException
+        rescue error : JSON::ParseException | TypeCastError
           raise Error.new("the guest agent's reply isn't json: #{error.message}")
         end
 
         def self.pid(text : String) : Int64
           reply(text)["pid"].as_i64
+        rescue error : KeyError | TypeCastError
+          raise Error.new("the guest agent's reply has no pid: #{error.message}")
         end
 
         def self.handle(text : String) : Int64
@@ -32,6 +34,7 @@ module Hotdish
 
         def self.exec_status(text : String) : ExecStatus
           value = reply(text)
+          raise Error.new("the guest agent's status reply isn't an object") unless value.as_h?
           exited = value["exited"]?.try(&.as_bool?) || false
           return ExecStatus.new(false, 0, Bytes.empty, Bytes.empty) unless exited
           code = if signal = value["signal"]?.try(&.as_i?)
@@ -40,6 +43,8 @@ module Hotdish
                    value["exitcode"]?.try(&.as_i?) || 0
                  end
           ExecStatus.new(true, code, decode(value["out-data"]?), decode(value["err-data"]?))
+        rescue error : KeyError | TypeCastError | Base64::Error
+          raise Error.new("the guest agent's status reply is malformed: #{error.message}")
         end
 
         def self.command(name : String) : String

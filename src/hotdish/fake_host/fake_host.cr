@@ -2,6 +2,7 @@ require "digest/sha256"
 require "json"
 require "uuid"
 require "../host"
+require "../local_host/local_host"
 require "./fake_domain"
 require "./fake_serial"
 
@@ -44,6 +45,7 @@ module Hotdish
 
     def provision(spec : HostTypes::ProvisionSpec, reporter : Jobs::Reporter) : String
       name = spec.name
+      LocalHost::CloudInit.render(spec)
       raise Error.new("#{@name} already has a VM named #{name}") if @mutex.synchronize { @domains.has_key?(name) }
 
       reporter.phase("preparing disk")
@@ -346,19 +348,23 @@ module Hotdish
     end
 
     def console_log(name : String, bytes : Int32 = 65536) : String
-      domain = fetch(name)
+      domain = @mutex.synchronize { @domains[name]? } || return ""
       text = domain.console.to_s
       text.bytesize > bytes ? text.byte_slice(text.bytesize - bytes).scrub : text
     end
 
     def console_read(name : String, offset : Int64) : {String, Int64}
-      domain = fetch(name)
+      domain = @mutex.synchronize { @domains[name]? } || return {"", 0_i64}
       if domain.up?
         domain.console << "[#{"%10.6f" % (Time.monotonic - @booted_at).total_seconds}] fake: heartbeat from #{name} at #{Time.utc.to_s("%H:%M:%S")}\r\n"
       end
       text = domain.console.to_s
       size = text.bytesize.to_i64
-      offset = 0_i64 if offset < 0 || offset > size
+      if offset < 0
+        start = Math.max(0_i64, size + offset)
+        return {text.byte_slice(start.to_i, (size - start).to_i).scrub, size}
+      end
+      offset = 0_i64 if offset > size
       {text.byte_slice(offset.to_i, (size - offset).to_i).scrub, size}
     end
 

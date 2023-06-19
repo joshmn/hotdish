@@ -126,7 +126,7 @@ describe Hotdish::LocalHost::DomainSampler do
     running.disk_read_bps.should eq(4000)
     running.disk_write_bps.should eq(1000)
     running.memory_total_kb.should eq(2097152)
-    running.memory_used_kb.should eq(2000388 - 1645936)
+    running.memory_used_kb.should eq(2000388 - 1757280)
     off = stats.find! { |entry| entry.name == "hdl-t4" }
     off.state.should eq(Hotdish::HostTypes::DomainState::ShutOff)
     off.cpu_percent.should eq(0.0)

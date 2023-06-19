@@ -118,6 +118,12 @@ describe Hotdish::FakeHost do
   end
 
   describe "provisioning" do
+    it "validates the spec the same way the real host does" do
+      host = fake
+      expect_raises(Hotdish::LocalHost::CloudInit::Error) { host.provision(SpecSupport::Builders.spec(name: "Bad Name"), Hotdish::Jobs::MemoryReporter.new) }
+      host.domain("Bad Name").should be_nil
+    end
+
     it "logs the phases and adds a running domain" do
       host = fake
       reporter = Hotdish::Jobs::MemoryReporter.new

@@ -9,8 +9,10 @@ ethernets:
     routes:
       - to: default
         via: <%= quote(gateway) %>
+<% unless dns.empty? -%>
     nameservers:
       addresses:
 <% dns.each do |server| -%>
         - <%= quote(server) %>
+<% end -%>
 <% end -%>

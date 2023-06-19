@@ -4,7 +4,7 @@ require "json"
 
 module SpecSupport
   class ScriptedRunner < Hotdish::Shell::Runner
-    record Call, command : String, args : Array(String), input : String?
+    record Call, command : String, args : Array(String), input : String?, timeout : Time::Span? = nil
 
     alias Handler = Proc(String, Array(String), String?, Hotdish::Shell::Result?)
 
@@ -35,7 +35,11 @@ module SpecSupport
     end
 
     def run(command : String, args : Array(String), input : String?, env : Hash(String, String)?) : Hotdish::Shell::Result
-      @calls << Call.new(command, args, input)
+      run(command, args, input, env, nil)
+    end
+
+    def run(command : String, args : Array(String), input : String?, env : Hash(String, String)?, timeout : Time::Span?) : Hotdish::Shell::Result
+      @calls << Call.new(command, args, input, timeout)
       @handlers.reverse_each do |handler|
         if found = handler.call(command, args, input)
           return Hotdish::Shell::Result.new(command, args, found.stdout, found.stderr, found.exit_code, 0.seconds)
@@ -46,6 +50,17 @@ module SpecSupport
       else
         Hotdish::Shell::Result.new(command, args, "", "no scripted response", 127, 0.seconds)
       end
+    end
+
+    def agent_failure(stderr : String) : Nil
+      handle do |command, args, input|
+        next unless command == "virsh" && args[0]? == "-q" && input.try(&.includes?("qemu-agent-command"))
+        ScriptedRunner.result("", stderr, 0)
+      end
+    end
+
+    def agent_calls : Array(Call)
+      calls.select { |call| call.command == "virsh" && call.args[0]? == "-q" }
     end
 
     def ran?(command : String) : Bool
@@ -92,9 +107,11 @@ module SpecSupport
     @paths = {} of Int64 => String
 
     def install(runner : ScriptedRunner) : Nil
-      runner.handle do |command, args, _|
-        next unless command == "virsh" && args[2]? == "qemu-agent-command"
-        ScriptedRunner.result(reply(JSON.parse(args[4])))
+      runner.handle do |command, args, input|
+        next unless command == "virsh" && args[0]? == "-q"
+        text = input.not_nil!
+        payload = text.partition("'")[2].rpartition("'")[0]
+        ScriptedRunner.result("virsh # #{text.lines.first}\n#{reply(JSON.parse(payload))}\nvirsh # quit\n\n")
       end
     end
 
@@ -117,7 +134,8 @@ module SpecSupport
         @polls[pid] += 1
         return %({"return":{"exited":false}}) if never_exits || @polls[pid] <= pending_polls
         argv = @pids[pid]
-        code, output, error_output = exec_results[argv.join(" ")]? || {0, "", ""}
+        key = argv.first == "timeout" ? argv[3..].join(" ") : argv.join(" ")
+        code, output, error_output = exec_results[key]? || {0, "", ""}
         %({"return":{"exited":true,"exitcode":#{code},"out-data":"#{Base64.strict_encode(output)}","err-data":"#{Base64.strict_encode(error_output)}"}})
       when "guest-file-open"
         handle = @next_handle
@@ -139,8 +157,12 @@ module SpecSupport
       end
     end
 
-    def exec_argvs : Array(Array(String))
+    def raw_argvs : Array(Array(String))
       @pids.values
+    end
+
+    def exec_argvs : Array(Array(String))
+      @pids.values.map { |argv| argv.first == "timeout" ? argv[3..] : argv }
     end
   end
 end

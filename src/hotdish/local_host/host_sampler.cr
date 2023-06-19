@@ -58,7 +58,7 @@ module Hotdish
       end
 
       private def disks : Array(HostTypes::DiskUsage)
-        result = Shell.run("df", ["-B1", "--output=source,fstype,size,used,target"], env: {"LC_ALL" => "C"})
+        result = Shell.run("df", ["-B1", "--output=source,fstype,size,used,target"], env: {"LC_ALL" => "C"}, timeout: 10.seconds)
         Parsers::Df.parse(result.stdout)
       end
 

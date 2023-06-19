@@ -14,6 +14,7 @@ require "./serial_session"
 require "./streamer"
 require "./image_fetcher"
 require "./virt_install"
+require "../runtime"
 
 module Hotdish
   class LocalHost < Host
@@ -25,6 +26,9 @@ module Hotdish
     KVM_AGENT_TIMEOUT   = 5.minutes
     TCG_AGENT_TIMEOUT   = 20.minutes
     MAX_DOMAIN_RESTARTS = 3
+    HELPER_TIMEOUT      = 60.seconds
+    GUEST_GRACE         = 30.seconds
+    TAILSCALE_KEY_PATH  = "/root/.hotdish-ts-key"
 
     property sudo : Array(String) = ["sudo", "-n"]
     property poll_interval : Time::Span = 3.seconds
@@ -45,6 +49,8 @@ module Hotdish
     @online_mutex = Mutex.new
     @disk_sizes = {} of String => {Time, Int64}
     @disk_mutex = Mutex.new
+    @pending_growth = Set(String).new
+    @growth_mutex = Mutex.new
 
     def proc_root=(value : String) : String
       @proc_root = value
@@ -69,7 +75,7 @@ module Hotdish
         checked = @online_checked_at
         return @online if checked && Time.monotonic - checked < ONLINE_CACHE
       end
-      reachable = Virsh.run(["uri"]).success?
+      reachable = Virsh.run(["uri"], timeout: Virsh::QUICK).success?
       @online_mutex.synchronize do
         @online = reachable
         @online_checked_at = Time.monotonic
@@ -78,18 +84,18 @@ module Hotdish
     end
 
     def list_domains : Array(HostTypes::DomainInfo)
-      names = Parsers::DomainList.parse(Virsh.run!(["list", "--all", "--name"]).stdout)
+      names = Parsers::DomainList.parse(Virsh.run!(["list", "--all", "--name"], timeout: Virsh::QUICK).stdout)
       names.compact_map { |name| domain(name) }
     end
 
     def domain(name : String) : HostTypes::DomainInfo?
-      result = Virsh.run(["dominfo", name])
+      result = Virsh.run(["dominfo", name], timeout: Virsh::QUICK)
       unless result.success?
         return if Virsh.not_found?(result.stderr)
         raise Virsh.failure(result)
       end
       info = Parsers::Dominfo.parse(result.stdout)
-      macs = Parsers::Domiflist.macs(Virsh.run(["domiflist", name]).stdout)
+      macs = Parsers::Domiflist.macs(Virsh.run(["domiflist", name], timeout: Virsh::QUICK).stdout)
       Parsers::Dominfo.to_domain_info(info, macs)
     end
 
@@ -100,49 +106,63 @@ module Hotdish
     def provision(spec : HostTypes::ProvisionSpec, reporter : Jobs::Reporter) : String
       name = spec.name
       virt_type = resolve_virt_type(spec.virt_type)
+      rendered = CloudInit.render(spec)
+      raise Error.new("#{@name} already has a VM named #{name}") if domain(name)
       disk = Paths.disk(name)
+      raise Error.new("#{disk} already exists, so #{name} can't be created on #{@name}") if File.exists?(disk)
       seed_dir = File.join(Paths.seeds, name)
       Dir.mkdir_p(Paths.disks)
       Dir.mkdir_p(Paths.console_logs)
-      Dir.mkdir_p(seed_dir, 0o700)
-      raise Error.new("#{disk} already exists, so #{name} can't be created on #{@name}") if File.exists?(disk)
+      make_seed_dirs(seed_dir)
 
       reporter.phase("preparing disk")
-      Shell.run!("qemu-img", ["convert", "-O", "qcow2", spec.image.path, disk])
-      Shell.run!("qemu-img", ["resize", disk, "#{spec.disk_gb}G"])
+      Shell.run!("qemu-img", ["convert", "-O", "qcow2", spec.image.path, disk], timeout: 30.minutes)
+      Shell.run!("qemu-img", ["resize", disk, "#{spec.disk_gb}G"], timeout: 5.minutes)
       reporter.check_cancelled!
 
       reporter.phase("building cloud-init seed")
-      seed = write_seed(spec, seed_dir)
+      seed = write_seed(rendered, seed_dir)
       reporter.check_cancelled!
 
       reporter.phase("defining vm on #{virt_type}")
-      result = Shell.run!("virt-install", VirtInstall.args(spec, virt_type, disk, seed, Paths.console_log(name)))
+      begin
+        result = Shell.run!("virt-install", VirtInstall.args(spec, virt_type, disk, seed, Paths.console_log(name)), timeout: 10.minutes)
+      rescue error : Exception
+        FileUtils.rm_rf(seed_dir)
+        raise error
+      end
       result.stdout.lines.map(&.strip).reject(&.empty?).each { |line| reporter.log(line) }
-      reporter.check_cancelled!
 
-      reporter.phase("applying traffic filter")
-      set_ip_filter(name, spec.network.mac, spec.network.address)
-      reporter.check_cancelled!
+      begin
+        reporter.check_cancelled!
+        reporter.phase("applying traffic filter")
+        set_ip_filter(name, spec.network.mac, spec.network.address)
+        reporter.check_cancelled!
 
-      reporter.phase("waiting for guest agent")
-      wait_for_agent(name, virt_type, reporter)
+        reporter.phase("waiting for guest agent")
+        wait_for_agent(name, virt_type, reporter)
 
-      reporter.phase("waiting for cloud-init")
-      wait_for_cloud_init(name, reporter)
-      detach_seed(name, seed_dir, reporter)
-      reporter.check_cancelled!
+        reporter.phase("waiting for cloud-init")
+        wait_for_cloud_init(name, reporter)
+        detach_seed(name, seed_dir, reporter)
+        reporter.check_cancelled!
 
-      run_post_boot(spec, reporter)
+        run_post_boot(spec, reporter)
+      rescue error : Exception
+        Virsh.run(["autostart", "--disable", name])
+        raise error
+      end
 
-      Virsh.run!(["domuuid", name]).stdout.strip
+      Virsh.run!(["autostart", name])
+      Virsh.run!(["domuuid", name], timeout: Virsh::QUICK).stdout.strip
     end
 
     def power(name : String, action : HostTypes::PowerAction) : Nil
       case action
       in .start?
         result = Virsh.run(["start", name])
-        raise Virsh.failure(result) unless result.success? || result.stderr.includes?("already active")
+        raise Virsh.failure(result) unless result.success? || result.stderr.includes?("Domain is already active")
+        spawn { run_pending_growth(name) } if growth_pending?(name)
       in .shutdown?
         ignoring_not_running(Virsh.run(["shutdown", name]))
       in .force_off?
@@ -153,9 +173,11 @@ module Hotdish
     end
 
     def set_resources(name : String, vcpus : Int32?, ram_mb : Int64?) : Nil
+      return unless vcpus || ram_mb
+      xml = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
       if vcpus
         raise Error.new("a VM needs at least 1 vCPU") if vcpus < 1
-        current_max = domain(name).try(&.vcpus) || 0
+        current_max = Parsers::DomainXml.vcpus(xml).try(&.maximum) || 0_i64
         if vcpus < current_max
           Virsh.run!(["setvcpus", name, vcpus.to_s, "--config"])
           Virsh.run!(["setvcpus", name, vcpus.to_s, "--config", "--maximum"])
@@ -167,7 +189,7 @@ module Hotdish
       if ram_mb
         raise Error.new("a VM needs at least 128 MB of memory") if ram_mb < 128
         kib = (ram_mb * 1024).to_s
-        current_max_kb = domain(name).try(&.max_memory_kb) || 0_i64
+        current_max_kb = Parsers::DomainXml.memory_kb(xml).try(&.maximum) || 0_i64
         if ram_mb * 1024 < current_max_kb
           Virsh.run!(["setmem", name, kib, "--config"])
           Virsh.run!(["setmaxmem", name, kib, "--config"])
@@ -186,17 +208,39 @@ module Hotdish
       raise Error.new("disks can only grow, #{name} is #{current // GIB} GB and you asked for #{disk_gb} GB") if wanted < current
       return if wanted == current
       if domain_up?(name)
-        rows = Parsers::Domblklist.parse(Virsh.run!(["domblklist", name, "--details"]).stdout)
+        rows = Parsers::Domblklist.parse(Virsh.run!(["domblklist", name, "--details"], timeout: Virsh::QUICK).stdout)
         target = Parsers::Domblklist.disk_target(rows, path) || raise Error.new("couldn't find the disk device of #{name}")
         Virsh.run!(["blockresize", name, target, (wanted // 1024).to_s])
+        @disk_mutex.synchronize { @disk_sizes.delete(path) }
+        if agent.ping(name)
+          grow_guest_filesystem(name)
+        else
+          mark_growth_pending(name)
+        end
       else
-        Shell.run!("qemu-img", ["resize", path, wanted.to_s])
+        Shell.run!("qemu-img", ["resize", path, wanted.to_s], timeout: 5.minutes)
+        @disk_mutex.synchronize { @disk_sizes.delete(path) }
+        mark_growth_pending(name)
       end
-      @disk_mutex.synchronize { @disk_sizes.delete(path) }
+    end
+
+    def run_pending_growth(name : String, wait : Time::Span = 5.minutes) : Nil
+      return unless growth_pending?(name)
+      started = Time.monotonic
+      until agent.ping(name)
+        return if Time.monotonic - started >= wait || Runtime.stopping?
+        sleep poll_interval
+      end
+      grow_guest_filesystem(name)
+    end
+
+    def growth_pending?(name : String) : Bool
+      @growth_mutex.synchronize { @pending_growth.includes?(name) }
     end
 
     def remove_domain(name : String) : Nil
       ignoring_missing(Virsh.run(["destroy", name]))
+      sources = disk_sources(name)
       result = Virsh.run(["undefine", name, "--nvram", "--managed-save"])
       unless result.success?
         if Virsh.not_found?(result.stderr)
@@ -207,10 +251,18 @@ module Hotdish
           raise Virsh.failure(result)
         end
       end
-      Hotdish.delete_file?(Paths.disk(name))
+      owned = ([Paths.disk(name)] + sources).uniq
+      owned.each do |source|
+        if inside_disks?(source)
+          Hotdish.delete_file?(source)
+          @disk_mutex.synchronize { @disk_sizes.delete(source) }
+        else
+          Log.warn { "not deleting #{source} for #{name}, it's outside #{Paths.disks}" }
+        end
+      end
       Hotdish.delete_file?(Paths.console_log(name))
       FileUtils.rm_rf(File.join(Paths.seeds, name))
-      @disk_mutex.synchronize { @disk_sizes.delete(Paths.disk(name)) }
+      @growth_mutex.synchronize { @pending_growth.delete(name) }
     end
 
     def set_ip_filter(name : String, mac : String, address : String) : Nil
@@ -218,9 +270,8 @@ module Hotdish
         Log.warn { "skipping the traffic filter for #{name}, filtering is switched off on this host" }
         return
       end
-      xml = Virsh.run!(["dumpxml", name]).stdout
-      interface = Parsers::DomainXml.find_interface(xml, mac) || raise Error.new("#{name} has no network interface with MAC #{mac}")
-      device = Parsers::DomainXml.filtered_interface_xml(interface, "clean-traffic", address)
+      xml = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
+      device = Parsers::DomainXml.with_filter(xml, mac, "clean-traffic", address) || raise Error.new("#{name} has no network interface with MAC #{mac}")
       flags = domain_up?(name) ? ["--config", "--live"] : ["--config"]
       Virsh.run!(["update-device", name, "/dev/stdin"] + flags, input: device)
     end
@@ -238,7 +289,7 @@ module Hotdish
     end
 
     def guest_interfaces(name : String) : Array(HostTypes::GuestInterface)
-      result = Virsh.run(["domifaddr", name, "--source", "agent"])
+      result = Virsh.run(["domifaddr", name, "--source", "agent"], timeout: Virsh::QUICK)
       unless result.success?
         detail = result.stderr
         raise AgentUnavailable.new("guest agent is not answering for #{name}") if detail.includes?("agent") || detail.includes?("not running")
@@ -253,7 +304,7 @@ module Hotdish
 
     def domain_stats : Array(HostTypes::DomainStats)
       args = ["domstats", "--raw", "--state", "--cpu-total", "--balloon", "--vcpu", "--interface", "--block"]
-      domain_sampler.sample(Virsh.run!(args).stdout)
+      domain_sampler.sample(Virsh.run!(args, timeout: Virsh::QUICK).stdout)
     end
 
     def capacity : HostTypes::Capacity
@@ -283,7 +334,7 @@ module Hotdish
     end
 
     def cancel_domain_job(name : String) : Nil
-      result = Virsh.run(["domjobabort", name])
+      result = Virsh.run(["domjobabort", name], timeout: Virsh::QUICK)
       return if result.success? || result.stderr.includes?("no job is active")
       raise Virsh.failure(result)
     end
@@ -293,35 +344,25 @@ module Hotdish
     end
 
     def console_log(name : String, bytes : Int32 = 65536) : String
-      path = Paths.console_log(name)
-      size = File.info?(path).try(&.size)
-      return "" unless size && size > 0
-      start = Math.max(0_i64, size - bytes)
-      buffer = Bytes.new((size - start).to_i)
-      File.open(path) do |file|
-        file.seek(start)
-        read = file.read(buffer)
-        String.new(buffer[0, read]).scrub
-      end
-    rescue File::Error
-      ""
+      count = bytes.clamp(1, 4 * 1024 * 1024)
+      data, _ = console_chunk(name, -count.to_i64, count) || return ""
+      String.new(data).scrub
     end
 
     def console_read(name : String, offset : Int64) : {String, Int64}
-      path = Paths.console_log(name)
-      size = File.info?(path).try(&.size) || 0_i64
-      offset = 0_i64 if offset < 0 || offset > size
-      return {"", size} if offset == size
-      count = Math.min(size - offset, CONSOLE_READ_LIMIT.to_i64).to_i
-      buffer = Bytes.new(count)
-      read = File.open(path) do |file|
-        file.seek(offset)
-        file.read_fully?(buffer) ? count : file.pos - offset
+      if offset < 0
+        count = Math.min(-offset, CONSOLE_READ_LIMIT.to_i64)
+        data, size = console_chunk(name, -count, CONSOLE_READ_LIMIT) || return {"", 0_i64}
+        complete = complete_utf8_length(data)
+        return {String.new(data[0, complete]).scrub, size - (data.size - complete)}
       end
-      complete = complete_utf8_length(buffer[0, read.to_i])
-      {String.new(buffer[0, complete]).scrub, offset + complete}
-    rescue File::Error
-      {"", 0_i64}
+      data, size = console_chunk(name, offset, CONSOLE_READ_LIMIT) || return {"", 0_i64}
+      if offset > size
+        offset = 0_i64
+        data, size = console_chunk(name, 0_i64, CONSOLE_READ_LIMIT) || return {"", 0_i64}
+      end
+      complete = complete_utf8_length(data)
+      {String.new(data[0, complete]).scrub, offset + complete}
     end
 
     def open_serial(name : String) : IO
@@ -329,7 +370,7 @@ module Hotdish
     end
 
     def open_vnc(name : String) : IO
-      result = Virsh.run(["vncdisplay", name])
+      result = Virsh.run(["vncdisplay", name], timeout: Virsh::QUICK)
       raise Error.new("#{name} has no VNC display: #{result.stderr.strip}") unless result.success?
       port = Parsers::Vncdisplay.parse(result.stdout) || raise Error.new("#{name} has no VNC display")
       TCPSocket.new("127.0.0.1", port, connect_timeout: 5.seconds)
@@ -344,7 +385,7 @@ module Hotdish
     def apt_upgrade(reporter : Jobs::Reporter) : Nil
       reporter.phase("running apt upgrade")
       command, args = privileged(["apt-upgrade"])
-      code = Streamer.run(command, args, reporter)
+      code = Streamer.run(command, args, reporter, cancellable: false)
       raise Error.new("apt upgrade exited #{code}") unless code == 0
     end
 
@@ -362,11 +403,17 @@ module Hotdish
 
     def journal(lines : Int32 = 500) : String
       count = lines.clamp(1, 10_000)
-      Shell.run!("journalctl", ["-u", "hotdish", "-n", count.to_s, "--no-pager", "-o", "short-iso"]).stdout
+      Shell.run!("journalctl", ["-u", "hotdish", "-n", count.to_s, "--no-pager", "-o", "short-iso"], timeout: 30.seconds).stdout
     end
 
-    private def write_seed(spec : HostTypes::ProvisionSpec, seed_dir : String) : String
-      rendered = CloudInit.render(spec)
+    private def make_seed_dirs(seed_dir : String) : Nil
+      Dir.mkdir_p(Paths.seeds, 0o711)
+      File.chmod(Paths.seeds, 0o711)
+      Dir.mkdir_p(seed_dir, 0o711)
+      File.chmod(seed_dir, 0o711)
+    end
+
+    private def write_seed(rendered : CloudInit::Rendered, seed_dir : String) : String
       user_data = File.join(seed_dir, "user-data")
       meta_data = File.join(seed_dir, "meta-data")
       network_config = File.join(seed_dir, "network-config")
@@ -374,7 +421,7 @@ module Hotdish
       File.write(user_data, rendered[:user_data], perm: 0o600)
       File.write(meta_data, rendered[:meta_data], perm: 0o600)
       File.write(network_config, rendered[:network_config], perm: 0o600)
-      Shell.run!("cloud-localds", ["--network-config=#{network_config}", iso, user_data, meta_data])
+      Shell.run!("cloud-localds", ["--network-config=#{network_config}", iso, user_data, meta_data], timeout: 2.minutes)
       File.chmod(iso, 0o644)
       iso
     end
@@ -386,6 +433,7 @@ module Hotdish
       restarts = 0
       loop do
         reporter.check_cancelled!
+        raise Error.new("shutting down") if Runtime.stopping?
         return if agent.ping(name)
         now = Time.monotonic
         elapsed = now - started
@@ -404,8 +452,8 @@ module Hotdish
     end
 
     private def wait_for_cloud_init(name : String, reporter : Jobs::Reporter) : Nil
-      result = agent.exec(name, ["cloud-init", "status", "--wait"], timeout: cloud_init_timeout)
-      raise Error.new("cloud-init did not finish in #{cloud_init_timeout.total_minutes.to_i} minutes") if result.timed_out
+      result = guest_run(name, ["cloud-init", "status", "--wait"], cloud_init_timeout, reporter)
+      raise Error.new("cloud-init did not finish in #{cloud_init_timeout.total_minutes.to_i} minutes") if timed_out?(result)
       log_output(reporter, result)
       case result.exit_code
       when 0 then reporter.log("cloud-init finished")
@@ -415,7 +463,7 @@ module Hotdish
     end
 
     private def detach_seed(name : String, seed_dir : String, reporter : Jobs::Reporter) : Nil
-      rows = Parsers::Domblklist.parse(Virsh.run(["domblklist", name, "--details"]).stdout)
+      rows = Parsers::Domblklist.parse(Virsh.run(["domblklist", name, "--details"], timeout: Virsh::QUICK).stdout)
       target = Parsers::Domblklist.cdrom_target(rows)
       if target
         result = Virsh.run(["change-media", name, target, "--eject", "--config", "--live", "--force"])
@@ -436,6 +484,7 @@ module Hotdish
           reporter.check_cancelled!
           path = "/root/hotdish-startup-#{index + 1}.sh"
           reporter.phase("running startup script #{index + 1} (#{script.name})")
+          Log.debug { "startup script #{index + 1} for #{name}: #{script.body}" }
           agent.write_file(name, path, script.body, 0o700)
           files << path
           run_step(name, ["/bin/bash", path], reporter, "startup script #{script.name}", script_timeout)
@@ -448,7 +497,9 @@ module Hotdish
           run_step(name, ["curl", "-fsSL", "https://tailscale.com/install.sh", "-o", "/root/ts.sh"], reporter, "tailscale download", 5.minutes)
           run_step(name, ["sh", "/root/ts.sh"], reporter, "tailscale install", 15.minutes)
           reporter.phase("joining tailnet")
-          run_step(name, ["tailscale", "up", "--auth-key=#{key}", "--hostname=#{name}"], reporter, "tailscale up", 5.minutes, [key])
+          files << TAILSCALE_KEY_PATH
+          agent.write_file(name, TAILSCALE_KEY_PATH, key, 0o600)
+          run_step(name, ["tailscale", "up", "--auth-key=file:#{TAILSCALE_KEY_PATH}", "--hostname=#{name}"], reporter, "tailscale up", 5.minutes, [key])
         else
           reporter.log("no Tailscale key set, skipping Tailscale")
         end
@@ -458,10 +509,61 @@ module Hotdish
     end
 
     private def run_step(name : String, argv : Array(String), reporter : Jobs::Reporter, label : String, timeout : Time::Span, redact : Array(String) = [] of String) : Nil
-      result = agent.exec(name, argv, timeout: timeout, redact: redact)
+      result = guest_run(name, argv, timeout, reporter, redact)
       log_output(reporter, result)
-      raise Error.new("#{label} timed out after #{timeout.total_minutes.to_i} minutes") if result.timed_out
+      raise Error.new("#{label} timed out after #{timeout.total_minutes.to_i} minutes") if timed_out?(result)
       raise Error.new("#{label} failed with exit code #{result.exit_code}") unless result.success?
+    end
+
+    private def guest_run(name : String, argv : Array(String), timeout : Time::Span, reporter : Jobs::Reporter?, redact : Array(String) = [] of String) : HostTypes::ExecResult
+      wrapped = ["timeout", "--kill-after=10", timeout.total_seconds.to_i.to_s] + argv
+      agent.exec(name, wrapped, timeout: timeout + GUEST_GRACE, redact: redact, reporter: reporter)
+    end
+
+    private def timed_out?(result : HostTypes::ExecResult) : Bool
+      result.timed_out || result.exit_code == 124 || result.exit_code == 137
+    end
+
+    private def grow_guest_filesystem(name : String) : Nil
+      @growth_mutex.synchronize { @pending_growth.delete(name) }
+      {"growpart", "resizefs"}.each do |module_name|
+        result = guest_run(name, ["cloud-init", "single", "--name", module_name], 2.minutes, nil)
+        if result.success?
+          Log.info { "cloud-init #{module_name} finished on #{name}" }
+        else
+          Log.warn { "cloud-init #{module_name} on #{name} exited #{result.exit_code}: #{result.stderr.strip}" }
+        end
+      end
+    rescue error : Error
+      Log.warn { "couldn't grow the filesystem inside #{name}: #{error.message}" }
+    end
+
+    private def mark_growth_pending(name : String) : Nil
+      @growth_mutex.synchronize { @pending_growth << name }
+    end
+
+    private def disk_sources(name : String) : Array(String)
+      result = Virsh.run(["domblklist", name, "--details"], timeout: Virsh::QUICK)
+      return [] of String unless result.success?
+      Parsers::Domblklist.parse(result.stdout).select { |row| row.device == "disk" }.compact_map(&.source)
+    end
+
+    private def inside_disks?(path : String) : Bool
+      root = File.expand_path(Paths.disks)
+      File.expand_path(path).starts_with?("#{root}/")
+    end
+
+    private def console_chunk(name : String, offset : Int64, max : Int32) : {Bytes, Int64}?
+      raise Error.new("#{name} isn't a valid VM name") unless CloudInit::NAME_PATTERN.matches?(name)
+      command, args = privileged(["console-read", name, offset.to_s, max.to_s])
+      result = Shell.run(command, args, timeout: Virsh::QUICK)
+      unless result.success?
+        detail = result.stderr.strip
+        return if detail.downcase.includes?("no such file") || detail.downcase.includes?("not found")
+        raise Error.new("reading the console of #{name} failed: #{detail.presence || "exit #{result.exit_code}"}")
+      end
+      size = result.stderr.strip.lines.last?.try(&.strip.to_i64?) || raise Error.new("reading the console of #{name} didn't report a size")
+      {result.stdout.to_slice.dup, size}
     end
 
     private def remove_guest_files(name : String, files : Array(String), reporter : Jobs::Reporter) : Nil
@@ -478,7 +580,7 @@ module Hotdish
     end
 
     private def domain_up?(name : String) : Bool
-      result = Virsh.run(["domstate", name])
+      result = Virsh.run(["domstate", name], timeout: Virsh::QUICK)
       return false unless result.success?
       state = HostTypes::DomainState.from_virsh(result.stdout)
       state.up? || state.paused?
@@ -495,7 +597,7 @@ module Hotdish
     end
 
     private def libvirtd_up? : Bool
-      return true if Shell.run("systemctl", ["is-active", "libvirtd"]).stdout.strip == "active"
+      return true if Shell.run("systemctl", ["is-active", "libvirtd"], timeout: Virsh::QUICK).stdout.strip == "active"
       online?
     end
 
@@ -503,7 +605,7 @@ module Hotdish
       args = ["info", "--output=json"]
       args << "--force-share" if force
       args << path
-      Parsers::QemuImg.virtual_size(Shell.run!("qemu-img", args).stdout)
+      Parsers::QemuImg.virtual_size(Shell.run!("qemu-img", args, timeout: Virsh::QUICK).stdout)
     end
 
     private def allocated_virtual_bytes(name : String) : Int64
@@ -515,7 +617,7 @@ module Hotdish
       size = virtual_size(path, force: true)
       @disk_mutex.synchronize { @disk_sizes[path] = {modified, size} }
       size
-    rescue Error
+    rescue Error | Shell::Error
       0_i64
     end
 
@@ -524,11 +626,11 @@ module Hotdish
       while !File.exists?(probe) && probe != "/"
         probe = File.dirname(probe)
       end
-      Parsers::Df.sizes(Shell.run("df", ["-B1", "--output=size,avail", probe], env: {"LC_ALL" => "C"}).stdout) || {0_i64, 0_i64}
+      Parsers::Df.sizes(Shell.run("df", ["-B1", "--output=size,avail", probe], env: {"LC_ALL" => "C"}, timeout: Virsh::QUICK).stdout) || {0_i64, 0_i64}
     end
 
     private def cpu_count : Int32
-      Shell.run("nproc").stdout.strip.to_i? || System.cpu_count.to_i
+      Shell.run("nproc", timeout: Virsh::QUICK).stdout.strip.to_i? || System.cpu_count.to_i
     end
 
     private def privileged(subcommand : Array(String)) : {String, Array(String)}
@@ -538,7 +640,7 @@ module Hotdish
 
     private def helper(subcommand : String) : Shell::Result
       command, args = privileged([subcommand])
-      Shell.run!(command, args)
+      Shell.run!(command, args, timeout: HELPER_TIMEOUT)
     end
 
     private def complete_utf8_length(bytes : Bytes) : Int32

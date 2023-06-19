@@ -14,25 +14,31 @@ module Hotdish
 
       property connect_timeout : Time::Span = 15.seconds
       property read_timeout : Time::Span = 60.seconds
+      property require_https : Bool = true
 
       def fetch(image : HostTypes::ImageSpec, source_url : String, checksum_url : String, reporter : Jobs::Reporter) : String
+        check_scheme(source_url)
+        check_scheme(checksum_url)
         file_name = File.basename(URI.parse(source_url).path)
         raise Host::Error.new("couldn't work out a file name from #{source_url}") if file_name.empty? || file_name == "/"
         Dir.mkdir_p(File.dirname(image.path))
         partial = "#{image.path}.partial"
-        reporter.phase("fetching checksums")
-        expected = expected_digest(checksum_url, file_name)
-        reporter.check_cancelled!
-        reporter.phase("downloading #{file_name}")
-        actual = download(source_url, partial, reporter)
-        unless actual == expected
+        begin
+          reporter.phase("fetching checksums")
+          expected = expected_digest(checksum_url, file_name)
+          reporter.check_cancelled!
+          reporter.phase("downloading #{file_name}")
+          actual = download(source_url, partial, reporter)
+          unless actual == expected
+            raise Host::Error.new("checksum mismatch for #{file_name}: expected #{expected}, got #{actual}")
+          end
+          reporter.phase("swapping in #{file_name}")
+          File.rename(partial, image.path)
+          reporter.log("#{image.name} updated, sha256 #{actual}")
+          actual
+        ensure
           Hotdish.delete_file?(partial)
-          raise Host::Error.new("checksum mismatch for #{file_name}: expected #{expected}, got #{actual}")
         end
-        reporter.phase("swapping in #{file_name}")
-        File.rename(partial, image.path)
-        reporter.log("#{image.name} updated, sha256 #{actual}")
-        actual
       rescue error : File::Error
         raise Host::Error.new("couldn't refresh the image: #{error.message}")
       end
@@ -67,15 +73,19 @@ module Hotdish
           end
         end
         digest.final.hexstring
-      rescue error : Jobs::Cancelled
-        Hotdish.delete_file?(partial)
-        raise error
+      end
+
+      private def check_scheme(url : String) : Nil
+        scheme = URI.parse(url).scheme
+        return if scheme == "https"
+        return if !require_https && scheme == "http"
+        raise Host::Error.new("image links must be https: #{url}")
       end
 
       private def get(url : String, redirects : Int32 = 0, &block : HTTP::Client::Response -> T) : T forall T
         raise Host::Error.new("too many redirects fetching #{url}") if redirects > MAX_REDIRECTS
+        check_scheme(url)
         uri = URI.parse(url)
-        raise Host::Error.new("only http and https urls are supported: #{url}") unless {"http", "https"}.includes?(uri.scheme)
         client = HTTP::Client.new(uri)
         client.connect_timeout = connect_timeout
         client.read_timeout = read_timeout

@@ -12,6 +12,7 @@ module Hotdish
           memory_kb : Int64?,
           balloon_available_kb : Int64?,
           balloon_unused_kb : Int64?,
+          balloon_usable_kb : Int64?,
           balloon_rss_kb : Int64?,
           disk_read_bytes : Int64,
           disk_write_bytes : Int64,
@@ -32,8 +33,10 @@ module Hotdish
 
           def memory_used_kb : Int64?
             available = balloon_available_kb
-            unused = balloon_unused_kb
-            return available - unused if available && unused && available >= unused
+            if available
+              reclaimable = balloon_usable_kb || balloon_unused_kb
+              return available - reclaimable if reclaimable && available >= reclaimable
+            end
             balloon_rss_kb
           end
         end
@@ -60,6 +63,7 @@ module Hotdish
             memory_kb: int(fields, "balloon.current"),
             balloon_available_kb: int(fields, "balloon.available"),
             balloon_unused_kb: int(fields, "balloon.unused"),
+            balloon_usable_kb: int(fields, "balloon.usable"),
             balloon_rss_kb: int(fields, "balloon.rss"),
             disk_read_bytes: sum(fields, /\Ablock\.\d+\.rd\.bytes\z/),
             disk_write_bytes: sum(fields, /\Ablock\.\d+\.wr\.bytes\z/),

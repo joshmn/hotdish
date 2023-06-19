@@ -40,16 +40,48 @@ module Hotdish
           interfaces(xml).find { |interface| interface.mac == mac.downcase }
         end
 
-        def self.filtered_interface_xml(interface : Interface, filter : String, address : String) : String
-          XML.build(indent: "  ") do |builder|
-            builder.element("interface", type: interface.type) do
-              builder.element("mac", address: interface.mac)
-              builder.element("source", {interface.source_attribute => interface.source_value}) unless interface.source_value.empty?
-              builder.element("model", type: interface.model) if interface.model
-              builder.element("filterref", filter: filter) do
-                builder.element("parameter", name: "IP", value: address)
-              end
+        def self.with_filter(xml : String, mac : String, filter : String, address : String) : String?
+          document = XML.parse(xml)
+          node = document.xpath_nodes("/domain/devices/interface").find do |candidate|
+            candidate.xpath_node("mac").try { |mac_node| mac_node["address"]? }.try(&.downcase) == mac.downcase
+          end
+          return unless node
+          node.xpath_nodes("filterref").each(&.unlink)
+          snippet = XML.build_fragment do |builder|
+            builder.element("filterref", filter: filter) do
+              builder.element("parameter", name: "IP", value: address)
             end
+          end
+          node.to_xml(indent: 0).strip.sub(/<\/interface>\s*\z/, "#{snippet.strip}</interface>")
+        end
+
+        record Counts, maximum : Int64, current : Int64
+
+        def self.vcpus(xml : String) : Counts?
+          node = XML.parse(xml).xpath_node("/domain/vcpu") || return
+          maximum = node.content.strip.to_i64? || return
+          Counts.new(maximum, node["current"]?.try(&.to_i64?) || maximum)
+        end
+
+        def self.memory_kb(xml : String) : Counts?
+          document = XML.parse(xml)
+          maximum = document.xpath_node("/domain/memory").try { |node| to_kib(node.content, node["unit"]?) } || return
+          current = document.xpath_node("/domain/currentMemory").try { |node| to_kib(node.content, node["unit"]?) } || maximum
+          Counts.new(maximum, current)
+        end
+
+        private def self.to_kib(text : String, unit : String?) : Int64?
+          value = text.strip.to_i64? || return
+          case unit
+          when nil, "KiB", "k" then value
+          when "b", "bytes"    then value // 1024
+          when "KB"            then value * 1000 // 1024
+          when "M", "MiB"      then value * 1024
+          when "MB"            then value * 1_000_000 // 1024
+          when "G", "GiB"      then value * 1024 * 1024
+          when "GB"            then value * 1_000_000_000 // 1024
+          when "T", "TiB"      then value * 1024 * 1024 * 1024
+          else                      value
           end
         end
 

@@ -40,6 +40,8 @@ module SpecSupport
       runner.handle do |command, args, _|
         next unless command == "virsh"
         case args[2]?
+        when "dominfo"
+          ScriptedRunner.result("", "error: failed to get domain '#{args[3]?}'", 1)
         when "domstate"
           ScriptedRunner.result("#{@state}\n")
         when "dumpxml"
@@ -47,6 +49,18 @@ module SpecSupport
         when "domblklist"
           ScriptedRunner.result(SpecSupport.fixture("local_host/domblklist_details.txt"))
         end
+      end
+      runner.handle do |command, args, _|
+        index = args.index("console-read")
+        next unless index
+        name, offset_text, max_text = args[index + 1], args[index + 2].to_i64, args[index + 3].to_i
+        path = Hotdish::Paths.console_log(name)
+        size = File.info?(path).try(&.size)
+        next ScriptedRunner.result("", "no such file: #{path}", 1) unless size
+        start = offset_text < 0 ? Math.max(0_i64, size + offset_text) : offset_text
+        data = Bytes.new(start >= size ? 0 : Math.min(size - start, max_text.to_i64).to_i)
+        File.open(path) { |file| file.seek(start); file.read_fully(data) } if data.size > 0
+        ScriptedRunner.result(String.new(data), "#{size}\n", 0)
       end
       runner.handle do |command, args, _|
         next unless command == "cloud-localds"

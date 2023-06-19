@@ -4,17 +4,36 @@ require "../host"
 module Hotdish
   class LocalHost < Host
     module Virsh
-      CONNECT_URI = "qemu:///system"
-      ENVIRONMENT = {"LC_ALL" => "C", "LANG" => "C"}
+      CONNECT_URI     = "qemu:///system"
+      ENVIRONMENT     = {"LC_ALL" => "C", "LANG" => "C"}
+      QUICK           = 10.seconds
+      DEFAULT_TIMEOUT = 30.seconds
+      PROMPT          = "virsh # "
+      NAME_PATTERN    = /\A[a-z][a-z0-9-]{0,62}\z/
 
-      def self.run(args : Array(String), input : String? = nil, redact : Enumerable(String) = [] of String) : Shell::Result
-        Shell.run("virsh", ["-c", CONNECT_URI] + args, input: input, env: ENVIRONMENT, redact: redact)
+      def self.run(args : Array(String), input : String? = nil, redact : Enumerable(String) = [] of String, timeout : Time::Span = DEFAULT_TIMEOUT) : Shell::Result
+        Shell.run("virsh", ["-c", CONNECT_URI] + args, input: input, env: ENVIRONMENT, redact: redact, timeout: timeout)
       end
 
-      def self.run!(args : Array(String), input : String? = nil, redact : Enumerable(String) = [] of String) : Shell::Result
-        result = run(args, input, redact)
+      def self.run!(args : Array(String), input : String? = nil, redact : Enumerable(String) = [] of String, timeout : Time::Span = DEFAULT_TIMEOUT) : Shell::Result
+        result = run(args, input, redact, timeout)
         raise failure(result, redact) unless result.success?
         result
+      end
+
+      def self.agent_command(name : String, command : String, wait : Int32, redact : Enumerable(String) = [] of String, timeout : Time::Span = DEFAULT_TIMEOUT) : Shell::Result
+        raise Host::Error.new("#{name} isn't a valid VM name") unless NAME_PATTERN.matches?(name)
+        safe = command.gsub("'", "\\u0027")
+        raise Host::Error.new("the guest agent command has a line break in it") if safe.includes?('\n') || safe.includes?('\r')
+        input = "qemu-agent-command #{name} --timeout #{wait} '#{safe}'\nquit\n"
+        result = Shell.run("virsh", ["-q", "-c", CONNECT_URI], input: input, env: ENVIRONMENT, redact: redact, timeout: timeout)
+        return result unless result.success?
+        error_text = result.stderr.strip
+        if error_text.includes?("error:")
+          return Shell::Result.new(result.command, result.args, "", error_text, 1, result.duration)
+        end
+        body = result.stdout.partition("#{PROMPT}quit")[0].partition("\n")[2].strip
+        Shell::Result.new(result.command, result.args, body, error_text, 0, result.duration)
       end
 
       def self.failure(result : Shell::Result, redact : Enumerable(String) = [] of String) : Host::Error

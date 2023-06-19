@@ -3,6 +3,11 @@ require "./support/stubs"
 require "./support/scripted_runner"
 require "../../src/hotdish/local_host/local_host"
 
+private def agent_payload(runner : SpecSupport::ScriptedRunner, execute : String) : String
+  call = runner.agent_calls.find { |entry| entry.input.not_nil!.includes?("\"#{execute}\"") }.not_nil!
+  call.input.not_nil!.partition("'")[2].rpartition("'")[0]
+end
+
 private def agent_with(script : SpecSupport::AgentScript) : {Hotdish::LocalHost::GuestAgent, SpecSupport::ScriptedRunner}
   runner = SpecSupport::ScriptedRunner.new
   script.install(runner)
@@ -18,21 +23,22 @@ describe Hotdish::LocalHost::GuestAgent do
     it "is true when the agent answers" do
       agent, runner = agent_with(SpecSupport::AgentScript.new)
       agent.ping("web01").should be_true
-      call = runner.find("virsh", "-c", "qemu:///system", "qemu-agent-command", "web01").not_nil!
-      call.args[4].should eq(%({"execute":"guest-ping"}))
-      call.args[5..].should eq(["--timeout", "5"])
+      call = runner.agent_calls.first
+      call.args.should eq(["-q", "-c", "qemu:///system"])
+      call.input.should eq("qemu-agent-command web01 --timeout 5 '{\"execute\":\"guest-ping\"}'\nquit\n")
+      call.timeout.should eq(10.seconds)
     end
 
     it "is false when virsh fails" do
       runner = SpecSupport::ScriptedRunner.new
-      runner.on("virsh", "-c", "qemu:///system", "qemu-agent-command", stderr: "error: Guest agent is not responding: QEMU guest agent is not connected", exit_code: 1)
+      runner.agent_failure("error: Guest agent is not responding: QEMU guest agent is not connected")
       Hotdish::Shell.runner = runner
       Hotdish::LocalHost::GuestAgent.new.ping("web01").should be_false
     end
 
     it "is false when the reply is an error" do
       runner = SpecSupport::ScriptedRunner.new
-      runner.on("virsh", "-c", "qemu:///system", "qemu-agent-command", stdout: %({"error":{"class":"GenericError","desc":"nope"}}))
+      runner.on("virsh", "-q", stdout: "virsh # x\n{\"error\":{\"class\":\"GenericError\",\"desc\":\"nope\"}}\nvirsh # quit\n\n")
       Hotdish::Shell.runner = runner
       Hotdish::LocalHost::GuestAgent.new.ping("web01").should be_false
     end
@@ -56,7 +62,7 @@ describe Hotdish::LocalHost::GuestAgent do
       script = SpecSupport::AgentScript.new
       agent, runner = agent_with(script)
       agent.exec("web01", ["/bin/cat", "-n"], input: "hello\n")
-      request = JSON.parse(runner.calls.map(&.args).find { |args| args[4]?.try(&.includes?("guest-exec\"")) }.not_nil![4])
+      request = JSON.parse(agent_payload(runner, "guest-exec"))
       request["execute"].as_s.should eq("guest-exec")
       request["arguments"]["path"].as_s.should eq("/bin/cat")
       request["arguments"]["arg"].as_a.map(&.as_s).should eq(["-n"])
@@ -68,7 +74,7 @@ describe Hotdish::LocalHost::GuestAgent do
       script = SpecSupport::AgentScript.new
       agent, runner = agent_with(script)
       agent.exec("web01", ["true"])
-      request = JSON.parse(runner.calls.map(&.args).find { |args| args[4]?.try(&.includes?("guest-exec\"")) }.not_nil![4])
+      request = JSON.parse(agent_payload(runner, "guest-exec"))
       request["arguments"].as_h.has_key?("input-data").should be_false
     end
 
@@ -98,16 +104,16 @@ describe Hotdish::LocalHost::GuestAgent do
       agent, runner = agent_with(script)
       result = agent.exec("web01", ["tailscale", "up", "--auth-key=tskey-secret"], redact: ["tskey-secret"])
       result.stdout.should eq("bad key [redacted]\n")
-      runner.calls.any?(&.args.join(" ").includes?("tskey-secret")).should be_true
+      runner.calls.any?(&.args.join(" ").includes?("tskey-secret")).should be_false
     end
 
     it "decodes invalid utf-8 without raising" do
       runner = SpecSupport::ScriptedRunner.new
-      runner.handle do |_, args, _|
-        request = JSON.parse(args[4]) rescue next
+      runner.handle do |_, _, input|
+        request = JSON.parse(input.not_nil!.partition("'")[2].rpartition("'")[0]) rescue next
         case request["execute"].as_s
-        when "guest-exec"        then SpecSupport::ScriptedRunner.result(%({"return":{"pid":5}}))
-        when "guest-exec-status" then SpecSupport::ScriptedRunner.result(%({"return":{"exited":true,"exitcode":0,"out-data":"#{Base64.strict_encode(Bytes[0x68, 0xFF, 0x69])}"}}))
+        when "guest-exec"        then SpecSupport::ScriptedRunner.result("virsh # x\n{\"return\":{\"pid\":5}}\nvirsh # quit\n")
+        when "guest-exec-status" then SpecSupport::ScriptedRunner.result("virsh # x\n{\"return\":{\"exited\":true,\"exitcode\":0,\"out-data\":\"#{Base64.strict_encode(Bytes[0x68, 0xFF, 0x69])}\"}}\nvirsh # quit\n")
         end
       end
       Hotdish::Shell.runner = runner
@@ -117,16 +123,47 @@ describe Hotdish::LocalHost::GuestAgent do
 
     it "raises AgentUnavailable when the guest agent is not connected" do
       runner = SpecSupport::ScriptedRunner.new
-      runner.on("virsh", "-c", "qemu:///system", "qemu-agent-command", stderr: "error: Guest agent is not responding: QEMU guest agent is not connected", exit_code: 1)
+      runner.agent_failure("error: Guest agent is not responding: QEMU guest agent is not connected")
       Hotdish::Shell.runner = runner
       expect_raises(Hotdish::Host::AgentUnavailable) { Hotdish::LocalHost::GuestAgent.new.exec("web01", ["true"]) }
     end
 
     it "raises NotFound for an unknown domain" do
       runner = SpecSupport::ScriptedRunner.new
-      runner.on("virsh", "-c", "qemu:///system", "qemu-agent-command", stderr: "error: failed to get domain 'nope'", exit_code: 1)
+      runner.agent_failure("error: failed to get domain 'nope'")
       Hotdish::Shell.runner = runner
       expect_raises(Hotdish::Host::NotFound) { Hotdish::LocalHost::GuestAgent.new.exec("nope", ["true"]) }
+    end
+
+    it "escapes single quotes so the virsh line stays intact" do
+      script = SpecSupport::AgentScript.new
+      script.exec_results["bash -lc echo 'hi' && echo \"it's\""] = {0, "hi\n", ""}
+      agent, runner = agent_with(script)
+      result = agent.exec("web01", ["bash", "-lc", "echo 'hi' && echo \"it's\""])
+      result.stdout.should eq("hi\n")
+      start = runner.agent_calls.find { |call| call.input.not_nil!.includes?("guest-exec\"") }.not_nil!
+      start.input.not_nil!.count('\'').should eq(2)
+      start.input.not_nil!.should contain("\\u0027hi\\u0027")
+    end
+
+    it "keeps secrets out of argv and passes stdin through the redaction list" do
+      script = SpecSupport::AgentScript.new
+      agent, runner = agent_with(script)
+      agent.exec("web01", ["cat"], input: "super secret")
+      runner.calls.each { |call| call.args.join(" ").should_not contain("c3VwZXI") }
+    end
+
+    it "wraps agent failures from a malformed status reply" do
+      runner = SpecSupport::ScriptedRunner.new
+      runner.handle do |_, _, input|
+        request = JSON.parse(input.not_nil!.partition("'")[2].rpartition("'")[0]) rescue next
+        case request["execute"].as_s
+        when "guest-exec"        then SpecSupport::ScriptedRunner.result("virsh # x\n{\"return\":{\"pid\":5}}\nvirsh # quit\n")
+        when "guest-exec-status" then SpecSupport::ScriptedRunner.result("virsh # x\n{\"return\":{\"exited\":true,\"out-data\":\"%%%\"}}\nvirsh # quit\n")
+        end
+      end
+      Hotdish::Shell.runner = runner
+      expect_raises(Hotdish::Host::Error, /malformed/) { Hotdish::LocalHost::GuestAgent.new.exec("web01", ["x"]) }
     end
 
     it "rejects an empty argv" do

@@ -18,6 +18,8 @@ module Hotdish
         Hotdish.set_blocking(master_fd, false)
         master = IO::FileDescriptor.new(master_fd)
         slave = IO::FileDescriptor.new(slave_fd)
+        master.close_on_exec = true
+        slave.close_on_exec = true
         begin
           slave.raw!
           process = Process.new(command, args, input: slave, output: slave, error: slave)
