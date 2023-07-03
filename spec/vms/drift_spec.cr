@@ -101,6 +101,32 @@ describe Hotdish::VMs::Drift do
     Hotdish::VMs::Drift.adopt("legacy", 1_i64, VMSpec.actor).username.should eq("ubuntu")
   end
 
+  it "refuses to adopt names Hotdish can't manage" do
+    host = VMSpec.setup
+    host.add_domain("Legacy_Box")
+    expect_raises(Hotdish::VMs::ValidationError, /rename the domain/) { Hotdish::VMs::Drift.adopt("Legacy_Box", 1_i64, VMSpec.actor) }
+    Hotdish::VMs::Repo.find_by_name?("Legacy_Box").should be_nil
+  end
+
+  it "stores the last report from a check and from a refresh job" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    Hotdish::VMs::Drift.clear_reports
+    Hotdish::VMs::Drift.last_report(1_i64).should be_nil
+    host.add_domain("mystery")
+    Hotdish::VMs::Drift.check(host)
+    report, stamp = Hotdish::VMs::Drift.last_report(1_i64).not_nil!
+    report.unknown_domains.map(&.name).should eq(["mystery"])
+    (Time.utc.to_unix - stamp).should be < 5
+    host.domains.delete("mystery")
+    job_id = Hotdish::VMs::Drift.refresh(1_i64, VMSpec.actor)
+    VMSpec.wait_idle
+    Hotdish::Jobs.find(job_id).not_nil!.kind.should eq("drift.refresh")
+    Hotdish::Jobs.find(job_id).not_nil!.status.should eq("succeeded")
+    Hotdish::VMs::Drift.last_report(1_i64).not_nil![0].empty?.should be_true
+    expect_raises(Hotdish::VMs::ValidationError) { Hotdish::VMs::Drift.refresh(9_i64, VMSpec.actor) }
+  end
+
   it "adopts a stopped domain as stopped" do
     host = VMSpec.setup
     host.add_domain("legacy", Hotdish::HostTypes::DomainState::ShutOff)

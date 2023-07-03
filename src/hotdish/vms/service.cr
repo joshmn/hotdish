@@ -87,8 +87,9 @@ module Hotdish
         end
       end
 
-      def self.cleanup(vm : VM, actor : Audit::Actor) : Int64
+      def self.cleanup(vm : VM, typed_name : String, actor : Audit::Actor) : Int64
         guarded(vm, actor, "vm.cleanup", ready: false) do |current|
+          raise ValidationError.new("type #{current.name} to confirm the cleanup") unless typed_name == current.name
           raise Error.new("#{current.name} didn't fail, so there's nothing to clean up") unless current.failed?
           begin_removal(current, actor, "vm.cleanup", "vm.cleaned")
         end

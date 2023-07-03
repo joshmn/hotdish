@@ -63,6 +63,9 @@ module Hotdish
       end
 
       private def self.adopt_checked(name : String, host_id : Int64) : Int64
+        unless name.matches?(Service::NAME_PATTERN)
+          raise ValidationError.new("#{name} isn't a name Hotdish can manage. rename the domain in libvirt first (lowercase letters, numbers and hyphens, starting with a letter)")
+        end
         raise ValidationError.new("Hot Dish already manages a VM named #{name}") if Repo.find_by_name?(name)
         host = Hosts.get?(host_id) || raise ValidationError.new("host #{host_id} isn't connected")
         info = begin
@@ -94,6 +97,32 @@ module Hotdish
         end
       end
 
+      @@reports = {} of Int64 => {Report, Int64}
+      @@reports_mutex = Mutex.new
+
+      def self.last_report(host_id : Int64) : {Report, Int64}?
+        @@reports_mutex.synchronize { @@reports[host_id]? }
+      end
+
+      def self.store_report(host_id : Int64, report : Report) : Nil
+        stamp = Time.utc.to_unix
+        @@reports_mutex.synchronize { @@reports[host_id] = {report, stamp} }
+      end
+
+      def self.clear_reports : Nil
+        @@reports_mutex.synchronize { @@reports.clear }
+      end
+
+      def self.refresh(host_id : Int64, actor : Audit::Actor) : Int64
+        host = Hosts.get?(host_id) || raise ValidationError.new("host #{host_id} isn't connected")
+        Jobs.enqueue("drift.refresh", host_id: host.id, actor: actor.name) do |reporter|
+          reporter.phase("checking #{host.name} against libvirt")
+          fresh = report(host.id)
+          store_report(host.id, fresh)
+          reporter.log(fresh.empty? ? "nothing has drifted" : fresh.summary)
+        end
+      end
+
       def self.start : Nil
         Runtime.every(5.minutes, "drift") do
           Hosts.all.each { |host| check(host) }
@@ -102,6 +131,7 @@ module Hotdish
 
       def self.check(host : Host) : Report?
         report = self.report(host.id)
+        store_report(host.id, report)
         subject = "drift:#{host.name}"
         if report.empty?
           Monitoring::Alerts.resolve("host_drift", subject)

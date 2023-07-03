@@ -269,7 +269,7 @@ describe Hotdish::VMs::Service do
       Hotdish::Hosts.clear
       expect_raises(Hotdish::VMs::Error, /isn't connected/) { service.delete(vm, "web01", VMSpec.actor) }
       Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
-      expect_raises(Hotdish::VMs::Error) { service.cleanup(Hotdish::VMs::Repo.find!(vm.id), VMSpec.actor) }
+      expect_raises(Hotdish::VMs::Error) { service.cleanup(Hotdish::VMs::Repo.find!(vm.id), "web01", VMSpec.actor) }
       Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
     end
 
@@ -340,18 +340,28 @@ describe Hotdish::VMs::Service do
       vm, _ = Hotdish::VMs::Service.create(VMSpec.params("web01", protect: true), VMSpec.actor)
       VMSpec.wait_idle
       free_before = Hotdish::VMs::IpPool.free_count(1_i64)
-      service.cleanup(Hotdish::VMs::Repo.find!(vm.id), VMSpec.actor)
+      service.cleanup(Hotdish::VMs::Repo.find!(vm.id), "web01", VMSpec.actor)
       VMSpec.wait_idle
       Hotdish::VMs::Repo.find?(vm.id).should be_nil
       Hotdish::VMs::IpPool.free_count(1_i64).should eq(free_before + 1)
       host.removed.should eq(["web01"])
     end
 
+    it "needs the typed name to clean up" do
+      host = VMSpec.setup
+      VMSpec.seed_pool
+      host.provision_error = "boom"
+      vm, _ = Hotdish::VMs::Service.create(VMSpec.params("web01"), VMSpec.actor)
+      VMSpec.wait_idle
+      expect_raises(Hotdish::VMs::ValidationError, /type web01/) { service.cleanup(Hotdish::VMs::Repo.find!(vm.id), "nope", VMSpec.actor) }
+      Hotdish::VMs::Repo.find!(vm.id).status.should eq("failed")
+    end
+
     it "refuses to clean up a VM that didn't fail" do
       host = VMSpec.setup
       VMSpec.seed_pool
       vm = make_vm(host)
-      expect_raises(Hotdish::VMs::Error, /nothing to clean up/) { service.cleanup(vm, VMSpec.actor) }
+      expect_raises(Hotdish::VMs::Error, /nothing to clean up/) { service.cleanup(vm, "web01", VMSpec.actor) }
     end
   end
 
