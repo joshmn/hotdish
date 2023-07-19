@@ -47,14 +47,16 @@ module Hotdish
         if limit = timeout
           select
           when status = finished.receive
-            Result.new(command, args, stdout.to_s, stderr.to_s, exit_code(status), Time.monotonic - started)
+            code = exit_code(status)
+            Result.new(command, args, stdout.to_s, stderr.to_s, code, Time.monotonic - started)
           when timeout(limit)
             process.signal(Signal::KILL) rescue nil
             finished.receive
             Result.new(command, args, stdout.to_s, stderr.to_s + "\ntimed out after #{limit.total_seconds.to_i}s", 124, Time.monotonic - started)
           end
         else
-          Result.new(command, args, stdout.to_s, stderr.to_s, exit_code(finished.receive), Time.monotonic - started)
+          code = exit_code(finished.receive)
+          Result.new(command, args, stdout.to_s, stderr.to_s, code, Time.monotonic - started)
         end
       end
 

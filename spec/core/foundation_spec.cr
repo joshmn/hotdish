@@ -107,3 +107,13 @@ describe Hotdish::Shell::ProcessRunner do
     result.exit_code.should eq(0)
   end
 end
+
+describe "Hotdish::Shell::ProcessRunner output capture" do
+  it "captures stdout, stderr, stdin and exit codes without a timeout" do
+    runner = Hotdish::Shell::ProcessRunner.new
+    runner.run("seq", ["1", "200000"], nil, nil).stdout.bytesize.should eq(1288895)
+    runner.run("cat", [] of String, "hello from stdin", nil).stdout.should eq("hello from stdin")
+    result = runner.run("sh", ["-c", "echo out; echo err >&2; exit 3"], nil, nil)
+    {result.stdout, result.stderr, result.exit_code}.should eq({"out\n", "err\n", 3})
+  end
+end
