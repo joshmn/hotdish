@@ -1,0 +1,207 @@
+require "./remote"
+
+module Hotdish
+  module Remote
+    module Protocol
+      record Hello,
+        version : String,
+        host_id : Int64,
+        host_name : String,
+        last_acked_seq : Int64,
+        arch : String = "amd64",
+        pending_events : Int64 = 0_i64,
+        protocol : Int32 = PROTOCOL_VERSION,
+        type : String = "hello" do
+        include JSON::Serializable
+      end
+
+      record Request,
+        id : String,
+        method : String,
+        params : JSON::Any = JSON::Any.new(nil),
+        type : String = "req" do
+        include JSON::Serializable
+      end
+
+      record Response,
+        id : String,
+        result : JSON::Any = JSON::Any.new(nil),
+        type : String = "res" do
+        include JSON::Serializable
+      end
+
+      record ErrorFrame,
+        code : String,
+        message : String,
+        id : String? = nil,
+        type : String = "error" do
+        include JSON::Serializable
+      end
+
+      record Event,
+        seq : Int64,
+        kind : String,
+        payload : JSON::Any,
+        id : String = "",
+        type : String = "event" do
+        include JSON::Serializable
+
+        def live? : Bool
+          seq == 0
+        end
+      end
+
+      record Ack, seq : Int64, type : String = "ack" do
+        include JSON::Serializable
+      end
+
+      record Ping, ts : Int64 = Remote.now, type : String = "ping" do
+        include JSON::Serializable
+      end
+
+      record Pong, ts : Int64 = Remote.now, type : String = "pong" do
+        include JSON::Serializable
+      end
+
+      alias Frame = Hello | Request | Response | ErrorFrame | Event | Ack | Ping | Pong
+
+      KINDS = %w(job alert audit metric recording)
+
+      def self.parse(text : String) : Frame
+        raw = JSON.parse(text).as_h?
+        raise ProtocolError.new("the frame isn't a JSON object") unless raw
+        case raw["type"]?.try(&.as_s?)
+        when "hello" then Hello.from_json(text)
+        when "req"   then Request.from_json(text)
+        when "res"   then Response.from_json(text)
+        when "error" then ErrorFrame.from_json(text)
+        when "event" then Event.from_json(text)
+        when "ack"   then Ack.from_json(text)
+        when "ping"  then Ping.from_json(text)
+        when "pong"  then Pong.from_json(text)
+        else              raise ProtocolError.new("the frame has an unknown type")
+        end
+      rescue error : JSON::ParseException | JSON::SerializableError
+        raise ProtocolError.new("couldn't parse the frame: #{error.message}")
+      end
+
+      def self.event(seq : Int64, kind : String, payload) : Event
+        Event.new(seq, kind, JSON.parse(payload.to_json), "ev-#{seq}")
+      end
+
+      def self.request(method : String, params = nil, id : String = Random::Secure.hex(8)) : Request
+        Request.new(id, method, JSON.parse(params.to_json))
+      end
+
+      READ_ONLY = Set{
+        "list_domains", "domain", "agent_ping", "guest_interfaces", "host_stats", "domain_stats",
+        "capacity", "console_log", "console_read", "pending_updates", "smart", "hardening",
+        "journal", "adopt_info", "cancel_job", "replay", "config_sync",
+      }
+
+      LONG = Set{"provision", "backup", "restore", "refresh_image", "apt_upgrade"}
+
+      TIMEOUTS = {
+        "provision"       => 4.hours,
+        "backup"          => 24.hours,
+        "restore"         => 24.hours,
+        "refresh_image"   => 2.hours,
+        "apt_upgrade"     => 2.hours,
+        "exec"            => 10.minutes,
+        "write_file"      => 2.minutes,
+        "power"           => 3.minutes,
+        "remove_domain"   => 5.minutes,
+        "grow_disk"       => 10.minutes,
+        "set_resources"   => 2.minutes,
+        "journal"         => 1.minute,
+        "smart"           => 1.minute,
+        "hardening"       => 1.minute,
+        "pending_updates" => 1.minute,
+        "replay"          => 30.minutes,
+        "self_upgrade"    => 10.minutes,
+        "host_stats"      => 15.seconds,
+        "domain_stats"    => 15.seconds,
+        "agent_ping"      => 20.seconds,
+        "stream_open"     => 20.seconds,
+        "cancel_job"      => 10.seconds,
+        "config_sync"     => 30.seconds,
+      }
+
+      DEFAULT_TIMEOUT = 30.seconds
+
+      def self.timeout(method : String) : Time::Span
+        TIMEOUTS[method]? || DEFAULT_TIMEOUT
+      end
+
+      def self.long?(method : String) : Bool
+        LONG.includes?(method)
+      end
+
+      def self.idempotent_store?(method : String) : Bool
+        !READ_ONLY.includes?(method)
+      end
+
+      module Params
+        alias Name = NamedTuple(name: String)
+        alias Provision = NamedTuple(job_id: Int64, spec: HostTypes::ProvisionSpec)
+        alias Power = NamedTuple(name: String, action: HostTypes::PowerAction)
+        alias SetResources = NamedTuple(name: String, vcpus: Int32?, ram_mb: Int64?)
+        alias GrowDisk = NamedTuple(name: String, disk_gb: Int64)
+        alias SetIpFilter = NamedTuple(name: String, mac: String, address: String)
+        alias Exec = NamedTuple(name: String, argv: Array(String), input: String?, timeout_seconds: Float64)
+        alias WriteFile = NamedTuple(name: String, path: String, content: String, mode: Int32)
+        alias Backup = NamedTuple(job_id: Int64, request: HostTypes::BackupRequest)
+        alias Restore = NamedTuple(job_id: Int64, request: HostTypes::RestoreRequest)
+        alias RefreshImage = NamedTuple(job_id: Int64, image: HostTypes::ImageSpec, source_url: String, checksum_url: String)
+        alias ConsoleLog = NamedTuple(name: String, bytes: Int32)
+        alias ConsoleRead = NamedTuple(name: String, offset: Int64)
+        alias StreamOpen = NamedTuple(kind: String, vm: String, token: String)
+        alias AptUpgrade = NamedTuple(job_id: Int64)
+        alias CancelJob = NamedTuple(job_id: Int64)
+        alias Journal = NamedTuple(lines: Int32)
+        alias Replay = NamedTuple(from_seq: Int64)
+        alias SelfUpgrade = NamedTuple(version: String, url: String)
+      end
+
+      record JobEvent,
+        op : String,
+        job_id : Int64? = nil,
+        line : String? = nil,
+        progress : Jobs::Progress? = nil,
+        status : String? = nil,
+        error : String? = nil,
+        log : String? = nil,
+        kind : String? = nil,
+        vm_name : String? = nil,
+        ref : String? = nil,
+        result : JSON::Any? = nil,
+        started_at : Int64? = nil,
+        finished_at : Int64? = nil do
+        include JSON::Serializable
+      end
+
+      record AlertEvent, op : String, rule_key : String, subject : String, message : String = "" do
+        include JSON::Serializable
+      end
+
+      record AuditEvent, action : String, actor : String, target : String? = nil, details : Hash(String, String) = {} of String => String, result : String = "ok", ts : Int64 = Remote.now do
+        include JSON::Serializable
+      end
+
+      record MetricLive, host : HostTypes::HostStats?, domains : Array(HostTypes::DomainStats), ts : Int64, shape : String = "live" do
+        include JSON::Serializable
+      end
+
+      record MetricValue, avg : Float64, max : Float64 do
+        include JSON::Serializable
+      end
+
+      record MetricMinute,
+        ts : Int64,
+        series : Hash(String, Hash(String, MetricValue)),
+        shape : String = "minute" do
+        include JSON::Serializable
+      end
+    end
+  end
+end
