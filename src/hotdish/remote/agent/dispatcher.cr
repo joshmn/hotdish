@@ -1,0 +1,161 @@
+require "../remote"
+require "../protocol"
+require "./reporter"
+
+module Hotdish
+  module Remote
+    module Agent
+      class Dispatcher
+        property replay : Proc(Int64, Nil) = ->(_from : Int64) {}
+        property config_sync : Proc(AgentConfig, Nil) = ->(_config : AgentConfig) {}
+        property upgrade : Proc(String, String, Nil) = ->(_version : String, _url : String) {}
+        property open_stream : Proc(String, String, String, Nil) = ->(_kind : String, _vm : String, _token : String) {}
+
+        @jobs = {} of Int64 => JobReporter
+        @mutex = Mutex.new
+
+        def initialize(@host : Host, @live : Proc(Protocol::JobEvent, Nil), @persist : Proc(Protocol::JobEvent, Nil))
+        end
+
+        def handle(request : Protocol::Request) : Protocol::Response | Protocol::ErrorFrame
+          Protocol::Response.new(request.id, JSON.parse(invoke(request)))
+        rescue error : Jobs::Cancelled
+          Protocol::ErrorFrame.new("cancelled", "job cancelled", request.id)
+        rescue error : Host::NotFound
+          Protocol::ErrorFrame.new("not_found", error.message || "not found", request.id)
+        rescue error : Host::AgentUnavailable
+          Protocol::ErrorFrame.new("agent_unavailable", error.message || "unavailable", request.id)
+        rescue error : JSON::SerializableError | JSON::ParseException
+          Protocol::ErrorFrame.new("bad_params", "bad params for #{request.method}: #{error.message}", request.id)
+        rescue error
+          Log.warn { "#{request.method} failed: #{error.message}" }
+          Protocol::ErrorFrame.new("error", error.message || error.class.name, request.id)
+        end
+
+        private def params(request : Protocol::Request, type : T.class) : T forall T
+          T.from_json(request.params.to_json)
+        end
+
+        private def invoke(request : Protocol::Request) : String
+          case request.method
+          when "list_domains" then @host.list_domains.to_json
+          when "domain"       then @host.domain(params(request, Protocol::Params::Name)[:name]).to_json
+          when "provision"
+            p = params(request, Protocol::Params::Provision)
+            job(p[:job_id], "provision", p[:spec].name) { |reporter| @host.provision(p[:spec], reporter) }.to_json
+          when "power"
+            p = params(request, Protocol::Params::Power)
+            @host.power(p[:name], p[:action])
+            "null"
+          when "set_resources"
+            p = params(request, Protocol::Params::SetResources)
+            @host.set_resources(p[:name], p[:vcpus], p[:ram_mb])
+            "null"
+          when "grow_disk"
+            p = params(request, Protocol::Params::GrowDisk)
+            @host.grow_disk(p[:name], p[:disk_gb])
+            "null"
+          when "remove_domain"
+            @host.remove_domain(params(request, Protocol::Params::Name)[:name])
+            "null"
+          when "set_ip_filter"
+            p = params(request, Protocol::Params::SetIpFilter)
+            @host.set_ip_filter(p[:name], p[:mac], p[:address])
+            "null"
+          when "adopt_info" then @host.adopt_info(params(request, Protocol::Params::Name)[:name]).to_json
+          when "agent_ping" then @host.agent_ping(params(request, Protocol::Params::Name)[:name]).to_json
+          when "exec"
+            p = params(request, Protocol::Params::Exec)
+            @host.exec(p[:name], p[:argv], p[:input], p[:timeout_seconds].seconds).to_json
+          when "write_file"
+            p = params(request, Protocol::Params::WriteFile)
+            @host.write_file(p[:name], p[:path], p[:content], p[:mode])
+            "null"
+          when "guest_interfaces" then @host.guest_interfaces(params(request, Protocol::Params::Name)[:name]).to_json
+          when "host_stats"       then @host.host_stats.to_json
+          when "domain_stats"     then @host.domain_stats.to_json
+          when "capacity"         then @host.capacity.to_json
+          when "backup"
+            p = params(request, Protocol::Params::Backup)
+            job(p[:job_id], "backup", p[:request].vm_name) { |reporter| @host.backup(p[:request], reporter) }.to_json
+          when "restore"
+            p = params(request, Protocol::Params::Restore)
+            job(p[:job_id], "restore", p[:request].target_vm_name) { |reporter| @host.restore(p[:request], reporter) }
+            "null"
+          when "cancel_domain_job"
+            @host.cancel_domain_job(params(request, Protocol::Params::Name)[:name])
+            "null"
+          when "refresh_image"
+            p = params(request, Protocol::Params::RefreshImage)
+            job(p[:job_id], "refresh_image", nil) { |reporter| @host.refresh_image(p[:image], p[:source_url], p[:checksum_url], reporter) }.to_json
+          when "console_log"
+            p = params(request, Protocol::Params::ConsoleLog)
+            @host.console_log(p[:name], p[:bytes]).to_json
+          when "console_read"
+            p = params(request, Protocol::Params::ConsoleRead)
+            @host.console_read(p[:name], p[:offset]).to_json
+          when "stream_open"
+            p = params(request, Protocol::Params::StreamOpen)
+            @open_stream.call(p[:kind], p[:vm], p[:token])
+            "null"
+          when "pending_updates" then @host.pending_updates.to_json
+          when "apt_upgrade"
+            p = params(request, Protocol::Params::AptUpgrade)
+            job(p[:job_id], "apt_upgrade", nil) { |reporter| @host.apt_upgrade(reporter) }
+            "null"
+          when "reboot_host"
+            @host.reboot_host
+            "null"
+          when "smart"     then @host.smart.to_json
+          when "hardening" then @host.hardening.to_json
+          when "journal"   then @host.journal(params(request, Protocol::Params::Journal)[:lines]).to_json
+          when "cancel_job"
+            cancel(params(request, Protocol::Params::CancelJob)[:job_id]).to_json
+          when "replay"
+            @replay.call(params(request, Protocol::Params::Replay)[:from_seq])
+            "null"
+          when "config_sync"
+            @config_sync.call(params(request, AgentConfig))
+            "null"
+          when "self_upgrade"
+            p = params(request, Protocol::Params::SelfUpgrade)
+            @upgrade.call(p[:version], p[:url])
+            "null"
+          else
+            raise Host::Error.new("unknown method #{request.method}")
+          end
+        end
+
+        def cancel(job_id : Int64) : Bool
+          reporter = @mutex.synchronize { @jobs[job_id]? }
+          return false unless reporter
+          reporter.cancelled = true
+          reporter.log("cancel requested")
+          true
+        end
+
+        def running_jobs : Int32
+          @mutex.synchronize { @jobs.size }
+        end
+
+        private def job(job_id : Int64, kind : String, vm_name : String?, & : JobReporter -> T) : T forall T
+          reporter = JobReporter.new(job_id, kind, vm_name, @live, @persist)
+          @mutex.synchronize { @jobs[job_id] = reporter }
+          begin
+            result = yield reporter
+            reporter.finish("succeeded")
+            result
+          rescue error : Jobs::Cancelled
+            reporter.finish("cancelled")
+            raise error
+          rescue error
+            reporter.finish("failed", error.message)
+            raise error
+          ensure
+            @mutex.synchronize { @jobs.delete(job_id) }
+          end
+        end
+      end
+    end
+  end
+end

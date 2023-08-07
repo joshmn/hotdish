@@ -1,0 +1,65 @@
+require "digest/sha256"
+require "./remote"
+require "./pki"
+
+module Hotdish
+  module Remote
+    module Enrollment
+      TTL         = 1.hour
+      NAME_FORMAT = /\A[a-z0-9][a-z0-9._-]{0,62}\z/i
+
+      record Result, host_id : Int64, host_name : String, certificate : String, ca : String, controller : String do
+        include JSON::Serializable
+      end
+
+      def self.hash(token : String) : String
+        Digest::SHA256.hexdigest(token)
+      end
+
+      def self.parse(token : String) : {String, String}?
+        random, dot, fingerprint = token.partition('.')
+        return nil if random.empty? || dot.empty? || fingerprint.size != 64 || !fingerprint.matches?(/\A[0-9a-f]+\z/)
+        {random, fingerprint}
+      end
+
+      def self.create_token(host_name : String, actor : Audit::Actor, now : Time = Time.utc) : String
+        name = host_name.strip
+        raise EnrollmentError.new("host names are letters, numbers, dots, dashes and underscores") unless name.matches?(NAME_FORMAT)
+        existing = Hotdish.db.reader.query_one?("SELECT kind FROM hosts WHERE name = ?", name, as: String)
+        raise EnrollmentError.new("#{name} is the host the panel runs on, so it doesn't enroll") if existing == "local"
+        PKI.ensure_ca
+        token = "#{Random::Secure.urlsafe_base64(24)}.#{PKI.ca_fingerprint}"
+        Hotdish.db.writer.exec("INSERT INTO enrollment_tokens (host_name, token_hash, expires_at) VALUES (?, ?, ?)", name, hash(token), (now + TTL).to_unix)
+        Audit.record("host.enroll_token", actor, target: "host:#{name}", details: {"expires_in" => "1h"})
+        token
+      end
+
+      def self.redeem(token : String, csr_pem : String, now : Time = Time.utc) : Result
+        parsed = parse(token) || raise EnrollmentError.new("that token isn't valid")
+        raise EnrollmentError.new("that token isn't valid") unless parsed[1] == PKI.ca_fingerprint
+        digest = hash(token)
+        name = Hotdish.db.reader.query_one?("SELECT host_name FROM enrollment_tokens WHERE token_hash = ?", digest, as: String)
+        raise EnrollmentError.new("that token isn't valid") unless name
+        claimed = Hotdish.db.writer.exec("UPDATE enrollment_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?", now.to_unix, digest, now.to_unix).rows_affected
+        raise EnrollmentError.new("that token has already been used or has expired") unless claimed == 1
+        begin
+          PKI.ensure_server
+          certificate = PKI.sign_agent_csr(csr_pem)
+        rescue error
+          Hotdish.db.writer.exec("UPDATE enrollment_tokens SET used_at = NULL WHERE token_hash = ?", digest)
+          raise EnrollmentError.new("couldn't sign the request: #{error.message}")
+        end
+        fingerprint = PKI.fingerprint(certificate)
+        host_id = Hotdish.db.transaction do |conn|
+          conn.exec(<<-SQL, name, fingerprint)
+            INSERT INTO hosts (name, kind, cert_fingerprint, status) VALUES (?, 'remote', ?, 'offline')
+            ON CONFLICT (name) DO UPDATE SET cert_fingerprint = excluded.cert_fingerprint, status = 'offline' WHERE kind = 'remote'
+            SQL
+          conn.query_one("SELECT id FROM hosts WHERE name = ?", name, as: Int64)
+        end
+        Audit.record("host.enroll", Audit::Actor.new("agent:#{name}"), target: "host:#{name}", details: {"fingerprint" => fingerprint})
+        Result.new(host_id, name, certificate, PKI.ca_pem, PKI.server_pem)
+      end
+    end
+  end
+end

@@ -1,0 +1,106 @@
+require "./remote"
+require "./protocol"
+require "./transport"
+require "./agent_config"
+require "./agent/link"
+require "./agent/enroller"
+require "./agent/event_store"
+require "./agent/reporter"
+require "./agent/metrics"
+require "./agent/connector"
+require "./agent/notifier"
+require "./agent/watch"
+require "./agent/dispatcher"
+require "./agent/stream_pump"
+require "./agent/upgrade"
+require "./agent/client"
+
+module Hotdish
+  module Remote
+    module Agent
+      @@client : Client? = nil
+      @@configs : ConfigStore? = nil
+
+      def self.config : AgentConfig?
+        @@configs.try(&.load)
+      end
+
+      def self.client : Client?
+        @@client
+      end
+
+      def self.running? : Bool
+        !@@client.nil?
+      end
+
+      def self.emit_alert(op : String, rule_key : String, subject : String, message : String = "") : Nil
+        @@client.try(&.emit("alert", Protocol::AlertEvent.new(op, rule_key, subject, message)))
+      end
+
+      def self.emit_audit(action : String, actor : String, target : String? = nil, details : Hash(String, String) = {} of String => String, result : String = "ok") : Nil
+        @@client.try(&.emit("audit", Protocol::AuditEvent.new(action, actor, target, details, result)))
+      end
+
+      def self.job_reporter(kind : String, vm_name : String? = nil) : JobReporter
+        client = @@client || raise Error.new("the agent isn't running on this machine")
+        JobReporter.new(nil, kind, vm_name, ->(_event : Protocol::JobEvent) {}, ->(event : Protocol::JobEvent) { client.emit("job", event); nil })
+      end
+
+      def self.open_database : Database
+        Hotdish.agent_db? || begin
+          Dir.mkdir_p(File.dirname(Paths.agent_database))
+          database = Database.new(Paths.agent_database)
+          database.migrate!(AGENT_MIGRATIONS)
+          Hotdish.agent_db = database
+          database
+        end
+      end
+
+      def self.build(host : Host, link : Link, database : Database, box : SecretBox, connector : Connector, notifier : Notifier = ChannelNotifier.new, pinger : Pinger = HTTPPinger.new) : Client
+        events = EventStore.new(database)
+        commands = CommandStore.new(database)
+        configs = ConfigStore.new(database, box)
+        watch = Watch.new(database, configs, link, notifier, pinger)
+        client = Client.new(host, link, events, commands, configs, watch, connector)
+        watch.emit_alert = ->(event : Protocol::AlertEvent) { client.emit("alert", event); nil }
+        client.dispatcher.upgrade = ->(version : String, url : String) { schedule_upgrade(version, url) }
+        @@configs = configs
+        client
+      end
+
+      def self.schedule_upgrade(version : String, url : String) : Nil
+        Upgrade.install(version, url)
+        spawn(name: "remote-agent-restart") do
+          sleep 2.seconds
+          Runtime.stop!
+          exit 0
+        end
+      end
+
+      def self.run(config : Hotdish::Config) : Nil
+        link = Files.load_link
+        raise Error.new("this host isn't enrolled with a panel yet. run hotdish agent enroll first") unless link && Files.enrolled?
+        Dir.mkdir_p(Files.dir)
+        SecretBox.generate_key(Files.secret)
+        box = SecretBox.load(Files.secret)
+        database = open_database
+        host = Hotdish::LocalHost.new(link.host_id, link.host_name)
+        connector = TLSConnector.new(config.panel_url || link.panel_url)
+        client = build(host, link, database, box, connector)
+        @@client = client
+        client.commands.interrupt_pending
+        sampler = Sampler.new(host, ->(sample : Protocol::MetricLive) { client.emit_live("metric", sample) }, ->(minute : Protocol::MetricMinute) { client.emit("metric", minute); nil }, ->(stats : HostTypes::HostStats) { client.watch.evaluate(stats) })
+        sampler.start
+        Runtime.every(5.seconds, "remote-agent-watch") { client.watch.tick }
+        Runtime.every(1.hour, "remote-agent-retention") do
+          client.events.purge
+          client.commands.purge
+        end
+        Log.info { "agent #{link.host_name} is up, dialing #{config.panel_url || link.panel_url}" }
+        client.run
+      ensure
+        @@client = nil
+      end
+    end
+  end
+end

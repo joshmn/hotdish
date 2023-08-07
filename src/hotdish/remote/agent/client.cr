@@ -1,0 +1,198 @@
+require "../remote"
+require "../protocol"
+require "../transport"
+require "./event_store"
+require "./connector"
+require "./dispatcher"
+require "./watch"
+require "./stream_pump"
+
+module Hotdish
+  module Remote
+    module Agent
+      class Backoff
+        MIN =  1.0
+        MAX = 30.0
+
+        def initialize(@random : Proc(Float64) = ->{ Random.rand })
+          @attempt = 0
+        end
+
+        def next : Time::Span
+          base = {MIN * (2 ** @attempt), MAX}.min
+          @attempt += 1 if base < MAX
+          {base * (0.5 + @random.call), MAX}.min.seconds
+        end
+
+        def reset : Nil
+          @attempt = 0
+        end
+      end
+
+      class Client
+        RECEIVE_TIMEOUT = 45.seconds
+        PAGE            = 200
+
+        getter events : EventStore
+        getter commands : CommandStore
+        getter configs : ConfigStore
+        getter watch : Watch
+        getter dispatcher : Dispatcher
+        getter? outdated : Bool = false
+
+        @transport : Transport? = nil
+        @replaying = false
+        @mutex = Mutex.new
+
+        def initialize(@host : Host, @link : Link, @events : EventStore, @commands : CommandStore, @configs : ConfigStore, @watch : Watch, @connector : Connector, @version : String = Hotdish::VERSION)
+          @dispatcher = Dispatcher.new(@host, ->(event : Protocol::JobEvent) { emit_live("job", event) }, ->(event : Protocol::JobEvent) { emit("job", event) })
+          @pump = StreamPump.new(@host, @connector)
+          @dispatcher.replay = ->(from_seq : Int64) { replay(from_seq) }
+          @dispatcher.config_sync = ->(config : AgentConfig) { @configs.save(config) }
+          @dispatcher.open_stream = ->(kind : String, vm : String, token : String) { @pump.open(kind, vm, token) }
+        end
+
+        def connected? : Bool
+          @mutex.synchronize { @transport.try { |transport| !transport.closed? } || false }
+        end
+
+        def emit(kind : String, payload) : Int64
+          json = payload.to_json
+          @mutex.synchronize do
+            seq = @events.insert(kind, json)
+            unless @replaying
+              @transport.try do |transport|
+                begin
+                  transport.send(Protocol::Event.new(seq, kind, JSON.parse(json), "ev-#{seq}"))
+                rescue Transport::Closed
+                end
+              end
+            end
+            seq
+          end
+        end
+
+        def emit_live(kind : String, payload) : Nil
+          transport = @mutex.synchronize { @transport }
+          return unless transport
+          transport.send(Protocol::Event.new(0_i64, kind, JSON.parse(payload.to_json), "live"))
+        rescue Transport::Closed
+        end
+
+        def run : Nil
+          backoff = Backoff.new
+          until Runtime.stopping?
+            started = Time.monotonic
+            begin
+              transport = @connector.control
+              serve(transport)
+            rescue error
+              Log.warn { "lost the connection to the panel: #{error.message}" }
+            end
+            @watch.disconnected! if @watch.connected?
+            backoff.reset if Time.monotonic - started > 10.seconds
+            sleep backoff.next
+          end
+        end
+
+        def serve(transport : Transport) : Nil
+          @mutex.synchronize { @transport = transport }
+          transport.send(Protocol::Hello.new(@version, @link.host_id, @link.host_name, @events.last_acked_seq, @host.arch, @events.pending_count))
+          @watch.connected!
+          while (text = transport.receive(RECEIVE_TIMEOUT))
+            frame = begin
+              Protocol.parse(text)
+            rescue ProtocolError
+              next
+            end
+            handle(transport, frame)
+          end
+        rescue Transport::Timeout
+          Log.warn { "heard nothing from the panel for too long, reconnecting" }
+        rescue Transport::Closed
+        ensure
+          @mutex.synchronize do
+            @transport = nil if @transport.same?(transport)
+            @replaying = false
+          end
+          transport.close
+        end
+
+        private def handle(transport : Transport, frame : Protocol::Frame) : Nil
+          case frame
+          when Protocol::Request
+            spawn(name: "remote-request") { respond(frame) }
+          when Protocol::Ack
+            @events.acknowledge(frame.seq)
+          when Protocol::Ping
+            @watch.connected!
+            transport.send(Protocol::Pong.new(frame.ts))
+          when Protocol::ErrorFrame
+            if frame.code == "version_too_old"
+              @outdated = true
+              Log.warn { "the panel turned this agent away: #{frame.message}" }
+            else
+              Log.warn { "the panel sent an error frame: #{frame.message}" }
+            end
+          end
+        end
+
+        def respond(request : Protocol::Request) : Nil
+          stored = Protocol.idempotent_store?(request.method)
+          if stored
+            case @commands.claim(request.id)
+            when :done
+              send_text(@commands.stored(request.id).not_nil!)
+              return
+            when :pending
+              return
+            end
+          end
+          text = @dispatcher.handle(request).to_json
+          @commands.finish(request.id, text) if stored
+          send_text(text)
+        end
+
+        private def send_text(text : String) : Nil
+          transport = @mutex.synchronize { @transport }
+          transport.try(&.send(text))
+        rescue Transport::Closed
+        end
+
+        def replay(from_seq : Int64) : Nil
+          transport = @mutex.synchronize do
+            @replaying = true
+            @transport
+          end
+          return unless transport
+          snapshot = @events.max_seq
+          send_pages(transport) { |last| @events.important(last, snapshot, PAGE) }
+          send_pages(transport) { |last| @events.metrics(last, snapshot, PAGE) }
+          last = snapshot
+          loop do
+            rows = @mutex.synchronize do
+              page = @events.newer(last, PAGE)
+              @replaying = false if page.empty?
+              page
+            end
+            break if rows.empty?
+            rows.each { |row| transport.send(row.event) }
+            last = rows.last.seq
+          end
+        rescue Transport::Closed
+          @mutex.synchronize { @replaying = false }
+        end
+
+        private def send_pages(transport : Transport, & : Int64 -> Array(EventStore::Row)) : Nil
+          last = 0_i64
+          loop do
+            rows = yield last
+            break if rows.empty?
+            rows.each { |row| transport.send(row.event) }
+            last = rows.last.seq
+          end
+        end
+      end
+    end
+  end
+end

@@ -1,0 +1,353 @@
+require "../host"
+require "./remote"
+require "./protocol"
+require "./transport"
+require "./stream_broker"
+
+module Hotdish
+  module Remote
+    class RemoteHost < Host
+      class Dropped
+      end
+
+      alias Outcome = Protocol::Response | Protocol::ErrorFrame | Dropped
+
+      STATS_FRESH = 10
+
+      getter agent_version : String = ""
+      getter latest_at : Int64 = 0_i64
+      property clock : Proc(Int64) = ->{ Remote.now }
+
+      @transport : Transport? = nil
+      @pending = {} of String => Channel(Outcome)
+      @reporters = {} of Int64 => Jobs::Reporter
+      @mutex = Mutex.new
+      @latest_host : HostTypes::HostStats? = nil
+      @latest_domains = [] of HostTypes::DomainStats
+      @local_job_ids = Atomic(Int64).new(0_i64)
+
+      def attach(transport : Transport, version : String = "") : Nil
+        previous = nil
+        @mutex.synchronize do
+          previous = @transport
+          @transport = transport
+          @agent_version = version unless version.empty?
+        end
+        previous.try { |old| old.close unless old.same?(transport) }
+        fail_pending
+      end
+
+      def detach(transport : Transport) : Nil
+        changed = false
+        @mutex.synchronize do
+          if @transport.same?(transport)
+            @transport = nil
+            changed = true
+          end
+        end
+        fail_pending if changed
+      end
+
+      def disconnect : Nil
+        transport = @mutex.synchronize { @transport.tap { @transport = nil } }
+        transport.try(&.close)
+        fail_pending
+      end
+
+      def online? : Bool
+        @mutex.synchronize { @transport.try { |transport| !transport.closed? } || false }
+      end
+
+      def complete(frame : Protocol::Response | Protocol::ErrorFrame) : Nil
+        id = frame.id
+        return unless id
+        waiter = @mutex.synchronize { @pending[id]? }
+        return unless waiter
+        select
+        when waiter.send(frame)
+        else
+        end
+      end
+
+      private def fail_pending : Nil
+        waiters = @mutex.synchronize { @pending.values }
+        waiters.each do |waiter|
+          select
+          when waiter.send(Dropped.new)
+          else
+          end
+        end
+      end
+
+      def update_live(sample : Protocol::MetricLive) : Nil
+        @mutex.synchronize do
+          @latest_host = sample.host
+          @latest_domains = sample.domains
+          @latest_at = @clock.call
+        end
+      end
+
+      def apply_job_event(event : Protocol::JobEvent) : Bool
+        job_id = event.job_id || return false
+        reporter = @mutex.synchronize { @reporters[job_id]? }
+        return false unless reporter
+        case event.op
+        when "log"
+          event.line.try { |line| reporter.log(line) }
+        when "progress"
+          event.progress.try { |progress| reporter.progress(progress) }
+        end
+        true
+      end
+
+      def reporter?(job_id : Int64) : Bool
+        @mutex.synchronize { @reporters.has_key?(job_id) }
+      end
+
+      def request(method : String, params : JSON::Any, timeout : Time::Span = Protocol.timeout(method)) : JSON::Any
+        raise AgentUnavailable.new("#{name} isn't connected") unless online?
+        id = Random::Secure.hex(8)
+        frame = Protocol::Request.new(id, method, params).to_json
+        waiter = Channel(Outcome).new(1)
+        @mutex.synchronize { @pending[id] = waiter }
+        deadline = Time.monotonic + timeout
+        begin
+          loop do
+            remaining = deadline - Time.monotonic
+            raise AgentUnavailable.new("#{name} didn't answer #{method} before it timed out") if remaining <= Time::Span.zero
+            transport = @mutex.synchronize { @transport }
+            if transport
+              begin
+                transport.send(frame)
+              rescue Transport::Closed
+                wait_for_reconnect(deadline, method)
+                next
+              end
+            else
+              wait_for_reconnect(deadline, method)
+              next
+            end
+            select
+            when outcome = waiter.receive
+              case outcome
+              when Protocol::Response
+                return outcome.result
+              when Protocol::ErrorFrame
+                raise translate(outcome)
+              else
+                wait_for_reconnect(deadline, method)
+              end
+            when timeout(remaining)
+              raise AgentUnavailable.new("#{name} didn't answer #{method} before it timed out")
+            end
+          end
+        ensure
+          @mutex.synchronize { @pending.delete(id) }
+        end
+      end
+
+      private def wait_for_reconnect(deadline : Time::Span, method : String) : Nil
+        until online?
+          raise AgentUnavailable.new("#{name} disconnected during #{method}") if Time.monotonic >= deadline
+          sleep 100.milliseconds
+        end
+      end
+
+      private def translate(frame : Protocol::ErrorFrame) : Exception
+        case frame.code
+        when "not_found"         then NotFound.new(frame.message)
+        when "agent_unavailable" then AgentUnavailable.new(frame.message)
+        when "cancelled"         then Jobs::Cancelled.new
+        else                          Error.new(frame.message)
+        end
+      end
+
+      def call(method : String, params, type : T.class, timeout : Time::Span = Protocol.timeout(method)) : T forall T
+        result = request(method, JSON.parse(params.to_json), timeout)
+        {% if T == Nil %}
+          nil
+        {% else %}
+          T.from_json(result.to_json)
+        {% end %}
+      rescue error : JSON::SerializableError | JSON::ParseException
+        raise Error.new("#{name} sent back a #{method} result the panel can't read: #{error.message}")
+      end
+
+      private def with_job(reporter : Jobs::Reporter, & : Int64 -> T) : T forall T
+        job_id = reporter.is_a?(Jobs::DatabaseReporter) ? reporter.job_id : @local_job_ids.sub(1) - 1
+        @mutex.synchronize { @reporters[job_id] = reporter }
+        stop = Channel(Nil).new
+        spawn(name: "remote-cancel-#{job_id}") { watch_cancel(job_id, reporter, stop) }
+        begin
+          yield job_id
+        ensure
+          stop.close
+          @mutex.synchronize { @reporters.delete(job_id) }
+        end
+      end
+
+      private def watch_cancel(job_id : Int64, reporter : Jobs::Reporter, stop : Channel(Nil)) : Nil
+        loop do
+          select
+          when stop.receive?
+            return
+          when timeout(1.second)
+          end
+          next unless reporter.cancelled?
+          begin
+            call("cancel_job", Protocol::Params::CancelJob.new(job_id: job_id), Nil)
+          rescue Error
+          end
+          return
+        end
+      end
+
+      def list_domains : Array(DomainInfo)
+        call("list_domains", nil, Array(DomainInfo))
+      end
+
+      def domain(name : String) : DomainInfo?
+        call("domain", Protocol::Params::Name.new(name: name), DomainInfo?)
+      end
+
+      def provision(spec : ProvisionSpec, reporter : Jobs::Reporter) : String
+        with_job(reporter) { |job_id| call("provision", Protocol::Params::Provision.new(job_id: job_id, spec: spec), String) }
+      end
+
+      def power(name : String, action : PowerAction) : Nil
+        call("power", Protocol::Params::Power.new(name: name, action: action), Nil)
+      end
+
+      def set_resources(name : String, vcpus : Int32?, ram_mb : Int64?) : Nil
+        call("set_resources", Protocol::Params::SetResources.new(name: name, vcpus: vcpus, ram_mb: ram_mb), Nil)
+      end
+
+      def grow_disk(name : String, disk_gb : Int64) : Nil
+        call("grow_disk", Protocol::Params::GrowDisk.new(name: name, disk_gb: disk_gb), Nil)
+      end
+
+      def remove_domain(name : String) : Nil
+        call("remove_domain", Protocol::Params::Name.new(name: name), Nil)
+      end
+
+      def set_ip_filter(name : String, mac : String, address : String) : Nil
+        call("set_ip_filter", Protocol::Params::SetIpFilter.new(name: name, mac: mac, address: address), Nil)
+      end
+
+      def adopt_info(name : String) : DomainInfo
+        call("adopt_info", Protocol::Params::Name.new(name: name), DomainInfo)
+      end
+
+      def agent_ping(name : String) : Bool
+        call("agent_ping", Protocol::Params::Name.new(name: name), Bool)
+      end
+
+      def exec(name : String, argv : Array(String), input : String? = nil, timeout : Time::Span = 60.seconds) : ExecResult
+        params = Protocol::Params::Exec.new(name: name, argv: argv, input: input, timeout_seconds: timeout.total_seconds)
+        call("exec", params, ExecResult, timeout + 15.seconds)
+      end
+
+      def write_file(name : String, path : String, content : String, mode : Int32 = 0o644) : Nil
+        call("write_file", Protocol::Params::WriteFile.new(name: name, path: path, content: content, mode: mode), Nil)
+      end
+
+      def guest_interfaces(name : String) : Array(GuestInterface)
+        call("guest_interfaces", Protocol::Params::Name.new(name: name), Array(GuestInterface))
+      end
+
+      def host_stats : HostStats
+        fresh = @mutex.synchronize { @latest_host if @clock.call - @latest_at <= STATS_FRESH }
+        fresh || call("host_stats", nil, HostStats)
+      end
+
+      def domain_stats : Array(DomainStats)
+        fresh = @mutex.synchronize { @latest_domains if @latest_host && @clock.call - @latest_at <= STATS_FRESH }
+        fresh || call("domain_stats", nil, Array(DomainStats))
+      end
+
+      def capacity : Capacity
+        call("capacity", nil, Capacity)
+      end
+
+      def backup(request : BackupRequest, reporter : Jobs::Reporter) : BackupResult
+        with_job(reporter) { |job_id| call("backup", Protocol::Params::Backup.new(job_id: job_id, request: request), BackupResult) }
+      end
+
+      def restore(request : RestoreRequest, reporter : Jobs::Reporter) : Nil
+        with_job(reporter) { |job_id| call("restore", Protocol::Params::Restore.new(job_id: job_id, request: request), Nil) }
+      end
+
+      def cancel_domain_job(name : String) : Nil
+        call("cancel_domain_job", Protocol::Params::Name.new(name: name), Nil)
+      end
+
+      def refresh_image(image : ImageSpec, source_url : String, checksum_url : String, reporter : Jobs::Reporter) : String
+        with_job(reporter) { |job_id| call("refresh_image", Protocol::Params::RefreshImage.new(job_id: job_id, image: image, source_url: source_url, checksum_url: checksum_url), String) }
+      end
+
+      def console_log(name : String, bytes : Int32 = 65536) : String
+        call("console_log", Protocol::Params::ConsoleLog.new(name: name, bytes: bytes), String)
+      end
+
+      def console_read(name : String, offset : Int64) : {String, Int64}
+        call("console_read", Protocol::Params::ConsoleRead.new(name: name, offset: offset), Tuple(String, Int64))
+      end
+
+      def open_serial(name : String) : IO
+        open_stream("serial", name)
+      end
+
+      def open_vnc(name : String) : IO
+        open_stream("vnc", name)
+      end
+
+      def open_stream(kind : String, vm : String) : IO
+        token, channel = StreamBroker.expect(id)
+        begin
+          call("stream_open", Protocol::Params::StreamOpen.new(kind: kind, vm: vm, token: token), Nil)
+          select
+          when io = channel.receive
+            io
+          when timeout(Protocol.timeout("stream_open"))
+            raise Error.new("#{self.name} never connected back to the panel for the #{kind} stream")
+          end
+        rescue error
+          StreamBroker.cancel(token)
+          raise error
+        end
+      end
+
+      def pending_updates : PendingUpdates
+        call("pending_updates", nil, PendingUpdates)
+      end
+
+      def apt_upgrade(reporter : Jobs::Reporter) : Nil
+        with_job(reporter) { |job_id| call("apt_upgrade", Protocol::Params::AptUpgrade.new(job_id: job_id), Nil) }
+      end
+
+      def reboot_host : Nil
+        call("reboot_host", nil, Nil)
+      end
+
+      def smart : Array(SmartReport)
+        call("smart", nil, Array(SmartReport))
+      end
+
+      def hardening : Array(HardeningCheck)
+        call("hardening", nil, Array(HardeningCheck))
+      end
+
+      def journal(lines : Int32 = 500) : String
+        call("journal", Protocol::Params::Journal.new(lines: lines), String)
+      end
+
+      def self_upgrade(version : String, url : String) : Nil
+        call("self_upgrade", Protocol::Params::SelfUpgrade.new(version: version, url: url), Nil)
+      end
+
+      def config_sync(config : JSON::Serializable) : Nil
+        call("config_sync", config, Nil)
+      end
+    end
+  end
+end
