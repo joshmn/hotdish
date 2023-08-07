@@ -1,0 +1,232 @@
+module Hotdish
+  module Monitoring
+    module Alerts
+      record Call, op : String, rule_key : String, subject : String, message : String, host_id : Int64?
+
+      @@calls = [] of Call
+
+      def self.calls : Array(Call)
+        @@calls
+      end
+
+      def self.reset! : Nil
+        @@calls.clear
+      end
+
+      def self.fire(rule_key : String, subject : String, message : String, host_id : Int64? = nil) : Nil
+        @@calls << Call.new("fire", rule_key, subject, message, host_id)
+      end
+
+      def self.resolve(rule_key : String, subject : String) : Nil
+        @@calls << Call.new("resolve", rule_key, subject, "", nil)
+      end
+    end
+
+    module Rollup
+      @@hours = [] of Int64
+
+      def self.hours : Array(Int64)
+        @@hours
+      end
+
+      def self.write_hour(hour_start : Int64) : Int32
+        @@hours << hour_start
+        0
+      end
+    end
+  end
+
+  module VMs
+    module Reconciler
+      @@hosts = [] of Int64
+
+      def self.hosts : Array(Int64)
+        @@hosts
+      end
+
+      def self.reconcile_host(host_id : Int64) : Nil
+        @@hosts << host_id
+      end
+    end
+  end
+end
+
+module SpecSupport
+  class TestHost < Hotdish::Host
+    getter calls = [] of String
+    property reachable : Bool = true
+    property serial_io : IO? = nil
+    property wait_for_cancel : Bool = false
+
+    def online? : Bool
+      reachable
+    end
+
+    def list_domains : Array(Hotdish::HostTypes::DomainInfo)
+      calls << "list_domains"
+      [Hotdish::HostTypes::DomainInfo.new("web01", "uuid-1", Hotdish::HostTypes::DomainState::Running, 2, 2097152_i64, 2097152_i64, true, true, ["52:54:00:00:00:01"])]
+    end
+
+    def domain(name : String) : Hotdish::HostTypes::DomainInfo?
+      list_domains.find { |info| info.name == name }
+    end
+
+    def provision(spec : Hotdish::HostTypes::ProvisionSpec, reporter : Hotdish::Jobs::Reporter) : String
+      calls << "provision"
+      reporter.log("starting #{spec.name}")
+      reporter.progress("create", 50.0)
+      reporter.log("done")
+      "uuid-#{spec.name}"
+    end
+
+    def power(name : String, action : Hotdish::HostTypes::PowerAction) : Nil
+      calls << "power #{name} #{action}"
+      raise Hotdish::Host::NotFound.new("no such domain #{name}") if name == "ghost"
+    end
+
+    def set_resources(name : String, vcpus : Int32?, ram_mb : Int64?) : Nil
+    end
+
+    def grow_disk(name : String, disk_gb : Int64) : Nil
+    end
+
+    def remove_domain(name : String) : Nil
+    end
+
+    def set_ip_filter(name : String, mac : String, address : String) : Nil
+    end
+
+    def adopt_info(name : String) : Hotdish::HostTypes::DomainInfo
+      list_domains.first
+    end
+
+    def agent_ping(name : String) : Bool
+      true
+    end
+
+    def exec(name : String, argv : Array(String), input : String? = nil, timeout : Time::Span = 60.seconds) : Hotdish::HostTypes::ExecResult
+      calls << "exec #{argv.join(" ")}"
+      Hotdish::HostTypes::ExecResult.new(0, "ran #{argv.join(" ")}", "")
+    end
+
+    def write_file(name : String, path : String, content : String, mode : Int32 = 0o644) : Nil
+    end
+
+    def guest_interfaces(name : String) : Array(Hotdish::HostTypes::GuestInterface)
+      [] of Hotdish::HostTypes::GuestInterface
+    end
+
+    def host_stats : Hotdish::HostTypes::HostStats
+      Hotdish::HostTypes::HostStats.new(Time.utc.to_unix, 12.5, 4, 8_000_000_i64, 4_000_000_i64, 0.5, 0.4, 0.3, 1000_i64, [] of Hotdish::HostTypes::DiskUsage, 10_i64, 20_i64, [] of Hotdish::HostTypes::NetRate, [] of Hotdish::HostTypes::Temperature, [] of Hotdish::HostTypes::RaidArray, true)
+    end
+
+    def domain_stats : Array(Hotdish::HostTypes::DomainStats)
+      [] of Hotdish::HostTypes::DomainStats
+    end
+
+    def capacity : Hotdish::HostTypes::Capacity
+      Hotdish::HostTypes::Capacity.new("/var/lib/hotdish/host", 100_i64, 50_i64, 40_i64, 8192_i64, 2048_i64, 4, 2, 10_i64)
+    end
+
+    def backup(request : Hotdish::HostTypes::BackupRequest, reporter : Hotdish::Jobs::Reporter) : Hotdish::HostTypes::BackupResult
+      reporter.log("backing up")
+      if wait_for_cancel
+        60.times do
+          break if reporter.cancelled?
+          sleep 50.milliseconds
+        end
+      end
+      raise Hotdish::Jobs::Cancelled.new if reporter.cancelled?
+      Hotdish::HostTypes::BackupResult.new(request.object_prefix, 10_i64, "abc", 5_i64, "{}")
+    end
+
+    def restore(request : Hotdish::HostTypes::RestoreRequest, reporter : Hotdish::Jobs::Reporter) : Nil
+    end
+
+    def cancel_domain_job(name : String) : Nil
+    end
+
+    def refresh_image(image : Hotdish::HostTypes::ImageSpec, source_url : String, checksum_url : String, reporter : Hotdish::Jobs::Reporter) : String
+      "/images/#{image.name}"
+    end
+
+    def console_log(name : String, bytes : Int32 = 65536) : String
+      "console of #{name}"
+    end
+
+    def console_read(name : String, offset : Int64) : {String, Int64}
+      {"more", offset + 4}
+    end
+
+    def open_serial(name : String) : IO
+      serial_io || raise Hotdish::Host::Error.new("no serial")
+    end
+
+    def open_vnc(name : String) : IO
+      raise Hotdish::Host::Error.new("no vnc")
+    end
+
+    def pending_updates : Hotdish::HostTypes::PendingUpdates
+      Hotdish::HostTypes::PendingUpdates.new(0, 0, false, [] of String)
+    end
+
+    def apt_upgrade(reporter : Hotdish::Jobs::Reporter) : Nil
+    end
+
+    def reboot_host : Nil
+    end
+
+    def smart : Array(Hotdish::HostTypes::SmartReport)
+      [] of Hotdish::HostTypes::SmartReport
+    end
+
+    def hardening : Array(Hotdish::HostTypes::HardeningCheck)
+      [] of Hotdish::HostTypes::HardeningCheck
+    end
+
+    def journal(lines : Int32 = 500) : String
+      "journal #{lines}"
+    end
+  end
+
+  class RecordingNotifier < Hotdish::Remote::Agent::Notifier
+    getter sent = [] of {String, String, String}
+
+    def deliver(config : Hotdish::Remote::AgentConfig, title : String, body : String, status : String) : Int32
+      @sent << {title, body, status}
+      1
+    end
+  end
+
+  class RecordingPinger < Hotdish::Remote::Agent::Pinger
+    getter urls = [] of String
+
+    def ping(url : String) : Bool
+      @urls << url
+      true
+    end
+  end
+end
+
+class Hotdish::LocalHost < SpecSupport::TestHost
+end
+
+class SpecSupport::DuplexIO < IO
+  def initialize(@input : IO, @output : IO)
+  end
+
+  def read(slice : Bytes) : Int32
+    @input.read(slice)
+  end
+
+  def write(slice : Bytes) : Nil
+    @output.write(slice)
+    @output.flush
+  end
+
+  def close : Nil
+    @input.close rescue nil
+    @output.close rescue nil
+    super
+  end
+end
