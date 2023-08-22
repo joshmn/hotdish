@@ -1,0 +1,27 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    container: crystallang/crystal:1.4.1
+    steps:
+      - uses: actions/checkout@v3
+      - name: system packages
+        run: |
+          apt-get update
+          apt-get install -y libsqlite3-dev libyaml-dev openssh-client age zstd git
+      - name: shards
+        run: shards install
+      - name: format
+        run: crystal tool format --check src spec
+      - name: ameba
+        run: |
+          shards build ameba
+          bin/ameba
+      - name: specs
+        run: crystal spec

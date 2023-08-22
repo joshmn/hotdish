@@ -1,0 +1,109 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-22.04
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v3
+      - name: check the tag matches shard.yml
+        run: |
+          version=$(awk '/^version:/ {print $2}' shard.yml)
+          test "v$version" = "$GITHUB_REF_NAME"
+      - name: build a static binary
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src crystallang/crystal:1.4.1-alpine sh -ec '
+            apk add --no-cache sqlite-static openssl-dev openssl-libs-static zlib-static yaml-static
+            shards install --production
+            shards build hotdish --production --release --static --no-debug
+          '
+          mkdir -p dist
+          cp bin/hotdish dist/hotdish-linux-${{ matrix.arch }}
+          file dist/hotdish-linux-${{ matrix.arch }}
+      - uses: actions/upload-artifact@v3
+        with:
+          name: hotdish-linux-${{ matrix.arch }}
+          path: dist/hotdish-linux-${{ matrix.arch }}
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/download-artifact@v3
+        with:
+          path: dist
+      - name: collect binaries
+        run: find dist -mindepth 2 -type f -exec mv {} dist/ \;
+      - name: bundle the deploy files
+        run: |
+          tar -czf dist/hotdish-deploy.tar.gz -C deploy hotdish-helper hotdish.service sudoers libvirt-guests config.yml
+          cp deploy/unraid/hotdish.xml dist/hotdish-unraid.xml
+          cp deploy/install.sh dist/install.sh
+      - name: sign
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
+          umask 077
+          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$RUNNER_TEMP/minisign.key"
+          for file in dist/hotdish-linux-amd64 dist/hotdish-deploy.tar.gz; do
+            printf '%s\n' "$MINISIGN_PASSWORD" | minisign -S -s "$RUNNER_TEMP/minisign.key" -m "$file" -x "$file.minisig"
+          done
+          rm -f "$RUNNER_TEMP/minisign.key"
+      - name: checksums
+        working-directory: dist
+        run: |
+          sha256sum hotdish-linux-amd64 hotdish-linux-arm64 hotdish-deploy.tar.gz > SHA256SUMS
+      - name: upload to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" --clobber dist/hotdish-linux-amd64 dist/hotdish-linux-amd64.minisig dist/hotdish-deploy.tar.gz dist/hotdish-deploy.tar.gz.minisig dist/SHA256SUMS dist/hotdish-unraid.xml dist/install.sh
+      - uses: actions/upload-artifact@v3
+        with:
+          name: dist
+          path: dist
+
+  image:
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/download-artifact@v3
+        with:
+          path: dist
+      - name: collect binaries
+        run: find dist -mindepth 2 -type f -exec mv {} dist/ \;
+      - uses: docker/setup-qemu-action@v2
+      - uses: docker/setup-buildx-action@v2
+      - uses: docker/login-action@v2
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v4
+        with:
+          context: .
+          target: prebuilt
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/joshmn/hotdish:${{ github.ref_name }}
+            ghcr.io/joshmn/hotdish:latest

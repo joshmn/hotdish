@@ -1,0 +1,10 @@
+.git
+.github
+lib
+bin
+tmp
+spec
+docs
+deploy
+*.dwarf
+.shards
