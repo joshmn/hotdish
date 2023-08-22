@@ -1,0 +1,170 @@
+require "../spec_helper"
+require "../../src/hotdish/cli/args"
+
+alias A = Hotdish::CLI::Args
+
+describe Hotdish::CLI::Args do
+  it "parses serve" do
+    options = A.serve(["--role", "controller", "--host-driver", "fake", "--config", "/tmp/c.yml"])
+    options.role.should eq(Hotdish::Role::Controller)
+    options.host_driver.should eq("fake")
+    options.config_path.should eq("/tmp/c.yml")
+    A.serve([] of String).role.should be_nil
+  end
+
+  it "rejects bad serve input" do
+    expect_raises(Hotdish::CLI::UsageError) { A.serve(["--role", "boss"]) }
+    expect_raises(Hotdish::CLI::UsageError) { A.serve(["--host-driver", "xen"]) }
+    expect_raises(Hotdish::CLI::UsageError) { A.serve(["extra"]) }
+    expect_raises(Hotdish::CLI::UsageError, /isn't an option here/) { A.serve(["--nope"]) }
+    expect_raises(Hotdish::CLI::UsageError, /needs a value/) { A.serve(["--role"]) }
+  end
+
+  it "parses admin" do
+    options = A.admin(["create", "josh", "--password-stdin"])
+    options.action.should eq("create")
+    options.username.should eq("josh")
+    options.password_stdin.should be_true
+    A.admin(["passwd"]).username.should eq("admin")
+    expect_raises(Hotdish::CLI::UsageError) { A.admin(["delete"]) }
+    expect_raises(Hotdish::CLI::UsageError) { A.admin([] of String) }
+  end
+
+  it "parses agent enroll" do
+    options = A.enroll(["tok", "--panel", "https://p.ts.net"])
+    options.token.should eq("tok")
+    options.panel.should eq("https://p.ts.net")
+    expect_raises(Hotdish::CLI::UsageError, /--panel/) { A.enroll(["tok"]) }
+    expect_raises(Hotdish::CLI::UsageError) { A.enroll(["--panel", "x"]) }
+  end
+
+  it "parses export" do
+    options = A.export(["--out", "kit.tar.age", "--passphrase-stdin"])
+    options.path.should eq("kit.tar.age")
+    options.passphrase_stdin.should be_true
+    expect_raises(Hotdish::CLI::UsageError, /--out/) { A.export([] of String) }
+  end
+
+  it "parses import and setting" do
+    A.import(["kit.tar.age", "--passphrase-stdin", "--force"]).path.should eq("kit.tar.age")
+    options = A.import(["--from-s3", "--recovery-kit", "kit.age"])
+    options.from_s3.should be_true
+    options.recovery_kit.should eq("kit.age")
+    expect_raises(Hotdish::CLI::UsageError) { A.import([] of String) }
+    expect_raises(Hotdish::CLI::UsageError, /recovery-kit/) { A.import(["--from-s3"]) }
+    A.setting(["set", "host.bridge", "br0"]).value.should eq("br0")
+    expect_raises(Hotdish::CLI::UsageError) { A.setting(["get", "x"]) }
+  end
+
+  it "parses login and upgrade" do
+    A.login(["https://panel", "--token-stdin"]).token_stdin.should be_true
+    expect_raises(Hotdish::CLI::UsageError) { A.login([] of String) }
+    options = A.upgrade(["--check", "--version", "v1.2.3", "--force", "--github-token", "ghp_x"])
+    options.check.should be_true
+    options.version.should eq("v1.2.3")
+    options.force.should be_true
+    options.github_token.should eq("ghp_x")
+  end
+
+  it "parses vm create with every flag" do
+    options = A.vm_create(["web01", "--cpu", "2", "--ram", "4G", "--disk", "40G", "--ip", "10.0.0.5", "--image", "ubuntu-22.04", "--script", "rails", "--host", "pv1", "--no-baseline", "--unprotected", "--wait", "--json"])
+    options.name.should eq("web01")
+    options.vcpus.should eq(2)
+    options.ram_mb.should eq(4096)
+    options.disk_gb.should eq(40)
+    options.address.should eq("10.0.0.5")
+    options.image.should eq("ubuntu-22.04")
+    options.script.should eq("rails")
+    options.host.should eq("pv1")
+    options.baseline.should be_false
+    options.protected.should be_false
+    options.wait.should be_true
+    options.json.should be_true
+  end
+
+  it "defaults vm create and treats --ip auto as nil" do
+    options = A.vm_create(["web01", "--ip", "auto"])
+    options.address.should be_nil
+    options.vcpus.should be_nil
+    options.baseline.should be_true
+    options.protected.should be_true
+    options.wait.should be_false
+  end
+
+  it "validates vm names and sizes" do
+    expect_raises(Hotdish::CLI::UsageError, /valid vm name/) { A.vm_create(["Web_01"]) }
+    expect_raises(Hotdish::CLI::UsageError) { A.vm_create([] of String) }
+    expect_raises(Hotdish::CLI::UsageError) { A.vm_create(["web01", "--cpu", "zero"]) }
+    expect_raises(Hotdish::CLI::UsageError) { A.vm_create(["web01", "--ram", "big"]) }
+    expect_raises(Hotdish::CLI::UsageError) { A.vm_create(["web01", "extra"]) }
+  end
+
+  it "parses vm power commands" do
+    stop = A.vm_power("stop", ["web01", "--force", "--wait"])
+    stop.action.should eq("stop")
+    stop.force.should be_true
+    stop.wait.should be_true
+    A.vm_power("delete", ["web01", "--yes"]).yes.should be_true
+    expect_raises(Hotdish::CLI::UsageError) { A.vm_power("start", ["web01", "--force"]) }
+    expect_raises(Hotdish::CLI::UsageError) { A.vm_power("start", [] of String) }
+  end
+
+  it "parses vm resize" do
+    options = A.vm_resize(["web01", "--cpu", "4", "--ram", "8G", "--disk", "80G", "--restart"])
+    options.vcpus.should eq(4)
+    options.ram_mb.should eq(8192)
+    options.disk_gb.should eq(80)
+    options.restart.should be_true
+    expect_raises(Hotdish::CLI::UsageError, /at least one/) { A.vm_resize(["web01"]) }
+  end
+
+  it "parses vm ip" do
+    options = A.vm_ip(["web01", "10.0.0.9"])
+    options.address.should eq("10.0.0.9")
+    expect_raises(Hotdish::CLI::UsageError) { A.vm_ip(["web01"]) }
+  end
+
+  it "parses vm exec with and without quoting" do
+    A.vm_exec(["web01", "--", "uptime"]).command.should eq("uptime")
+    A.vm_exec(["web01", "--", "ls -la | wc -l"]).command.should eq("ls -la | wc -l")
+    A.vm_exec(["web01", "--", "ls", "my dir"]).command.should eq("ls 'my dir'")
+    A.vm_exec(["web01", "--json", "--", "id"]).json.should be_true
+    expect_raises(Hotdish::CLI::UsageError) { A.vm_exec(["web01"]) }
+    expect_raises(Hotdish::CLI::UsageError) { A.vm_exec(["--", "id"]) }
+  end
+
+  it "parses vm ssh and console" do
+    A.vm_session("ssh", ["web01"]).name.should eq("web01")
+    expect_raises(Hotdish::CLI::UsageError) { A.vm_session("console", [] of String) }
+  end
+
+  it "parses backup commands" do
+    A.backup_now(["web01", "--wait"]).wait.should be_true
+    A.backup_list(["web01", "--json"]).json.should be_true
+    restore = A.backup_restore(["12", "--as", "web02", "--wait"])
+    restore.id.should eq(12)
+    restore.as_name.should eq("web02")
+    A.backup_restore(["12"]).as_name.should be_nil
+    expect_raises(Hotdish::CLI::UsageError, /backup id/) { A.backup_restore(["abc"]) }
+    expect_raises(Hotdish::CLI::UsageError) { A.backup_restore(["12", "--as", "Bad Name"]) }
+  end
+
+  it "parses list commands" do
+    A.vm_list(["--json"]).json.should be_true
+    A.ip_list([] of String).json.should be_false
+    A.host_list(["--json"]).json.should be_true
+    expect_raises(Hotdish::CLI::UsageError) { A.host_list(["x"]) }
+  end
+
+  it "parses audit" do
+    A.audit([] of String).since.should eq("24h")
+    options = A.audit(["--since", "7d", "--limit", "20"])
+    options.since.should eq("7d")
+    options.limit.should eq(20)
+    expect_raises(Hotdish::CLI::UsageError, /since looks like/) { A.audit(["--since", "yesterday"]) }
+  end
+
+  it "turns -h into a help request" do
+    expect_raises(Hotdish::CLI::HelpRequested, /usage: hotdish vm create/) { A.vm_create(["-h"]) }
+  end
+end

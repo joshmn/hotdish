@@ -1,0 +1,346 @@
+require "option_parser"
+require "../paths"
+require "../config"
+require "./errors"
+require "./size"
+
+module Hotdish
+  module CLI
+    module Args
+      NAME_PATTERN  = /\A[a-z][a-z0-9-]{0,62}\z/
+      SINCE_PATTERN = /\A\d+[smhdw]\z/
+
+      record Serve, role : Role?, host_driver : String?, config_path : String?
+      record Admin, action : String, username : String, password_stdin : Bool
+      record Enroll, token : String, panel : String
+      record Export, path : String, passphrase_stdin : Bool
+      record Import, path : String?, from_s3 : Bool, recovery_kit : String?, passphrase_stdin : Bool, force : Bool
+      record Setting, key : String, value : String
+      record Login, url : String, token_stdin : Bool
+      record Upgrade, github_token : String?, check : Bool, version : String?, force : Bool
+      record VMList, json : Bool
+      record VMCreate, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, address : String?, image : String?, script : String?, host : String?, baseline : Bool, protected : Bool, wait : Bool, json : Bool
+      record VMPower, action : String, name : String, force : Bool, yes : Bool, wait : Bool, json : Bool
+      record VMResize, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, restart : Bool, wait : Bool, json : Bool
+      record VMIP, name : String, address : String, wait : Bool, json : Bool
+      record VMExec, name : String, command : String, json : Bool
+      record VMSession, name : String
+      record BackupNow, name : String, wait : Bool, json : Bool
+      record BackupList, name : String, json : Bool
+      record BackupRestore, id : Int64, as_name : String?, wait : Bool, json : Bool
+      record IPList, json : Bool
+      record HostList, json : Bool
+      record Audit, since : String, limit : Int32?, json : Bool
+
+      record Parsed, positional : Array(String), after : Array(String)
+
+      def self.scan(argv : Array(String), banner : String, & : OptionParser ->) : Parsed
+        positional = [] of String
+        after = [] of String
+        parser = OptionParser.new
+        parser.banner = "usage: hotdish #{banner}"
+        parser.on("-h", "--help", "print this help and exit") { raise HelpRequested.new(parser.to_s) }
+        yield parser
+        parser.unknown_args do |before, behind|
+          positional = before
+          after = behind
+        end
+        parser.invalid_option { |flag| raise UsageError.new("#{flag} isn't an option here, run with -h to see them") }
+        parser.missing_option { |flag| raise UsageError.new("#{flag} needs a value after it") }
+        parser.parse(argv)
+        Parsed.new(positional, after)
+      end
+
+      def self.exactly(parsed : Parsed, count : Int32, banner : String) : Array(String)
+        raise UsageError.new("usage: hotdish #{banner}") unless parsed.positional.size == count && parsed.after.empty?
+        parsed.positional
+      end
+
+      def self.vm_name!(name : String) : String
+        raise UsageError.new("#{name} isn't a valid vm name. use lowercase letters, numbers and dashes, and start with a letter") unless NAME_PATTERN.matches?(name)
+        name
+      end
+
+      def self.int!(value : String, label : String) : Int32
+        number = value.to_i?
+        raise UsageError.new("#{label} needs a whole number above 0") unless number && number > 0
+        number
+      end
+
+      def self.serve(argv : Array(String)) : Serve
+        role = nil
+        driver = nil
+        config_path = nil
+        parsed = scan(argv, "serve [--role all|controller|agent] [--host-driver local|fake] [--config path]") do |parser|
+          parser.on("--role ROLE", "all, controller or agent") do |value|
+            role = Role.parse?(value) || raise UsageError.new("role must be all, controller or agent")
+          end
+          parser.on("--host-driver DRIVER", "local drives real libvirt, fake pretends to be a host (for development)") do |value|
+            raise UsageError.new("--host-driver takes local or fake") unless value.in?("local", "fake")
+            driver = value
+          end
+          parser.on("--config PATH", "path to the config file (default /etc/hotdish/config.yml)") { |value| config_path = value }
+        end
+        raise UsageError.new("serve only takes flags") unless parsed.positional.empty? && parsed.after.empty?
+        Serve.new(role, driver, config_path)
+      end
+
+      def self.admin(argv : Array(String)) : Admin
+        stdin = false
+        banner = "admin create|passwd [username] [--password-stdin]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--password-stdin", "take the password from the first line of stdin instead of asking") { stdin = true }
+        end
+        action = parsed.positional[0]?
+        raise UsageError.new("usage: hotdish #{banner}") unless action.in?("create", "passwd") && parsed.positional.size <= 2 && parsed.after.empty?
+        Admin.new(action.not_nil!, parsed.positional[1]? || "admin", stdin)
+      end
+
+      def self.enroll(argv : Array(String)) : Enroll
+        panel = nil
+        banner = "agent enroll <token> --panel <url>"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--panel URL", "the panel's address") { |value| panel = value }
+        end
+        token = exactly(parsed, 1, banner).first
+        raise UsageError.new("--panel is required") unless panel
+        Enroll.new(token, panel.not_nil!)
+      end
+
+      def self.export(argv : Array(String)) : Export
+        destination = nil
+        stdin = false
+        banner = "export --out hotdish.tar.age [--passphrase-stdin]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--out FILE", "file to write the export to") { |value| destination = value }
+          parser.on("--passphrase-stdin", "take the passphrase from the first line of stdin instead of asking") { stdin = true }
+        end
+        exactly(parsed, 0, banner)
+        raise UsageError.new("--out is required, say where to write the export") unless destination
+        Export.new(destination.not_nil!, stdin)
+      end
+
+      def self.import(argv : Array(String)) : Import
+        from_s3 = false
+        kit = nil
+        stdin = false
+        force = false
+        banner = "import <export-file> | import --from-s3 --recovery-kit <kit-file> [--passphrase-stdin] [--force]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--from-s3", "pull the latest database backup from s3") { from_s3 = true }
+          parser.on("--recovery-kit FILE", "recovery kit file you downloaded from the old panel") { |value| kit = value }
+          parser.on("--passphrase-stdin", "take the passphrase from the first line of stdin instead of asking") { stdin = true }
+          parser.on("--force", "overwrite the database already on this machine") { force = true }
+        end
+        raise UsageError.new("usage: hotdish #{banner}") unless parsed.after.empty? && parsed.positional.size <= 1
+        if from_s3
+          raise UsageError.new("--from-s3 needs --recovery-kit") unless kit
+          raise UsageError.new("--from-s3 doesn't take an export file") unless parsed.positional.empty?
+        else
+          raise UsageError.new("usage: hotdish #{banner}") unless parsed.positional.size == 1
+        end
+        Import.new(parsed.positional.first?, from_s3, kit, stdin, force)
+      end
+
+      def self.setting(argv : Array(String)) : Setting
+        banner = "setting set <key> <value>"
+        parsed = scan(argv, banner) { |_parser| }
+        raise UsageError.new("usage: hotdish #{banner}") unless parsed.positional.size == 3 && parsed.positional.first == "set" && parsed.after.empty?
+        Setting.new(parsed.positional[1], parsed.positional[2])
+      end
+
+      def self.login(argv : Array(String)) : Login
+        stdin = false
+        banner = "login <panel-url> [--token-stdin]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--token-stdin", "take the api token from the first line of stdin instead of asking") { stdin = true }
+        end
+        Login.new(exactly(parsed, 1, banner).first, stdin)
+      end
+
+      def self.upgrade(argv : Array(String)) : Upgrade
+        token = nil
+        check = false
+        version = nil
+        force = false
+        banner = "upgrade [--check] [--version vX.Y.Z] [--force] [--github-token token]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--github-token TOKEN", "github token, default $GITHUB_TOKEN or /etc/hotdish/github-token") { |value| token = value }
+          parser.on("--check", "say which release is available and stop, don't install it") { check = true }
+          parser.on("--version TAG", "install this release tag instead of the latest") { |value| version = value }
+          parser.on("--force", "install even if you already have that version") { force = true }
+        end
+        exactly(parsed, 0, banner)
+        Upgrade.new(token, check, version, force)
+      end
+
+      def self.vm_list(argv : Array(String)) : VMList
+        json = false
+        banner = "vm list [--json]"
+        parsed = scan(argv, banner) { |parser| parser.on("--json", "print the raw api response as json") { json = true } }
+        exactly(parsed, 0, banner)
+        VMList.new(json)
+      end
+
+      def self.vm_create(argv : Array(String)) : VMCreate
+        vcpus = nil
+        ram = nil
+        disk = nil
+        address = nil
+        image = nil
+        script = nil
+        host = nil
+        baseline = true
+        protect = true
+        wait = false
+        json = false
+        banner = "vm create <name> [--cpu 2] [--ram 4G] [--disk 40G] [--ip auto|address] [--image name] [--script name] [--host name] [--no-baseline] [--unprotected] [--wait] [--json]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--cpu N", "number of virtual cpus") { |value| vcpus = int!(value, "cpu") }
+          parser.on("--ram SIZE", "memory size, like 4G or 2048M") { |value| ram = Size.ram_mb(value) }
+          parser.on("--disk SIZE", "disk size in whole gigabytes, like 40G") { |value| disk = Size.disk_gb(value) }
+          parser.on("--ip ADDRESS", "an address from the pool, or auto to pick the next free one") { |value| address = value == "auto" ? nil : value }
+          parser.on("--image NAME", "base image name") { |value| image = value }
+          parser.on("--script NAME", "name of a saved startup script to run on first boot") { |value| script = value }
+          parser.on("--host NAME", "host to create the vm on") { |value| host = value }
+          parser.on("--no-baseline", "skip the baseline script that runs inside the vm") { baseline = false }
+          parser.on("--unprotected", "create the vm without delete protection") { protect = false }
+          parser.on("--wait", "stay and show progress until the job finishes") { wait = true }
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        name = vm_name!(exactly(parsed, 1, banner).first)
+        VMCreate.new(name, vcpus, ram, disk, address, image, script, host, baseline, protect, wait, json)
+      end
+
+      def self.vm_power(action : String, argv : Array(String)) : VMPower
+        force = false
+        yes = false
+        wait = false
+        json = false
+        banner = "vm #{action} <name>#{action == "stop" ? " [--force]" : ""}#{action == "delete" ? " [--yes]" : ""} [--wait] [--json]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--force", "pull the power instead of shutting down cleanly") { force = true } if action == "stop"
+          parser.on("--yes", "skip typing the vm name to confirm") { yes = true } if action == "delete"
+          parser.on("--wait", "stay and show progress until the job finishes") { wait = true }
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        VMPower.new(action, vm_name!(exactly(parsed, 1, banner).first), force, yes, wait, json)
+      end
+
+      def self.vm_resize(argv : Array(String)) : VMResize
+        vcpus = nil
+        ram = nil
+        disk = nil
+        restart = false
+        wait = false
+        json = false
+        banner = "vm resize <name> [--cpu 4] [--ram 8G] [--disk 80G] [--restart] [--json]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--cpu N", "number of virtual cpus") { |value| vcpus = int!(value, "cpu") }
+          parser.on("--ram SIZE", "memory size, like 8G") { |value| ram = Size.ram_mb(value) }
+          parser.on("--disk SIZE", "new disk size (disks can only grow)") { |value| disk = Size.disk_gb(value) }
+          parser.on("--restart", "restart the vm now so the cpu and memory changes apply") { restart = true }
+          parser.on("--wait", "stay and show progress until the job finishes") { wait = true }
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        name = vm_name!(exactly(parsed, 1, banner).first)
+        raise UsageError.new("give at least one of --cpu, --ram or --disk to change") unless vcpus || ram || disk
+        VMResize.new(name, vcpus, ram, disk, restart, wait, json)
+      end
+
+      def self.vm_ip(argv : Array(String)) : VMIP
+        wait = false
+        json = false
+        banner = "vm ip <name> <address> [--wait] [--json]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--wait", "stay and show progress until the job finishes") { wait = true }
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        name, address = exactly(parsed, 2, banner)
+        VMIP.new(vm_name!(name), address, wait, json)
+      end
+
+      def self.vm_exec(argv : Array(String)) : VMExec
+        json = false
+        banner = "vm exec <name> [--json] -- <command>"
+        parsed = scan(argv, banner) { |parser| parser.on("--json", "print the raw api response as json") { json = true } }
+        raise UsageError.new("usage: hotdish #{banner}") unless parsed.positional.size == 1 && !parsed.after.empty?
+        command = parsed.after.size == 1 ? parsed.after.first : Process.quote_posix(parsed.after)
+        VMExec.new(vm_name!(parsed.positional.first), command, json)
+      end
+
+      def self.vm_session(verb : String, argv : Array(String)) : VMSession
+        banner = "vm #{verb} <name>"
+        parsed = scan(argv, banner) { |_parser| }
+        VMSession.new(vm_name!(exactly(parsed, 1, banner).first))
+      end
+
+      def self.backup_now(argv : Array(String)) : BackupNow
+        wait = false
+        json = false
+        banner = "backup now <vm-name> [--wait] [--json]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--wait", "stay and show progress until the job finishes") { wait = true }
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        BackupNow.new(vm_name!(exactly(parsed, 1, banner).first), wait, json)
+      end
+
+      def self.backup_list(argv : Array(String)) : BackupList
+        json = false
+        banner = "backup list <vm-name> [--json]"
+        parsed = scan(argv, banner) { |parser| parser.on("--json", "print the raw api response as json") { json = true } }
+        BackupList.new(vm_name!(exactly(parsed, 1, banner).first), json)
+      end
+
+      def self.backup_restore(argv : Array(String)) : BackupRestore
+        as_name = nil
+        wait = false
+        json = false
+        banner = "backup restore <backup-id> [--as <new-name>] [--wait] [--json]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--as NAME", "restore as a new vm instead of in place") { |value| as_name = vm_name!(value) }
+          parser.on("--wait", "stay and show progress until the job finishes") { wait = true }
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        raw = exactly(parsed, 1, banner).first
+        id = raw.to_i64?
+        raise UsageError.new("#{raw} isn't a backup id, use the number from hotdish backup list") unless id && id > 0
+        BackupRestore.new(id, as_name, wait, json)
+      end
+
+      def self.ip_list(argv : Array(String)) : IPList
+        json = false
+        banner = "ip list [--json]"
+        parsed = scan(argv, banner) { |parser| parser.on("--json", "print the raw api response as json") { json = true } }
+        exactly(parsed, 0, banner)
+        IPList.new(json)
+      end
+
+      def self.host_list(argv : Array(String)) : HostList
+        json = false
+        banner = "host list [--json]"
+        parsed = scan(argv, banner) { |parser| parser.on("--json", "print the raw api response as json") { json = true } }
+        exactly(parsed, 0, banner)
+        HostList.new(json)
+      end
+
+      def self.audit(argv : Array(String)) : Audit
+        since = "24h"
+        limit = nil
+        json = false
+        banner = "audit [--since 24h] [--limit N] [--json]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--since SPAN", "how far back to look, like 30m, 24h, 7d or 2w") do |value|
+            raise UsageError.new("since looks like 30m, 24h, 7d or 2w") unless SINCE_PATTERN.matches?(value)
+            since = value
+          end
+          parser.on("--limit N", "most entries to print") { |value| limit = int!(value, "limit") }
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        exactly(parsed, 0, banner)
+        Audit.new(since, limit, json)
+      end
+    end
+  end
+end

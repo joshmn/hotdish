@@ -6,11 +6,11 @@ module Hotdish
     Controller
     Agent
 
-    def controller? : Bool
-      all? || controller?
+    def runs_controller? : Bool
+      all? || self == Controller
     end
 
-    def host? : Bool
+    def runs_host? : Bool
       all? || agent?
     end
   end

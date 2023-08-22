@@ -1,0 +1,93 @@
+require "./args"
+require "./prompt"
+require "./upgrade"
+require "./importer"
+require "../paths"
+require "../config"
+require "../database"
+require "../secret_box"
+
+module Hotdish
+  module CLI
+    module ServerCommands
+      def self.serve(options : Args::Serve) : Int32
+        config = Config.load(options.config_path || Paths.config_file)
+        options.role.try { |role| config.role = role }
+        options.host_driver.try { |driver| config.host_driver = driver }
+        Server.start(config)
+        0
+      end
+
+      def self.admin(options : Args::Admin) : Int32
+        Server.open_controller_database
+        password = options.password_stdin ? Prompt.stdin_line : Prompt.confirmed_secret("password: ")
+        actor = Audit::Actor.new("cli")
+        if options.action == "create"
+          Auth.create_user(options.username, password)
+          Audit.record("user.create", actor, target: options.username)
+          puts "created #{options.username}, two factor setup is forced on first login"
+        else
+          Auth.set_password(options.username, password)
+          Audit.record("user.password_change", actor, target: options.username)
+          puts "changed the password for #{options.username} and signed out their sessions"
+        end
+        0
+      ensure
+        Hotdish.db?.try(&.close)
+      end
+
+      def self.enroll(options : Args::Enroll) : Int32
+        Server.make_directories(Role::Agent)
+        result = Remote::Agent.enroll(options.panel, options.token)
+        puts "enrolled as #{result.host_name} (host #{result.host_id}), panel fingerprint #{result.controller_fingerprint}"
+        puts "start the service and the host comes online"
+        0
+      end
+
+      def self.export(options : Args::Export) : Int32
+        passphrase = options.passphrase_stdin ? Prompt.stdin_line : Prompt.confirmed_secret("passphrase: ")
+        raise Failure.new("you need to give a passphrase") if passphrase.empty?
+        Server.open_controller_database(migrate: false)
+        Remote::Export.write(options.path, passphrase)
+        puts "wrote #{options.path}"
+        0
+      ensure
+        Hotdish.db?.try(&.close)
+      end
+
+      def self.import(options : Args::Import) : Int32
+        raise Failure.new("#{Paths.database} already exists, pass --force to overwrite it") if File.exists?(Paths.database) && !options.force
+        passphrase = ENV["HOTDISH_PASSPHRASE"]? || (options.passphrase_stdin ? Prompt.stdin_line : Prompt.secret("passphrase: "))
+        raise Failure.new("you need to give a passphrase") if passphrase.empty?
+        Server.make_directories(Role::Controller)
+        if options.from_s3
+          Importer.from_s3(options.recovery_kit.not_nil!, passphrase)
+        else
+          Importer.from_export(options.path.not_nil!, passphrase)
+        end
+        puts "imported, start the service and the panel comes up"
+        0
+      end
+
+      def self.setting(options : Args::Setting) : Int32
+        Server.open_controller_database
+        Settings.set(options.key, options.value)
+        Audit.record("setting.change", Audit::Actor.new("cli"), target: options.key)
+        puts "set #{options.key}"
+        0
+      ensure
+        Hotdish.db?.try(&.close)
+      end
+
+      def self.doctor : Int32
+        config = Config.load
+        Server.open_databases_for_doctor(config)
+        Doctor.run(config) ? 0 : 1
+      end
+
+      def self.upgrade(options : Args::Upgrade) : Int32
+        Upgrade.run(options)
+      end
+    end
+  end
+end

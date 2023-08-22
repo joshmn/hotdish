@@ -1,0 +1,166 @@
+require "./args"
+require "./client"
+require "./credentials"
+require "./prompt"
+require "./rows"
+require "./waiter"
+require "./terminal_session"
+
+module Hotdish
+  module CLI
+    module ClientCommands
+      def self.client : Client
+        credentials = Credentials.resolve
+        STDERR.puts "warning: other users can read #{Credentials.path}, run chmod 600 on it" if Credentials.insecure?
+        Client.new(credentials.url, credentials.token)
+      end
+
+      def self.login(options : Args::Login) : Int32
+        url = Client.parse_url(options.url).to_s
+        token = options.token_stdin ? Prompt.stdin_line : Prompt.secret("api token (make one in the panel under Settings, API tokens): ")
+        raise UsageError.new("you need to give an api token") if token.strip.empty?
+        candidate = Client.new(url, token.strip)
+        candidate.get("/api/v1/vms")
+        Credentials.new(url, token.strip).save
+        puts "logged in to #{url}, credentials saved in #{Credentials.path}"
+        0
+      end
+
+      def self.vm_list(options : Args::VMList) : Int32
+        show(client.get("/api/v1/vms"), options.json) { |json| Rows.vms(json) }
+      end
+
+      def self.vm_create(options : Args::VMCreate) : Int32
+        body = {
+          "name"      => JSON::Any.new(options.name),
+          "baseline"  => JSON::Any.new(options.baseline),
+          "protected" => JSON::Any.new(options.protected),
+        }
+        options.vcpus.try { |value| body["vcpus"] = JSON::Any.new(value.to_i64) }
+        options.ram_mb.try { |value| body["ram_mb"] = JSON::Any.new(value) }
+        options.disk_gb.try { |value| body["disk_gb"] = JSON::Any.new(value) }
+        options.address.try { |value| body["address"] = JSON::Any.new(value) }
+        options.image.try { |value| body["image"] = JSON::Any.new(value) }
+        options.script.try { |value| body["script"] = JSON::Any.new(value) }
+        options.host.try { |value| body["host"] = JSON::Any.new(value) }
+        job_result(client, client.post("/api/v1/vms", body), options.wait, options.json, "creating #{options.name}")
+      end
+
+      def self.vm_power(options : Args::VMPower) : Int32
+        api = client
+        name = URI.encode_path_segment(options.name)
+        case options.action
+        when "delete"
+          confirm_delete(options)
+          response = api.post("/api/v1/vms/#{name}/delete", {"confirm_name" => options.name})
+        when "stop"
+          response = api.post("/api/v1/vms/#{name}/#{options.force ? "force-off" : "stop"}")
+        else
+          response = api.post("/api/v1/vms/#{name}/#{options.action}")
+        end
+        job_result(api, response, options.wait, options.json, "#{options.action} #{options.name}")
+      end
+
+      def self.vm_resize(options : Args::VMResize) : Int32
+        body = {"restart" => JSON::Any.new(options.restart)}
+        options.vcpus.try { |value| body["vcpus"] = JSON::Any.new(value.to_i64) }
+        options.ram_mb.try { |value| body["ram_mb"] = JSON::Any.new(value) }
+        options.disk_gb.try { |value| body["disk_gb"] = JSON::Any.new(value) }
+        api = client
+        job_result(api, api.post("/api/v1/vms/#{URI.encode_path_segment(options.name)}/resize", body), options.wait, options.json, "resize #{options.name}")
+      end
+
+      def self.vm_ip(options : Args::VMIP) : Int32
+        api = client
+        job_result(api, api.post("/api/v1/vms/#{URI.encode_path_segment(options.name)}/ip", {"address" => options.address}), options.wait, options.json, "change ip for #{options.name}")
+      end
+
+      def self.vm_exec(options : Args::VMExec) : Int32
+        response = client.post("/api/v1/vms/#{URI.encode_path_segment(options.name)}/exec", {"command" => options.command})
+        if options.json
+          puts response.to_pretty_json
+        else
+          STDOUT.print response["stdout"]?.try(&.as_s?) || ""
+          STDERR.print response["stderr"]?.try(&.as_s?) || ""
+        end
+        (response["exit_code"]?.try(&.as_i?) || 0) == 0 ? 0 : 1
+      end
+
+      def self.vm_ssh(options : Args::VMSession) : Int32
+        TerminalSession.run(client, options.name, "ssh")
+      end
+
+      def self.vm_console(options : Args::VMSession) : Int32
+        TerminalSession.run(client, options.name, "serial")
+      end
+
+      def self.backup_now(options : Args::BackupNow) : Int32
+        api = client
+        job_result(api, api.post("/api/v1/vms/#{URI.encode_path_segment(options.name)}/backups"), options.wait, options.json, "backing up #{options.name}")
+      end
+
+      def self.backup_list(options : Args::BackupList) : Int32
+        show(client.get("/api/v1/vms/#{URI.encode_path_segment(options.name)}/backups"), options.json) { |json| Rows.backups(json) }
+      end
+
+      def self.backup_restore(options : Args::BackupRestore) : Int32
+        body = {} of String => JSON::Any
+        options.as_name.try { |value| body["as"] = JSON::Any.new(value) }
+        api = client
+        label = options.as_name ? "restoring backup #{options.id} as #{options.as_name}" : "restoring backup #{options.id} in place"
+        job_result(api, api.post("/api/v1/backups/#{options.id}/restore", body), options.wait, options.json, label)
+      end
+
+      def self.ip_list(options : Args::IPList) : Int32
+        show(client.get("/api/v1/ips"), options.json) { |json| Rows.addresses(json) }
+      end
+
+      def self.host_list(options : Args::HostList) : Int32
+        show(client.get("/api/v1/hosts"), options.json) { |json| Rows.hosts(json) }
+      end
+
+      def self.audit(options : Args::Audit) : Int32
+        query = {"since" => options.since}
+        options.limit.try { |value| query["limit"] = value.to_s }
+        show(client.get("/api/v1/audit", query), options.json) { |json| Rows.audit(json) }
+      end
+
+      def self.show(json : JSON::Any, raw : Bool, & : JSON::Any -> String) : Int32
+        if raw
+          puts json.to_pretty_json
+        else
+          text = yield json
+          puts text.includes?('\n') ? text : "#{text}\nnothing to show"
+        end
+        0
+      end
+
+      def self.job_id(response : JSON::Any) : Int64?
+        response["job_id"]?.try(&.as_i64?) || response["job"]?.try { |job| job["id"]?.try(&.as_i64?) }
+      end
+
+      def self.job_result(api : Client, response : JSON::Any, wait : Bool, raw : Bool, label : String) : Int32
+        id = job_id(response)
+        if raw && !wait
+          puts response.to_pretty_json
+          return 0
+        end
+        unless id
+          puts "done: #{label}" unless raw
+          puts response.to_pretty_json if raw
+          return 0
+        end
+        puts "#{label}, job #{id}" unless raw
+        return 0 unless wait
+        Waiter.new(api, id, raw ? STDERR : STDOUT).run ? 0 : 1
+      end
+
+      def self.confirm_delete(options : Args::VMPower) : Nil
+        return if options.yes
+        raise Failure.new("there's no terminal to ask on, so deleting needs --yes") unless STDIN.tty?
+        typed = Prompt.line("type #{options.name} to delete it: ")
+        raise Failure.new("that isn't the vm's name, nothing was deleted") unless typed.strip == options.name
+      end
+    end
+  end
+end
