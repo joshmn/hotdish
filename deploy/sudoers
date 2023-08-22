@@ -1,0 +1,2 @@
+Defaults!/usr/local/lib/hotdish/hotdish-helper !log_allowed
+hotdish ALL=(root) NOPASSWD: /usr/local/lib/hotdish/hotdish-helper

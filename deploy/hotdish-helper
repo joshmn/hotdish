@@ -1,0 +1,462 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 022
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+
+SELF=/usr/local/lib/hotdish/hotdish-helper
+HOST_DIR=/var/lib/hotdish/host
+DISK_DIR="$HOST_DIR/disks"
+SEED_DIR="$HOST_DIR/seeds"
+CONSOLE_DIR="$HOST_DIR/console"
+NAME_PATTERN='^[a-z][a-z0-9-]{0,62}$'
+MAX_CONSOLE_BYTES=262144
+
+die() {
+  echo "hotdish-helper: $*" >&2
+  exit 2
+}
+
+need_root() {
+  [ "$(id -u)" -eq 0 ] || die "needs root, run it with sudo"
+}
+
+need_tool() {
+  command -v "$1" >/dev/null 2>&1 || die "$1 isn't installed on this host"
+}
+
+usage() {
+  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | reset-identity <disk> <netplan> | harden-check | console-read <name> <offset> <max-bytes>"
+}
+
+apt_upgrade() {
+  [ "$#" -eq 0 ] || usage
+  if [ -z "${HOTDISH_HELPER_ESCAPED:-}" ] && [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1; then
+    exec systemd-run --pipe --wait --collect --quiet \
+      --setenv=HOTDISH_HELPER_ESCAPED=1 --setenv=DEBIAN_FRONTEND=noninteractive \
+      "$SELF" apt-upgrade
+  fi
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update
+  apt-get -y -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef dist-upgrade
+  apt-get -y autoremove
+}
+
+pending_updates() {
+  [ "$#" -eq 0 ] || usage
+  need_tool jq
+  local line name total=0 security=0 reboot=false
+  local -a names=()
+  while IFS= read -r line; do
+    case "$line" in
+      Inst\ *)
+        name=${line#Inst }
+        name=${name%% *}
+        total=$((total + 1))
+        case "$line" in
+          *-security*) security=$((security + 1)) ;;
+        esac
+        if [ "${#names[@]}" -lt 200 ]; then
+          names+=("$name")
+        fi
+        ;;
+    esac
+  done < <(apt-get -s -o Debug::NoLocking=1 dist-upgrade 2>/dev/null || true)
+  if [ -e /var/run/reboot-required ]; then
+    reboot=true
+  fi
+  local packages="[]"
+  if [ "${#names[@]}" -gt 0 ]; then
+    packages=$(printf '%s\n' "${names[@]}" | jq -R . | jq -sc .)
+  fi
+  jq -nc --argjson count "$total" --argjson security "$security" --argjson reboot "$reboot" --argjson packages "$packages" \
+    '{count: $count, security_count: $security, reboot_required: $reboot, packages: $packages}'
+}
+
+reboot_host() {
+  [ "$#" -eq 0 ] || usage
+  systemctl reboot
+}
+
+smart_report() {
+  [ "$#" -eq 0 ] || usage
+  need_tool jq
+  need_tool smartctl
+  local device rest type out passed warning summary
+  {
+    while read -r device rest; do
+      [ -n "$device" ] || continue
+      case "$device" in
+        /dev/*) ;;
+        *) continue ;;
+      esac
+      type=""
+      case "$rest" in
+        "-d "*)
+          type=${rest#-d }
+          type=${type%% *}
+          ;;
+      esac
+      if [ -n "$type" ]; then
+        out=$(smartctl -H -j -d "$type" "$device" 2>/dev/null || true)
+      else
+        out=$(smartctl -H -j "$device" 2>/dev/null || true)
+      fi
+      passed=$(printf '%s' "$out" | jq -r '.smart_status.passed // "none"' 2>/dev/null || echo none)
+      case "$passed" in
+        true)
+          jq -nc --arg device "$device" '{device: $device, healthy: true, summary: "PASSED"}'
+          ;;
+        false)
+          warning=$(printf '%s' "$out" | jq -r '.nvme_smart_health_information_log.critical_warning // empty' 2>/dev/null || true)
+          summary="FAILED"
+          if [ -n "$warning" ] && [ "$warning" != "0" ]; then
+            summary=$(printf 'FAILED: critical warning 0x%02x' "$warning")
+          fi
+          jq -nc --arg device "$device" --arg summary "$summary" '{device: $device, healthy: false, summary: $summary}'
+          ;;
+      esac
+    done < <(smartctl --scan 2>/dev/null || true)
+  } | jq -sc .
+}
+
+nbd_device=""
+mount_point=""
+lock_fd=""
+
+reset_cleanup() {
+  set +e
+  if [ -n "$mount_point" ] && mountpoint -q "$mount_point"; then
+    sync
+    umount "$mount_point" || umount -l "$mount_point"
+  fi
+  if [ -n "$nbd_device" ]; then
+    qemu-nbd --disconnect "$nbd_device" >/dev/null 2>&1
+  fi
+  if [ -n "$mount_point" ]; then
+    rmdir "$mount_point" 2>/dev/null
+  fi
+}
+
+inside_mount() {
+  local resolved
+  resolved=$(realpath -m -- "$1")
+  case "$resolved" in
+    "$mount_point" | "$mount_point"/*) printf '%s' "$resolved" ;;
+    *) die "$1 points outside the guest disk" ;;
+  esac
+}
+
+free_nbd() {
+  local node
+  for node in /sys/block/nbd*; do
+    [ -e "$node" ] || continue
+    if [ ! -e "$node/pid" ]; then
+      printf '/dev/%s' "${node##*/}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+find_root_partition() {
+  local device=$1 name
+  name=$(lsblk -J -b -o NAME,FSTYPE,LABEL,SIZE "$device" | jq -r '
+    [.blockdevices[0].children[]? | select(.fstype == "ext4")] as $parts
+    | (($parts | map(select(.label == "cloudimg-rootfs"))) + ($parts | sort_by(-(.size | tonumber))))
+    | .[0].name // empty')
+  [ -n "$name" ] || return 1
+  printf '/dev/%s' "$name"
+}
+
+reset_identity() {
+  [ "$#" -eq 2 ] || usage
+  need_tool qemu-nbd
+  need_tool jq
+  local disk netplan
+  disk=$(realpath -e -- "$1" 2>/dev/null) || die "disk $1 doesn't exist"
+  netplan=$(realpath -e -- "$2" 2>/dev/null) || die "netplan file $2 doesn't exist"
+  case "$disk" in
+    "$DISK_DIR"/*.qcow2) ;;
+    *) die "disk must be a .qcow2 under $DISK_DIR" ;;
+  esac
+  case "$netplan" in
+    "$SEED_DIR"/*) ;;
+    *) die "netplan file must be under $SEED_DIR" ;;
+  esac
+  [ -f "$disk" ] || die "disk isn't a regular file"
+  [ -f "$netplan" ] || die "netplan file isn't a regular file"
+  [ "$(stat -c %s "$netplan")" -le 65536 ] || die "netplan file is too big"
+
+  exec {lock_fd}>"$HOST_DIR/.nbd.lock"
+  flock "$lock_fd"
+  trap reset_cleanup EXIT
+  modprobe nbd max_part=8
+  nbd_device=$(free_nbd) || die "no free nbd device"
+  qemu-nbd --connect="$nbd_device" --format=qcow2 "$disk"
+  udevadm settle --timeout=10 || true
+  partprobe "$nbd_device" 2>/dev/null || true
+
+  local partition=""
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if partition=$(find_root_partition "$nbd_device"); then
+      break
+    fi
+    partition=""
+    sleep 1
+  done
+  [ -n "$partition" ] || die "couldn't find an ext4 root partition in $disk"
+
+  mount_point=$(mktemp -d /tmp/hotdish-reset.XXXXXX)
+  mount -t ext4 -o nodev,nosuid "$partition" "$mount_point"
+
+  local state ssh_dir machine_id netplan_dir file
+  state=$(inside_mount "$mount_point/var/lib/tailscale/tailscaled.state")
+  rm -f -- "$state"
+  ssh_dir=$(inside_mount "$mount_point/etc/ssh")
+  if [ -d "$ssh_dir" ]; then
+    for file in "$ssh_dir"/ssh_host_*; do
+      [ -e "$file" ] || [ -L "$file" ] || continue
+      rm -f -- "$file"
+    done
+  fi
+  machine_id=$(inside_mount "$mount_point/etc/machine-id")
+  : >"$machine_id"
+  netplan_dir=$(inside_mount "$mount_point/etc/netplan")
+  mkdir -p -- "$netplan_dir"
+  install -m 0600 -o root -g root -- "$netplan" "$netplan_dir/50-hotdish.yaml"
+  sync
+}
+
+harden_items=()
+
+item() {
+  local key=$1 label=$2 ok=$3 detail=$4
+  harden_items+=("$(jq -nc --arg key "$key" --arg label "$label" --argjson ok "$ok" --arg detail "$detail" '{key: $key, label: $label, ok: $ok, detail: $detail}')")
+}
+
+sysctl_value() {
+  sysctl -n "$1" 2>/dev/null || echo unset
+}
+
+check_ssh() {
+  local config bad="" listen
+  config=$(sshd -T 2>/dev/null || true)
+  if [ -z "$config" ]; then
+    item ssh_key_only "SSH is key-only" false "couldn't read sshd's config"
+    item ssh_tailscale_only "SSH listens only on Tailscale" false "couldn't read sshd's config"
+    return
+  fi
+  printf '%s\n' "$config" | grep -qi '^passwordauthentication no$' || bad="$bad PasswordAuthentication"
+  printf '%s\n' "$config" | grep -qi '^kbdinteractiveauthentication no$' || bad="$bad KbdInteractiveAuthentication"
+  printf '%s\n' "$config" | grep -Eqi '^permitrootlogin (prohibit-password|without-password|no)$' || bad="$bad PermitRootLogin"
+  if [ -z "$bad" ]; then
+    item ssh_key_only "SSH is key-only" true "password and keyboard-interactive logins are off, root needs a key"
+  else
+    item ssh_key_only "SSH is key-only" false "check${bad}"
+  fi
+  listen=$(printf '%s\n' "$config" | awk 'tolower($1) == "listenaddress" {print $2}' | sed 's/:[0-9]*$//; s/^\[//; s/\]$//')
+  if [ -z "$listen" ]; then
+    item ssh_tailscale_only "SSH listens only on Tailscale" false "sshd listens on every address"
+  elif printf '%s\n' "$listen" | grep -Evq '^(100\.|fd7a:)'; then
+    item ssh_tailscale_only "SSH listens only on Tailscale" false "listening on $(printf '%s' "$listen" | tr '\n' ' ')"
+  else
+    item ssh_tailscale_only "SSH listens only on Tailscale" true "listening on $(printf '%s' "$listen" | tr '\n' ' ')"
+  fi
+}
+
+check_firewall() {
+  local rules
+  rules=$(nft list ruleset 2>/dev/null || true)
+  if printf '%s\n' "$rules" | grep -q 'table inet hotdish' && printf '%s\n' "$rules" | grep -q 'policy drop'; then
+    item firewall "Firewall is active" true "nftables table inet hotdish is loaded, default drop"
+  else
+    item firewall "Firewall is active" false "the hotdish nftables table (default drop) isn't loaded"
+  fi
+}
+
+check_bridge_filtering() {
+  local name value bad=""
+  for name in net.bridge.bridge-nf-call-iptables net.bridge.bridge-nf-call-ip6tables net.bridge.bridge-nf-call-arptables; do
+    value=$(sysctl_value "$name")
+    if [ "$value" = "1" ]; then
+      bad="$bad $name"
+    fi
+  done
+  if [ -z "$bad" ]; then
+    item bridge_nf "Host rules don't filter bridged VM traffic" true "bridge-nf-call sysctls are 0 or br_netfilter isn't loaded"
+  else
+    item bridge_nf "Host rules don't filter bridged VM traffic" false "these are still on:${bad}"
+  fi
+}
+
+check_libvirt() {
+  local listening vnc
+  if virsh -c qemu:///system nwfilter-list 2>/dev/null | grep -q 'clean-traffic'; then
+    item nwfilter "VM traffic filter is defined" true "clean-traffic is defined"
+  else
+    item nwfilter "VM traffic filter is defined" false "clean-traffic isn't defined in libvirt"
+  fi
+  listening=$(ss -H -ltn 2>/dev/null | awk '{print $4}' | grep -E ':(16509|16514)$' || true)
+  if [ -z "$listening" ]; then
+    item libvirt_socket_only "libvirt has no network listener" true "only the unix socket"
+  else
+    item libvirt_socket_only "libvirt has no network listener" false "listening on $(printf '%s' "$listening" | tr '\n' ' ')"
+  fi
+  vnc=$(ss -H -ltn 2>/dev/null | awk '{print $4}' | grep -E ':59[0-9][0-9]$' | grep -Ev '^(127\.0\.0\.1|\[::1\]):' || true)
+  if [ -z "$vnc" ]; then
+    item vnc_localhost "VNC is loopback only" true "no VNC listener on a public address"
+  else
+    item vnc_localhost "VNC is loopback only" false "listening on $(printf '%s' "$vnc" | tr '\n' ' ')"
+  fi
+}
+
+check_apparmor() {
+  local enabled="" driver
+  if [ -r /sys/module/apparmor/parameters/enabled ]; then
+    enabled=$(cat /sys/module/apparmor/parameters/enabled)
+  fi
+  driver=$(grep -E '^[[:space:]]*security_driver' /etc/libvirt/qemu.conf 2>/dev/null | tail -n 1 || true)
+  if [ "$enabled" != "Y" ]; then
+    item apparmor "AppArmor is enforcing" false "apparmor isn't loaded"
+  elif printf '%s' "$driver" | grep -q 'none'; then
+    item apparmor "AppArmor is enforcing" false "libvirt's security_driver is set to none"
+  elif compgen -G '/etc/apparmor.d/disable/*libvirt*' >/dev/null || compgen -G '/etc/apparmor.d/disable/*virtlogd*' >/dev/null; then
+    item apparmor "AppArmor is enforcing" false "a libvirt apparmor profile is disabled"
+  else
+    item apparmor "AppArmor is enforcing" true "apparmor is loaded and no libvirt profile is disabled"
+  fi
+}
+
+check_sysctl() {
+  local bad="" pair name want value
+  for pair in net.ipv4.ip_forward=0 net.ipv4.conf.all.rp_filter=1 net.ipv4.conf.default.rp_filter=1 \
+    net.ipv4.conf.all.accept_redirects=0 net.ipv4.conf.default.accept_redirects=0 net.ipv4.conf.all.send_redirects=0 \
+    net.ipv6.conf.all.accept_redirects=0 net.ipv6.conf.default.accept_redirects=0 \
+    kernel.kptr_restrict=2 kernel.dmesg_restrict=1 kernel.unprivileged_bpf_disabled=1; do
+    name=${pair%%=*}
+    want=${pair#*=}
+    value=$(sysctl_value "$name")
+    if [ "$value" != "$want" ] && ! { [ "$name" = kernel.unprivileged_bpf_disabled ] && [ "$value" = 2 ]; }; then
+      bad="$bad $name=$value"
+    fi
+  done
+  if [ -z "$bad" ]; then
+    item sysctl "Kernel sysctls are hardened" true "all values match"
+  else
+    item sysctl "Kernel sysctls are hardened" false "differs:${bad}"
+  fi
+}
+
+check_patching() {
+  local timer auto
+  timer=$(systemctl is-enabled apt-daily-upgrade.timer 2>/dev/null || true)
+  auto=$(grep -rhs 'APT::Periodic::Unattended-Upgrade' /etc/apt/apt.conf.d/ 2>/dev/null | tail -n 1 || true)
+  if [ "$timer" = "enabled" ] && printf '%s' "$auto" | grep -q '"1"'; then
+    item unattended_upgrades "Unattended security upgrades are on" true "apt-daily-upgrade timer enabled"
+  else
+    item unattended_upgrades "Unattended security upgrades are on" false "timer is ${timer:-missing}"
+  fi
+}
+
+check_time_and_logs() {
+  local state conf
+  state=$(systemctl is-active chrony 2>/dev/null || true)
+  if [ "$state" = "active" ]; then
+    item chrony "Time sync is running" true "chrony is active"
+  else
+    item chrony "Time sync is running" false "chrony is ${state:-missing}"
+  fi
+  conf=$(cat /etc/systemd/journald.conf /etc/systemd/journald.conf.d/*.conf 2>/dev/null | grep -E '^(Storage|SystemMaxUse)=' || true)
+  if [ -d /var/log/journal ] && printf '%s\n' "$conf" | grep -q '^Storage=persistent' && printf '%s\n' "$conf" | grep -q '^SystemMaxUse=2G'; then
+    item journald "Journal is persistent and capped at 2G" true "persistent storage, 2G cap"
+  else
+    item journald "Journal is persistent and capped at 2G" false "persistent storage or the 2G cap isn't set"
+  fi
+}
+
+check_storage_and_accounts() {
+  local target mounted users probe=$HOST_DIR
+  [ -d "$probe" ] || probe=/var/lib/hotdish
+  [ -d "$probe" ] || probe=/var/lib
+  mounted=$(findmnt -no TARGET --target "$probe" 2>/dev/null || echo /)
+  if [ "$mounted" = "/" ]; then
+    item storage "VM storage is off the root filesystem" false "$HOST_DIR is on /, a full vm store can fill the system"
+  else
+    item storage "VM storage is off the root filesystem" true "$HOST_DIR is on $mounted"
+  fi
+  users=$(awk -F: '$2 !~ /^[!*]/ && $2 != "" {print $1}' /etc/shadow 2>/dev/null | tr '\n' ' ')
+  if [ -z "$users" ]; then
+    item accounts "No account has a password" true "every account is locked or key-only"
+  else
+    item accounts "No account has a password" false "passwords set for ${users}"
+  fi
+  target=$(grep -E '^ON_SHUTDOWN=' /etc/default/libvirt-guests 2>/dev/null | tail -n 1 || true)
+  if [ "$target" = "ON_SHUTDOWN=shutdown" ]; then
+    item libvirt_guests "VMs shut down cleanly on reboot" true "ON_SHUTDOWN=shutdown"
+  else
+    item libvirt_guests "VMs shut down cleanly on reboot" false "ON_SHUTDOWN isn't set to shutdown"
+  fi
+}
+
+harden_check() {
+  [ "$#" -eq 0 ] || usage
+  need_tool jq
+  check_ssh
+  check_firewall
+  check_bridge_filtering
+  check_libvirt
+  check_apparmor
+  check_sysctl
+  check_patching
+  check_time_and_logs
+  check_storage_and_accounts
+  printf '%s\n' "${harden_items[@]}" | jq -sc .
+}
+
+console_read() {
+  [ "$#" -eq 3 ] || usage
+  local name=$1 offset=$2 max=$3 path size start available count
+  [[ "$name" =~ $NAME_PATTERN ]] || die "that isn't a valid VM name"
+  [[ "$offset" =~ ^-?[0-9]{1,15}$ ]] || die "the offset has to be a number"
+  [[ "$max" =~ ^[0-9]{1,9}$ ]] || die "max-bytes has to be a number"
+  [ "$max" -ge 1 ] && [ "$max" -le "$MAX_CONSOLE_BYTES" ] || die "max-bytes must be between 1 and $MAX_CONSOLE_BYTES"
+  path="$CONSOLE_DIR/$name.log"
+  if [ -L "$path" ] || [ ! -f "$path" ]; then
+    echo 0 >&2
+    return 0
+  fi
+  size=$(stat -c %s -- "$path")
+  if [ "$offset" -lt 0 ]; then
+    start=$((size + offset))
+    [ "$start" -ge 0 ] || start=0
+  else
+    start=$offset
+  fi
+  if [ "$start" -lt "$size" ]; then
+    available=$((size - start))
+    count=$max
+    [ "$available" -ge "$count" ] || count=$available
+    dd if="$path" bs=65536 skip="$start" count="$count" iflag=skip_bytes,count_bytes status=none
+  fi
+  echo "$size" >&2
+}
+
+main() {
+  need_root
+  [ "$#" -ge 1 ] || usage
+  local sub=$1
+  shift
+  case "$sub" in
+    apt-upgrade) apt_upgrade "$@" ;;
+    pending-updates) pending_updates "$@" ;;
+    reboot) reboot_host "$@" ;;
+    smart) smart_report "$@" ;;
+    reset-identity) reset_identity "$@" ;;
+    harden-check) harden_check "$@" ;;
+    console-read) console_read "$@" ;;
+    *) usage ;;
+  esac
+}
+
+main "$@"
