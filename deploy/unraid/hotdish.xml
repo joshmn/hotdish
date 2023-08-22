@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>hotdish</Name>
+  <Repository>ghcr.io/joshmn/hotdish:latest</Repository>
+  <Registry>https://github.com/joshmn/hotdish/pkgs/container/hotdish</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/joshmn/hotdish/issues</Support>
+  <Project>https://github.com/joshmn/hotdish</Project>
+  <Overview>A small panel for libvirt hosts. This container runs the controller: the web panel, the database and the schedules. Hosts connect to it over Tailscale with the hotdish agent. The image is private, so Unraid needs a docker login to ghcr.io first, see the README.</Overview>
+  <Category>Tools: Network:Management</Category>
+  <WebUI>http://[IP]:[PORT:8040]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/joshmn/hotdish/main/deploy/unraid/hotdish.xml</TemplateURL>
+  <ExtraParams/>
+  <PostArgs>serve --role controller</PostArgs>
+  <CPUset/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires>Needs Tailscale so agents can reach the panel. Turn on the per-container Tailscale toggle in Unraid 7, or run a Tailscale sidecar.</Requires>
+  <Config Name="Web port" Target="8040" Default="8040" Mode="tcp" Description="Panel web port" Type="Port" Display="always" Required="true" Mask="false">8040</Config>
+  <Config Name="Agent port" Target="8041" Default="8041" Mode="tcp" Description="Where hosts dial in with their agent. Only reach it over Tailscale." Type="Port" Display="always" Required="true" Mask="false">8041</Config>
+  <Config Name="Appdata" Target="/var/lib/hotdish/controller" Default="/mnt/user/appdata/hotdish" Mode="rw" Description="Database, keys and recordings. Keep it on the cache pool and back it up." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/hotdish</Config>
+  <Config Name="Listen address" Target="HOTDISH_LISTEN" Default="0.0.0.0" Mode="" Description="Address the panel binds inside the container" Type="Variable" Display="advanced" Required="false" Mask="false">0.0.0.0</Config>
+  <Config Name="Log level" Target="HOTDISH_LOG_LEVEL" Default="info" Mode="" Description="debug, info, warn or error" Type="Variable" Display="advanced" Required="false" Mask="false">info</Config>
+</Container>

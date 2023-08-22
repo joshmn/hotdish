@@ -1,0 +1,33 @@
+[Unit]
+Description=Hotdish
+Documentation=https://github.com/joshmn/hotdish
+After=network-online.target libvirtd.service tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hotdish
+Group=hotdish
+ExecStart=/usr/local/bin/hotdish serve
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=45
+KillSignal=SIGTERM
+UMask=0027
+ProtectSystem=strict
+ReadWritePaths=-/var/lib/hotdish/controller -/var/lib/hotdish/host -/var/lib/libvirt/images
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=yes
+SystemCallArchitectures=native
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
