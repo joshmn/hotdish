@@ -37,7 +37,7 @@
         <select class="form-select" id="vm_host" name="host_id" data-host-select>
           <option value="">Pick for me</option>
           <% hosts.each do |host| %>
-          <option value="<%= host.id %>"<%= selected(host.id == form.host_id) %><%= host.online? ? "" : " disabled" %>><%= h(host.name) %><%= host.online? ? "" : " (#{host.status.tr("_", " ")})" %></option>
+          <option value="<%= host.id %>"<%= selected(host.id == form.host_id) %><%= host.online? ? "" : " disabled" %>><%= h(host.name) %><%= host.online? ? "" : h(" (#{host.status.tr("_", " ")})") %></option>
           <% end %>
         </select>
       </div>

@@ -53,13 +53,13 @@
       <% end %>
       <% rows.each do |row| %>
       <tr>
-        <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/vms/<%= h(row.vm.name) %>"><%= h(row.vm.name) %></a></td>
+        <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="<%= h(Hotdish::Web::VMPresenter.path(row.vm.name)) %>"><%= h(row.vm.name) %></a></td>
         <td><%= state_badge(row.state) %><% if row.vm.protected? %> <span class="badge bg-body-secondary text-body-secondary">protected</span><% end %></td>
         <td class="d-none d-md-table-cell font-monospace small"><%= h(row.vm.ip_address || "-") %></td>
         <td class="d-none d-lg-table-cell font-monospace small"><%= h(row.vm.tailscale_ip || "-") %></td>
         <td class="d-none d-lg-table-cell text-body-secondary"><%= row.vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(row.vm.ram_mb)) %>, <%= row.vm.disk_gb %> GB</td>
         <% if hosts.size > 1 %><td class="d-none d-xl-table-cell text-body-secondary"><%= h(row.host_name) %></td><% end %>
-        <td class="pe-0 text-end"><a class="btn btn-sm btn-outline-secondary" href="/vms/<%= h(row.vm.name) %>">Open</a></td>
+        <td class="pe-0 text-end"><a class="btn btn-sm btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(row.vm.name)) %>">Open</a></td>
       </tr>
       <% end %>
     </tbody>

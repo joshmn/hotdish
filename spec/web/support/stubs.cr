@@ -15,6 +15,9 @@ module Hotdish
     def self.client? : Client?
       nil
     end
+
+    def self.reset_stub! : Nil
+    end
   end
 
   module Monitoring
@@ -58,6 +61,10 @@ module Hotdish
 
       def self.resolve(rule_key : String, subject : String) : Nil
       end
+
+      def self.reset_stub! : Nil
+        firing_alerts.clear
+      end
     end
   end
 
@@ -71,11 +78,11 @@ module Hotdish
       started_at : Int64
 
     module Service
-      class_property schedule_times : {Int64?, Int64?} = {nil.as(Int64?), nil.as(Int64?)}
+      class_property times = {} of Int64 => {Int64?, Int64?}
       class_property listed = [] of Backup
 
-      def self.last_and_next(vm_id : Int64) : {Int64?, Int64?}
-        schedule_times
+      def self.last_and_next_all(vm_ids : Array(Int64)) : Hash(Int64, {Int64?, Int64?})
+        vm_ids.to_h { |id| {id, times[id]? || {nil.as(Int64?), nil.as(Int64?)}} }
       end
 
       def self.list(vm_id : Int64) : Array(Backup)

@@ -23,7 +23,7 @@
         </div>
         <div class="form-text mt-0">Stop, force off, delete and disk shrink are refused while this is on.</div>
         <% else %>
-        <form method="post" action="/vms/<%= h(vm.name) %>/protect">
+        <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/protect">
           <%= csrf_field(env) %>
           <input type="hidden" name="protected" value="true">
           <div class="form-check form-switch mb-0">
@@ -43,7 +43,7 @@
   <% running = page.state == "running" %>
   <div class="d-flex flex-wrap gap-2">
     <% [{"start", "Start", false}, {"stop", "Stop", true}, {"reboot", "Reboot", false}, {"force-off", "Force off", true}].each do |(action, label, guarded)| %>
-    <form method="post" action="/vms/<%= h(vm.name) %>/<%= action %>">
+    <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/<%= action %>">
       <%= csrf_field(env) %>
       <% off = !usable || (action == "start" && running) || (guarded && vm.protected?) %>
       <button class="btn btn-outline-secondary" type="submit"<%= off ? " disabled" : "" %>><%= label %></button>
@@ -73,7 +73,7 @@
 
 <section class="border-top border-dark pt-3 mt-5">
   <h2 class="h4 mb-3">Notes</h2>
-  <form method="post" action="/vms/<%= h(vm.name) %>/notes">
+  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/notes">
     <%= csrf_field(env) %>
     <label class="visually-hidden" for="vm_notes">Notes</label>
     <textarea class="form-control mb-3" id="vm_notes" name="notes" rows="4"><%= h(vm.notes) %></textarea>
@@ -84,7 +84,7 @@
 <% if vm.protected? %>
 <div class="modal fade" id="protect-off-modal" tabindex="-1" aria-labelledby="protect-off-title" aria-hidden="true">
   <div class="modal-dialog">
-    <form class="modal-content" method="post" action="/vms/<%= h(vm.name) %>/protect" data-confirm-name="<%= h(vm.name) %>">
+    <form class="modal-content" method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/protect" data-confirm-name="<%= h(vm.name) %>">
       <%= csrf_field(env) %>
       <input type="hidden" name="protected" value="false">
       <div class="modal-header">

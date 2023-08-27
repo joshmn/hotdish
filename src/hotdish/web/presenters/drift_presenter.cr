@@ -1,0 +1,18 @@
+require "./vm_presenter"
+
+module Hotdish
+  module Web
+    module DriftPresenter
+      def self.reports : Array(HostDrift)
+        VMPresenter.host_rows.map do |host|
+          cached = Hotdish::VMs::Drift.last_report(host.id)
+          HostDrift.new(host, cached.try(&.[0]), cached.try(&.[1]), nil)
+        end
+      end
+
+      def self.json(entry : HostDrift) : NamedTuple
+        {host_id: entry.host.id, host: entry.host.name, checked_at: entry.checked_at, report: entry.report}
+      end
+    end
+  end
+end

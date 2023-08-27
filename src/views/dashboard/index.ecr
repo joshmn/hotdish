@@ -111,7 +111,7 @@
         <% rows.each do |row| %>
         <% stats = row.stats %>
         <tr data-vm-row="<%= h(row.vm.name) %>" data-status="<%= h(row.vm.status) %>" data-ram-total-kb="<%= row.vm.ram_mb * 1024 %>">
-          <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/vms/<%= h(row.vm.name) %>"><%= h(row.vm.name) %></a></td>
+          <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="<%= h(Hotdish::Web::VMPresenter.path(row.vm.name)) %>"><%= h(row.vm.name) %></a></td>
           <td data-vm-field="state"><%= state_badge(row.state) %></td>
           <td class="d-none d-md-table-cell font-monospace small" data-vm-field="ip_address"><%= h(row.vm.ip_address || "-") %></td>
           <td class="d-none d-lg-table-cell font-monospace small" data-vm-field="tailscale_ip"><%= h(row.vm.tailscale_ip || "-") %></td>

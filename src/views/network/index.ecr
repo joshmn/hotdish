@@ -55,7 +55,7 @@
                   <tr>
                     <td class="ps-0 font-monospace small"><%= h(address.address) %></td>
                     <td><span class="badge <%= badge %>"><%= h(address.state) %></span></td>
-                    <td class="pe-0"><% if (vm_id = address.vm_id) && (name = vm_names[vm_id]?) %><a href="/vms/<%= h(name) %>"><%= h(name) %></a><% else %><span class="text-body-tertiary">-</span><% end %></td>
+                    <td class="pe-0"><% if (vm_id = address.vm_id) && (name = vm_names[vm_id]?) %><a href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a><% else %><span class="text-body-tertiary">-</span><% end %></td>
                   </tr>
                   <% end %>
                 </tbody>

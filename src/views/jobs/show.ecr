@@ -7,9 +7,9 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
   <h1 class="mb-0"><%= h(Hotdish::Web::JobText.label(job.kind)) %></h1>
   <% if name = job.vm_name %>
-  <a class="text-body-secondary" href="/vms/<%= h(name) %>"><%= h(name) %></a>
+  <a class="text-body-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a>
   <% end %>
-  <% unless job.finished? %>
+  <% if Hotdish::Web::JobText.cancellable?(job) %>
   <form class="ms-auto" method="post" action="/jobs/<%= job.id %>/cancel">
     <%= csrf_field(env) %>
     <button class="btn btn-outline-secondary" type="submit">Cancel job</button>

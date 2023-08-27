@@ -9,7 +9,7 @@ describe Hotdish::Web::VMPresenter do
   before_each do
     Hotdish::Monitoring.vm_stats.clear
     Hotdish::Monitoring.points.clear
-    Hotdish::Backups::Service.schedule_times = {nil.as(Int64?), nil.as(Int64?)}
+    Hotdish::Backups::Service.times.clear
   end
 
   it "uses the domain state for a ready VM and the status otherwise" do
@@ -24,7 +24,7 @@ describe Hotdish::Web::VMPresenter do
   it "builds rows with host, image, stats and backup times" do
     insert_vm("web01")
     Hotdish::Monitoring.vm_stats["web01"] = WebSpec.domain_stats
-    Hotdish::Backups::Service.schedule_times = {100_i64, 200_i64}
+    Hotdish::Backups::Service.times[1_i64] = {100_i64.as(Int64?), 200_i64.as(Int64?)}
     row = Hotdish::Web::VMPresenter.rows(Hotdish::VMs::Repo.all).first
     row.host_name.should eq("local")
     row.image_name.should eq("ubuntu-22.04")
@@ -68,7 +68,7 @@ describe Hotdish::Web::VMPresenter do
     Hotdish::Audit.record("vm.start", Hotdish::Audit::Actor.new("admin"), "web01", {"note" => "<b>hi</b>"})
     Hotdish::Audit.record("backup.schedule", Hotdish::Audit::Actor.new("admin"), "vm:web01")
     Hotdish::Audit.record("vm.start", Hotdish::Audit::Actor.new("admin"), "web02")
-    rows = Hotdish::Web::VMPresenter.history("web01")
+    rows = Hotdish::Web::VMPresenter.history("web01", 0_i64)
     rows.map(&.action).should eq(["backup.schedule", "vm.start"])
     rows.last.summary.should eq("note: <b>hi</b>")
   end
@@ -102,9 +102,9 @@ describe Hotdish::Web::VMPresenter do
   end
 end
 
-describe Hotdish::Web::Routes::VMs do
+describe Hotdish::Web::Api do
   it "maps service errors to status codes" do
-    status = ->(error : Exception) { Hotdish::Web::Routes::VMs.error_status(error) }
+    status = ->(error : Exception) { Hotdish::Web::Api.status_for(error) }
     status.call(Hotdish::VMs::ValidationError.new("x")).should eq(422)
     status.call(Hotdish::VMs::ProtectedError.new("x")).should eq(409)
     status.call(Hotdish::VMs::CapacityError.new(["x"])).should eq(409)
@@ -117,11 +117,11 @@ describe Hotdish::Web::Routes::VMs do
 
   it "wraps API calls with JSON errors and statuses" do
     env = WebSpec.env
-    body = Hotdish::Web::Routes::VMs.api(env) { raise Hotdish::VMs::CapacityError.new(["no ram", "no disk"]) }
+    body = Hotdish::Web::Api.call(env) { raise Hotdish::VMs::CapacityError.new(["no ram", "no disk"]) }
     env.response.status_code.should eq(409)
     JSON.parse(body)["reasons"].as_a.map(&.as_s).should eq(["no ram", "no disk"])
     env = WebSpec.env
-    body = Hotdish::Web::Routes::VMs.api(env) { raise Hotdish::VMs::ValidationError.new("bad") }
+    body = Hotdish::Web::Api.call(env) { raise Hotdish::VMs::ValidationError.new("bad") }
     env.response.status_code.should eq(422)
     JSON.parse(body)["error"].should eq("bad")
   end
@@ -148,6 +148,6 @@ describe "pages inside the layout" do
     Hotdish::Web::Routes::Scripts.index(WebSpec.env).should contain("Guest baseline")
     Hotdish::Web::Routes::Scripts.form_page(WebSpec.env, nil).should contain("New startup script")
     Hotdish::Web::Routes::Network.page(WebSpec.env).should contain("Add a subnet")
-    Hotdish::Web::Routes::Drift.page(WebSpec.env).should contain("isn&#39;t connected right now")
+    Hotdish::Web::Routes::Drift.page(WebSpec.env).should contain("No check has run")
   end
 end

@@ -12,14 +12,26 @@
     <%= state_badge("error") %>
     <% elsif report && report.empty? %>
     <%= state_badge("ok") %>
+    <% elsif report.nil? %>
+    <%= state_badge("unknown") %>
     <% else %>
     <%= state_badge("warning") %>
     <% end %>
+    <% if checked = drift.checked_at %>
+    <span class="small text-body-secondary">checked <%= h(time_ago(checked)) %></span>
+    <% end %>
+    <form class="ms-auto" method="post" action="/system/drift/refresh">
+      <%= csrf_field(env) %>
+      <input type="hidden" name="host_id" value="<%= drift.host.id %>">
+      <button class="btn btn-sm btn-outline-secondary" type="submit">Check now</button>
+    </form>
   </div>
 
   <% if problem = drift.problem %>
   <div class="alert alert-warning" role="alert"><%= h(problem) %></div>
-  <% elsif report && report.empty? %>
+  <% elsif report.nil? %>
+  <p class="text-body-secondary">No check has run on this host yet. Press Check now to run one.</p>
+  <% elsif report.empty? %>
   <p class="text-body-secondary">Nothing has drifted.</p>
   <% elsif report %>
   <% unless report.unknown_domains.empty? %>
@@ -81,7 +93,7 @@
       <tbody>
         <% report.ip_mismatches.each do |mismatch| %>
         <tr>
-          <td class="ps-0"><a class="fw-medium" href="/vms/<%= h(mismatch.vm_name) %>"><%= h(mismatch.vm_name) %></a></td>
+          <td class="ps-0"><a class="fw-medium" href="<%= h(Hotdish::Web::VMPresenter.path(mismatch.vm_name)) %>"><%= h(mismatch.vm_name) %></a></td>
           <td class="font-monospace small"><%= h(mismatch.expected) %></td>
           <td class="pe-0 font-monospace small"><%= h(mismatch.actual.empty? ? "none reported" : mismatch.actual.join(", ")) %></td>
         </tr>
@@ -95,7 +107,7 @@
   <h3 class="h6 text-body-secondary">VMs with no libvirt domain</h3>
   <ul class="mb-0">
     <% report.missing_domains.each do |name| %>
-    <li><a href="/vms/<%= h(name) %>"><%= h(name) %></a></li>
+    <li><a href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a></li>
     <% end %>
   </ul>
   <% end %>

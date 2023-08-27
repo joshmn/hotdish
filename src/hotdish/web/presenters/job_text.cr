@@ -1,0 +1,33 @@
+require "../../jobs/runner"
+
+module Hotdish
+  module Web
+    module JobText
+      LABELS = {
+        "vm.create"     => "Creating VM",
+        "vm.delete"     => "Deleting VM",
+        "vm.cleanup"    => "Cleaning up VM",
+        "vm.change_ip"  => "Changing IP address",
+        "vm.resize"     => "Resizing VM",
+        "vm.restart"    => "Restarting VM",
+        "backup"        => "Backup",
+        "db_backup"     => "Database backup",
+        "restore"       => "Restore",
+        "drill"         => "Restore drill",
+        "drift.refresh" => "Checking for drift",
+        "host.upgrade"  => "Upgrading host",
+        "image.refresh" => "Refreshing image",
+      }
+
+      CANCELLABLE = ["vm.create", "backup", "restore", "drill", "image.refresh"]
+
+      def self.label(kind : String) : String
+        LABELS[kind]? || kind.tr("._", "  ").capitalize
+      end
+
+      def self.cancellable?(job : Hotdish::Jobs::Job) : Bool
+        !job.finished? && CANCELLABLE.includes?(job.kind)
+      end
+    end
+  end
+end

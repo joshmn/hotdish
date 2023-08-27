@@ -1,19 +1,10 @@
 require "kemal"
 require "../helpers"
-require "./vms"
+require "../presenters/vm_presenter"
+require "../presenters/dashboard_presenter"
 
 module Hotdish
   module Web
-    record AlertRow, id : Int64, rule_key : String, subject : String, message : String, started_at : Int64, acknowledged : Bool
-
-    module DashboardPresenter
-      def self.alerts : Array(AlertRow)
-        Monitoring::Alerts.firing.map do |alert|
-          AlertRow.new(alert.id, alert.rule_key, alert.subject, alert.message, alert.started_at, alert.acknowledged?)
-        end
-      end
-    end
-
     module Routes
       module Dashboard
         extend Helpers

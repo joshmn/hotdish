@@ -1,0 +1,139 @@
+require "./support/http"
+
+describe "vm web over HTTP" do
+  before_each do
+    WebHttp.setup
+  end
+
+  it "refuses a session POST without a CSRF token" do
+    WebHttp.vm("web01")
+    browser = WebBrowser.session
+    reply = browser.post("/vms/web01/notes", {"notes" => "hi"}, with_csrf: false)
+    reply.status.should eq(403)
+    Hotdish::VMs::Repo.find_by_name!("web01").notes.should eq("")
+    browser.post("/vms/web01/notes", {"notes" => "hi"}).status.should eq(302)
+    Hotdish::VMs::Repo.find_by_name!("web01").notes.should eq("hi")
+  end
+
+  it "refuses writes from a read token and allows reads" do
+    WebHttp.vm("web01")
+    browser = WebBrowser.token("read")
+    browser.get("/api/v1/vms").status.should eq(200)
+    reply = browser.post_json("/api/v1/vms/web01/stop", "{}")
+    reply.status.should eq(403)
+    reply.json["error"].as_s.should contain("read only")
+  end
+
+  it "needs the typed name to delete and returns 422 without it" do
+    WebHttp.vm("web01")
+    browser = WebBrowser.token
+    reply = browser.post_json("/api/v1/vms/web01/delete", %({"confirm_name": "nope"}))
+    reply.status.should eq(422)
+    Hotdish::VMs::Repo.find_by_name?("web01").should_not be_nil
+    browser.post_json("/api/v1/vms/web01/delete", %({"name": "web01"})).status.should eq(422)
+  end
+
+  it "needs the typed name to clean up a failed VM" do
+    WebHttp.vm("web01", "failed")
+    browser = WebBrowser.session
+    browser.post("/vms/web01/cleanup", {"confirm_name" => "wrong"}).status.should eq(302)
+    Hotdish::VMs::Repo.find_by_name?("web01").should_not be_nil
+    browser.get("/vms/web01").body.should contain("cleanup-modal")
+    reply = WebBrowser.token.post_json("/api/v1/vms/web01/cleanup", %({"confirm_name": "wrong"}))
+    reply.status.should eq(422)
+  end
+
+  it "answers 409 for a protected VM" do
+    WebHttp.vm("web01", locked: true)
+    reply = WebBrowser.token.post_json("/api/v1/vms/web01/delete", %({"confirm_name": "web01"}))
+    reply.status.should eq(409)
+    Hotdish::VMs::Repo.find_by_name?("web01").should_not be_nil
+  end
+
+  it "creates a VM from a CLI shaped JSON body" do
+    browser = WebBrowser.token
+    reply = browser.post_json("/api/v1/vms", %({"name": "cli01", "ram": "1G", "disk": "10G", "vcpus": 1, "ssh_key_ids": [], "protected": false}))
+    reply.status.should eq(201)
+    reply.json["vm"]["name"].as_s.should eq("cli01")
+    reply.json["job_id"].as_i64.should be > 0
+    reply.json["vm"]["ram_mb"].as_i.should eq(1024)
+    VMSpec.wait_idle
+  end
+
+  it "rejects malformed JSON with a 4xx and a JSON error" do
+    reply = WebBrowser.token.post_json("/api/v1/vms", "{not json")
+    reply.status.should eq(400)
+    reply.json["error"].as_s.should_not be_empty
+    WebHttp.vm("web01")
+    WebBrowser.token.post_json("/api/v1/vms/web01/exec", "[").status.should eq(400)
+    WebBrowser.session.post_json("/api/v1/vms/web01/notes", "{oops").status.should eq(400)
+  end
+
+  it "returns a JSON 404 for an unknown VM and an HTML 404 page for the browser" do
+    reply = WebBrowser.token.get("/api/v1/vms/ghost")
+    reply.status.should eq(404)
+    reply.json["error"].as_s.should contain("ghost")
+    WebBrowser.token.post_json("/api/v1/vms/ghost/start", "{}").status.should eq(404)
+    page = WebBrowser.session.get("/vms/ghost")
+    page.status.should eq(404)
+    page.body.should contain("VM not found")
+    WebBrowser.session.get("/jobs/9999").status.should eq(404)
+    WebBrowser.session.get("/scripts/9999/edit").status.should eq(404)
+  end
+
+  it "answers 409 when the guest agent is dead" do
+    WebHttp.vm("web01")
+    stub = Hotdish::Hosts.get?(1_i64).as(VMSpec::StubHost)
+    stub.add_domain("web01")
+    stub.agent_alive = false
+    reply = WebBrowser.token.post_json("/api/v1/vms/web01/exec", %({"command": "uptime"}))
+    reply.status.should eq(409)
+    reply.json["error"].as_s.should_not be_empty
+  end
+
+  it "caps the command size" do
+    WebHttp.vm("web01")
+    reply = WebBrowser.token.post_json("/api/v1/vms/web01/exec", {command: "a" * 20_000}.to_json)
+    reply.status.should eq(422)
+    reply.json["error"].as_s.should contain("16 KB")
+  end
+
+  it "sends a no-js run back to the run tab with a flash" do
+    WebHttp.vm("web01")
+    stub = Hotdish::Hosts.get?(1_i64).as(VMSpec::StubHost)
+    stub.add_domain("web01")
+    browser = WebBrowser.session
+    reply = browser.post("/vms/web01/run", {"command" => "uptime", "tab" => "run"})
+    reply.status.should eq(302)
+    reply.location.should eq("/vms/web01?tab=run")
+  end
+
+  it "does not write to the database on GET" do
+    WebHttp.vm("web01")
+    browser = WebBrowser.session
+    before = WebHttp.table_counts
+    ["/", "/vms", "/vms/new", "/vms/web01", "/vms/web01?tab=charts", "/vms/web01?tab=console", "/vms/web01?tab=run",
+     "/vms/web01?tab=backups", "/vms/web01?tab=settings", "/vms/web01?tab=history", "/jobs", "/scripts", "/scripts/new",
+     "/system/network", "/system/drift", "/api/v1/vms", "/api/v1/vms/web01", "/api/v1/ips", "/api/v1/scripts", "/api/v1/drift", "/api/v1/jobs"].each do |path|
+      browser.get(path).status.should eq(200)
+    end
+    WebHttp.table_counts.should eq(before)
+  end
+
+  it "refuses to adopt a domain with a bad name" do
+    stub = Hotdish::Hosts.get?(1_i64).as(VMSpec::StubHost)
+    stub.add_domain("Bad_Name")
+    browser = WebBrowser.session
+    reply = browser.post("/system/drift/adopt", {"name" => "Bad_Name", "host_id" => "1"})
+    reply.status.should eq(302)
+    reply.location.should eq("/system/drift")
+    Hotdish::VMs::Repo.find_by_name?("Bad_Name").should be_nil
+    api = WebBrowser.token.post_json("/api/v1/drift/adopt", %({"name": "Bad_Name", "host_id": 1}))
+    api.status.should eq(422)
+  end
+
+  it "encodes VM names in links" do
+    Hotdish::Web::VMPresenter.path("a b/c").should eq("/vms/a%20b%2Fc")
+    Hotdish::Web::VMPresenter.path("web01", "?tab=run").should eq("/vms/web01?tab=run")
+  end
+end

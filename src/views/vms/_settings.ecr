@@ -3,7 +3,7 @@
   <div class="col-lg-7">
     <section>
       <h2 class="h4 mb-3">Size</h2>
-      <form method="post" action="/vms/<%= h(vm.name) %>/resize">
+      <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/resize">
         <%= csrf_field(env) %>
         <input type="hidden" name="tab" value="settings">
         <div class="row g-3 mb-3">
@@ -30,8 +30,8 @@
 
     <section class="border-top border-dark pt-3 mt-5">
       <h2 class="h4 mb-3">IP address</h2>
-      <p class="text-body-secondary">Now <span class="font-monospace"><%= h(vm.ip_address || "-") %></span>. Changing it rewrites the network config through the guest agent. If the agent isn't answering, use the <a href="/vms/<%= h(vm.name) %>/vnc">web console</a> instead.</p>
-      <form method="post" action="/vms/<%= h(vm.name) %>/ip">
+      <p class="text-body-secondary">Now <span class="font-monospace"><%= h(vm.ip_address || "-") %></span>. Changing it rewrites the network config through the guest agent. If the agent isn't answering, use the <a href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/vnc">web console</a> instead.</p>
+      <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/ip">
         <%= csrf_field(env) %>
         <% ip_id = "change_ip" %>
         <% ip_address = nil.as(String?) %>
@@ -62,12 +62,12 @@
               <td class="d-none d-md-table-cell font-monospace small text-break"><%= h(key.fingerprint) %></td>
               <td class="pe-0 text-end">
                 <div class="d-inline-flex gap-1">
-                  <form method="post" action="/vms/<%= h(vm.name) %>/ssh-keys/<%= key.id %>/push">
+                  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/ssh-keys/<%= key.id %>/push">
                     <%= csrf_field(env) %>
                     <input type="hidden" name="tab" value="settings">
                     <button class="btn btn-sm btn-outline-secondary" type="submit">Push</button>
                   </form>
-                  <form method="post" action="/vms/<%= h(vm.name) %>/ssh-keys/<%= key.id %>/revoke">
+                  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/ssh-keys/<%= key.id %>/revoke">
                     <%= csrf_field(env) %>
                     <input type="hidden" name="tab" value="settings">
                     <button class="btn btn-sm btn-outline-secondary" type="submit">Revoke</button>
@@ -97,7 +97,7 @@
 <% unless vm.protected? %>
 <div class="modal fade" id="delete-modal" tabindex="-1" aria-labelledby="delete-title" aria-hidden="true">
   <div class="modal-dialog">
-    <form class="modal-content" method="post" action="/vms/<%= h(vm.name) %>/delete" data-confirm-name="<%= h(vm.name) %>">
+    <form class="modal-content" method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/delete" data-confirm-name="<%= h(vm.name) %>">
       <%= csrf_field(env) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="delete-title">Delete <%= h(vm.name) %></h2>

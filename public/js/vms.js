@@ -201,7 +201,7 @@
   const wireVmState = (element) => {
     const api = hd();
     if (!api) return;
-    let status = "ready";
+    let status = element.dataset.vmStatus || "ready";
     api.subscribe(`vm:${element.dataset.vmState}`, (message) => {
       if (message.type === "state" && message.data) {
         status = message.data.status || status;

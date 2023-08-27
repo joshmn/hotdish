@@ -6,7 +6,7 @@
     <label class="btn btn-outline-secondary" for="<%= h(ip_id) %>_pick">Pick one</label>
   </div>
   <label class="visually-hidden" for="<%= h(ip_id) %>_address">Address</label>
-  <select class="form-select" id="<%= h(ip_id) %>_address" name="address" data-ip-select<%= ip_address.nil? ? " disabled" : "" %>>
+  <select class="form-select" id="<%= h(ip_id) %>_address" name="address" data-ip-select>
     <% free_addresses.each do |free| %>
     <option value="<%= h(free.address) %>" data-host-id="<%= free.host_id %>"<%= selected(free.address == ip_address) %>><%= h(free.address) %> (<%= h(free.subnet) %>)</option>
     <% end %>

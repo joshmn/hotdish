@@ -7,7 +7,7 @@
 </nav>
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <h1 class="mb-0"><%= h(vm.name) %></h1>
-  <span data-vm-state="<%= h(vm.name) %>"><%= state_badge(page.state) %></span>
+  <span data-vm-state="<%= h(vm.name) %>" data-vm-status="<%= h(vm.status) %>"><%= state_badge(page.state) %></span>
   <% if vm.protected? %>
   <span class="badge bg-body-secondary text-body-secondary">protected</span>
   <% end %>
@@ -17,7 +17,7 @@
 <div class="alert alert-danger" role="alert">
   <%= h(page.error) %>
   <% if page.agent_dead %>
-  <a class="alert-link" href="/vms/<%= h(vm.name) %>/vnc">Open the web console</a>
+  <a class="alert-link" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/vnc">Open the web console</a>
   <% end %>
 </div>
 <% end %>
@@ -26,7 +26,7 @@
 
 <ul class="nav nav-underline border-bottom mb-4">
   <% Hotdish::Web::VMPresenter::TABS.each do |(key, label)| %>
-  <%= tab_link(label, key == "overview" ? "/vms/#{vm.name}" : "/vms/#{vm.name}?tab=#{key}", page.tab == key) %>
+  <%= tab_link(label, key == "overview" ? Hotdish::Web::VMPresenter.path(vm.name) : Hotdish::Web::VMPresenter.path(vm.name, "?tab=#{key}"), page.tab == key) %>
   <% end %>
 </ul>
 

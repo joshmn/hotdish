@@ -24,7 +24,7 @@
       <tr>
         <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/jobs/<%= job.id %>">#<%= job.id %></a></td>
         <td><%= h(Hotdish::Web::JobText.label(job.kind)) %></td>
-        <td class="d-none d-md-table-cell"><% if name = job.vm_name %><a href="/vms/<%= h(name) %>"><%= h(name) %></a><% else %><span class="text-body-tertiary">-</span><% end %></td>
+        <td class="d-none d-md-table-cell"><% if name = job.vm_name %><a href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a><% else %><span class="text-body-tertiary">-</span><% end %></td>
         <td><%= state_badge(job.status) %></td>
         <td class="d-none d-lg-table-cell text-body-secondary"><%= h(job.phase || "-") %><% if percent_done = job.percent %> (<%= h(percent(percent_done)) %>)<% end %></td>
         <td class="d-none d-md-table-cell text-body-secondary"><%= h(time_ago(job.started_at || job.created_at)) %></td>

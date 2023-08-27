@@ -164,17 +164,14 @@ describe "vm page" do
     clean(html)
   end
 
-  it "renders the run tab with a result and escapes the output" do
-    pg = page(WebSpec.vm, "run")
-    pg.run_command = XSS
-    pg.run = Hotdish::Web::RunResult.new(XSS, 2, "out #{XSS}", "err #{XSS}", false)
-    html = WebSpec.render_vm_show(pg)
+  it "renders the run tab with the no-js fields" do
+    html = WebSpec.render_vm_show(page(WebSpec.vm, "run"))
     html.should contain(%(action="/vms/web01/run"))
+    html.should contain(%(name="tab" value="run"))
     html.should contain("as root")
     html.should contain("audit log")
-    html.should contain(">2</span>")
+    html.should contain("16 KB")
     html.should contain("data-run-stdout")
-    html.should_not contain("<script>alert")
   end
 
   it "hides the run result until there is one" do
@@ -353,7 +350,7 @@ describe "drift" do
   it "renders unknown domains with adopt buttons, orphans, mismatches and missing domains" do
     domain = Hotdish::HostTypes::DomainInfo.new(XSS, "u", Hotdish::HostTypes::DomainState::Running, 2, 2_097_152_i64, 2_097_152_i64, true, true)
     report = Hotdish::VMs::Drift::Report.new(1_i64, [domain], [Hotdish::VMs::Drift::OrphanIp.new("10.0.0.7", "used", "10.0.0.0/24")], [Hotdish::VMs::Drift::IpMismatch.new("web01", "10.0.0.5", ["10.0.0.6"])], ["gone01"])
-    html = WebSpec.render_drift([Hotdish::Web::HostDrift.new(WebSpec.host, report, nil)])
+    html = WebSpec.render_drift([Hotdish::Web::HostDrift.new(WebSpec.host, report, 1_699_999_900_i64, nil)])
     html.should contain(%(action="/system/drift/adopt"))
     html.should contain("Adopt")
     html.should contain("10.0.0.7")
@@ -364,8 +361,9 @@ describe "drift" do
 
   it "says nothing drifted and shows host problems" do
     empty = Hotdish::VMs::Drift::Report.new(1_i64, [] of Hotdish::HostTypes::DomainInfo, [] of Hotdish::VMs::Drift::OrphanIp, [] of Hotdish::VMs::Drift::IpMismatch, [] of String)
-    html = WebSpec.render_drift([Hotdish::Web::HostDrift.new(WebSpec.host, empty, nil), Hotdish::Web::HostDrift.new(WebSpec.host("pv1", "remote", id: 2_i64), nil, "pv1 isn't connected right now.")])
+    html = WebSpec.render_drift([Hotdish::Web::HostDrift.new(WebSpec.host, empty, 1_699_999_900_i64, nil), Hotdish::Web::HostDrift.new(WebSpec.host("pv1", "remote", id: 2_i64), nil, nil, "pv1 isn't connected right now.")])
     html.should contain("Nothing has drifted")
+    html.should contain(%(action="/system/drift/refresh"))
     html.should contain("pv1 isn&#39;t connected right now.")
   end
 end

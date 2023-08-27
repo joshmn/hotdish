@@ -15,15 +15,33 @@
   </div>
 </div>
 <% elsif page.vm.failed? %>
+<% failed = page.failed_job %>
 <div class="alert alert-danger" role="alert">
-  <p class="mb-2"><%= h(page.vm.name) %> didn't finish provisioning.<% if failed = page.failed_job %> <%= h(failed.error) %><% end %></p>
-  <form class="d-flex align-items-center gap-2" method="post" action="/vms/<%= h(page.vm.name) %>/cleanup">
-    <%= csrf_field(env) %>
-    <button class="btn btn-sm btn-danger" type="submit">Clean up</button>
-    <span class="small">Destroys the domain, deletes the disk and releases the IP address.</span>
-  </form>
+  <p class="mb-2"><%= h(page.vm.name) %> is in a failed state.<% if failed %> <%= h(Hotdish::Web::JobText.label(failed.kind)) %> failed<%= failed.error ? ": #{failed.error}" : "." %><% end %></p>
+  <button class="btn btn-sm btn-danger" type="button" data-bs-toggle="modal" data-bs-target="#cleanup-modal">Clean up</button>
+  <span class="small ms-2">Destroys the domain, deletes the disk and releases the IP address.</span>
 </div>
-<% if failed = page.failed_job %>
+<% if failed %>
 <pre class="bg-body-tertiary rounded p-3 small mb-4 overflow-auto" style="max-height: 20rem"><%= h(failed.log) %></pre>
 <% end %>
+<div class="modal fade" id="cleanup-modal" tabindex="-1" aria-labelledby="cleanup-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="<%= h(Hotdish::Web::VMPresenter.path(page.vm.name)) %>/cleanup" data-confirm-name="<%= h(page.vm.name) %>">
+      <%= csrf_field(env) %>
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="cleanup-title">Clean up <%= h(page.vm.name) %></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>This removes the domain and its disk from the host. It can't be undone.</p>
+        <label class="form-label" for="cleanup_confirm">Type <span class="fw-medium"><%= h(page.vm.name) %></span> to confirm</label>
+        <input class="form-control" id="cleanup_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-danger" disabled>Clean up</button>
+      </div>
+    </form>
+  </div>
+</div>
 <% end %>

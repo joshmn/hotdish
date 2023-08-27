@@ -117,6 +117,11 @@ describe Hotdish::Web::Params do
       params.script_id.should be_nil
     end
 
+    it "refuses pick mode without an address" do
+      expect_raises(Hotdish::VMs::ValidationError, /pick an address/) { Hotdish::Web::Params.create(form("name=web01&address_mode=pick")) }
+      expect_raises(Hotdish::VMs::ValidationError, /pick an address/) { Hotdish::Web::Params.create(form("name=web01&address_mode=pick&address=")) }
+    end
+
     it "treats auto as no address and no checked keys as no keys" do
       params = Hotdish::Web::Params.create(form("name=web01&address_mode=auto&address=10.0.0.20&ssh_keys_sent=1"))
       params.address.should be_nil
@@ -175,10 +180,37 @@ describe Hotdish::Web::Params do
     end
   end
 
+  describe "commands" do
+    it "caps the size and refuses blanks" do
+      Hotdish::Web::Params.command(form("command=uptime")).should eq("uptime")
+      expect_raises(Hotdish::VMs::ValidationError, /16 KB/) { Hotdish::Web::Params.command(fields({"command" => "a" * 16_385})) }
+      Hotdish::Web::Params.command(fields({"command" => "a" * 16_384})).bytesize.should eq(16_384)
+      expect_raises(Hotdish::VMs::ValidationError) { Hotdish::Web::Params.command(form("command=%20")) }
+      expect_raises(Hotdish::VMs::ValidationError) { Hotdish::Web::Params.command(form("")) }
+    end
+  end
+
+  describe "hosts" do
+    it "requires an existing host" do
+      Hotdish::Web::Params.existing_host_id(form("host_id=1")).should eq(1)
+      expect_raises(Hotdish::VMs::ValidationError, /pick a host/) { Hotdish::Web::Params.existing_host_id(form("host_id=99")) }
+      expect_raises(Hotdish::VMs::ValidationError, /pick a host/) { Hotdish::Web::Params.existing_host_id(form("")) }
+    end
+  end
+
+  describe "word lists" do
+    it "splits commas, spaces and newlines in strings and arrays" do
+      Hotdish::Web::Params.words(form("dns=1.1.1.1%2C+9.9.9.9%0A8.8.8.8"), "dns").should eq(["1.1.1.1", "9.9.9.9", "8.8.8.8"])
+      Hotdish::Web::Params.words(fields({"dns" => ["1.1.1.1", "9.9.9.9,8.8.8.8"]}), "dns").size.should eq(3)
+      Hotdish::Web::Params.words(form(""), "dns").should be_empty
+    end
+  end
+
   describe "confirm name" do
     it "reads the typed name from the form or the API" do
       Hotdish::Web::Params.confirm_name(form("confirm_name=web01")).should eq("web01")
       Hotdish::Web::Params.confirm_name(form("typed_name=web02")).should eq("web02")
+      Hotdish::Web::Params.confirm_name(form("name=web03")).should eq("")
       Hotdish::Web::Params.confirm_name(form("")).should eq("")
     end
   end

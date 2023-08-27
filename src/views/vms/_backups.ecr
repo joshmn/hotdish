@@ -7,7 +7,7 @@
     </dl>
   </div>
   <div class="col-lg-4 col-xl-6 text-lg-end mt-3 mt-lg-0">
-    <a class="btn btn-primary" href="/backups/vms/<%= h(vm.name) %>">Backups, schedule and restore</a>
+    <a class="btn btn-primary" href="/backups<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>">Backups, schedule and restore</a>
   </div>
 </div>
 

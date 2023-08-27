@@ -1,0 +1,33 @@
+require "./records"
+require "../../ssh_keys"
+
+module Hotdish
+  module Web
+    class VmPage
+      property vm : Hotdish::VMs::VM
+      property tab : String
+      property range : String
+      property host_name : String = ""
+      property image_name : String = ""
+      property script_name : String? = nil
+      property stats : HostTypes::DomainStats? = nil
+      property state : String = "unknown"
+      property active_job : Hotdish::Jobs::Job? = nil
+      property failed_job : Hotdish::Jobs::Job? = nil
+      property error : String? = nil
+      property agent_dead : Bool = false
+      property sparks : Array(Spark) = [] of Spark
+      property charts : Array(ChartSpec) = [] of ChartSpec
+      property console_text : String = ""
+      property backups : Array(BackupRow) = [] of BackupRow
+      property last_backup : Int64? = nil
+      property next_backup : Int64? = nil
+      property free_addresses : Array(FreeAddress) = [] of FreeAddress
+      property ssh_keys : Array(Hotdish::SSHKeys::Key) = [] of Hotdish::SSHKeys::Key
+      property history : Array(HistoryRow) = [] of HistoryRow
+
+      def initialize(@vm : Hotdish::VMs::VM, @tab : String = "overview", @range : String = "1h")
+      end
+    end
+  end
+end
