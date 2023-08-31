@@ -62,11 +62,12 @@ module Hotdish
         Notifier.dispatch(notification_for(alert, "firing"))
       end
 
-      def self.resolve(rule_key : String, subject : String) : Nil
+      def self.resolve(rule_key : String, subject : String, host_id : Int64? = nil) : Nil
         print = fingerprint(rule_key, subject)
         now = Monitoring.now_unix
         current = Hotdish.db.reader.query_one?("SELECT #{Alert::COLUMNS} FROM alerts WHERE fingerprint = ? AND status = 'firing'", print) { |rs| Alert.from_rs(rs) }
         return unless current
+        return if host_id && current.host_id != host_id
         changed = Hotdish.db.writer.exec("UPDATE alerts SET status = 'resolved', resolved_at = ? WHERE id = ? AND status = 'firing'", now, current.id).rows_affected
         return if changed == 0
         resolved = find(current.id) || return

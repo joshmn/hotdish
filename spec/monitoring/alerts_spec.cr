@@ -164,6 +164,14 @@ describe Hotdish::Monitoring::Rules do
     rule.threshold.should be_nil
   end
 
+  it "resolves only alerts for the given host when a host id is passed" do
+    Hotdish::Monitoring::Alerts.fire("vm_stopped", "vm:web01", "down", 1_i64)
+    Hotdish::Monitoring::Alerts.resolve("vm_stopped", "vm:web01", host_id: 2_i64)
+    Hotdish::Monitoring::Alerts.firing.size.should eq 1
+    Hotdish::Monitoring::Alerts.resolve("vm_stopped", "vm:web01", host_id: 1_i64)
+    Hotdish::Monitoring::Alerts.firing.should be_empty
+  end
+
   it "rejects a host ram duration longer than the in-memory history" do
     expect_raises(Hotdish::Monitoring::ValidationError, "3600") { Hotdish::Monitoring::Rules.update("host_ram", 90.0, 3601, true, MonitoringSpec.actor) }
     Hotdish::Monitoring::Rules.update("host_ram", 90.0, 3600, true, MonitoringSpec.actor).duration_seconds.should eq 3600
