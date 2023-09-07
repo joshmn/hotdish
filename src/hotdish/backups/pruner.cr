@@ -1,5 +1,5 @@
 require "./backups"
-require "./models"
+require "./store"
 require "./retention"
 
 module Hotdish

@@ -1,3 +1,4 @@
+require "../kemal_support"
 require "json"
 require "../helpers"
 require "../../backups/service"
@@ -97,13 +98,10 @@ module Hotdish
             next not_found(env) unless backup
             back = "/backups/vms/#{URI.encode_path(backup.vm_name)}"
             form = env.params.body
-            in_place = form["mode"]? == "in_place"
-            if in_place && (form["typed_name"]? || "").strip != backup.vm_name
-              next redirect_with(env, back, "danger", "Type the VM name exactly to restore over it.")
-            end
+            mode = form["mode"]? || ""
             begin
-              BK::Service.restore(backup.id, in_place, in_place ? nil : form["name"]?, actor(env))
-              message = in_place ? "Restoring #{backup.vm_name} in place." : "Restoring #{backup.vm_name} as #{(form["name"]? || "").strip.downcase}."
+              BK::Service.restore(backup.id, mode, form["typed_name"]?.try(&.strip), form["name"]?, actor(env))
+              message = mode == "in_place" ? "Restoring #{backup.vm_name} in place." : "Restoring #{backup.vm_name} as #{(form["name"]? || "").strip.downcase}."
               redirect_with(env, back, "success", message)
             rescue ex : BK::Error | ::Hotdish::VMs::Error
               redirect_with(env, back, "danger", ex.message || "Restore didn't start.")
@@ -112,10 +110,12 @@ module Hotdish
 
           post "/backups/jobs/:id/cancel" do |env|
             back = safe_return(env.params.body["return"]?)
-            if id = env.params.url["id"].to_i64?
+            id = env.params.url["id"].to_i64?
+            next not_found(env) unless id
+            begin
               accepted = BK::Service.cancel(id, actor(env))
               redirect_with(env, back, accepted ? "success" : "warning", accepted ? "Cancel requested." : "That job isn't running.")
-            else
+            rescue BK::NotFound
               not_found(env)
             end
           end
@@ -129,7 +129,12 @@ module Hotdish
             render "src/views/backups/key.ecr", "src/views/layout.ecr"
           end
 
-          get "/backups/key/identity" do |env|
+          post "/backups/key/identity" do |env|
+            if env.current_user.try(&.api_token?)
+              env.response.status_code = 403
+              env.response.content_type = "text/plain"
+              next "the backup key can only be downloaded from a signed-in browser session"
+            end
             if Web.age_key_confirmed?
               next redirect_with(env, "/backups/key", "warning", "The key was already confirmed as stored, so the download is closed. Use the recovery kit.")
             end
@@ -197,13 +202,17 @@ module Hotdish
             env.response.content_type = "application/json"
             backup_id = env.params.url["id"].to_i64?
             next api_error(env, 404, "no such backup") unless backup_id
-            name = begin
-              env.params.json["as"]?.try(&.as?(String))
-            rescue JSON::ParseException
+            body = begin
+              env.params.json
+            rescue JSON::ParseException | Kemal::Exceptions::BadRequest
               next api_error(env, 400, "body must be json")
             end
+            mode = json_string(body, "mode")
+            unless mode && {"in_place", "new"}.includes?(mode)
+              next api_error(env, 422, "mode must be in_place or new")
+            end
             begin
-              job_id = BK::Service.restore(backup_id, name.nil?, name, actor(env))
+              job_id = BK::Service.restore(backup_id, mode, json_string(body, "confirm"), json_string(body, "as"), actor(env))
               env.response.status_code = 202
               {job_id: job_id}.to_json
             rescue ex : BK::Error | ::Hotdish::VMs::Error
@@ -213,8 +222,10 @@ module Hotdish
         end
 
         def self.rows_for_all : Array(Row)
-          ::Hotdish::VMs::Repo.all.map do |vm|
-            last, next_at = BK::Service.last_and_next(vm.id)
+          vms = ::Hotdish::VMs::Repo.all
+          times = BK::Service.last_and_next_all(vms.map(&.id))
+          vms.map do |vm|
+            _, next_at = times[vm.id]? || {nil, nil}
             Row.new(vm, BK::Service.schedule(vm.id), BK::Store.latest(vm.id), next_at, BK::Store.last_drill(vm.id), active_jobs(vm).first?)
           end
         end
@@ -237,6 +248,10 @@ module Hotdish
             started_at:    backup.started_at,
             finished_at:   backup.finished_at,
           }
+        end
+
+        def self.json_string(body, key : String) : String?
+          body[key]?.try { |value| value.as?(String) }
         end
 
         def self.int(form : HTTP::Params, key : String, default : Int32) : Int32

@@ -1,5 +1,5 @@
 require "../spec_helper"
-require "../../src/hotdish/backups/models"
+require "../../src/hotdish/backups/store"
 
 private ZONE = Time::Location.fixed("minus6", -6 * 3600)
 
@@ -106,28 +106,38 @@ describe Hotdish::Backups::Due do
   end
 
   describe "overdue?" do
-    it "is overdue when the last success is more than a day past a slot" do
-      Hotdish::Backups::Due.overdue?(schedule, at(2026, 12, 2, 3, 30), 0_i64, at(2026, 11, 30, 3).to_unix).should be_true
+    it "fires once now minus the last success passes the period plus the threshold" do
+      last = at(2026, 12, 1, 3).to_unix
+      due = Hotdish::Backups::Due
+      due.overdue?(schedule, at(2026, 12, 3, 2, 59), 0_i64, last).should be_false
+      due.overdue?(schedule, at(2026, 12, 3, 3), 0_i64, last).should be_false
+      due.overdue?(schedule, at(2026, 12, 3, 3, 1), 0_i64, last).should be_true
     end
 
-    it "is fine when the previous slot succeeded" do
-      Hotdish::Backups::Due.overdue?(schedule, at(2026, 12, 2, 3, 30), 0_i64, at(2026, 12, 1, 3, 20).to_unix).should be_false
+    it "uses the threshold it is given" do
+      last = at(2026, 12, 1, 3).to_unix
+      due = Hotdish::Backups::Due
+      due.overdue?(schedule, at(2026, 12, 2, 12), 0_i64, last, 6.hours).should be_true
+      due.overdue?(schedule, at(2026, 12, 2, 8), 0_i64, last, 6.hours).should be_false
     end
 
-    it "does not flag a vm created after the slots" do
-      created = at(2026, 12, 1, 12).to_unix
-      Hotdish::Backups::Due.overdue?(schedule, at(2026, 12, 2, 2), created, nil).should be_false
+    it "measures from the schedule start when nothing ever succeeded" do
+      since = at(2026, 11, 1, 0).to_unix
+      Hotdish::Backups::Due.overdue?(schedule, at(2026, 11, 2, 23), since, nil).should be_false
+      Hotdish::Backups::Due.overdue?(schedule, at(2026, 11, 3, 1), since, nil).should be_true
     end
 
-    it "flags a vm that never had a backup once a slot is a day old" do
-      Hotdish::Backups::Due.overdue?(schedule, at(2026, 12, 2, 3, 1), at(2026, 11, 1, 0).to_unix, nil).should be_true
+    it "ignores the start once a success exists" do
+      last = at(2026, 12, 1, 3).to_unix
+      Hotdish::Backups::Due.overdue?(schedule, at(2026, 12, 2, 12), at(2026, 1, 1, 0).to_unix, last).should be_false
     end
 
-    it "gives weekly schedules a day of grace" do
+    it "gives weekly schedules a week plus the threshold" do
       weekly = schedule("weekly", 4, 0)
       last = at(2026, 11, 22, 4, 10).to_unix
       Hotdish::Backups::Due.overdue?(weekly, at(2026, 11, 29, 20), 0_i64, last).should be_false
-      Hotdish::Backups::Due.overdue?(weekly, at(2026, 11, 30, 5), 0_i64, last).should be_true
+      Hotdish::Backups::Due.overdue?(weekly, at(2026, 11, 30, 4), 0_i64, last).should be_false
+      Hotdish::Backups::Due.overdue?(weekly, at(2026, 11, 30, 4, 11), 0_i64, last).should be_true
     end
 
     it "is never overdue when off" do

@@ -24,6 +24,15 @@ describe Hotdish::S3::Endpoint do
     end
   end
 
+  it "uses path style when the bucket name has a dot, whatever was asked" do
+    target = Hotdish::HostTypes::S3Target.new("https://s3.example.com", "us-east-1", "my.backups.bucket", "p", "a", "s", false)
+    resolved = Hotdish::S3::Endpoint.resolve(target)
+    resolved.virtual_host.should be_false
+    resolved.uri.host.should eq("s3.example.com")
+    aws = Hotdish::HostTypes::S3Target.new("", "eu-west-1", "a.b", "p", "a", "s", false)
+    Hotdish::S3::Endpoint.resolve(aws).virtual_host.should be_false
+  end
+
   it "defaults to the regional aws endpoint" do
     target = Hotdish::HostTypes::S3Target.new("", "eu-west-1", "bkt", "p", "a", "s", true)
     Hotdish::S3::Endpoint.resolve(target).uri.to_s.should eq("https://s3.eu-west-1.amazonaws.com")
@@ -101,7 +110,7 @@ describe Hotdish::S3::Client do
   it "raises a readable error for a missing key" do
     fake = FakeS3.new
     client = Hotdish::S3::Client.new(fake.target)
-    expect_raises(Hotdish::S3::Error, /NoSuchKey|no such key/) { client.get("nope") }
+    expect_raises(Hotdish::S3::Error, /no object nope in the bucket/) { client.get("nope") }
     fake.close
   end
 
@@ -253,6 +262,149 @@ describe Hotdish::S3::Client do
 
   it "fails the settings test when not configured" do
     expect_raises(Hotdish::S3::Error, /isn't configured/) { Hotdish::S3.test }
+  end
+end
+
+describe "Hotdish::S3::Client resilience" do
+  it "retries 503s on a small put with backoff and then succeeds" do
+    fake = FakeS3.new
+    fake.fail_next = 2
+    client = Hotdish::S3::Client.new(fake.target)
+    client.put("k/retry", "hello")
+    fake.objects["k/retry"].should eq("hello".to_slice)
+    fake.requests.count(&.starts_with?("PUT")).should eq(3)
+    fake.close
+  end
+
+  it "retries 429s too" do
+    fake = FakeS3.new
+    fake.fail_next = 1
+    fake.fail_status = 429
+    client = Hotdish::S3::Client.new(fake.target)
+    client.put("k/slow", "x")
+    fake.objects.has_key?("k/slow").should be_true
+    fake.close
+  end
+
+  it "gives up after five attempts" do
+    fake = FakeS3.new
+    fake.fail_next = 50
+    client = Hotdish::S3::Client.new(fake.target)
+    expect_raises(Hotdish::S3::Error, /the s3 request failed/) { client.put("k/never", "x") }
+    fake.requests.size.should eq(5)
+    fake.close
+  end
+
+  it "does not retry a 403" do
+    fake = FakeS3.new
+    fake.fail_next = 5
+    fake.fail_status = 403
+    client = Hotdish::S3::Client.new(fake.target)
+    expect_raises(Hotdish::S3::Error) { client.put("k/denied", "x") }
+    fake.requests.size.should eq(1)
+    fake.close
+  end
+
+  it "retries the multipart start, a part and the completion" do
+    fake = FakeS3.new
+    client = Hotdish::S3::Client.new(fake.target, 5000_i64)
+    data = Random::Secure.random_bytes(12_000)
+    fake.fail_next = 1
+    upload = client.upload_stream("k/multi", IO::Memory.new(data)) { |_| }
+    upload.parts.should eq(3)
+    fake.objects["k/multi"].should eq(data)
+    fake.aborted.should be_empty
+    fake.close
+  end
+
+  it "retries a part that failed once and still completes" do
+    fake = FakeS3.new
+    fake.flaky_part = 2
+    fake.flaky_times = 2
+    client = Hotdish::S3::Client.new(fake.target, 5000_i64)
+    data = Random::Secure.random_bytes(12_000)
+    client.upload_stream("k/parts", IO::Memory.new(data)) { |_| }
+    fake.objects["k/parts"].should eq(data)
+    fake.requests.count(&.includes?("partNumber=2")).should eq(3)
+    fake.aborted.should be_empty
+    fake.close
+  end
+
+  it "sends Content-MD5 and fails on a bad checksum from the server" do
+    fake = FakeS3.new
+    fake.corrupt_etag = true
+    client = Hotdish::S3::Client.new(fake.target)
+    expect_raises(Hotdish::S3::Error, /checksum/) { client.put("k/etag", "payload") }
+    fake.close
+  end
+
+  it "fails a multipart upload whose part etag does not match and aborts it" do
+    fake = FakeS3.new
+    fake.corrupt_etag = true
+    client = Hotdish::S3::Client.new(fake.target, 5000_i64)
+    expect_raises(Hotdish::S3::Error, /checksum/) { client.upload_stream("k/bad", IO::Memory.new(Random::Secure.random_bytes(12_000))) { |_| } }
+    fake.aborted.size.should eq(1)
+    fake.objects.should be_empty
+    fake.close
+  end
+
+  it "resumes a download with a range request after the connection is reset mid stream" do
+    fake = FakeS3.new
+    data = Random::Secure.random_bytes(3_000_000)
+    fake.objects["k/big"] = data
+    fake.reset_get_after = 1_000_000_i64
+    client = Hotdish::S3::Client.new(fake.target)
+    sink = IO::Memory.new
+    total = client.download_stream("k/big", sink) { |_, _| }
+    total.should eq(3_000_000)
+    sink.to_slice.should eq(data)
+    fake.requests.count(&.starts_with?("GET")).should eq(2)
+    fake.close
+  end
+
+  it "fails the download when the server ignores the range request" do
+    fake = FakeS3.new
+    fake.objects["k/big"] = Random::Secure.random_bytes(2_000_000)
+    fake.reset_get_after = 500_000_i64
+    fake.ignore_range = true
+    client = Hotdish::S3::Client.new(fake.target)
+    expect_raises(Hotdish::S3::Error, /ignored the range/) { client.download_stream("k/big", IO::Memory.new) { |_, _| } }
+    fake.close
+  end
+
+  it "retries 503s on a download before any bytes arrive" do
+    fake = FakeS3.new
+    data = Random::Secure.random_bytes(1000)
+    fake.objects["k/x"] = data
+    fake.fail_get_times = 2
+    client = Hotdish::S3::Client.new(fake.target)
+    sink = IO::Memory.new
+    client.download_stream("k/x", sink) { |_, _| }
+    sink.to_slice.should eq(data)
+    fake.requests.count(&.starts_with?("GET")).should eq(3)
+    fake.close
+  end
+
+  it "finds and aborts incomplete multipart uploads under a prefix" do
+    fake = FakeS3.new
+    fake.uploads["orphan1"] = {} of Int32 => Bytes
+    fake.upload_keys["orphan1"] = "hotdish/web01/20260101T000000Z-1/disk.qcow2.zst.age"
+    fake.uploads["other"] = {} of Int32 => Bytes
+    fake.upload_keys["other"] = "elsewhere/x"
+    client = Hotdish::S3::Client.new(fake.target)
+    client.incomplete_uploads("hotdish/").should eq([{"hotdish/web01/20260101T000000Z-1/disk.qcow2.zst.age", "orphan1"}])
+    client.abort_incomplete("hotdish/").should eq(1)
+    fake.aborted.should eq(["orphan1"])
+    fake.uploads.has_key?("other").should be_true
+    fake.close
+  end
+
+  it "refuses to read a huge object into memory" do
+    fake = FakeS3.new
+    fake.objects["k/huge"] = Bytes.new(2000)
+    client = Hotdish::S3::Client.new(fake.target)
+    expect_raises(Hotdish::S3::Error, /over the 1000 byte limit for reading it/) { client.get("k/huge", 1000_i64) }
+    fake.close
   end
 end
 

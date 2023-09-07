@@ -20,7 +20,8 @@ module Hotdish
       notes : String,
       created_at : Int64,
       updated_at : Int64,
-      ip_address : String?
+      ip_address : String?,
+      username : String
 
     module Repo
       def self.row(rs : DB::ResultSet) : VM
@@ -40,7 +41,7 @@ module Hotdish
         status = rs.read(String)
         created = rs.read(Int64)
         updated = rs.read(Int64)
-        VM.new(id, host_id, name, uuid, mac, image_id, script_id, baseline, locked, vcpus, ram_mb, disk_gb, desired, status, nil, nil, "", created, updated, "10.0.0.#{id + 10}")
+        VM.new(id, host_id, name, uuid, mac, image_id, script_id, baseline, locked, vcpus, ram_mb, disk_gb, desired, status, nil, nil, "", created, updated, "10.0.0.#{id + 10}", "ubuntu")
       end
 
       COLUMNS = "id, host_id, name, uuid, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, created_at, updated_at"
@@ -115,6 +116,10 @@ module Hotdish
     def self.age_identity : String
       "AGE-SECRET-KEY-STUB"
     end
+
+    def self.recovery_kit(passphrase : String) : Bytes
+      "kit:#{passphrase}".to_slice
+    end
   end
 
   module Tailscale
@@ -135,7 +140,10 @@ module Hotdish
         @@calls << Call.new("fire", rule_key, subject, message)
       end
 
+      class_property raise_on_resolve : Bool = false
+
       def self.resolve(rule_key : String, subject : String) : Nil
+        raise "alerts are down" if @@raise_on_resolve
         @@calls << Call.new("resolve", rule_key, subject, "")
       end
 
@@ -145,6 +153,7 @@ module Hotdish
 
       def self.reset : Nil
         @@calls.clear
+        @@raise_on_resolve = false
       end
     end
   end
@@ -159,6 +168,8 @@ module BackupSpecSupport
     property restore_error : Exception? = nil
     property backup_delay : Time::Span = 0.seconds
     property execs = [] of Array(String)
+    getter written = [] of {String, String, Int32}
+    getter cancelled_jobs = [] of String
 
     def online? : Bool
       @online
@@ -223,6 +234,7 @@ module BackupSpecSupport
     end
 
     def write_file(name : String, path : String, content : String, mode : Int32 = 0o644) : Nil
+      @written << {path, content, mode}
     end
 
     def guest_interfaces(name : String) : Array(GuestInterface)
@@ -242,6 +254,7 @@ module BackupSpecSupport
     end
 
     def cancel_domain_job(name : String) : Nil
+      @cancelled_jobs << name
     end
 
     def refresh_image(image : ImageSpec, source_url : String, checksum_url : String, reporter : Hotdish::Jobs::Reporter) : String

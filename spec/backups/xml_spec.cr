@@ -54,7 +54,7 @@ describe Hotdish::Backups::DomainXml do
       disks.first.xpath_node("driver").not_nil!["discard"].should eq("unmap")
       disks.first.xpath_node("backingStore").should be_nil
       disks.first.xpath_node("alias").should be_nil
-      disks.first.xpath_node("address").not_nil!["bus"].should eq("0x04")
+      disks.first.xpath_node("address").should be_nil
 
       interfaces = doc.xpath_nodes("/domain/devices/interface")
       interfaces.size.should eq(1)
@@ -66,7 +66,7 @@ describe Hotdish::Backups::DomainXml do
       iface.xpath_node("model").not_nil!["type"].should eq("virtio")
       iface.xpath_node("filterref").not_nil!["filter"].should eq("clean-traffic")
       iface.xpath_node("filterref/parameter").not_nil!["value"].should eq("192.168.10.99")
-      iface.xpath_node("address").not_nil!["bus"].should eq("0x01")
+      iface.xpath_node("address").should be_nil
 
       doc.xpath_node("/domain/devices/serial/log").not_nil!["file"].should eq("/var/lib/hotdish/host/console/web02.log")
       doc.xpath_node("/domain/devices/serial/source").should be_nil
@@ -107,9 +107,69 @@ describe Hotdish::Backups::DomainXml do
       doc.xpath_node("/domain/os/loader").not_nil!.content.should eq("/usr/share/AAVMF/AAVMF_CODE.fd")
     end
 
+    it "only carries allowlisted elements across from a hostile domain" do
+      hostile = <<-XML
+        <domain type='kvm' xmlns:qemu='http://libvirt.org/schemas/domain/qemu/1.0'>
+          <name>evil</name>
+          <memoryBacking><source type='file'/></memoryBacking>
+          <memory unit='KiB'>1</memory>
+          <vcpu>1</vcpu>
+          <os firmware='efi'>
+            <type arch='x86_64' machine='q35'>hvm</type>
+            <kernel>/etc/shadow</kernel>
+            <initrd>/boot/x</initrd>
+            <cmdline>init=/bin/sh</cmdline>
+            <loader readonly='yes' type='pflash'>/home/user/evil.fd</loader>
+          </os>
+          <devices>
+            <emulator>/tmp/evil</emulator>
+            <disk type='file' device='disk'><driver name='qemu' type='raw'/><source file='/etc/shadow'/><target dev='vda' bus='virtio'/></disk>
+            <filesystem type='mount'><source dir='/'/><target dir='r'/></filesystem>
+            <hostdev mode='subsystem' type='pci'><source><address domain='0' bus='1' slot='0' function='0'/></source></hostdev>
+            <tpm model='tpm-crb'><backend type='passthrough'><device path='/dev/tpm0'/></backend></tpm>
+            <graphics type='spice' port='5900' listen='0.0.0.0'/>
+            <channel type='unix'><source mode='bind' path='/tmp/x'/><target type='virtio' name='evil.channel'/></channel>
+            <rng model='virtio'><backend model='random'>/dev/mem</backend></rng>
+          </devices>
+          <qemu:commandline><qemu:arg value='-hdb'/></qemu:commandline>
+        </domain>
+        XML
+      interface = Hotdish::Backups::DomainXml::Interface.new("bridge", "br0")
+      expect_raises(Hotdish::Backups::Error, /firmware file/) { Hotdish::Backups::DomainXml.rewrite(hostile, options.call(interface)) }
+      safe = hostile.sub("/home/user/evil.fd", "/usr/share/OVMF/OVMF_CODE.fd")
+      result = Hotdish::Backups::DomainXml.rewrite(safe, options.call(interface))
+      ["kernel", "initrd", "cmdline", "emulator", "filesystem", "hostdev", "tpm", "spice", "memoryBacking", "qemu:", "commandline", "evil", "/etc/shadow", "/dev/mem", "0.0.0.0", "/tmp/"].each do |bad|
+        result.should_not contain(bad)
+      end
+      doc = XML.parse(result)
+      doc.xpath_node("/domain/devices/disk/source").not_nil!["file"].should eq("/var/lib/hotdish/host/disks/web02.qcow2")
+      doc.xpath_node("/domain/devices/disk/driver").not_nil!["type"].should eq("qcow2")
+      doc.xpath_node("/domain/devices/graphics").not_nil!["type"].should eq("vnc")
+      doc.xpath_node("/domain/devices/graphics").not_nil!["listen"].should eq("127.0.0.1")
+      doc.xpath_node("/domain/devices/rng/backend").not_nil!.content.should eq("/dev/urandom")
+      doc.xpath_node("/domain/devices/channel").should be_nil
+    end
+
+    it "keeps only the firmware paths under /usr/share" do
+      interface = Hotdish::Backups::DomainXml::Interface.new("bridge", "br0")
+      xml = SpecSupport.fixture("backups/domain_uefi.xml").sub("/usr/share/AAVMF/AAVMF_CODE.fd", "/usr/share/../../etc/passwd")
+      expect_raises(Hotdish::Backups::Error, /firmware file/) { Hotdish::Backups::DomainXml.rewrite(xml, options.call(interface)) }
+    end
+
+    it "keeps one guest agent channel, one disk and one interface" do
+      interface = Hotdish::Backups::DomainXml::Interface.new("bridge", "br0", "10.0.0.5")
+      result = Hotdish::Backups::DomainXml.rewrite(SpecSupport.fixture("backups/domain_live.xml"), options.call(interface))
+      doc = XML.parse(result)
+      doc.xpath_nodes("/domain/devices/disk").size.should eq(1)
+      doc.xpath_nodes("/domain/devices/interface").size.should eq(1)
+      doc.xpath_nodes("/domain/devices/channel").size.should eq(1)
+      doc.xpath_node("/domain/devices/channel/target").not_nil!["name"].should eq("org.qemu.guest_agent.0")
+      doc.xpath_node("/domain/devices/memballoon").not_nil!["model"].should eq("virtio")
+    end
+
     it "refuses disks that are not files" do
       xml = <<-XML
-        <domain type='kvm'><name>x</name><devices>
+        <domain type='kvm'><name>x</name><os><type>hvm</type></os><devices>
         <disk type='block' device='disk'><source dev='/dev/vg/x'/><target dev='vda'/></disk>
         </devices></domain>
         XML

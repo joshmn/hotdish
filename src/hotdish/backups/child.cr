@@ -1,31 +1,7 @@
-require "digest/sha256"
 require "./backups"
 
 module Hotdish
   module Backups
-    class HashingWriter < IO
-      getter bytes : Int64 = 0_i64
-      @digest : ::Digest::SHA256
-
-      def initialize(@io : IO)
-        @digest = ::Digest::SHA256.new
-      end
-
-      def write(slice : Bytes) : Nil
-        @io.write(slice)
-        @digest.update(slice)
-        @bytes += slice.size
-      end
-
-      def read(slice : Bytes) : Int32
-        raise IO::Error.new("write only")
-      end
-
-      def hexdigest : String
-        @digest.final.hexstring
-      end
-    end
-
     class Child
       TAIL_BYTES = 2048
 
@@ -76,7 +52,7 @@ module Hotdish
         status = wait
         return nil if status.success?
         detail = tail.presence || "no output"
-        Error.new("#{@name} failed with #{(status.signal_exit? ? "signal" : "normal exit")} #{status.exit_code}: #{detail.lines.last(3).join(" ")}")
+        Error.new("#{@name} failed (#{(status.signal_exit? ? "signal" : "normal exit")}, exit code #{status.exit_code}): #{detail.lines.last(3).join(" ")}")
       end
 
       def genuine_failure : Error?

@@ -6,7 +6,7 @@ describe Hotdish::Backups::Naming do
   it "formats the object prefix with a utc timestamp" do
     time = Time.utc(2026, 12, 1, 3, 4, 5)
     Hotdish::Backups::Naming.timestamp(time).should eq("20261201T030405Z")
-    Hotdish::Backups::Naming.object_prefix("hotdish", "web01", time).should eq("hotdish/web01/20261201T030405Z/")
+    Hotdish::Backups::Naming.object_prefix("hotdish", "web01", time, 42_i64).should eq("hotdish/web01/20261201T030405Z-42/")
   end
 
   it "converts local times to utc" do
@@ -16,8 +16,8 @@ describe Hotdish::Backups::Naming do
 
   it "copes with a blank or slashed base prefix" do
     time = Time.utc(2026, 1, 2, 3, 4, 5)
-    Hotdish::Backups::Naming.object_prefix("", "web01", time).should eq("web01/20260102T030405Z/")
-    Hotdish::Backups::Naming.object_prefix("/a/b/", "web01", time).should eq("a/b/web01/20260102T030405Z/")
+    Hotdish::Backups::Naming.object_prefix("", "web01", time, 1_i64).should eq("web01/20260102T030405Z-1/")
+    Hotdish::Backups::Naming.object_prefix("/a/b/", "web01", time, 9_i64).should eq("a/b/web01/20260102T030405Z-9/")
   end
 
   it "parses timestamps back" do
@@ -26,10 +26,15 @@ describe Hotdish::Backups::Naming do
   end
 
   it "only accepts prefixes shaped like a backup" do
-    valid = ["hotdish/web01/20261201T030405Z/", "web01/20261201T030405Z/", "a/b/web01/20261201T030405Z/"]
-    invalid = ["hotdish/", "", "hotdish/web01/", "hotdish/web01/20261201T030405Z", "20261201T030405Z/", "hotdish/web01/2026-12-01/"]
+    valid = ["hotdish/web01/20261201T030405Z-1/", "web01/20261201T030405Z-22/", "a/b/web01/20261201T030405Z-333/"]
+    invalid = ["hotdish/", "", "hotdish/web01/", "hotdish/web01/20261201T030405Z-1", "20261201T030405Z-1/", "hotdish/web01/2026-12-01/", "hotdish/web01/20261201T030405Z/", "hotdish/web01/20261201T030405Z-/", "hotdish/../20261201T030405Z-1/", "hotdish/web01/20261201T030405Z-x/"]
     valid.each { |prefix| Hotdish::Backups::Naming.valid_prefix?(prefix).should be_true }
     invalid.each { |prefix| Hotdish::Backups::Naming.valid_prefix?(prefix).should be_false }
+  end
+
+  it "reads the timestamp back out of a prefix" do
+    Hotdish::Backups::Naming.prefix_timestamp("hotdish/web01/20261201T030405Z-42/").should eq(Time.utc(2026, 12, 1, 3, 4, 5))
+    Hotdish::Backups::Naming.prefix_timestamp("hotdish/web01/").should be_nil
   end
 
   it "builds database object keys" do

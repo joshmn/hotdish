@@ -1,8 +1,10 @@
 require "./backups"
-require "./models"
+require "./store"
 require "./due"
 require "./service"
 require "./db_backup"
+require "./recovery"
+require "./local_pipeline"
 
 module Hotdish
   module Backups
@@ -10,7 +12,7 @@ module Hotdish
       Log = ::Log.for("backups.scheduler")
 
       def self.start : Nil
-        Store.interrupted
+        Backups.recover_on_boot
         Runtime.every(1.minute, "backups-scheduler") { tick(Time.local) }
       end
 
@@ -44,7 +46,8 @@ module Hotdish
           subject = "vm:#{vm.name}"
           schedule = Store.schedule(vm.id)
           last = Store.latest_success(vm.id).try { |backup| backup.finished_at || backup.started_at }
-          if !schedule.off? && Due.overdue?(schedule, now, vm.created_at.to_i64, last, (hours * 3600).to_i.seconds)
+          since = Store.schedule_changed_at(vm.id) || vm.created_at.to_i64
+          if Due.overdue?(schedule, now, since, last, (hours * 3600).to_i.seconds)
             message = last ? "#{vm.name} hasn't had a successful backup since #{Time.unix(last).to_local.to_s("%b %-d, %-I:%M %p")}" : "#{vm.name} has never had a successful backup"
             Monitoring::Alerts.fire("backup_overdue", subject, message, vm.host_id)
           else
@@ -53,7 +56,7 @@ module Hotdish
           passed = Store.last_drill(vm.id, ["passed"]).try(&.started_at)
           if Due.drill_overdue?(schedule.drill_interval_days, now, passed, Store.first_success_at(vm.id), drill_grace)
             Monitoring::Alerts.fire("drill_overdue", subject, "no restore drill of #{vm.name} has passed in over #{schedule.drill_interval_days + drill_grace.to_i} days", vm.host_id)
-          elsif passed
+          else
             Monitoring::Alerts.resolve("drill_overdue", subject)
           end
         end

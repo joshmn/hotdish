@@ -1,11 +1,12 @@
 class ScriptedRunner < Hotdish::Shell::Runner
-  record Call, command : String, args : Array(String), input : String?
+  record Call, command : String, args : Array(String), input : String?, timeout : Time::Span? = nil
   alias Handler = Proc(Array(String), Hotdish::Shell::Result?)
 
   getter calls = [] of Call
   @handlers = [] of {String, Array(String), Handler}
   @passthrough = Set(String).new
   @real = Hotdish::Shell::ProcessRunner.new
+  @timeout : Time::Span? = nil
 
   def passthrough(*commands : String) : Nil
     commands.each { |command| @passthrough << command }
@@ -22,8 +23,14 @@ class ScriptedRunner < Hotdish::Shell::Runner
     }}
   end
 
+  def run(command : String, args : Array(String), input : String?, env : Hash(String, String)?, timeout : Time::Span?) : Hotdish::Shell::Result
+    @timeout = timeout
+    run(command, args, input, env)
+  end
+
   def run(command : String, args : Array(String), input : String?, env : Hash(String, String)?) : Hotdish::Shell::Result
-    @calls << Call.new(command, args, input)
+    @calls << Call.new(command, args, input, @timeout)
+    @timeout = nil
     return @real.run(command, args, input, env) if @passthrough.includes?(command)
     @handlers.reverse_each do |(name, prefix, handler)|
       next unless name == command && args[0, prefix.size]? == prefix

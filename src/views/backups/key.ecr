@@ -24,7 +24,10 @@
       <p class="text-body-secondary mb-0">You confirmed this key is stored, so the plain download is closed. The recovery kit below still has it.</p>
       <% else %>
       <p class="text-body-secondary">Download it once and put it in a password manager or an offline vault. After you confirm below, this download goes away.</p>
-      <a class="btn btn-primary" href="/backups/key/identity">Download private key</a>
+      <form method="post" action="/backups/key/identity">
+        <%= csrf_field(env) %>
+        <button class="btn btn-primary" type="submit">Download private key</button>
+      </form>
       <% end %>
     </section>
 

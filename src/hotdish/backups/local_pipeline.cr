@@ -6,9 +6,14 @@ require "./job_info"
 require "./domain_xml"
 require "./backup_xml"
 require "./virsh"
-require "./streams"
+require "./child"
+require "./hashing_writer"
 require "./transfer"
-require "./host_tools"
+require "./disk"
+require "./qemu_img"
+require "./netplan"
+require "./mac"
+require "./expectations"
 
 module Hotdish
   module Backups
@@ -48,11 +53,12 @@ module Hotdish
           uploaded = Transfer.upload_file(client, scratch, prefix + Naming::DISK_OBJECT, request.age_recipient, reporter)
           reporter.check_cancelled!
           client.put(prefix + Naming::DOMAIN_OBJECT, domain_xml)
-          reporter.phase("verify")
+          reporter.phase("checking uploaded size")
           remote_size = client.head(prefix + Naming::DISK_OBJECT)
           unless remote_size == uploaded.upload.bytes
             raise Error.new("uploaded #{uploaded.upload.bytes} bytes but the bucket lists #{remote_size.inspect}")
           end
+          reporter.log("the bucket lists #{remote_size} bytes, which matches what was uploaded")
           manifest = Manifest.build(request, uploaded.upload, image.virtual_size, source_bytes, created_at)
           text = manifest.to_text
           client.put(prefix + Naming::MANIFEST_OBJECT, text)
@@ -67,16 +73,19 @@ module Hotdish
       end
 
       def self.restore(request : HostTypes::RestoreRequest, reporter : Jobs::Reporter) : Nil
+        prefix = request.object_prefix
+        raise Error.new("#{prefix.inspect} isn't a valid backup prefix, not restoring from it") unless Naming.valid_prefix?(prefix)
+        expected = Expectations.lookup(prefix) || raise Error.new("no recorded checksum for #{prefix}, not restoring data the panel can't verify")
         Dir.mkdir_p(Paths.scratch)
         client = S3::Client.new(request.s3)
-        reporter.phase("reading manifest")
-        manifest = fetch_manifest(client, request.object_prefix)
+        reporter.phase("checking backup")
+        client.head(prefix + Naming::MANIFEST_OBJECT) || raise NotFound.new("#{prefix} has no manifest, so the backup never finished")
         identity = write_identity(request.age_identity)
         begin
           case request.mode
-          in .in_place? then restore_in_place(request, client, manifest, identity, reporter)
-          in .as_new?   then restore_as_new(request, client, manifest, identity, reporter)
-          in .drill?    then restore_drill(request, client, manifest, identity, reporter)
+          in .in_place? then restore_in_place(request, client, expected, identity, reporter)
+          in .as_new?   then restore_as_new(request, client, expected, identity, reporter)
+          in .drill?    then restore_drill(request, client, expected, identity, reporter)
           end
         ensure
           Hotdish.delete_file?(identity)
@@ -87,16 +96,24 @@ module Hotdish
         xml_path = File.join(Paths.scratch, "#{vm}-backup.xml")
         File.write(xml_path, BackupXml.build(DomainXml.disks(domain_xml), disk, scratch), perm: 0o600)
         reporter.phase("freeze")
-        frozen = false
+        needs_thaw = false
+        thawed = true
         begun = false
         begin
-          frozen = Virsh.freeze(vm, reporter)
+          needs_thaw = Virsh.freeze(vm, reporter)
           Virsh.backup_begin(vm, xml_path)
           begun = true
         ensure
-          Virsh.thaw(vm, reporter) if frozen
+          thawed = Virsh.thaw(vm, reporter) if needs_thaw
           Hotdish.delete_file?(xml_path)
+          unless thawed
+            message = "couldn't thaw #{vm} after three tries, its filesystems may still be frozen"
+            reporter.log(message)
+            Monitoring::Alerts.fire("backup_failed", "vm:#{vm}", message)
+            Virsh.job_abort(vm) if begun
+          end
         end
+        raise Error.new("couldn't thaw #{vm} after three tries, its filesystems may still be frozen") unless thawed
         reporter.phase("copy")
         finished = false
         begin
@@ -109,6 +126,7 @@ module Hotdish
 
       private def self.wait_for_copy(vm : String, scratch : String, reporter : Jobs::Reporter) : Nil
         lost = 0
+        started = Time.monotonic
         loop do
           if reporter.cancelled?
             Virsh.job_abort(vm)
@@ -122,17 +140,30 @@ module Hotdish
           else
             lost = 0
             if info.active?
-              reporter.progress("copy", info.percent, info.processed, info.total)
+              elapsed = (Time.monotonic - started).total_seconds
+              done = info.processed
+              rate = done && elapsed > 0 ? (done / elapsed).to_i64 : nil
+              reporter.progress("copy", info.percent, done, info.total, rate)
             else
-              outcome = Virsh.job_info(vm, completed: true)
-              raise Error.new("libvirt reported that the backup job failed") if outcome.try(&.failed?)
-              raise Error.new("libvirt cancelled the backup job") if outcome.try(&.cancelled?)
+              confirm_completed(vm)
               break
             end
           end
           sleep Tools.poll_interval
         end
         raise Error.new("the libvirt backup job finished but didn't leave a file") unless File.exists?(scratch)
+      end
+
+      private def self.confirm_completed(vm : String) : Nil
+        outcome = Virsh.job_info(vm, completed: true) || raise Error.new("couldn't read how the backup job on #{vm} ended from libvirt")
+        raise Error.new("libvirt reported that the backup job failed") if outcome.failed?
+        raise Error.new("libvirt cancelled the backup job") if outcome.cancelled?
+        raise Error.new("libvirt didn't report the backup job as completed (it said #{outcome.job_type})") unless outcome.completed?
+        processed = outcome.processed
+        total = outcome.total
+        unless processed && total && total > 0 && processed == total
+          raise Error.new("the backup job ended having processed #{processed.inspect} of #{total.inspect} bytes")
+        end
       end
 
       private def self.wait_for_job_end(vm : String) : Nil
@@ -148,6 +179,7 @@ module Hotdish
         reporter.log("VM is off, copying the disk directly")
         reporter.phase("copy")
         total = File.size(source)
+        started = Time.monotonic
         child = Child.new("qemu-img", Tools.qemu_img, ["convert", "-f", "qcow2", "-O", "qcow2", source, scratch], Process::Redirect::Close, Process::Redirect::Close)
         begin
           until child.exited?
@@ -156,7 +188,9 @@ module Hotdish
               child.wait
               reporter.check_cancelled!
             end
-            reporter.progress("copy", bytes_done: (File.exists?(scratch) ? File.size(scratch) : 0_i64), bytes_total: total)
+            written = File.exists?(scratch) ? File.size(scratch) : 0_i64
+            elapsed = (Time.monotonic - started).total_seconds
+            reporter.progress("copy", bytes_done: written, bytes_total: total, rate: elapsed > 0 ? (written / elapsed).to_i64 : nil)
             sleep Tools.poll_interval
           end
           failure = child.failure
@@ -189,22 +223,16 @@ module Hotdish
         reporter.log("couldn't delete the partial upload under #{prefix}: #{ex.message}")
       end
 
-      private def self.fetch_manifest(client : S3::Client, prefix : String) : Manifest
-        key = prefix + Naming::MANIFEST_OBJECT
-        client.head(key) || raise NotFound.new("#{prefix} has no manifest, so the backup never finished")
-        Manifest.parse(client.get(key))
-      end
-
       private def self.write_identity(identity : String) : String
         path = File.join(Paths.scratch, "identity-#{Random::Secure.hex(8)}")
         File.write(path, identity.ends_with?("\n") ? identity : identity + "\n", perm: 0o600)
         path
       end
 
-      private def self.fetch_disk(client : S3::Client, request : HostTypes::RestoreRequest, manifest : Manifest, identity : String, destination : String, reporter : Jobs::Reporter) : String
+      private def self.fetch_disk(client : S3::Client, request : HostTypes::RestoreRequest, expected : Expectations::Entry, identity : String, destination : String, reporter : Jobs::Reporter) : String
         directory = File.dirname(destination)
         Dir.mkdir_p(directory)
-        needed = (manifest.source_disk_bytes * 1.1).to_i64
+        needed = (expected.source_bytes * 1.1).to_i64
         free = Disk.free_bytes(directory)
         if free < needed
           raise CapacityError.new("#{directory} has #{Backups.human_bytes(free)} free but the restored disk needs #{Backups.human_bytes(needed)}")
@@ -214,15 +242,15 @@ module Hotdish
         begin
           reporter.phase("download, decrypt and decompress")
           result = Transfer.download_file(client, request.object_prefix + Naming::DISK_OBJECT, restoring, identity, reporter)
-          unless result.sha256 == manifest.sha256
-            raise Error.new("checksum mismatch, downloaded #{result.sha256} but the manifest says #{manifest.sha256}")
+          unless result.sha256 == expected.sha256
+            raise Error.new("checksum mismatch, downloaded #{result.sha256} but the panel recorded #{expected.sha256}")
           end
-          unless result.bytes == manifest.size_bytes
-            raise Error.new("downloaded #{result.bytes} bytes but the manifest says #{manifest.size_bytes}")
+          unless result.bytes == expected.size_bytes
+            raise Error.new("downloaded #{result.bytes} bytes but the panel recorded #{expected.size_bytes}")
           end
-          reporter.log("checksum matches the manifest")
-          reporter.phase("verify")
-          QemuImg.verify_qcow2(restoring, manifest.source_disk_virtual_size)
+          reporter.log("the checksum matches the panel's record")
+          reporter.phase("checking the image")
+          QemuImg.verify_qcow2(restoring, expected.virtual_size)
           restoring
         rescue ex
           Hotdish.delete_file?(restoring)
@@ -230,44 +258,56 @@ module Hotdish
         end
       end
 
-      private def self.restore_in_place(request : HostTypes::RestoreRequest, client : S3::Client, manifest : Manifest, identity : String, reporter : Jobs::Reporter) : Nil
+      private def self.restore_in_place(request : HostTypes::RestoreRequest, client : S3::Client, expected : Expectations::Entry, identity : String, reporter : Jobs::Reporter) : Nil
         name = request.target_vm_name
         disk = DomainXml.primary_disk(Virsh.dumpxml(name), Paths.disk(name))
         path = disk.source || raise Error.new("#{name} has no disk file to restore over")
-        restoring = fetch_disk(client, request, manifest, identity, path, reporter)
+        raise Error.new("#{name}'s disk #{path} is missing, so it can't be restored in place. Restore it as a new VM instead") unless File.exists?(path)
         previous = path + PREVIOUS_SUFFIX
+        if File.exists?(previous)
+          raise Error.new("#{previous} is left over from an earlier restore. check it, then move or delete it before restoring again")
+        end
+        restoring = fetch_disk(client, request, expected, identity, path, reporter)
+        swapped = false
         begin
           reporter.check_cancelled!
           reporter.phase("stopping vm")
           stop_domain(name, reporter)
-          Hotdish.delete_file?(previous)
           File.rename(path, previous)
+          swapped = true
           File.rename(restoring, path)
+          reporter.phase("starting vm")
+          Virsh.start(name)
+          wait_for_agent(name, request.virt_type, reporter)
         rescue ex
           Hotdish.delete_file?(restoring)
+          roll_back(name, path, previous, ex, reporter) if swapped
           raise ex
         end
-        reporter.phase("starting vm")
-        begin
-          Virsh.start(name)
-        rescue ex
-          reporter.log("vm wouldn't start on the restored disk, putting the old disk back")
-          File.rename(previous, path)
-          Virsh.run(["start", name])
-          raise ex
-        end
-        wait_for_agent(name, request.virt_type, reporter)
         Hotdish.delete_file?(previous)
         reporter.log("restored #{name} in place, the old disk is deleted")
       end
 
-      private def self.restore_as_new(request : HostTypes::RestoreRequest, client : S3::Client, manifest : Manifest, identity : String, reporter : Jobs::Reporter) : Nil
+      private def self.roll_back(name : String, path : String, previous : String, cause : ::Exception, reporter : Jobs::Reporter) : Nil
+        reporter.log("the restore of #{name} failed (#{cause.message}), putting the old disk back")
+        Virsh.destroy(name)
+        Hotdish.delete_file?(path)
+        File.rename(previous, path)
+        started = Virsh.run(["start", name], Virsh::SLOW)
+        unless started.success?
+          detail = started.stderr.strip.lines.last? || "no output"
+          raise Error.new("restore of #{name} failed (#{cause.message}) and the old disk is back at #{path}, but #{name} wouldn't start: #{detail}")
+        end
+        reporter.log("the old disk is back and #{name} started again")
+      end
+
+      private def self.restore_as_new(request : HostTypes::RestoreRequest, client : S3::Client, expected : Expectations::Entry, identity : String, reporter : Jobs::Reporter) : Nil
         network = request.network || raise Error.new("restoring as a new VM needs a network")
         name = request.target_vm_name
         disk = Paths.disk(name)
         refuse_existing(name, disk)
         begin
-          restoring = fetch_disk(client, request, manifest, identity, disk, reporter)
+          restoring = fetch_disk(client, request, expected, identity, disk, reporter)
           reporter.check_cancelled!
           File.rename(restoring, disk)
           reporter.phase("resetting identity")
@@ -284,13 +324,13 @@ module Hotdish
         end
       end
 
-      private def self.restore_drill(request : HostTypes::RestoreRequest, client : S3::Client, manifest : Manifest, identity : String, reporter : Jobs::Reporter) : Nil
+      private def self.restore_drill(request : HostTypes::RestoreRequest, client : S3::Client, expected : Expectations::Entry, identity : String, reporter : Jobs::Reporter) : Nil
         name = request.target_vm_name
         disk = Paths.disk(name)
         refuse_existing(name, disk)
         begin
           ensure_drill_network(reporter)
-          restoring = fetch_disk(client, request, manifest, identity, disk, reporter)
+          restoring = fetch_disk(client, request, expected, identity, disk, reporter)
           reporter.check_cancelled!
           File.rename(restoring, disk)
           reporter.phase("defining drill vm")
@@ -313,7 +353,7 @@ module Hotdish
         netplan = File.join(Paths.scratch, "#{name}-netplan.yaml")
         File.write(netplan, Netplan.render(network), perm: 0o600)
         begin
-          Shell.run!("sudo", ["-n", Paths.helper, "reset-identity", disk, netplan])
+          Shell.run!("sudo", ["-n", Paths.helper, "reset-identity", disk, netplan], timeout: 5.minutes)
         ensure
           Hotdish.delete_file?(netplan)
         end
@@ -321,7 +361,7 @@ module Hotdish
 
       private def self.define_and_start(request : HostTypes::RestoreRequest, client : S3::Client, mac : String, interface : DomainXml::Interface, persistent : Bool, reporter : Jobs::Reporter) : Nil
         name = request.target_vm_name
-        source = client.get(request.object_prefix + Naming::DOMAIN_OBJECT)
+        source = client.get(request.object_prefix + Naming::DOMAIN_OBJECT, 1_i64 * 1024 * 1024)
         Dir.mkdir_p(Paths.console_logs)
         options = DomainXml::Options.new(
           name: name,

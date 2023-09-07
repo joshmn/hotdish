@@ -1,6 +1,7 @@
 require "http/server"
 require "xml"
 require "digest/md5"
+require "base64"
 
 class FakeS3
   getter objects = {} of String => Bytes
@@ -11,6 +12,14 @@ class FakeS3
   getter requests = [] of String
   getter hosts = [] of String
   property fail_part : Int32? = nil
+  property fail_next : Int32 = 0
+  property flaky_part : Int32? = nil
+  property flaky_times : Int32 = 0
+  property fail_get_times : Int32 = 0
+  property fail_status : Int32 = 503
+  property reset_get_after : Int64? = nil
+  property corrupt_etag : Bool = false
+  property ignore_range : Bool = false
   property require_auth : Bool = true
   property virtual_host : Bool = false
   getter bucket : String
@@ -45,6 +54,10 @@ class FakeS3
     if @require_auth && !request.headers["Authorization"]?.try(&.starts_with?("AWS4-HMAC-SHA256"))
       return error(response, 403, "AccessDenied", "missing signature")
     end
+    if @fail_next > 0 && !request.query_params.has_key?("uploads")
+      @fail_next -= 1
+      return error(response, @fail_status, "SlowDown", "injected")
+    end
     path = request.path
     prefix = "/#{@bucket}"
     key = if @virtual_host
@@ -59,17 +72,26 @@ class FakeS3
     case request.method
     when "PUT"
       body = request.body.try(&.getb_to_end) || Bytes.empty
+      if sent = request.headers["Content-MD5"]?
+        unless Base64.strict_encode(Digest::MD5.digest(body)) == sent
+          return error(response, 400, "BadDigest", "content md5 mismatch")
+        end
+      end
       if upload_id = params["uploadId"]?
         number = params["partNumber"].to_i
+        if number == @flaky_part && @flaky_times > 0
+          @flaky_times -= 1
+          return error(response, 503, "SlowDown", "flaky part")
+        end
         if number == @fail_part
           return error(response, 500, "InternalError", "injected failure")
         end
         return error(response, 404, "NoSuchUpload", "no upload") unless @uploads.has_key?(upload_id)
         @uploads[upload_id][number] = body
-        response.headers["ETag"] = %("#{Digest::MD5.hexdigest(body)}")
+        response.headers["ETag"] = etag(body)
       else
         @objects[key] = body
-        response.headers["ETag"] = %("#{Digest::MD5.hexdigest(body)}")
+        response.headers["ETag"] = etag(body)
       end
     when "POST"
       if params.has_key?("uploads")
@@ -101,11 +123,16 @@ class FakeS3
       end
       response.status_code = 204
     when "GET"
-      if key.empty?
+      if key.empty? && params.has_key?("uploads")
+        list_uploads(response, params["prefix"]? || "")
+      elsif key.empty?
         list(response, params["prefix"]? || "")
       elsif body = @objects[key]?
-        response.content_length = body.size
-        response.write(body)
+        if @fail_get_times > 0
+          @fail_get_times -= 1
+          return error(response, 503, "SlowDown", "flaky get")
+        end
+        serve(request, response, body)
       else
         error(response, 404, "NoSuchKey", "no such key")
       end
@@ -120,6 +147,41 @@ class FakeS3
     else
       error(response, 405, "MethodNotAllowed", "no")
     end
+  end
+
+  private def etag(body : Bytes) : String
+    @corrupt_etag ? %("#{"0" * 32}") : %("#{Digest::MD5.hexdigest(body)}")
+  end
+
+  private def serve(request : HTTP::Request, response : HTTP::Server::Response, body : Bytes) : Nil
+    from = 0
+    if !@ignore_range && (range = request.headers["Range"]?) && (match = range.match(/\Abytes=(\d+)-\z/))
+      from = match[1].to_i
+      response.status_code = 206
+      response.headers["Content-Range"] = "bytes #{from}-#{body.size - 1}/#{body.size}"
+    end
+    slice = body[from..]
+    response.content_length = slice.size
+    if limit = @reset_get_after
+      @reset_get_after = nil
+      response.write(slice[0, {limit, slice.size.to_i64}.min])
+      response.flush
+      raise "injected connection reset"
+    end
+    response.write(slice)
+  end
+
+  private def list_uploads(response : HTTP::Server::Response, prefix : String) : Nil
+    xml = String.build do |io|
+      io << %(<?xml version="1.0"?><ListMultipartUploadsResult><Bucket>#{@bucket}</Bucket><IsTruncated>false</IsTruncated>)
+      @upload_keys.each do |id, key|
+        next unless key.starts_with?(prefix) && @uploads.has_key?(id)
+        io << %(<Upload><Key>#{key}</Key><UploadId>#{id}</UploadId></Upload>)
+      end
+      io << "</ListMultipartUploadsResult>"
+    end
+    response.content_type = "application/xml"
+    response.print xml
   end
 
   private def list(response : HTTP::Server::Response, prefix : String) : Nil
@@ -141,3 +203,5 @@ class FakeS3
     response.print %(<?xml version="1.0"?><Error><Code>#{code}</Code><Message>#{message}</Message></Error>)
   end
 end
+
+Spec.before_each { Hotdish::S3::Client.backoff = 1.millisecond }

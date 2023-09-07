@@ -19,12 +19,18 @@ module Hotdish
         nil
       end
 
-      def self.object_prefix(base : String, vm_name : String, time : Time) : String
-        "#{S3.join(base, vm_name, timestamp(time))}/"
+      def self.object_prefix(base : String, vm_name : String, time : Time, backup_id : Int64) : String
+        "#{S3.join(base, vm_name, "#{timestamp(time)}-#{backup_id}")}/"
       end
 
       def self.valid_prefix?(prefix : String) : Bool
-        prefix.matches?(/(\A|\/)[^\/]+\/#{TIMESTAMP_PATTERN}\/\z/)
+        return false if prefix.split('/').any? { |part| part == ".." || part == "." }
+        prefix.matches?(/(\A|\/)[^\/]+\/#{TIMESTAMP_PATTERN}-\d+\/\z/)
+      end
+
+      def self.prefix_timestamp(prefix : String) : Time?
+        stamp = prefix[/(#{TIMESTAMP_PATTERN})-\d+\/\z/, 1]?
+        stamp.try { |text| parse_timestamp(text) }
       end
 
       def self.db_prefix(base : String) : String

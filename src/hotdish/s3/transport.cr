@@ -1,5 +1,5 @@
 require "awscr-s3"
-require "./endpoint"
+require "./client_factory"
 
 module Awscr
   module S3

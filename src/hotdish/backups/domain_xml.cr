@@ -18,7 +18,10 @@ module Hotdish
         interface : Interface,
         nvram_path : String? = nil
 
-      DROPPED_ANYWHERE = {"alias", "backingStore", "seclabel"}
+      TOKEN         = /\A[\w.\-:]+\z/
+      DIGITS        = /\A\d{1,9}\z/
+      FIRMWARE_DIR  = %r{\A/usr/share/[\w.\-/]+\z}
+      AGENT_CHANNEL = "org.qemu.guest_agent.0"
 
       def self.parse(xml : String) : XML::Node
         XML.parse(xml, XML::ParserOptions::NOBLANKS | XML::ParserOptions::NONET)
@@ -49,121 +52,247 @@ module Hotdish
         document = parse(xml)
         root = document.root || raise Error.new("the domain XML has no root element")
         raise Error.new("the domain XML starts with #{root.name}, not domain") unless root.name == "domain"
-        state = State.new
         XML.build(indent: "  ") do |builder|
-          copy(root, builder, "domain", options, state, root: true)
+          builder.element("domain", {"type" => choose(root["type"]?, {"kvm", "qemu"}, "kvm")}) do
+            text(builder, "name", options.name)
+            text(builder, "memory", options.ram_mb.to_s, {"unit" => "MiB"})
+            text(builder, "currentMemory", options.ram_mb.to_s, {"unit" => "MiB"})
+            text(builder, "vcpu", options.vcpus.to_s, {"placement" => "static"})
+            write_os(root, builder, options)
+            write_features(root, builder)
+            write_cpu(root, builder)
+            write_clock(root, builder)
+            {"on_poweroff", "on_reboot", "on_crash"}.each do |name|
+              value = root.xpath_node(name).try(&.content.strip)
+              text(builder, name, value) if value && LIFECYCLE.includes?(value)
+            end
+            write_devices(root, builder, options)
+          end
         end
       rescue ex : XML::Error
         raise Error.new("the domain XML isn't valid: #{ex.message}")
       end
 
-      private class State
-        property disk_done = false
-        property interface_done = false
+      LIFECYCLE = {"destroy", "restart", "preserve", "rename-restart", "coredump-destroy", "coredump-restart"}
+
+      private def self.choose(value : String?, allowed : Tuple, default : String) : String
+        value && allowed.includes?(value) ? value : default
       end
 
-      private def self.copy(node : XML::Node, builder : XML::Builder, path : String, options : Options, state : State, root : Bool = false) : Nil
+      private def self.token(value : String?) : String?
+        value if value && value.matches?(TOKEN)
+      end
+
+      private def self.digits(value : String?) : String?
+        value if value && value.matches?(DIGITS)
+      end
+
+      private def self.pick(node : XML::Node?, names : Array(String)) : Hash(String, String)
+        result = {} of String => String
+        return result unless node
+        names.each do |name|
+          value = token(node[name]?)
+          result[name] = value if value
+        end
+        result
+      end
+
+      private def self.limited(node : XML::Node?, name : String, allowed : Tuple) : Hash(String, String)
+        result = {} of String => String
+        value = node.try(&.[name]?)
+        result[name] = value if value && allowed.includes?(value)
+        result
+      end
+
+      private def self.text(builder : XML::Builder, name : String, content : String, attributes : Hash(String, String) = {} of String => String) : Nil
+        builder.element(name, attributes) { builder.text(content) }
+      end
+
+      private def self.empty(builder : XML::Builder, name : String, attributes : Hash(String, String) = {} of String => String) : Nil
+        builder.element(name, attributes)
+      end
+
+      private def self.firmware_path(value : String, what : String) : String
+        raise Error.new("#{what} #{value.inspect} isn't a firmware file under /usr/share") unless value.matches?(FIRMWARE_DIR) && !value.includes?("..")
+        value
+      end
+
+      private def self.write_os(root : XML::Node, builder : XML::Builder, options : Options) : Nil
+        os = root.xpath_node("os") || raise Error.new("the domain XML has no os section")
+        attributes = limited(os, "firmware", {"efi", "bios"})
+        builder.element("os", attributes) do
+          type = os.xpath_node("type")
+          text(builder, "type", "hvm", pick(type, ["arch", "machine"]))
+          if firmware = os.xpath_node("firmware")
+            builder.element("firmware") do
+              firmware.xpath_nodes("feature").each do |feature|
+                name = feature["name"]?
+                next unless name && {"enrolled-keys", "secure-boot"}.includes?(name)
+                empty(builder, "feature", {"enabled" => choose(feature["enabled"]?, {"yes", "no"}, "no"), "name" => name})
+              end
+            end
+          end
+          if loader = os.xpath_node("loader")
+            loader_attributes = {} of String => String
+            loader_attributes.merge!(limited(loader, "readonly", {"yes", "no"}))
+            loader_attributes.merge!(limited(loader, "type", {"pflash", "rom"}))
+            loader_attributes.merge!(limited(loader, "secure", {"yes", "no"}))
+            loader_attributes.merge!(limited(loader, "format", {"raw", "qcow2"}))
+            path = loader.content.strip
+            text(builder, "loader", path.empty? ? "" : firmware_path(path, "loader"), loader_attributes)
+          end
+          nvram = os.xpath_node("nvram")
+          if nvram && (target = options.nvram_path)
+            nvram_attributes = {} of String => String
+            if template = nvram["template"]?
+              nvram_attributes["template"] = firmware_path(template, "nvram template")
+            end
+            nvram_attributes.merge!(limited(nvram, "format", {"raw", "qcow2"}))
+            text(builder, "nvram", target, nvram_attributes)
+          end
+          empty(builder, "boot", {"dev" => "hd"})
+        end
+      end
+
+      private def self.write_features(root : XML::Node, builder : XML::Builder) : Nil
+        features = root.xpath_node("features") || return
+        builder.element("features") do
+          features.children.select(&.element?).each do |feature|
+            next unless {"acpi", "apic", "pae", "vmport", "smm", "ioapic", "gic"}.includes?(feature.name)
+            empty(builder, feature.name, pick(feature, ["state", "version", "driver"]))
+          end
+        end
+      end
+
+      private def self.write_cpu(root : XML::Node, builder : XML::Builder) : Nil
+        cpu = root.xpath_node("cpu") || return
         attributes = {} of String => String
-        node.attributes.each do |attribute|
-          attributes[attribute.name] = attribute.content
-        end
-        attributes.delete("id") if root
-        elements = node.children.select(&.element?)
-
-        case path
-        when "domain/name"
-          return leaf(builder, "name", attributes, options.name)
-        when "domain/memory", "domain/currentMemory"
-          attributes["unit"] = "MiB"
-          return leaf(builder, node.name, attributes, options.ram_mb.to_s)
-        when "domain/vcpu"
-          attributes.delete("current")
-          return leaf(builder, "vcpu", attributes, options.vcpus.to_s)
-        when "domain/os/nvram"
-          nvram = options.nvram_path
-          return unless nvram
-          return leaf(builder, "nvram", attributes, nvram)
-        when "domain/devices/disk"
-          return copy_disk(node, builder, attributes, options, state)
-        when "domain/devices/interface"
-          return copy_interface(node, builder, options, state)
-        when "domain/devices/serial/log", "domain/devices/console/log"
-          attributes["file"] = options.console_log
-        when "domain/devices/graphics"
-          attributes.delete("port")
-          attributes.delete("tlsPort")
-          attributes["autoport"] = "yes"
-        end
-
-        if elements.empty?
-          leaf(builder, node.name, attributes, node.content.strip)
-        else
-          builder.element(node.name, attributes) do
-            elements.each do |child|
-              next if skip?(child, path)
-              copy(child, builder, "#{path}/#{child.name}", options, state)
+        attributes.merge!(limited(cpu, "mode", {"custom", "host-model", "host-passthrough", "maximum"}))
+        attributes.merge!(limited(cpu, "match", {"exact", "minimum", "strict"}))
+        attributes.merge!(limited(cpu, "check", {"none", "partial", "full"}))
+        attributes.merge!(limited(cpu, "migratable", {"on", "off"}))
+        builder.element("cpu", attributes) do
+          if model = cpu.xpath_node("model")
+            name = token(model.content.strip)
+            text(builder, "model", name, limited(model, "fallback", {"allow", "forbid"})) if name
+          end
+          if topology = cpu.xpath_node("topology")
+            counted = {} of String => String
+            {"sockets", "dies", "cores", "threads"}.each do |key|
+              value = digits(topology[key]?)
+              counted[key] = value if value
             end
+            empty(builder, "topology", counted)
+          end
+          cpu.xpath_nodes("feature").each do |feature|
+            name = token(feature["name"]?)
+            next unless name
+            empty(builder, "feature", {"policy" => choose(feature["policy"]?, {"force", "require", "optional", "disable", "forbid"}, "require"), "name" => name})
           end
         end
       end
 
-      private def self.skip?(child : XML::Node, parent_path : String) : Bool
-        return true if child.namespace
-        return true if DROPPED_ANYWHERE.includes?(child.name)
-        case "#{parent_path}/#{child.name}"
-        when "domain/uuid", "domain/metadata", "domain/title"
-          true
-        when "domain/devices/serial/source", "domain/devices/console/source"
-          true
-        when "domain/devices/channel/source"
-          true
-        else
-          false
-        end
-      end
-
-      private def self.leaf(builder : XML::Builder, name : String, attributes : Hash(String, String), text : String) : Nil
-        builder.element(name, attributes) do
-          builder.text(text) unless text.empty?
-        end
-      end
-
-      private def self.copy_disk(node : XML::Node, builder : XML::Builder, attributes : Hash(String, String), options : Options, state : State) : Nil
-        return unless (attributes["device"]? || "disk") == "disk"
-        return if state.disk_done
-        state.disk_done = true
-        raise Error.new("only disks stored as files can be restored") unless (attributes["type"]? || "file") == "file"
-        builder.element("disk", attributes) do
-          node.children.select(&.element?).each do |child|
-            next if DROPPED_ANYWHERE.includes?(child.name) || child.namespace
-            if child.name == "source"
-              builder.element("source", {"file" => options.disk_path})
-            else
-              copy(child, builder, "domain/devices/disk/#{child.name}", options, state)
-            end
+      private def self.write_clock(root : XML::Node, builder : XML::Builder) : Nil
+        clock = root.xpath_node("clock") || return
+        builder.element("clock", limited(clock, "offset", {"utc", "localtime"})) do
+          clock.xpath_nodes("timer").each do |timer|
+            name = token(timer["name"]?)
+            next unless name
+            attributes = {"name" => name}
+            attributes.merge!(limited(timer, "tickpolicy", {"delay", "catchup", "merge", "discard"}))
+            attributes.merge!(limited(timer, "present", {"yes", "no"}))
+            empty(builder, "timer", attributes)
           end
         end
       end
 
-      private def self.copy_interface(node : XML::Node, builder : XML::Builder, options : Options, state : State) : Nil
-        return if state.interface_done
-        state.interface_done = true
-        model = node.xpath_node("model").try(&.["type"]?) || "virtio"
-        address = node.xpath_node("address")
+      private def self.write_devices(root : XML::Node, builder : XML::Builder, options : Options) : Nil
+        devices = root.xpath_node("devices") || raise Error.new("the domain XML has no devices section")
+        builder.element("devices") do
+          write_disk(devices, builder, options)
+          write_interface(devices, builder, options)
+          if serial = devices.xpath_node("serial")
+            builder.element("serial", {"type" => "pty"}) do
+              empty(builder, "log", {"file" => options.console_log, "append" => "off"})
+              write_serial_target(serial, builder, "isa-serial")
+            end
+          end
+          if devices.xpath_node("console")
+            builder.element("console", {"type" => "pty"}) do
+              empty(builder, "target", {"type" => "serial", "port" => "0"})
+            end
+          end
+          if devices.xpath_nodes("channel").any? { |channel| channel.xpath_node("target").try(&.["name"]?) == AGENT_CHANNEL }
+            builder.element("channel", {"type" => "unix"}) do
+              empty(builder, "target", {"type" => "virtio", "name" => AGENT_CHANNEL})
+            end
+          end
+          devices.xpath_nodes("input").each do |input|
+            type = input["type"]?
+            bus = input["bus"]?
+            next unless type && bus && {"tablet", "mouse", "keyboard"}.includes?(type) && {"usb", "ps2", "virtio"}.includes?(bus)
+            empty(builder, "input", {"type" => type, "bus" => bus})
+          end
+          if devices.xpath_node("graphics")
+            builder.element("graphics", {"type" => "vnc", "autoport" => "yes", "listen" => "127.0.0.1"}) do
+              empty(builder, "listen", {"type" => "address", "address" => "127.0.0.1"})
+            end
+          end
+          if video = devices.xpath_node("video/model")
+            attributes = limited(video, "type", {"virtio", "qxl", "vga", "cirrus", "bochs", "ramfb", "none"})
+            {"vram", "ram", "vgamem", "heads"}.each do |key|
+              value = digits(video[key]?)
+              attributes[key] = value if value
+            end
+            builder.element("video") { empty(builder, "model", attributes) } if attributes.has_key?("type")
+          end
+          if devices.xpath_node("rng")
+            builder.element("rng", {"model" => "virtio"}) do
+              text(builder, "backend", "/dev/urandom", {"model" => "random"})
+            end
+          end
+          if balloon = devices.xpath_node("memballoon")
+            empty(builder, "memballoon", {"model" => choose(balloon["model"]?, {"virtio", "none"}, "virtio")})
+          end
+        end
+      end
+
+      private def self.write_serial_target(serial : XML::Node, builder : XML::Builder, default_model : String) : Nil
+        target = serial.xpath_node("target")
+        port = digits(target.try(&.["port"]?)) || "0"
+        builder.element("target", {"type" => "isa-serial", "port" => port}) do
+          model = token(target.try(&.xpath_node("model")).try(&.["name"]?)) || default_model
+          empty(builder, "model", {"name" => model})
+        end
+      end
+
+      private def self.write_disk(devices : XML::Node, builder : XML::Builder, options : Options) : Nil
+        node = devices.xpath_nodes("disk").find { |disk| (disk["device"]? || "disk") == "disk" }
+        raise Error.new("the domain XML has no disk to restore") unless node
+        raise Error.new("only disks stored as files can be restored") unless (node["type"]? || "file") == "file"
+        builder.element("disk", {"type" => "file", "device" => "disk"}) do
+          driver = node.xpath_node("driver")
+          attributes = {"name" => "qemu", "type" => "qcow2"}
+          attributes.merge!(pick(driver, ["cache", "discard", "io", "detect_zeroes"]))
+          empty(builder, "driver", attributes)
+          empty(builder, "source", {"file" => options.disk_path})
+          target = node.xpath_node("target")
+          empty(builder, "target", {"dev" => token(target.try(&.["dev"]?)) || "vda", "bus" => choose(target.try(&.["bus"]?), {"virtio", "scsi", "sata", "ide"}, "virtio")})
+        end
+      end
+
+      private def self.write_interface(devices : XML::Node, builder : XML::Builder, options : Options) : Nil
+        node = devices.xpath_node("interface")
+        model = choose(node.try(&.xpath_node("model")).try(&.["type"]?), {"virtio", "e1000", "e1000e", "rtl8139"}, "virtio")
         interface = options.interface
         builder.element("interface", {"type" => interface.kind}) do
-          builder.element("mac", {"address" => options.mac})
-          builder.element("source", {interface.kind => interface.source})
-          builder.element("model", {"type" => model})
+          empty(builder, "mac", {"address" => options.mac})
+          empty(builder, "source", {interface.kind => interface.source})
+          empty(builder, "model", {"type" => model})
           if ip = interface.filter_ip
             builder.element("filterref", {"filter" => "clean-traffic"}) do
-              builder.element("parameter", {"name" => "IP", "value" => ip})
+              empty(builder, "parameter", {"name" => "IP", "value" => ip})
             end
-          end
-          if address
-            attributes = {} of String => String
-            address.attributes.each { |attribute| attributes[attribute.name] = attribute.content }
-            builder.element("address", attributes)
           end
         end
       end

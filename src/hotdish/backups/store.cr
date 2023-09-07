@@ -1,109 +1,12 @@
 require "json"
 require "./backups"
+require "./backup"
+require "./schedule"
+require "./drill"
 require "./due"
 
 module Hotdish
   module Backups
-    record Backup,
-      id : Int64,
-      host_id : Int64,
-      vm_id : Int64?,
-      vm_name : String,
-      kind : String,
-      object_prefix : String,
-      status : String,
-      size_bytes : Int64?,
-      sha256 : String?,
-      duration_ms : Int64?,
-      manifest : String?,
-      error : String?,
-      job_id : Int64?,
-      started_at : Int64,
-      finished_at : Int64? do
-      include JSON::Serializable
-
-      COLUMNS = "id, host_id, vm_id, vm_name, kind, object_prefix, status, size_bytes, sha256, duration_ms, manifest, error, job_id, started_at, finished_at"
-
-      def self.from_rs(rs : DB::ResultSet) : Backup
-        new(rs.read(Int64), rs.read(Int64), rs.read(Int64?), rs.read(String), rs.read(String), rs.read(String), rs.read(String),
-          rs.read(Int64?), rs.read(String?), rs.read(Int64?), rs.read(String?), rs.read(String?), rs.read(Int64?), rs.read(Int64), rs.read(Int64?))
-      end
-
-      def succeeded? : Bool
-        status == "succeeded"
-      end
-
-      def running? : Bool
-        status == "running"
-      end
-
-      def restorable? : Bool
-        succeeded? && kind != "database"
-      end
-
-      def started_time : Time
-        Time.unix(started_at)
-      end
-    end
-
-    record Schedule,
-      vm_id : Int64,
-      frequency : String,
-      hour : Int32,
-      weekday : Int32,
-      keep_daily : Int32,
-      keep_weekly : Int32,
-      drill_interval_days : Int32 do
-      include JSON::Serializable
-
-      COLUMNS     = "vm_id, frequency, hour, weekday, keep_daily, keep_weekly, drill_interval_days"
-      FREQUENCIES = ["daily", "weekly", "off"]
-      WEEKDAYS    = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-
-      def self.from_rs(rs : DB::ResultSet) : Schedule
-        new(rs.read(Int64), rs.read(String), rs.read(Int32), rs.read(Int32), rs.read(Int32), rs.read(Int32), rs.read(Int32))
-      end
-
-      def off? : Bool
-        frequency == "off"
-      end
-
-      def weekly? : Bool
-        frequency == "weekly"
-      end
-
-      def drills_enabled? : Bool
-        drill_interval_days > 0
-      end
-
-      def summary : String
-        case frequency
-        when "daily"  then "daily at #{hour.to_s.rjust(2, '0')}:00"
-        when "weekly" then "#{WEEKDAYS[weekday]}s at #{hour.to_s.rjust(2, '0')}:00"
-        else               "off"
-        end
-      end
-    end
-
-    record Drill,
-      id : Int64,
-      vm_id : Int64?,
-      backup_id : Int64?,
-      status : String,
-      error : String?,
-      duration_ms : Int64?,
-      job_id : Int64?,
-      started_at : Int64,
-      finished_at : Int64? do
-      include JSON::Serializable
-
-      COLUMNS = "id, vm_id, backup_id, status, error, duration_ms, job_id, started_at, finished_at"
-
-      def self.from_rs(rs : DB::ResultSet) : Drill
-        new(rs.read(Int64), rs.read(Int64?), rs.read(Int64?), rs.read(String), rs.read(String?), rs.read(Int64?), rs.read(Int64?), rs.read(Int64), rs.read(Int64?))
-      end
-    end
-
     module Store
       def self.backup(id : Int64) : Backup?
         Hotdish.db.reader.query_one?("SELECT #{Backup::COLUMNS} FROM backups WHERE id = ?", id) { |rs| Backup.from_rs(rs) }
@@ -160,6 +63,18 @@ module Hotdish
         Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status) VALUES (?, ?, ?, ?, ?, 'running')", host_id, vm_id, vm_name, kind, object_prefix).last_insert_id
       end
 
+      def self.begin_backup(host_id : Int64, vm_id : Int64, vm_name : String, kind : String, base_prefix : String, now : Time) : {Int64, String}?
+        Hotdish.db.transaction do |conn|
+          running = conn.query_one("SELECT COUNT(*) FROM backups WHERE vm_id = ? AND status = 'running'", vm_id, as: Int64)
+          next nil if running > 0
+          placeholder = "pending-#{Random::Secure.hex(8)}"
+          id = conn.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status) VALUES (?, ?, ?, ?, ?, 'running')", host_id, vm_id, vm_name, kind, placeholder).last_insert_id
+          prefix = Naming.object_prefix(base_prefix, vm_name, now, id)
+          conn.exec("UPDATE backups SET object_prefix = ? WHERE id = ?", prefix, id)
+          {id, prefix}.as({Int64, String}?)
+        end
+      end
+
       def self.attach_job(backup_id : Int64, job_id : Int64) : Nil
         Hotdish.db.writer.exec("UPDATE backups SET job_id = ? WHERE id = ?", job_id, backup_id)
       end
@@ -169,21 +84,35 @@ module Hotdish
       end
 
       def self.fail_backup(id : Int64, status : String, error : String?) : Nil
-        Hotdish.db.writer.exec("UPDATE backups SET status = ?, error = ?, finished_at = CAST(strftime('%s', 'now') AS INTEGER), duration_ms = (CAST(strftime('%s', 'now') AS INTEGER) - started_at) * 1000 WHERE id = ?", status, error, id)
+        Hotdish.db.writer.exec("UPDATE backups SET status = ?, error = ?, finished_at = CAST(strftime('%s', 'now') AS INTEGER), duration_ms = (CAST(strftime('%s', 'now') AS INTEGER) - started_at) * 1000 WHERE id = ? AND status = 'running'", status, error, id)
       end
 
       def self.mark_pruned(id : Int64) : Nil
         Hotdish.db.writer.exec("UPDATE backups SET status = 'pruned' WHERE id = ?", id)
       end
 
-      def self.interrupted : Nil
-        Hotdish.db.writer.exec("UPDATE backups SET status = 'failed', error = 'interrupted by a panel restart', finished_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE status = 'running'")
+      def self.mark_pruned_by_prefix(prefix : String) : Nil
+        Hotdish.db.writer.exec("UPDATE backups SET status = 'pruned' WHERE object_prefix = ? AND status = 'succeeded'", prefix)
+      end
+
+      def self.running_backups : Array(Backup)
+        Hotdish.db.reader.query_all("SELECT #{Backup::COLUMNS} FROM backups WHERE status = 'running' ORDER BY id") { |rs| Backup.from_rs(rs) }
+      end
+
+      def self.recover_backup(id : Int64, result : HostTypes::BackupResult) : Nil
+        Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ? AND status = 'running'", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id)
+      end
+
+      def self.interrupted_drills : Nil
         Hotdish.db.writer.exec("UPDATE drills SET status = 'failed', error = 'interrupted by a panel restart', finished_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE status = 'running'")
       end
 
       def self.schedule(vm_id : Int64) : Schedule
-        Hotdish.db.writer.exec("INSERT OR IGNORE INTO backup_schedules (vm_id) VALUES (?)", vm_id)
-        Hotdish.db.reader.query_one("SELECT #{Schedule::COLUMNS} FROM backup_schedules WHERE vm_id = ?", vm_id) { |rs| Schedule.from_rs(rs) }
+        Hotdish.db.reader.query_one?("SELECT #{Schedule::COLUMNS} FROM backup_schedules WHERE vm_id = ?", vm_id) { |rs| Schedule.from_rs(rs) } || Schedule.default(vm_id)
+      end
+
+      def self.schedule_changed_at(vm_id : Int64) : Int64?
+        Hotdish.db.reader.query_one?("SELECT updated_at FROM backup_schedules WHERE vm_id = ?", vm_id, as: Int64)
       end
 
       def self.save_schedule(schedule : Schedule) : Nil

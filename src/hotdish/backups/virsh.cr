@@ -6,12 +6,19 @@ module Hotdish
     module Virsh
       ENVIRONMENT = {"LIBVIRT_DEFAULT_URI" => ENV.fetch("LIBVIRT_DEFAULT_URI", "qemu:///system")}
 
-      def self.run(args : Array(String)) : Shell::Result
-        Shell.run("virsh", args, env: ENVIRONMENT)
+      QUICK          = 30.seconds
+      SLOW           = 60.seconds
+      FREEZE_TIMEOUT = 30.seconds
+      THAW_TIMEOUT   = 30.seconds
+      BEGIN_TIMEOUT  = 60.seconds
+      THAW_ATTEMPTS  = 3
+
+      def self.run(args : Array(String), timeout : Time::Span = QUICK) : Shell::Result
+        Shell.run("virsh", args, env: ENVIRONMENT, timeout: timeout)
       end
 
-      def self.run!(args : Array(String)) : Shell::Result
-        Shell.run!("virsh", args, env: ENVIRONMENT)
+      def self.run!(args : Array(String), timeout : Time::Span = QUICK) : Shell::Result
+        Shell.run!("virsh", args, env: ENVIRONMENT, timeout: timeout)
       end
 
       def self.state(name : String) : String?
@@ -39,28 +46,41 @@ module Hotdish
       end
 
       def self.freeze(name : String, reporter : Jobs::Reporter) : Bool
-        result = run(["domfsfreeze", name])
+        result = run(["domfsfreeze", name], FREEZE_TIMEOUT)
         if result.success?
           reporter.log("froze guest filesystems")
-          true
-        else
-          reporter.log("guest agent didn't answer the freeze, carrying on crash consistent")
+          return true
+        end
+        detail = result.stderr.strip
+        if detail.matches?(/not connected|not configured|is not running/i)
+          reporter.log("guest agent isn't connected, so the backup will be crash consistent")
           false
+        else
+          reporter.log("freeze didn't finish cleanly (#{detail.lines.last? || "no output"}), thawing to be safe and carrying on")
+          true
         end
       end
 
-      def self.thaw(name : String, reporter : Jobs::Reporter) : Nil
-        result = run(["domfsthaw", name])
-        reporter.log(result.success? ? "thawed guest filesystems" : "thaw failed: #{result.stderr.strip}")
+      def self.thaw(name : String, reporter : Jobs::Reporter) : Bool
+        THAW_ATTEMPTS.times do |attempt|
+          result = run(["domfsthaw", name], THAW_TIMEOUT)
+          if result.success?
+            reporter.log("thawed guest filesystems")
+            return true
+          end
+          reporter.log("thaw attempt #{attempt + 1} of #{THAW_ATTEMPTS} failed: #{result.stderr.strip.lines.last? || "no output"}")
+          sleep Tools.thaw_retry_delay if attempt < THAW_ATTEMPTS - 1
+        end
+        false
       end
 
       def self.backup_begin(name : String, xml_path : String) : Nil
-        run!(["backup-begin", name, "--backupxml", xml_path])
+        run!(["backup-begin", name, "--backupxml", xml_path], BEGIN_TIMEOUT)
       end
 
       def self.job_info(name : String, completed : Bool = false) : JobInfo?
         args = ["domjobinfo", name]
-        args << "--completed" if completed
+        args.concat(["--completed", "--keep-completed", "--anystats"]) if completed
         result = run(args)
         result.success? ? JobInfo.parse(result.stdout) : nil
       end
@@ -77,7 +97,7 @@ module Hotdish
       end
 
       def self.start(name : String) : Nil
-        run!(["start", name])
+        run!(["start", name], SLOW)
       end
 
       def self.shutdown(name : String) : Nil
@@ -85,11 +105,11 @@ module Hotdish
       end
 
       def self.destroy(name : String) : Nil
-        run(["destroy", name])
+        run(["destroy", name], SLOW)
       end
 
       def self.undefine(name : String) : Nil
-        run(["undefine", name, "--nvram"])
+        run(["undefine", name, "--nvram"], SLOW)
       end
 
       def self.define(xml_path : String) : Nil
@@ -101,7 +121,7 @@ module Hotdish
       end
 
       def self.agent_ping(name : String) : Bool
-        run(["qemu-agent-command", name, %({"execute":"guest-ping"}), "--timeout", "5"]).success?
+        run(["qemu-agent-command", name, %({"execute":"guest-ping"}), "--timeout", "5"], 15.seconds).success?
       end
 
       def self.network_exists?(name : String) : Bool

@@ -2,7 +2,7 @@ require "../files"
 require "file_utils"
 require "./backups"
 require "./naming"
-require "./models"
+require "./store"
 require "./transfer"
 
 module Hotdish
@@ -25,24 +25,37 @@ module Hotdish
         Due.slot_due?(slot, now, runs)
       end
 
-      def self.enqueue(actor : Audit::Actor = Audit::Actor.system) : Int64
+      def self.enqueue(actor : Audit::Actor = Audit::Actor.system) : Int64?
         target = S3.target?
-        host_id = Hotdish.db.reader.query_one("SELECT id FROM hosts ORDER BY id LIMIT 1", as: Int64)
-        row_id = target ? Store.insert_backup(host_id, nil, "_hotdish", "database", Naming.db_prefix(target.prefix)) : nil
+        now = Time.utc
+        host_id = Hotdish.db.reader.query_one?("SELECT id FROM hosts ORDER BY id LIMIT 1", as: Int64)
+        unless host_id
+          spawn(name: "db-backup") { run_unattended(actor, now) }
+          return nil
+        end
+        row_id = target ? Store.insert_backup(host_id, nil, "_hotdish", "database", Naming.db_key(target.prefix, now)) : nil
         Jobs.enqueue("db_backup", host_id: host_id, actor: actor.name, params: {"s3" => (!target.nil?).to_s}) do |reporter|
-          run(row_id, actor, reporter)
+          run(row_id, actor, reporter, now)
         end
       end
 
-      def self.run(row_id : Int64?, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+      def self.run_unattended(actor : Audit::Actor, now : Time) : Nil
+        reporter = Jobs::MemoryReporter.new
+        run(nil, actor, reporter, now)
+        reporter.lines.each { |line| Log.info { line } }
+      rescue ex
+        Log.error(exception: ex) { "the database backup failed, and there was no host to record it against" }
+      end
+
+      def self.run(row_id : Int64?, actor : Audit::Actor, reporter : Jobs::Reporter, now : Time = Time.utc) : Nil
         started = Time.monotonic
-        now = Time.utc
         Dir.mkdir_p(Paths.database_backups)
         local = File.join(Paths.database_backups, Naming.db_local_name(now))
         begin
           reporter.phase("snapshot")
-          Hotdish.db.vacuum_into(local)
-          File.chmod(local, 0o600)
+          File.chmod(Paths.database_backups, 0o700)
+          Hotdish.delete_file?(local)
+          snapshot(local)
           prune_local(Settings.int("db_backup.keep"))
           target = S3.target?
           unless target
@@ -62,6 +75,16 @@ module Hotdish
           end
           raise ex
         end
+      end
+
+      def self.snapshot(destination : String) : Nil
+        previous = LibC.umask(0o077)
+        begin
+          Hotdish.db.vacuum_into(destination)
+        ensure
+          LibC.umask(previous)
+        end
+        File.chmod(destination, 0o600)
       end
 
       def self.prune_local(keep : Int32) : Nil
@@ -102,6 +125,7 @@ module Hotdish
         return if keys.size <= keep
         keys.first(keys.size - keep).each do |key|
           client.delete(key)
+          Store.mark_pruned_by_prefix(key)
           reporter.log("pruned #{key}")
         end
       rescue ex : S3::Error

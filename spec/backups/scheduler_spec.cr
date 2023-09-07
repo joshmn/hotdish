@@ -14,9 +14,14 @@ end
 
 private NOW = Time.local(2026, 12, 1, 10, 0, 0)
 
+private def insert_good_backup(vm_id : Int64, name : String, number : Int32, started : Int64) : Nil
+  manifest = %({"version":1,"hotdish_version":"x","vm_name":"#{name}","created_at":"2026-01-01T00:00:00Z","ip":null,"image":null,"script":null,"disk_object":"disk.qcow2.zst.age","size_bytes":10,"sha256":"#{"0" * 64}","source_disk_virtual_size":100,"source_disk_bytes":50,"compression":"zstd","encryption":"age","age_recipient":"age1","extra":{}})
+  Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, started_at, size_bytes, sha256, manifest) VALUES (1, ?, ?, 'manual', ?, 'succeeded', ?, 10, ?, ?)", vm_id, name, "hotdish/#{name}/20261101T000000Z-#{number}/", started, "0" * 64, manifest)
+end
+
 private def add_backed_up_vm : Int64
   vm_id = BackupSpecSupport.add_vm("web01")
-  Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, started_at) VALUES (1, ?, 'web01', 'manual', 'hotdish/web01/20261101T000000Z/', 'succeeded', ?)", vm_id, NOW.to_unix - 40 * 86400)
+  insert_good_backup(vm_id, "web01", 1, NOW.to_unix - 40 * 86400)
   vm_id
 end
 
@@ -81,7 +86,7 @@ describe Hotdish::Backups::Scheduler do
       host.restore_error = nil
       add_backed_up_vm
       second = BackupSpecSupport.add_vm("web02")
-      Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status) VALUES (1, ?, 'web02', 'manual', 'hotdish/web02/20261101T000000Z/', 'succeeded')", second)
+      insert_good_backup(second, "web02", 2, NOW.to_unix - 40 * 86400)
       Hotdish::Backups::Scheduler.run_drills(NOW)
       BackupSpecSupport.wait_idle
       host.restores.size.should eq(1)
@@ -94,6 +99,18 @@ describe Hotdish::Backups::Scheduler do
       BackupSpecSupport.add_vm("web02")
       Hotdish::Backups::Scheduler.run_drills(NOW)
       host.restores.should be_empty
+    end
+
+    it "resolves drill_overdue when drills are turned off" do
+      setup
+      vm_id = add_backed_up_vm
+      Hotdish::Backups::Scheduler.check_overdue(NOW)
+      Hotdish::Monitoring::Alerts.fired("drill_overdue").size.should eq(1)
+      Hotdish::Monitoring::Alerts.reset
+      Hotdish::Backups::Service.update_schedule(vm_id, "daily", 3, 0, 7, 4, 0, Hotdish::Audit::Actor.system)
+      Hotdish::Backups::Scheduler.check_overdue(NOW)
+      Hotdish::Monitoring::Alerts.fired("drill_overdue").should be_empty
+      Hotdish::Monitoring::Alerts.calls.any? { |call| call.kind == "resolve" && call.rule == "drill_overdue" }.should be_true
     end
 
     it "raises drill_overdue when no drill has passed" do
@@ -110,7 +127,7 @@ describe Hotdish::Backups::Scheduler do
       BackupSpecSupport.use_paths
       Hotdish::Settings.set("db_backup.keep", "2")
       3.times { |index| File.write(File.join(Hotdish::Paths.database_backups, "hotdish-2026010#{index + 1}T020000Z.db"), "x") }
-      job_id = Hotdish::Backups::DbBackup.enqueue
+      job_id = Hotdish::Backups::DbBackup.enqueue.not_nil!
       BackupSpecSupport.wait_idle
       Hotdish::Jobs.find(job_id).not_nil!.status.should eq("succeeded")
       files = Dir.children(Hotdish::Paths.database_backups).sort
@@ -119,6 +136,27 @@ describe Hotdish::Backups::Scheduler do
       DB.open("sqlite3://#{File.join(Hotdish::Paths.database_backups, files.last)}") do |db|
         db.query_one("SELECT COUNT(*) FROM settings", as: Int64).should be >= 1
       end
+    end
+
+    it "creates the snapshot file private from the start" do
+      BackupSpecSupport.reset
+      BackupSpecSupport.use_paths
+      Hotdish::Backups::DbBackup.enqueue
+      BackupSpecSupport.wait_idle
+      path = Dir.glob(File.join(Hotdish::Paths.database_backups, "hotdish-*.db")).first
+      File.info(path).permissions.value.should eq(0o600)
+    end
+
+    it "still takes a local snapshot when there are no hosts" do
+      BackupSpecSupport.reset
+      BackupSpecSupport.use_paths
+      Hotdish.db.writer.exec("DELETE FROM hosts")
+      Hotdish::Backups::DbBackup.enqueue.should be_nil
+      20.times do
+        break unless Dir.glob(File.join(Hotdish::Paths.database_backups, "hotdish-*.db")).empty?
+        sleep 100.milliseconds
+      end
+      Dir.glob(File.join(Hotdish::Paths.database_backups, "hotdish-*.db")).size.should eq(1)
     end
 
     it "is due after the hour until a run exists" do
@@ -142,26 +180,23 @@ describe Hotdish::Backups::Scheduler do
       Hotdish::Settings.set("db_backup.keep", "2")
       fake.objects["hotdish/_hotdish/db/20260101T020000Z.db.zst.age"] = Bytes[1]
       fake.objects["hotdish/_hotdish/db/20260102T020000Z.db.zst.age"] = Bytes[1]
-      job_id = Hotdish::Backups::DbBackup.enqueue
+      ["20260101T020000Z", "20260102T020000Z"].each do |stamp|
+        Hotdish::Backups::Store.insert_backup(1_i64, nil, "_hotdish", "database", "hotdish/_hotdish/db/#{stamp}.db.zst.age")
+        Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded' WHERE object_prefix = ?", "hotdish/_hotdish/db/#{stamp}.db.zst.age")
+      end
+      job_id = Hotdish::Backups::DbBackup.enqueue.not_nil!
       BackupSpecSupport.wait_idle
       Hotdish::Jobs.find(job_id).not_nil!.status.should eq("succeeded")
       keys = fake.objects.keys.sort
       keys.size.should eq(2)
       keys.first.should eq("hotdish/_hotdish/db/20260102T020000Z.db.zst.age")
       keys.last.should match(/\Ahotdish\/_hotdish\/db\/\d{8}T\d{6}Z\.db\.zst\.age\z/)
-      row = Hotdish::Backups::Store.database_backups.first
-      row.status.should eq("succeeded")
-      row.kind.should eq("database")
+      rows = Hotdish::Backups::Store.database_backups
+      rows.map(&.status).sort.should eq(["pruned", "succeeded", "succeeded"])
+      rows.find(&.status.==("pruned")).not_nil!.object_prefix.should eq("hotdish/_hotdish/db/20260101T020000Z.db.zst.age")
+      rows.all? { |row| row.kind == "database" }.should be_true
       BackupSpecSupport.restore_tools
       fake.close
     end
-  end
-
-  it "marks rows left running by a restart as failed" do
-    setup
-    vm_id = BackupSpecSupport.add_vm("web01")
-    id = Hotdish::Backups::Store.insert_backup(1_i64, vm_id, "web01", "manual", "x/")
-    Hotdish::Backups::Store.interrupted
-    Hotdish::Backups::Store.backup(id).not_nil!.status.should eq("failed")
   end
 end

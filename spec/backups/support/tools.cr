@@ -56,6 +56,9 @@ module BackupSpecSupport
     Hotdish::Backups::Tools.zstd = "zstd"
     Hotdish::Backups::Tools.poll_interval = 1.second
     Hotdish::Backups::Tools.ping_interval = 5.seconds
+    Hotdish::Backups::Tools.thaw_retry_delay = 2.seconds
+    Hotdish::Backups::Tools.agent_timeout = nil
+    Hotdish::Backups::Expectations.clear
   end
 
   def self.write_into_qcow2(path : String) : Nil

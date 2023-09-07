@@ -50,14 +50,11 @@ module Hotdish
         now.to_unix >= last + RETRY_AFTER.total_seconds.to_i64
       end
 
-      def self.overdue?(schedule : Schedule, now : Time, created_at : Int64, last_success : Int64?, after : Time::Span = 24.hours) : Bool
-        latest = latest_slot(schedule, now)
-        return false unless latest
-        [latest, previous_slot(schedule, latest)].any? do |slot|
-          slot.to_unix >= created_at &&
-            (last_success.nil? || last_success < slot.to_unix) &&
-            now >= slot + after
-        end
+      def self.overdue?(schedule : Schedule, now : Time, since : Int64, last_success : Int64?, threshold : Time::Span = 24.hours) : Bool
+        return false if schedule.off?
+        reference = last_success || since
+        limit = step(schedule).to_i64 * 86_400 + threshold.total_seconds.to_i64
+        now.to_unix - reference > limit
       end
 
       def self.drill_due?(interval_days : Int32, now : Time, last_run_at : Int64?, last_skipped_at : Int64?, has_backup : Bool) : Bool

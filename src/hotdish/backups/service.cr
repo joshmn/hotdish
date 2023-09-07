@@ -1,11 +1,15 @@
 require "./backups"
 require "./naming"
 require "./manifest"
-require "./models"
+require "./store"
+require "./expectations"
 require "./due"
 require "./retention"
 require "./gate"
-require "./host_tools"
+require "./disk"
+require "./qemu_img"
+require "./netplan"
+require "./mac"
 require "./pruner"
 
 module Hotdish
@@ -20,24 +24,38 @@ module Hotdish
           record_refusal(vm, kind, ex.message || "refused") if kind == "scheduled"
           raise ex
         end
-        now = Time.utc
-        prefix = Naming.object_prefix(target.prefix, vm.name, now)
-        request = HostTypes::BackupRequest.new(vm.name, prefix, target, Keys.age_recipient, manifest_extra(vm))
-        backup_id = Store.insert_backup(vm.host_id, vm.id, vm.name, kind, prefix)
-        Audit.record("backup.start", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup_id.to_s, "kind" => kind, "prefix" => prefix})
-        job_id = Jobs.enqueue("backup", host_id: vm.host_id, actor: actor.name, vm_id: vm.id, vm_name: vm.name, params: {"backup_id" => backup_id.to_s, "kind" => kind}) do |reporter|
-          run_backup(backup_id, vm, host, request, actor, reporter)
+        backup_id, prefix = Store.begin_backup(vm.host_id, vm.id, vm.name, kind, target.prefix, Time.utc) || raise Error.new("#{vm.name} already has a backup running")
+        begin
+          request = HostTypes::BackupRequest.new(vm.name, prefix, target, Keys.age_recipient, manifest_extra(vm))
+          Audit.record("backup.start", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup_id.to_s, "kind" => kind, "prefix" => prefix})
+          job_id = Jobs.enqueue("backup", host_id: vm.host_id, actor: actor.name, vm_id: vm.id, vm_name: vm.name, params: {"backup_id" => backup_id.to_s, "kind" => kind}) do |reporter|
+            run_backup(backup_id, vm, host, request, actor, reporter)
+          end
+          Store.attach_job(backup_id, job_id)
+          job_id
+        rescue ex
+          Store.fail_backup(backup_id, "failed", ex.message || ex.class.name)
+          raise ex
         end
-        Store.attach_job(backup_id, job_id)
-        job_id
       end
 
-      def self.restore(backup_id : Int64, in_place : Bool, new_name : String?, actor : Audit::Actor) : Int64
+      def self.restore(backup_id : Int64, mode : String, confirm : String?, new_name : String?, actor : Audit::Actor) : Int64
         backup = Store.backup(backup_id) || raise NotFound.new("there's no backup #{backup_id}")
         raise Error.new("backup #{backup_id} is #{backup.status}, only succeeded backups can be restored") unless backup.restorable?
+        case mode
+        when "in_place"
+          unless confirm && confirm == backup.vm_name
+            raise ValidationError.new("restoring in place replaces the disk, send confirm with the vm name (#{backup.vm_name}) to go ahead")
+          end
+        when "new"
+          raise ValidationError.new("restoring as a new VM needs a name") if (new_name || "").strip.empty?
+        else
+          raise ValidationError.new("mode must be in_place or new")
+        end
         target = S3.target? || raise Unavailable.new("s3 isn't configured, set the bucket and keys under integrations first")
         source = backup.vm_id.try { |id| VMs::Repo.find?(id) }
-        in_place ? restore_in_place(backup, source, target, actor) : restore_as_new(backup, source, target, new_name, actor)
+        Expectations.register(backup)
+        mode == "in_place" ? restore_in_place(backup, source, target, actor) : restore_as_new(backup, source, target, new_name, actor)
       end
 
       def self.run_drill(vm : VMs::VM, actor : Audit::Actor = Audit::Actor.system) : Int64?
@@ -55,6 +73,7 @@ module Hotdish
           Audit.record("backup.drill", actor, target: "vm:#{vm.name}", details: {"skipped" => reasons.join(", ")}, result: Audit::Result::Failed)
           return nil
         end
+        Expectations.register(backup)
         name = Naming.drill_name(vm.name, Time.utc)
         request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::Drill, vm.name, name, backup.object_prefix, target, Keys.age_identity, nil, vcpus, ram_mb, osinfo(vm.image_id), Settings.string("host.virt_type"))
         drill_id = Store.insert_drill(vm.id, backup.id)
@@ -66,7 +85,11 @@ module Hotdish
         job_id
       end
 
+      CANCELLABLE = {"backup", "restore", "drill", "db_backup"}
+
       def self.cancel(job_id : Int64, actor : Audit::Actor) : Bool
+        job = Jobs.find(job_id)
+        raise NotFound.new("job #{job_id} isn't a backup, restore or drill job") unless job && CANCELLABLE.includes?(job.kind)
         cancelled = Jobs.cancel(job_id)
         Audit.record("backup.cancel", actor, target: "job:#{job_id}", details: {"accepted" => cancelled.to_s})
         cancelled
@@ -78,9 +101,31 @@ module Hotdish
 
       def self.last_and_next(vm_id : Int64) : {Int64?, Int64?}
         last = Store.latest_success(vm_id).try { |backup| backup.finished_at || backup.started_at }
-        schedule = Store.schedule(vm_id)
-        following = Due.next_slot(schedule, Time.local).try(&.to_unix)
-        {last, following}
+        {last, Due.next_slot(Store.schedule(vm_id), Time.local).try(&.to_unix)}
+      end
+
+      def self.last_and_next_all(vm_ids : Array(Int64)) : Hash(Int64, {Int64?, Int64?})
+        result = {} of Int64 => {Int64?, Int64?}
+        return result if vm_ids.empty?
+        marks = vm_ids.map { "?" }.join(", ")
+        args = vm_ids.map(&.as(DB::Any))
+        last = {} of Int64 => Int64
+        Hotdish.db.reader.query("SELECT vm_id, MAX(COALESCE(finished_at, started_at)) FROM backups WHERE status = 'succeeded' AND kind != 'database' AND vm_id IN (#{marks}) GROUP BY vm_id", args: args) do |rs|
+          rs.each { last[rs.read(Int64)] = rs.read(Int64) }
+        end
+        schedules = {} of Int64 => Schedule
+        Hotdish.db.reader.query("SELECT #{Schedule::COLUMNS} FROM backup_schedules WHERE vm_id IN (#{marks})", args: args) do |rs|
+          rs.each do
+            schedule = Schedule.from_rs(rs)
+            schedules[schedule.vm_id] = schedule
+          end
+        end
+        now = Time.local
+        vm_ids.each do |id|
+          schedule = schedules[id]? || Schedule.default(id)
+          result[id] = {last[id]?, Due.next_slot(schedule, now).try(&.to_unix)}
+        end
+        result
       end
 
       def self.schedule(vm_id : Int64) : Schedule
@@ -95,7 +140,6 @@ module Hotdish
         raise ValidationError.new("keep daily can't be more than 365") if keep_daily > 365
         raise ValidationError.new("keep weekly must be between 0 and 520") unless (0..520).includes?(keep_weekly)
         raise ValidationError.new("drill interval has to be 0 to 365 days, and 0 turns drills off") unless (0..365).includes?(drill_interval_days)
-        Store.schedule(vm_id)
         schedule = Schedule.new(vm_id, frequency, hour, weekday, keep_daily, keep_weekly, drill_interval_days)
         Store.save_schedule(schedule)
         name = VMs::Repo.find?(vm_id).try(&.name) || vm_id.to_s
@@ -114,7 +158,6 @@ module Hotdish
       private def self.preflight(vm : VMs::VM) : {HostTypes::S3Target, Host}
         target = S3.target? || raise Unavailable.new("s3 isn't configured, set the bucket and keys under integrations first")
         host = online_host(vm.host_id)
-        raise Error.new("#{vm.name} already has a backup running") if Store.running_backup?(vm.id)
         check_capacity(host, vm)
         {target, host}
       end
@@ -168,9 +211,6 @@ module Hotdish
           acquired = true
           result = host.backup(request, reporter)
           Store.succeed_backup(backup_id, result)
-          Audit.record("backup.complete", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup_id.to_s, "size_bytes" => result.size_bytes.to_s, "sha256" => result.sha256})
-          Monitoring::Alerts.resolve("backup_failed", "vm:#{vm.name}")
-          Pruner.run(vm.id, vm.name, reporter)
         rescue ex : Jobs::Cancelled
           Store.fail_backup(backup_id, "cancelled", "cancelled")
           Audit.record("backup.cancelled", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup_id.to_s})
@@ -184,6 +224,20 @@ module Hotdish
         ensure
           gate.release if acquired
         end
+        after_backup(backup_id, vm, actor, reporter)
+      end
+
+      private def self.after_backup(backup_id : Int64, vm : VMs::VM, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+        backup = Store.backup(backup_id)
+        guarded("audit") { Audit.record("backup.complete", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup_id.to_s, "size_bytes" => backup.try(&.size_bytes).to_s, "sha256" => backup.try(&.sha256).to_s}) }
+        guarded("alert resolve") { Monitoring::Alerts.resolve("backup_failed", "vm:#{vm.name}") }
+        guarded("prune") { Pruner.run(vm.id, vm.name, reporter) }
+      end
+
+      private def self.guarded(what : String, &) : Nil
+        yield
+      rescue ex
+        Log.error(exception: ex) { "the backup finished but the #{what} step failed" }
       end
 
       private def self.run_drill_job(drill_id : Int64, vm : VMs::VM, host : Host, request : HostTypes::RestoreRequest, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
@@ -294,14 +348,25 @@ module Hotdish
         end
       end
 
+      TAILSCALE_KEY_PATH = "/root/.hotdish-ts-key"
+
       private def self.join_tailscale(host : Host, name : String, reporter : Jobs::Reporter) : Nil
         key = Tailscale.auth_key_for(name)
         unless key
           reporter.log("no tailscale key configured, the restored VM isn't on the tailnet")
           return
         end
-        result = host.exec(name, ["tailscale", "up", "--auth-key=#{key}", "--hostname=#{name}"], timeout: 120.seconds)
-        reporter.log(result.success? ? "joined the tailnet" : "tailscale up failed with exit #{result.exit_code}")
+        begin
+          host.write_file(name, TAILSCALE_KEY_PATH, key, 0o600)
+          result = host.exec(name, ["tailscale", "up", "--auth-key=file:#{TAILSCALE_KEY_PATH}", "--hostname=#{name}"], timeout: 120.seconds)
+          reporter.log(result.success? ? "joined the tailnet" : "tailscale up failed with exit #{result.exit_code}")
+        ensure
+          begin
+            host.exec(name, ["rm", "-f", TAILSCALE_KEY_PATH], timeout: 30.seconds)
+          rescue ex
+            reporter.log("couldn't remove the tailscale key file from #{name}: #{ex.message}")
+          end
+        end
       rescue ex
         reporter.log("couldn't join the tailnet: #{ex.message}")
       end

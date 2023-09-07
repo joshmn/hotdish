@@ -1,5 +1,6 @@
 require "./backups"
-require "./streams"
+require "./child"
+require "./hashing_writer"
 
 module Hotdish
   module Backups
