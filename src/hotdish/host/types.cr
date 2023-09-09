@@ -221,7 +221,11 @@ module Hotdish
       vcpus : Int32,
       ram_mb : Int64,
       osinfo : String,
-      virt_type : String do
+      virt_type : String,
+      expected_sha256 : String,
+      expected_size_bytes : Int64,
+      expected_virtual_size : Int64,
+      expected_source_bytes : Int64 do
       include JSON::Serializable
     end
 
