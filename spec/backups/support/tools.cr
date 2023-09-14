@@ -58,7 +58,7 @@ module BackupSpecSupport
     Hotdish::Backups::Tools.ping_interval = 5.seconds
     Hotdish::Backups::Tools.thaw_retry_delay = 2.seconds
     Hotdish::Backups::Tools.agent_timeout = nil
-    Hotdish::Backups::Expectations.clear
+    Hotdish::Backups::Hooks.alert = ->(rule_key : String, subject : String, message : String) { Hotdish::Monitoring::Alerts.fire(rule_key, subject, message) }
   end
 
   def self.write_into_qcow2(path : String) : Nil

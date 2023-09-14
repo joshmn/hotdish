@@ -13,7 +13,7 @@ require "./disk"
 require "./qemu_img"
 require "./netplan"
 require "./mac"
-require "./expectations"
+require "./hooks"
 
 module Hotdish
   module Backups
@@ -75,7 +75,7 @@ module Hotdish
       def self.restore(request : HostTypes::RestoreRequest, reporter : Jobs::Reporter) : Nil
         prefix = request.object_prefix
         raise Error.new("#{prefix.inspect} isn't a valid backup prefix, not restoring from it") unless Naming.valid_prefix?(prefix)
-        expected = Expectations.lookup(prefix) || raise Error.new("no recorded checksum for #{prefix}, not restoring data the panel can't verify")
+        raise Error.new("no recorded checksum for #{prefix}, not restoring data the panel can't verify") if request.expected_sha256.empty? || request.expected_size_bytes <= 0
         Dir.mkdir_p(Paths.scratch)
         client = S3::Client.new(request.s3)
         reporter.phase("checking backup")
@@ -83,9 +83,9 @@ module Hotdish
         identity = write_identity(request.age_identity)
         begin
           case request.mode
-          in .in_place? then restore_in_place(request, client, expected, identity, reporter)
-          in .as_new?   then restore_as_new(request, client, expected, identity, reporter)
-          in .drill?    then restore_drill(request, client, expected, identity, reporter)
+          in .in_place? then restore_in_place(request, client, identity, reporter)
+          in .as_new?   then restore_as_new(request, client, identity, reporter)
+          in .drill?    then restore_drill(request, client, identity, reporter)
           end
         ensure
           Hotdish.delete_file?(identity)
@@ -109,7 +109,7 @@ module Hotdish
           unless thawed
             message = "couldn't thaw #{vm} after three tries, its filesystems may still be frozen"
             reporter.log(message)
-            Monitoring::Alerts.fire("backup_failed", "vm:#{vm}", message)
+            Hooks.alert.call("backup_failed", "vm:#{vm}", message)
             Virsh.job_abort(vm) if begun
           end
         end
@@ -229,10 +229,10 @@ module Hotdish
         path
       end
 
-      private def self.fetch_disk(client : S3::Client, request : HostTypes::RestoreRequest, expected : Expectations::Entry, identity : String, destination : String, reporter : Jobs::Reporter) : String
+      private def self.fetch_disk(client : S3::Client, request : HostTypes::RestoreRequest, identity : String, destination : String, reporter : Jobs::Reporter) : String
         directory = File.dirname(destination)
         Dir.mkdir_p(directory)
-        needed = (expected.source_bytes * 1.1).to_i64
+        needed = (request.expected_source_bytes * 1.1).to_i64
         free = Disk.free_bytes(directory)
         if free < needed
           raise CapacityError.new("#{directory} has #{Backups.human_bytes(free)} free but the restored disk needs #{Backups.human_bytes(needed)}")
@@ -242,15 +242,15 @@ module Hotdish
         begin
           reporter.phase("download, decrypt and decompress")
           result = Transfer.download_file(client, request.object_prefix + Naming::DISK_OBJECT, restoring, identity, reporter)
-          unless result.sha256 == expected.sha256
-            raise Error.new("checksum mismatch, downloaded #{result.sha256} but the panel recorded #{expected.sha256}")
+          unless result.sha256 == request.expected_sha256
+            raise Error.new("checksum mismatch, downloaded #{result.sha256} but the panel recorded #{request.expected_sha256}")
           end
-          unless result.bytes == expected.size_bytes
-            raise Error.new("downloaded #{result.bytes} bytes but the panel recorded #{expected.size_bytes}")
+          unless result.bytes == request.expected_size_bytes
+            raise Error.new("downloaded #{result.bytes} bytes but the panel recorded #{request.expected_size_bytes}")
           end
           reporter.log("the checksum matches the panel's record")
           reporter.phase("checking the image")
-          QemuImg.verify_qcow2(restoring, expected.virtual_size)
+          QemuImg.verify_qcow2(restoring, request.expected_virtual_size)
           restoring
         rescue ex
           Hotdish.delete_file?(restoring)
@@ -258,7 +258,7 @@ module Hotdish
         end
       end
 
-      private def self.restore_in_place(request : HostTypes::RestoreRequest, client : S3::Client, expected : Expectations::Entry, identity : String, reporter : Jobs::Reporter) : Nil
+      private def self.restore_in_place(request : HostTypes::RestoreRequest, client : S3::Client, identity : String, reporter : Jobs::Reporter) : Nil
         name = request.target_vm_name
         disk = DomainXml.primary_disk(Virsh.dumpxml(name), Paths.disk(name))
         path = disk.source || raise Error.new("#{name} has no disk file to restore over")
@@ -267,7 +267,7 @@ module Hotdish
         if File.exists?(previous)
           raise Error.new("#{previous} is left over from an earlier restore. check it, then move or delete it before restoring again")
         end
-        restoring = fetch_disk(client, request, expected, identity, path, reporter)
+        restoring = fetch_disk(client, request, identity, path, reporter)
         swapped = false
         begin
           reporter.check_cancelled!
@@ -301,13 +301,13 @@ module Hotdish
         reporter.log("the old disk is back and #{name} started again")
       end
 
-      private def self.restore_as_new(request : HostTypes::RestoreRequest, client : S3::Client, expected : Expectations::Entry, identity : String, reporter : Jobs::Reporter) : Nil
+      private def self.restore_as_new(request : HostTypes::RestoreRequest, client : S3::Client, identity : String, reporter : Jobs::Reporter) : Nil
         network = request.network || raise Error.new("restoring as a new VM needs a network")
         name = request.target_vm_name
         disk = Paths.disk(name)
         refuse_existing(name, disk)
         begin
-          restoring = fetch_disk(client, request, expected, identity, disk, reporter)
+          restoring = fetch_disk(client, request, identity, disk, reporter)
           reporter.check_cancelled!
           File.rename(restoring, disk)
           reporter.phase("resetting identity")
@@ -324,13 +324,13 @@ module Hotdish
         end
       end
 
-      private def self.restore_drill(request : HostTypes::RestoreRequest, client : S3::Client, expected : Expectations::Entry, identity : String, reporter : Jobs::Reporter) : Nil
+      private def self.restore_drill(request : HostTypes::RestoreRequest, client : S3::Client, identity : String, reporter : Jobs::Reporter) : Nil
         name = request.target_vm_name
         disk = Paths.disk(name)
         refuse_existing(name, disk)
         begin
           ensure_drill_network(reporter)
-          restoring = fetch_disk(client, request, expected, identity, disk, reporter)
+          restoring = fetch_disk(client, request, identity, disk, reporter)
           reporter.check_cancelled!
           File.rename(restoring, disk)
           reporter.phase("defining drill vm")

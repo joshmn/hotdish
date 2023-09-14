@@ -388,18 +388,17 @@ describe Hotdish::Backups::Service do
       host.restores.size.should eq(1)
     end
 
-    it "records what the panel expects for the backup before handing it to the host" do
-      setup_env
+    it "hands the host what the panel expects for the backup" do
+      host = setup_env
       vm_id = BackupSpecSupport.add_vm("web01")
       backup_id = make_backup(vm_id)
       Hotdish::Backups::Service.restore(backup_id, "in_place", "web01", nil, actor)
       BackupSpecSupport.wait_idle
-      prefix = Hotdish::Backups::Store.backup(backup_id).not_nil!.object_prefix
-      entry = Hotdish::Backups::Expectations.lookup(prefix).not_nil!
-      entry.sha256.should eq("0" * 64)
-      entry.size_bytes.should eq(10)
-      entry.virtual_size.should eq(100)
-      entry.source_bytes.should eq(50)
+      request = host.restores.first
+      request.expected_sha256.should eq("0" * 64)
+      request.expected_size_bytes.should eq(10)
+      request.expected_virtual_size.should eq(100)
+      request.expected_source_bytes.should eq(50)
     end
 
     it "refuses to restore a backup row with no recorded checksum" do

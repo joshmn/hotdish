@@ -2,7 +2,6 @@ require "./backups"
 require "./naming"
 require "./manifest"
 require "./store"
-require "./expectations"
 require "./due"
 require "./retention"
 require "./gate"
@@ -54,7 +53,6 @@ module Hotdish
         end
         target = S3.target? || raise Unavailable.new("s3 isn't configured, set the bucket and keys under integrations first")
         source = backup.vm_id.try { |id| VMs::Repo.find?(id) }
-        Expectations.register(backup)
         mode == "in_place" ? restore_in_place(backup, source, target, actor) : restore_as_new(backup, source, target, new_name, actor)
       end
 
@@ -73,9 +71,8 @@ module Hotdish
           Audit.record("backup.drill", actor, target: "vm:#{vm.name}", details: {"skipped" => reasons.join(", ")}, result: Audit::Result::Failed)
           return nil
         end
-        Expectations.register(backup)
         name = Naming.drill_name(vm.name, Time.utc)
-        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::Drill, vm.name, name, backup.object_prefix, target, Keys.age_identity, nil, vcpus, ram_mb, osinfo(vm.image_id), Settings.string("host.virt_type"))
+        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::Drill, vm.name, name, backup.object_prefix, target, Keys.age_identity, nil, vcpus, ram_mb, osinfo(vm.image_id), Settings.string("host.virt_type"), *expected(backup))
         drill_id = Store.insert_drill(vm.id, backup.id)
         Audit.record("backup.drill", actor, target: "vm:#{vm.name}", details: {"drill_id" => drill_id.to_s, "backup_id" => backup.id.to_s})
         job_id = Jobs.enqueue("drill", host_id: vm.host_id, actor: actor.name, vm_id: vm.id, params: {"drill_id" => drill_id.to_s, "vm" => vm.name, "drill_vm" => name}) do |reporter|
@@ -199,6 +196,21 @@ module Hotdish
         extra
       end
 
+      private def self.expected(backup : Backup) : {String, Int64, Int64, Int64}
+        sha256 = backup.sha256 || raise Error.new("backup #{backup.id} has no recorded checksum, so it can't be restored")
+        size = backup.size_bytes || raise Error.new("backup #{backup.id} has no recorded size, so it can't be restored")
+        text = backup.manifest || raise Error.new("backup #{backup.id} has no recorded manifest, so it can't be restored")
+        parsed = begin
+          JSON.parse(text)
+        rescue JSON::ParseException
+          raise Error.new("backup #{backup.id} has an unreadable manifest, so it can't be restored")
+        end
+        virtual_size = parsed["source_disk_virtual_size"]?.try(&.as_i64?)
+        source_bytes = parsed["source_disk_bytes"]?.try(&.as_i64?)
+        raise Error.new("backup #{backup.id} has no recorded disk size, so it can't be restored") unless virtual_size && source_bytes
+        {sha256, size, virtual_size, source_bytes}
+      end
+
       private def self.osinfo(image_id : Int64) : String
         Hotdish.db.reader.query_one?("SELECT osinfo FROM images WHERE id = ?", image_id, as: String) || "generic"
       end
@@ -269,7 +281,7 @@ module Hotdish
         vm = source || raise NotFound.new("the VM this backup came from no longer exists, restore it as a new VM instead")
         raise ProtectedError.new("#{vm.name} is protected, turn protection off before restoring over it") if vm.protected
         host = online_host(vm.host_id)
-        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::InPlace, vm.name, vm.name, backup.object_prefix, target, Keys.age_identity, nil, vm.vcpus.to_i, vm.ram_mb.to_i64, osinfo(vm.image_id), Settings.string("host.virt_type"))
+        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::InPlace, vm.name, vm.name, backup.object_prefix, target, Keys.age_identity, nil, vm.vcpus.to_i, vm.ram_mb.to_i64, osinfo(vm.image_id), Settings.string("host.virt_type"), *expected(backup))
         Audit.record("backup.restore", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup.id.to_s, "mode" => "in_place"})
         Jobs.enqueue("restore", host_id: vm.host_id, actor: actor.name, vm_id: vm.id, vm_name: vm.name, params: {"backup_id" => backup.id.to_s, "mode" => "in_place"}) do |reporter|
           gate = Gate.for(vm.host_id)
@@ -317,7 +329,7 @@ module Hotdish
           raise ex
         end
         network = HostTypes::NetworkSpec.new(Settings.string("host.bridge"), mac, address.address, address.prefix.to_i, address.gateway, address.dns)
-        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, name, backup.object_prefix, target, Keys.age_identity, network, vcpus, ram_mb, osinfo(image_id), Settings.string("host.virt_type"))
+        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, name, backup.object_prefix, target, Keys.age_identity, network, vcpus, ram_mb, osinfo(image_id), Settings.string("host.virt_type"), *expected(backup))
         Audit.record("backup.restore", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name, "ip" => address.address})
         address_id = address.id
         Jobs.enqueue("restore", host_id: backup.host_id, actor: actor.name, vm_id: vm_id, vm_name: name, params: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name}) do |reporter|

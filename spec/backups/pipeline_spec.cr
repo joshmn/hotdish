@@ -43,8 +43,30 @@ private def request(fake : FakeS3, prefix : String = "hotdish/web01/20261201T030
   Hotdish::HostTypes::BackupRequest.new("web01", prefix, fake.target, "age1recipient", {"ip" => "10.0.0.5", "image" => "ubuntu-22.04"})
 end
 
-private def restore_request(fake : FakeS3, mode : Hotdish::HostTypes::RestoreMode, target : String, network : Hotdish::HostTypes::NetworkSpec? = nil, identity : String = "AGE-SECRET-KEY-STUB") : Hotdish::HostTypes::RestoreRequest
-  Hotdish::HostTypes::RestoreRequest.new(mode, "web01", target, "hotdish/web01/20261201T030405Z-7/", fake.target, identity, network, 2, 2048_i64, "ubuntu22.04", "kvm")
+module PanelRecord
+  class_property sha256 : String = ""
+  class_property size_bytes : Int64 = 0_i64
+  class_property virtual_size : Int64 = 0_i64
+  class_property source_bytes : Int64 = 0_i64
+
+  def self.reset : Nil
+    @@sha256 = ""
+    @@size_bytes = 0_i64
+    @@virtual_size = 0_i64
+    @@source_bytes = 0_i64
+  end
+
+  def self.record(result : Hotdish::HostTypes::BackupResult) : Nil
+    manifest = JSON.parse(result.manifest)
+    @@sha256 = result.sha256
+    @@size_bytes = result.size_bytes
+    @@virtual_size = manifest["source_disk_virtual_size"].as_i64
+    @@source_bytes = manifest["source_disk_bytes"].as_i64
+  end
+end
+
+private def restore_request(fake : FakeS3, mode : Hotdish::HostTypes::RestoreMode, target : String, network : Hotdish::HostTypes::NetworkSpec? = nil, identity : String = "AGE-SECRET-KEY-STUB", sha256 : String = PanelRecord.sha256, size_bytes : Int64 = PanelRecord.size_bytes) : Hotdish::HostTypes::RestoreRequest
+  Hotdish::HostTypes::RestoreRequest.new(mode, "web01", target, "hotdish/web01/20261201T030405Z-7/", fake.target, identity, network, 2, 2048_i64, "ubuntu22.04", "kvm", sha256, size_bytes, PanelRecord.virtual_size, PanelRecord.source_bytes)
 end
 
 private def network : Hotdish::HostTypes::NetworkSpec
@@ -57,7 +79,8 @@ private def prepare(runner : ScriptedRunner = build_runner) : ScriptedRunner
   Hotdish::Backups::Tools.poll_interval = 10.milliseconds
   Hotdish::Backups::Tools.ping_interval = 10.milliseconds
   Hotdish::Backups::Tools.thaw_retry_delay = 0.seconds
-  Hotdish::Backups::Expectations.clear
+  PanelRecord.reset
+  Hotdish::Backups::Hooks.alert = ->(rule_key : String, subject : String, message : String) { Hotdish::Monitoring::Alerts.fire(rule_key, subject, message) }
   Hotdish::Monitoring::Alerts.reset
   Hotdish::Shell.runner = runner
   runner
@@ -65,9 +88,7 @@ end
 
 private def backup_into(fake : FakeS3, reporter : Hotdish::Jobs::MemoryReporter = Hotdish::Jobs::MemoryReporter.new) : Hotdish::HostTypes::BackupResult
   result = Hotdish::Backups::LocalPipeline.backup(request(fake), reporter)
-  manifest = JSON.parse(result.manifest)
-  entry = Hotdish::Backups::Expectations::Entry.new(result.sha256, result.size_bytes, manifest["source_disk_virtual_size"].as_i64, manifest["source_disk_bytes"].as_i64)
-  Hotdish::Backups::Expectations.set(result.object_prefix, entry)
+  PanelRecord.record(result)
   result
 end
 
@@ -147,6 +168,21 @@ describe Hotdish::Backups::LocalPipeline do
       runner.ran?("virsh", "domjobabort", "web01").should be_true
       Hotdish::Monitoring::Alerts.fired("backup_failed").first.message.should contain("thaw")
       fake.objects.should be_empty
+      fake.close
+    end
+
+    it "sends the thaw alert through the hook instead of monitoring" do
+      fake = FakeS3.new
+      runner = prepare
+      runner.on("virsh", ["domfsthaw"], stderr: "agent hung", exit_code: 1)
+      seen = [] of {String, String, String}
+      Hotdish::Backups::Hooks.alert = ->(rule_key : String, subject : String, message : String) { seen << {rule_key, subject, message}; nil }
+      expect_raises(Hotdish::Backups::Error, /couldn't thaw web01/) { backup_into(fake) }
+      seen.size.should eq(1)
+      seen.first[0].should eq("backup_failed")
+      seen.first[1].should eq("vm:web01")
+      seen.first[2].should contain("thaw")
+      Hotdish::Monitoring::Alerts.fired("backup_failed").should be_empty
       fake.close
     end
 
@@ -396,12 +432,20 @@ describe Hotdish::Backups::LocalPipeline do
       fake.close
     end
 
+    it "refuses a request carrying a zero size even with a checksum" do
+      fake = FakeS3.new
+      prepare
+      expect_raises(Hotdish::Backups::Error, /no recorded checksum/) do
+        Hotdish::Backups::LocalPipeline.restore(restore_request(fake, Hotdish::HostTypes::RestoreMode::AsNew, "web02", network, sha256: "0" * 64, size_bytes: 0_i64), Hotdish::Jobs::MemoryReporter.new)
+      end
+      fake.close
+    end
+
     it "refuses a backup with no manifest" do
       fake = FakeS3.new
       prepare
-      Hotdish::Backups::Expectations.set("hotdish/web01/20261201T030405Z-7/", Hotdish::Backups::Expectations::Entry.new("0" * 64, 1_i64, 1_i64, 1_i64))
       expect_raises(Hotdish::Backups::NotFound, /never finished/) do
-        Hotdish::Backups::LocalPipeline.restore(restore_request(fake, Hotdish::HostTypes::RestoreMode::AsNew, "web02", network), Hotdish::Jobs::MemoryReporter.new)
+        Hotdish::Backups::LocalPipeline.restore(restore_request(fake, Hotdish::HostTypes::RestoreMode::AsNew, "web02", network, sha256: "0" * 64, size_bytes: 1_i64), Hotdish::Jobs::MemoryReporter.new)
       end
       fake.close
     end
@@ -492,12 +536,11 @@ describe Hotdish::Backups::LocalPipeline do
     it "refuses an in place restore when the disk is missing" do
       fake = FakeS3.new
       runner = prepare
-      Hotdish::Backups::Expectations.set("hotdish/web01/20261201T030405Z-7/", Hotdish::Backups::Expectations::Entry.new("0" * 64, 1_i64, 1_i64, 1_i64))
       fake.objects["hotdish/web01/20261201T030405Z-7/manifest.json"] = Bytes[1]
       gone = File.join(Hotdish::Paths.disks, "gone.qcow2")
       runner.on("virsh", ["dumpxml"], stdout: VM_XML.gsub("/var/lib/hotdish/host/disks/web01.qcow2", gone))
       expect_raises(Hotdish::Backups::Error, /is missing, so it can't be restored in place/) do
-        Hotdish::Backups::LocalPipeline.restore(restore_request(fake, Hotdish::HostTypes::RestoreMode::InPlace, "web01"), Hotdish::Jobs::MemoryReporter.new)
+        Hotdish::Backups::LocalPipeline.restore(restore_request(fake, Hotdish::HostTypes::RestoreMode::InPlace, "web01", sha256: "0" * 64, size_bytes: 1_i64), Hotdish::Jobs::MemoryReporter.new)
       end
       runner.ran?("virsh", "shutdown").should be_false
       fake.close
@@ -508,14 +551,11 @@ describe Hotdish::Backups::LocalPipeline do
       fake = FakeS3.new
       runner = prepare
       result = backup_into(fake)
-      entry = Hotdish::Backups::Expectations.lookup(result.object_prefix).not_nil!
-      Hotdish::Backups::Expectations.set(result.object_prefix, Hotdish::Backups::Expectations::Entry.new("f" * 64, entry.size_bytes, entry.virtual_size, entry.source_bytes))
       expect_raises(Hotdish::Backups::Error, /checksum mismatch.*panel recorded/) do
-        Hotdish::Backups::LocalPipeline.restore(restore_request(fake, Hotdish::HostTypes::RestoreMode::AsNew, "web02", network), Hotdish::Jobs::MemoryReporter.new)
+        Hotdish::Backups::LocalPipeline.restore(restore_request(fake, Hotdish::HostTypes::RestoreMode::AsNew, "web02", network, sha256: "f" * 64), Hotdish::Jobs::MemoryReporter.new)
       end
-      Hotdish::Backups::Expectations.set(result.object_prefix, Hotdish::Backups::Expectations::Entry.new(entry.sha256, entry.size_bytes + 1, entry.virtual_size, entry.source_bytes))
       expect_raises(Hotdish::Backups::Error, /downloaded \d+ bytes but the panel recorded/) do
-        Hotdish::Backups::LocalPipeline.restore(restore_request(fake, Hotdish::HostTypes::RestoreMode::AsNew, "web02", network), Hotdish::Jobs::MemoryReporter.new)
+        Hotdish::Backups::LocalPipeline.restore(restore_request(fake, Hotdish::HostTypes::RestoreMode::AsNew, "web02", network, size_bytes: result.size_bytes + 1), Hotdish::Jobs::MemoryReporter.new)
       end
       File.exists?(Hotdish::Paths.disk("web02")).should be_false
       runner.ran?("virsh", "define").should be_false
