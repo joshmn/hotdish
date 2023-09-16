@@ -276,7 +276,7 @@ describe Hotdish::FakeHost do
     it "restores as a new vm" do
       host = fake
       network = Hotdish::HostTypes::NetworkSpec.new("br0", "52:54:00:aa:aa:aa", "10.77.0.50", 24, "10.77.0.1", ["1.1.1.1"])
-      request = Hotdish::HostTypes::RestoreRequest.new(Hotdish::HostTypes::RestoreMode::AsNew, "web01", "web02", "hotdish/web01/42", s3, "AGE-SECRET-KEY", network, 2, 2048_i64, "ubuntu22.04", "qemu")
+      request = Hotdish::HostTypes::RestoreRequest.new(Hotdish::HostTypes::RestoreMode::AsNew, "web01", "web02", "hotdish/web01/42", s3, "AGE-SECRET-KEY", network, 2, 2048_i64, "ubuntu22.04", "qemu", "deadbeef", 1024_i64, 2147483648_i64, 1048576_i64)
       host.restore(request, Hotdish::Jobs::MemoryReporter.new)
       host.domain("web02").not_nil!.state.should eq(Hotdish::HostTypes::DomainState::Running)
       host.domain("web02").not_nil!.macs.should eq(["52:54:00:aa:aa:aa"])
@@ -285,10 +285,10 @@ describe Hotdish::FakeHost do
 
     it "restores in place and needs the domain to exist" do
       host = fake
-      in_place = Hotdish::HostTypes::RestoreRequest.new(Hotdish::HostTypes::RestoreMode::InPlace, "web01", "web01", "p", s3, "k", nil, 2, 2048_i64, "ubuntu22.04", "qemu")
+      in_place = Hotdish::HostTypes::RestoreRequest.new(Hotdish::HostTypes::RestoreMode::InPlace, "web01", "web01", "p", s3, "k", nil, 2, 2048_i64, "ubuntu22.04", "qemu", "deadbeef", 1024_i64, 2147483648_i64, 1048576_i64)
       host.restore(in_place, Hotdish::Jobs::MemoryReporter.new)
       host.domain("web01").not_nil!.state.should eq(Hotdish::HostTypes::DomainState::Running)
-      missing = Hotdish::HostTypes::RestoreRequest.new(Hotdish::HostTypes::RestoreMode::InPlace, "ghost", "ghost", "p", s3, "k", nil, 2, 2048_i64, "ubuntu22.04", "qemu")
+      missing = Hotdish::HostTypes::RestoreRequest.new(Hotdish::HostTypes::RestoreMode::InPlace, "ghost", "ghost", "p", s3, "k", nil, 2, 2048_i64, "ubuntu22.04", "qemu", "deadbeef", 1024_i64, 2147483648_i64, 1048576_i64)
       expect_raises(Hotdish::Host::NotFound) { host.restore(missing, Hotdish::Jobs::MemoryReporter.new) }
     end
 
