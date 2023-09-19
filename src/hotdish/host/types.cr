@@ -151,7 +151,8 @@ module Hotdish
       address : String,
       prefix : Int32,
       gateway : String,
-      dns : Array(String) do
+      dns : Array(String),
+      on_link : Bool = false do
       include JSON::Serializable
     end
 

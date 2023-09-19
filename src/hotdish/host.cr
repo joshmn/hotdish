@@ -33,7 +33,12 @@ module Hotdish
     abstract def set_resources(name : String, vcpus : Int32?, ram_mb : Int64?) : Nil
     abstract def grow_disk(name : String, disk_gb : Int64) : Nil
     abstract def remove_domain(name : String) : Nil
-    abstract def set_ip_filter(name : String, mac : String, address : String) : Nil
+    abstract def set_ip_filter(name : String, mac : String, addresses : Array(String)) : Nil
+
+    def set_ip_filter(name : String, mac : String, address : String) : Nil
+      set_ip_filter(name, mac, [address])
+    end
+
     abstract def adopt_info(name : String) : DomainInfo
 
     abstract def agent_ping(name : String) : Bool
