@@ -86,6 +86,22 @@ describe Hotdish::LocalHost::CloudInit do
     expect_raises(Hotdish::LocalHost::CloudInit::Error, /family/) { Hotdish::LocalHost::CloudInit.render(other) }
   end
 
+  it "adds an on-link default route when asked and allows a slash 32" do
+    network = SpecSupport::Builders.network(address: "203.0.113.7", prefix: 32, gateway: "198.51.100.1", on_link: true)
+    data = YAML.parse(Hotdish::LocalHost::CloudInit.render(SpecSupport::Builders.spec(network: network))[:network_config])
+    eth = data["network"]? ? data["network"]["ethernets"]["eth0"] : data["ethernets"]["eth0"]
+    eth["addresses"].as_a.map(&.as_s).should eq(["203.0.113.7/32"])
+    route = eth["routes"].as_a.first
+    route["to"].as_s.should eq("default")
+    route["via"].as_s.should eq("198.51.100.1")
+    route["on-link"].as_bool.should be_true
+  end
+
+  it "leaves on-link out of the route by default" do
+    data = YAML.parse(Hotdish::LocalHost::CloudInit.render(SpecSupport::Builders.spec)[:network_config])
+    data["ethernets"]["eth0"]["routes"].as_a.first.as_h.has_key?("on-link").should be_false
+  end
+
   it "rejects an invalid mac and a missing key set" do
     spec = SpecSupport::Builders.spec
     bad_network = Hotdish::HostTypes::NetworkSpec.new("br0", "nope", "10.0.0.2", 24, "10.0.0.1", ["1.1.1.1"])

@@ -71,6 +71,14 @@ describe Hotdish::FakeHost do
       host.domain("web01").should be_nil
     end
 
+    it "records several filter addresses" do
+      host = fake
+      host.set_ip_filter("web01", "52:54:00:11:00:01", ["10.77.0.99", "10.77.0.100"])
+      host.filter_addresses("web01").should eq(["10.77.0.99", "10.77.0.100"])
+      host.filter_address("web01").should eq("10.77.0.99")
+      expect_raises(Hotdish::Host::Error) { host.set_ip_filter("web01", "52:54:00:11:00:01", [] of String) }
+    end
+
     it "records the ip filter and checks the mac" do
       host = fake
       host.set_ip_filter("web01", "52:54:00:11:00:01", "10.77.0.99")

@@ -67,7 +67,7 @@ module Hotdish
       reporter.check_cancelled!
 
       reporter.phase("applying traffic filter")
-      set_ip_filter(name, spec.network.mac, spec.network.address)
+      set_ip_filter(name, spec.network.mac, [spec.network.address])
       nap(0.2)
       reporter.check_cancelled!
 
@@ -140,10 +140,15 @@ module Hotdish
       @mutex.synchronize { @domains.delete(name) }
     end
 
-    def set_ip_filter(name : String, mac : String, address : String) : Nil
+    def set_ip_filter(name : String, mac : String, addresses : Array(String)) : Nil
       domain = fetch(name)
       raise Error.new("#{name} has no network interface with MAC #{mac}") unless domain.mac == mac.downcase
-      domain.filter_address = address
+      raise Error.new("a traffic filter needs at least one IP address") if addresses.empty?
+      domain.filter_addresses = addresses.dup
+    end
+
+    def filter_addresses(name : String) : Array(String)
+      @mutex.synchronize { @domains[name]?.try(&.filter_addresses.dup) || [] of String }
     end
 
     def agent_ping(name : String) : Bool

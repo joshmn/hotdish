@@ -149,7 +149,7 @@ describe Hotdish::LocalHost::Parsers do
 
     it "replaces the filterref and keeps every other child of the interface" do
       xml = fx("dumpxml_bridge_shutoff.xml")
-      device = Hotdish::LocalHost::Parsers::DomainXml.with_filter(xml, "52:54:00:AA:BB:04", "clean-traffic", "10.77.0.44").not_nil!
+      device = Hotdish::LocalHost::Parsers::DomainXml.with_filter(xml, "52:54:00:AA:BB:04", "clean-traffic", ["10.77.0.44"]).not_nil!
       parsed = XML.parse(device)
       parsed.xpath_node("/interface").not_nil!["type"].should eq("bridge")
       parsed.xpath_node("/interface/mac").not_nil!["address"].should eq("52:54:00:aa:bb:04")
@@ -163,7 +163,7 @@ describe Hotdish::LocalHost::Parsers do
 
     it "keeps bandwidth, vlan, target and address children when filtering" do
       xml = "<domain><devices><interface type='bridge'><mac address='52:54:00:00:00:01'/><source bridge='br0'/><vlan><tag id='7'/></vlan><bandwidth><inbound average='1000'/></bandwidth><target dev='vnet3'/><model type='virtio'/><filterref filter='old'/><address type='pci' domain='0x0000' bus='0x01' slot='0x00' function='0x0'/></interface></devices></domain>"
-      device = Hotdish::LocalHost::Parsers::DomainXml.with_filter(xml, "52:54:00:00:00:01", "clean-traffic", "10.0.0.9").not_nil!
+      device = Hotdish::LocalHost::Parsers::DomainXml.with_filter(xml, "52:54:00:00:00:01", "clean-traffic", ["10.0.0.9"]).not_nil!
       parsed = XML.parse(device)
       parsed.xpath_node("/interface/vlan/tag").not_nil!["id"].should eq("7")
       parsed.xpath_node("/interface/bandwidth/inbound").not_nil!["average"].should eq("1000")

@@ -9,6 +9,9 @@ ethernets:
     routes:
       - to: default
         via: <%= quote(gateway) %>
+<% if on_link -%>
+        on-link: true
+<% end -%>
 <% unless dns.empty? -%>
     nameservers:
       addresses:

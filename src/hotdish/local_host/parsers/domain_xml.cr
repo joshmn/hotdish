@@ -40,7 +40,7 @@ module Hotdish
           interfaces(xml).find { |interface| interface.mac == mac.downcase }
         end
 
-        def self.with_filter(xml : String, mac : String, filter : String, address : String) : String?
+        def self.with_filter(xml : String, mac : String, filter : String, addresses : Array(String)) : String?
           document = XML.parse(xml)
           node = document.xpath_nodes("/domain/devices/interface").find do |candidate|
             candidate.xpath_node("mac").try { |mac_node| mac_node["address"]? }.try(&.downcase) == mac.downcase
@@ -49,7 +49,7 @@ module Hotdish
           node.xpath_nodes("filterref").each(&.unlink)
           snippet = XML.build_fragment do |builder|
             builder.element("filterref", filter: filter) do
-              builder.element("parameter", name: "IP", value: address)
+              addresses.each { |address| builder.element("parameter", name: "IP", value: address) }
             end
           end
           node.to_xml(indent: 0).strip.sub(/<\/interface>\s*\z/, "#{snippet.strip}</interface>")

@@ -250,6 +250,22 @@ describe "Hotdish::LocalHost domains" do
       xml.xpath_node("/interface/filterref/parameter").not_nil!["name"].should eq("IP")
     end
 
+    it "writes one IP parameter per address and keeps a single filterref" do
+      harness = SpecSupport::Harness.new(domain_state: "running")
+      harness.host.set_ip_filter("web01", "52:54:00:aa:bb:10", ["10.77.0.10", "10.77.0.11", "fd00::10"])
+      update = harness.runner.find("virsh", host_args("update-device")).not_nil!
+      xml = XML.parse(update.input.not_nil!)
+      xml.xpath_nodes("/interface/filterref").size.should eq(1)
+      xml.xpath_nodes("/interface/filterref/parameter").map { |node| {node["name"], node["value"]} }.should eq([{"IP", "10.77.0.10"}, {"IP", "10.77.0.11"}, {"IP", "fd00::10"}])
+    end
+
+    it "rejects an empty or invalid address list before calling virsh" do
+      harness = SpecSupport::Harness.new
+      expect_raises(Hotdish::Host::Error) { harness.host.set_ip_filter("web01", "52:54:00:aa:bb:10", [] of String) }
+      expect_raises(Hotdish::Host::Error, /isn't a valid filter address/) { harness.host.set_ip_filter("web01", "52:54:00:aa:bb:10", ["10.0.0.1", "nope"]) }
+      harness.runner.ran?("virsh", host_args("update-device")).should be_false
+    end
+
     it "only touches the config when stopped" do
       harness = SpecSupport::Harness.new(domain_state: "shut off")
       harness.host.set_ip_filter("web01", "52:54:00:aa:bb:10", "10.77.0.10")

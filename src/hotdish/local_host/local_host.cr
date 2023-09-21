@@ -1,4 +1,5 @@
 require "../files"
+require "../ip_address"
 require "socket"
 require "file_utils"
 require "../host"
@@ -136,7 +137,7 @@ module Hotdish
       begin
         reporter.check_cancelled!
         reporter.phase("applying traffic filter")
-        set_ip_filter(name, spec.network.mac, spec.network.address)
+        set_ip_filter(name, spec.network.mac, [spec.network.address])
         reporter.check_cancelled!
 
         reporter.phase("waiting for guest agent")
@@ -265,13 +266,15 @@ module Hotdish
       @growth_mutex.synchronize { @pending_growth.delete(name) }
     end
 
-    def set_ip_filter(name : String, mac : String, address : String) : Nil
+    def set_ip_filter(name : String, mac : String, addresses : Array(String)) : Nil
       if skip_ip_filter
         Log.warn { "skipping the traffic filter for #{name}, filtering is switched off on this host" }
         return
       end
       xml = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
-      device = Parsers::DomainXml.with_filter(xml, mac, "clean-traffic", address) || raise Error.new("#{name} has no network interface with MAC #{mac}")
+      raise Error.new("a traffic filter needs at least one IP address") if addresses.empty?
+      addresses.each { |address| raise Error.new("#{address} isn't a valid filter address") unless Hotdish.valid_ip?(address) }
+      device = Parsers::DomainXml.with_filter(xml, mac, "clean-traffic", addresses) || raise Error.new("#{name} has no network interface with MAC #{mac}")
       flags = domain_up?(name) ? ["--config", "--live"] : ["--config"]
       Virsh.run!(["update-device", name, "/dev/stdin"] + flags, input: device)
     end

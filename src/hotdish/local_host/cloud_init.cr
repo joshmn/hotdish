@@ -60,8 +60,9 @@ module Hotdish
         getter prefix : Int32
         getter gateway : String
         getter dns : Array(String)
+        getter on_link : Bool
 
-        def initialize(@mac : String, @address : String, @prefix : Int32, @gateway : String, @dns : Array(String))
+        def initialize(@mac : String, @address : String, @prefix : Int32, @gateway : String, @dns : Array(String), @on_link : Bool = false)
         end
 
         ECR.def_to_s "#{__DIR__}/../../templates/ubuntu/network-config.ecr"
@@ -77,7 +78,7 @@ module Hotdish
         {
           user_data:      UserData.new(spec.name, spec.username, keys, spec.image.guest_agent_package).to_s,
           meta_data:      MetaData.new(spec.name, "hotdish-#{spec.name}-#{mac.delete(':')}").to_s,
-          network_config: NetworkConfig.new(mac, network.address, network.prefix, network.gateway, network.dns).to_s,
+          network_config: NetworkConfig.new(mac, network.address, network.prefix, network.gateway, network.dns, network.on_link).to_s,
         }
       end
 

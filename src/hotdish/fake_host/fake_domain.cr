@@ -14,7 +14,17 @@ module Hotdish
       property address : String
       property tailscale_ip : String?
       property autostart : Bool = true
-      property filter_address : String? = nil
+      property filter_addresses : Array(String) = [] of String
+
+      def filter_address : String?
+        filter_addresses.first?
+      end
+
+      def filter_address=(address : String) : String
+        @filter_addresses = [address]
+        address
+      end
+
       property base_load : Float64
       getter console : IO::Memory = IO::Memory.new
       getter files = {} of String => {String, Int32}

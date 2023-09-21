@@ -14,14 +14,15 @@ module SpecSupport
       )
     end
 
-    def self.network : Hotdish::HostTypes::NetworkSpec
+    def self.network(address : String = "10.77.0.10", prefix : Int32 = 24, gateway : String = "10.77.0.1", on_link : Bool = false) : Hotdish::HostTypes::NetworkSpec
       Hotdish::HostTypes::NetworkSpec.new(
         bridge: "br0",
         mac: "52:54:00:AA:BB:10",
-        address: "10.77.0.10",
-        prefix: 24,
-        gateway: "10.77.0.1",
-        dns: ["1.1.1.1", "9.9.9.9"]
+        address: address,
+        prefix: prefix,
+        gateway: gateway,
+        dns: ["1.1.1.1", "9.9.9.9"],
+        on_link: on_link
       )
     end
 
@@ -31,7 +32,8 @@ module SpecSupport
       virt_type : String = "qemu",
       scripts : Array(Hotdish::HostTypes::StartupScript) = [] of Hotdish::HostTypes::StartupScript,
       tailscale_key : String? = nil,
-      ssh_keys : Array(String) = ["ssh-ed25519 AAAAuser user@laptop"]
+      ssh_keys : Array(String) = ["ssh-ed25519 AAAAuser user@laptop"],
+      network : Hotdish::HostTypes::NetworkSpec = self.network
     ) : Hotdish::HostTypes::ProvisionSpec
       Hotdish::HostTypes::ProvisionSpec.new(
         name: name,
