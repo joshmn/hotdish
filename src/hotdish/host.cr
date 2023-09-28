@@ -39,6 +39,22 @@ module Hotdish
       set_ip_filter(name, mac, [address])
     end
 
+    def ensure_private_network(key : String) : Nil
+      raise Error.new("update #{@name} first, its agent is too old for private networks")
+    end
+
+    def remove_private_network(key : String) : Nil
+      raise Error.new("update #{@name} first, its agent is too old for private networks")
+    end
+
+    def attach_private_nic(name : String, key : String, mac : String) : Nil
+      raise Error.new("update #{@name} first, its agent is too old for private networks")
+    end
+
+    def detach_private_nic(name : String, mac : String) : Nil
+      raise Error.new("update #{@name} first, its agent is too old for private networks")
+    end
+
     abstract def adopt_info(name : String) : DomainInfo
 
     abstract def agent_ping(name : String) : Bool
