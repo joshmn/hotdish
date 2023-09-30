@@ -348,7 +348,15 @@ describe Hotdish::Backups::LocalPipeline do
       pending!("zstd and qemu-img are needed") unless HAVE_TOOLS
       fake = FakeS3.new
       runner = prepare
-      runner.on("sudo", [] of String)
+      uploaded = ""
+      uploaded_mode = 0
+      uploaded_text = ""
+      runner.handle("virt-customize", [] of String) do |args|
+        uploaded = args[args.index("--upload").not_nil! + 1].split(":").first
+        uploaded_mode = File.info(uploaded).permissions.value & 0o777
+        uploaded_text = File.read(uploaded)
+        {"", 0}
+      end
       defined_xml = ""
       runner.handle("virsh", ["define"]) do |args|
         defined_xml = File.read(args[1])
@@ -364,9 +372,18 @@ describe Hotdish::Backups::LocalPipeline do
       File.exists?(disk).should be_true
       File.exists?(disk + ".restoring").should be_false
       Dir.children(Hotdish::Paths.scratch).should be_empty
-      helper = runner.calls.find { |call| call.command == "sudo" }.not_nil!
-      helper.args[0, 3].should eq(["-n", Hotdish::Paths.helper, "reset-identity"])
-      helper.args[3].should eq(disk)
+      reset = runner.calls.find { |call| call.command == "virt-customize" }.not_nil!
+      reset.timeout.should eq(10.minutes)
+      reset.args.should eq([
+        "--no-network", "-a", disk,
+        "--delete", "/var/lib/tailscale/tailscaled.state",
+        "--run-command", "rm -f /etc/ssh/ssh_host_*",
+        "--truncate", "/etc/machine-id",
+        "--upload", "#{uploaded}:/etc/netplan/50-hotdish.yaml",
+        "--chmod", "0600:/etc/netplan/50-hotdish.yaml",
+      ])
+      uploaded_mode.should eq(0o600)
+      uploaded_text.should contain("192.168.10.77")
       doc = XML.parse(defined_xml)
       doc.xpath_string("string(/domain/name)").should eq("web02")
       doc.xpath_node("/domain/uuid").should be_nil
@@ -386,7 +403,7 @@ describe Hotdish::Backups::LocalPipeline do
       runner.on("virsh", ["define"])
       runner.on("virsh", ["start"])
       runner.on("virsh", ["autostart"])
-      runner.on("sudo", [] of String)
+      runner.on("virt-customize", [] of String)
       backup_into(fake)
       Hotdish::Backups::LocalPipeline.restore(restore_request(fake, Hotdish::HostTypes::RestoreMode::AsNew, "web02", network, "AGE-SECRET-KEY-OTHER"), Hotdish::Jobs::MemoryReporter.new)
       Dir.children(Hotdish::Paths.scratch).none?(&.starts_with?("identity-")).should be_true
@@ -596,7 +613,7 @@ describe Hotdish::Backups::LocalPipeline do
       end
       runner.on("virsh", ["start"])
       runner.on("virsh", ["autostart"])
-      runner.on("sudo", [] of String)
+      runner.on("virt-customize", [] of String)
       Hotdish::Backups::LocalPipeline.restore(restore_request(fake, Hotdish::HostTypes::RestoreMode::AsNew, "web02", network), Hotdish::Jobs::MemoryReporter.new)
       defined_xml.should_not contain("filesystem")
       defined_xml.should_not contain("hostdev")
@@ -627,7 +644,7 @@ describe Hotdish::Backups::LocalPipeline do
       Hotdish::Backups::LocalPipeline.restore(restore_request(fake, Hotdish::HostTypes::RestoreMode::Drill, "drill-web01-20261201"), Hotdish::Jobs::MemoryReporter.new)
       runner.ran?("virsh", "net-define").should be_true
       runner.ran?("virsh", "net-start", "hotdish-drill").should be_true
-      runner.calls.none? { |call| call.command == "sudo" }.should be_true
+      runner.calls.none? { |call| call.command == "virt-customize" }.should be_true
       runner.ran?("virsh", "autostart").should be_false
       XML.parse(defined_xml).xpath_node("//interface/source").not_nil!["network"].should eq("hotdish-drill")
       runner.ran?("virsh", "destroy", "drill-web01-20261201").should be_true
@@ -673,7 +690,7 @@ describe Hotdish::Backups::LocalPipeline do
     runner.on("virsh", ["define"])
     runner.on("virsh", ["start"])
     runner.on("virsh", ["autostart"])
-    runner.on("sudo", [] of String)
+    runner.on("virt-customize", [] of String)
     Hotdish::Backups::LocalPipeline.restore(restore_request(fake, Hotdish::HostTypes::RestoreMode::AsNew, "web02", network, identity), Hotdish::Jobs::MemoryReporter.new)
     File.exists?(Hotdish::Paths.disk("web02")).should be_true
     fake.close

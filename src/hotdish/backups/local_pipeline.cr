@@ -353,7 +353,14 @@ module Hotdish
         netplan = File.join(Paths.scratch, "#{name}-netplan.yaml")
         File.write(netplan, Netplan.render(network), perm: 0o600)
         begin
-          Shell.run!("sudo", ["-n", Paths.helper, "reset-identity", disk, netplan], timeout: 5.minutes)
+          Shell.run!("virt-customize", [
+            "--no-network", "-a", disk,
+            "--delete", "/var/lib/tailscale/tailscaled.state",
+            "--run-command", "rm -f /etc/ssh/ssh_host_*",
+            "--truncate", "/etc/machine-id",
+            "--upload", "#{netplan}:/etc/netplan/50-hotdish.yaml",
+            "--chmod", "0600:/etc/netplan/50-hotdish.yaml",
+          ], timeout: 10.minutes)
         ensure
           Hotdish.delete_file?(netplan)
         end

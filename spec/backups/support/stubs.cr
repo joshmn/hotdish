@@ -222,7 +222,7 @@ module BackupSpecSupport
     def remove_domain(name : String) : Nil
     end
 
-    def set_ip_filter(name : String, mac : String, address : String) : Nil
+    def set_ip_filter(name : String, mac : String, addresses : Array(String)) : Nil
     end
 
     def adopt_info(name : String) : DomainInfo
