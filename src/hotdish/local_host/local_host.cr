@@ -279,6 +279,56 @@ module Hotdish
       Virsh.run!(["update-device", name, "/dev/stdin"] + flags, input: device)
     end
 
+    def ensure_private_network(key : String) : Nil
+      bridge = private_bridge(key)
+      info = Virsh.run(["net-info", key], timeout: Virsh::QUICK)
+      unless info.success?
+        raise Virsh.failure(info) unless network_missing?(info.stderr)
+        xml = XML.build(indent: "  ") do |builder|
+          builder.element("network") do
+            builder.element("name") { builder.text(key) }
+            builder.element("bridge", name: bridge, stp: "on", delay: "0")
+          end
+        end
+        Virsh.run!(["net-define", "/dev/stdin"], input: xml, timeout: Virsh::QUICK)
+        info = Virsh.run!(["net-info", key], timeout: Virsh::QUICK)
+      end
+      fields = private_network_fields(info.stdout)
+      Virsh.run!(["net-autostart", key], timeout: Virsh::QUICK) unless fields["autostart"]? == "yes"
+      Virsh.run!(["net-start", key], timeout: Virsh::QUICK) unless fields["active"]? == "yes"
+    end
+
+    def remove_private_network(key : String) : Nil
+      private_bridge(key)
+      destroy = Virsh.run(["net-destroy", key], timeout: Virsh::QUICK)
+      unless destroy.success? || network_missing?(destroy.stderr) || destroy.stderr.includes?("is not active")
+        raise Virsh.failure(destroy)
+      end
+      undefine = Virsh.run(["net-undefine", key], timeout: Virsh::QUICK)
+      raise Virsh.failure(undefine) unless undefine.success? || network_missing?(undefine.stderr)
+    end
+
+    def attach_private_nic(name : String, key : String, mac : String) : Nil
+      private_bridge(key)
+      address = private_mac(mac)
+      return if domain_macs(name, inactive: true).includes?(address)
+      flags = domain_up?(name) ? ["--config", "--live"] : ["--config"]
+      Virsh.run!(["attach-interface", name, "network", key, "--model", "virtio", "--mac", address] + flags, timeout: Virsh::QUICK)
+    end
+
+    def detach_private_nic(name : String, mac : String) : Nil
+      address = private_mac(mac)
+      configured = domain_macs(name, inactive: true).includes?(address)
+      live = domain_up?(name) && domain_macs(name, inactive: false).includes?(address)
+      return unless configured || live
+      flags = [] of String
+      flags << "--config" if configured
+      flags << "--live" if live
+      result = Virsh.run(["detach-interface", name, "network", "--mac", address] + flags, timeout: Virsh::QUICK)
+      return if result.success? || result.stderr.includes?("no device found") || result.stderr.includes?("not found")
+      raise Virsh.failure(result)
+    end
+
     def agent_ping(name : String) : Bool
       agent.ping(name)
     end
@@ -407,6 +457,35 @@ module Hotdish
     def journal(lines : Int32 = 500) : String
       count = lines.clamp(1, 10_000)
       Shell.run!("journalctl", ["-u", "hotdish", "-n", count.to_s, "--no-pager", "-o", "short-iso"], timeout: 30.seconds).stdout
+    end
+
+    private def private_bridge(key : String) : String
+      raise Error.new("#{key} isn't a valid private network key") unless key.matches?(/\Ahd-priv-\d+\z/)
+      "hdp#{key.lchop("hd-priv-")}"
+    end
+
+    private def private_mac(mac : String) : String
+      raise Error.new("#{mac} isn't a valid MAC address") unless Parsers::Domiflist::MAC.matches?(mac)
+      mac.downcase
+    end
+
+    private def network_missing?(text : String) : Bool
+      text.includes?("failed to get network") || text.includes?("Network not found")
+    end
+
+    private def private_network_fields(text : String) : Hash(String, String)
+      fields = {} of String => String
+      text.each_line do |line|
+        key, separator, value = line.partition(":")
+        fields[key.strip.downcase] = value.strip.downcase unless separator.empty?
+      end
+      fields
+    end
+
+    private def domain_macs(name : String, inactive : Bool) : Array(String)
+      args = ["domiflist", name]
+      args << "--inactive" if inactive
+      Parsers::Domiflist.macs(Virsh.run!(args, timeout: Virsh::QUICK).stdout)
     end
 
     private def make_seed_dirs(seed_dir : String) : Nil

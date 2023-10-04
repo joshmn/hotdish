@@ -367,3 +367,125 @@ private def stub_inactive_xml(harness : SpecSupport::Harness, vcpus : Int32 = 2,
     SpecSupport::ScriptedRunner.result(xml)
   end
 end
+
+describe "Hotdish::LocalHost private networks" do
+  net_missing = "error: failed to get network 'hd-priv-7'\nerror: Network not found: no network with matching name 'hd-priv-7'"
+
+  it "defines, autostarts and starts a missing isolated network" do
+    harness = SpecSupport::Harness.new
+    state = :missing
+    harness.runner.handle do |command, args, _|
+      next unless command == "virsh" && args[2]? == "net-info"
+      state == :missing ? SpecSupport::ScriptedRunner.result("", net_missing, 1) : SpecSupport::ScriptedRunner.result("Name: hd-priv-7\nActive: no\nPersistent: yes\nAutostart: no\n")
+    end
+    harness.runner.handle do |command, args, _|
+      state = :defined if command == "virsh" && args[2]? == "net-define"
+      nil
+    end
+    harness.host.ensure_private_network("hd-priv-7")
+    define = harness.runner.find("virsh", host_args("net-define")).not_nil!
+    define.args.should eq(host_args("net-define", "/dev/stdin"))
+    xml = XML.parse(define.input.not_nil!)
+    xml.xpath_node("/network/name").not_nil!.content.should eq("hd-priv-7")
+    bridge = xml.xpath_node("/network/bridge").not_nil!
+    bridge["name"].should eq("hdp7")
+    bridge["stp"].should eq("on")
+    bridge["delay"].should eq("0")
+    xml.xpath_node("/network/forward").should be_nil
+    xml.xpath_node("/network/ip").should be_nil
+    harness.runner.ran?("virsh", host_args("net-autostart", "hd-priv-7")).should be_true
+    harness.runner.ran?("virsh", host_args("net-start", "hd-priv-7")).should be_true
+    harness.runner.calls.select { |call| call.args.includes?("net-define") || call.args.includes?("net-info") }.each { |call| call.timeout.should eq(10.seconds) }
+  end
+
+  it "does nothing when the network is already defined, active and autostarted" do
+    harness = SpecSupport::Harness.new
+    harness.runner.on("virsh", host_args("net-info"), stdout: "Name: hd-priv-7\nActive: yes\nPersistent: yes\nAutostart: yes\n")
+    harness.host.ensure_private_network("hd-priv-7")
+    harness.runner.ran?("virsh", host_args("net-define")).should be_false
+    harness.runner.ran?("virsh", host_args("net-start")).should be_false
+    harness.runner.ran?("virsh", host_args("net-autostart")).should be_false
+  end
+
+  it "starts a defined but inactive network" do
+    harness = SpecSupport::Harness.new
+    harness.runner.on("virsh", host_args("net-info"), stdout: "Name: hd-priv-7\nActive: no\nPersistent: yes\nAutostart: yes\n")
+    harness.host.ensure_private_network("hd-priv-7")
+    harness.runner.ran?("virsh", host_args("net-start", "hd-priv-7")).should be_true
+    harness.runner.ran?("virsh", host_args("net-define")).should be_false
+  end
+
+  it "rejects keys that do not look like private networks without calling virsh" do
+    harness = SpecSupport::Harness.new
+    ["default", "hd-priv-", "hd-priv-7x", "hd-priv-7\n", "../hd-priv-7"].each do |key|
+      expect_raises(Hotdish::Host::Error, /isn't a valid private network key/) { harness.host.ensure_private_network(key) }
+      expect_raises(Hotdish::Host::Error, /isn't a valid private network key/) { harness.host.remove_private_network(key) }
+    end
+    harness.runner.calls.should be_empty
+  end
+
+  it "destroys and undefines, and tolerates a network that is already gone" do
+    harness = SpecSupport::Harness.new
+    harness.host.remove_private_network("hd-priv-7")
+    harness.runner.ran?("virsh", host_args("net-destroy", "hd-priv-7")).should be_true
+    harness.runner.ran?("virsh", host_args("net-undefine", "hd-priv-7")).should be_true
+
+    gone = SpecSupport::Harness.new
+    gone.runner.on("virsh", host_args("net-destroy"), stderr: "error: network 'hd-priv-7' is not active", exit_code: 1)
+    gone.runner.on("virsh", host_args("net-undefine"), stderr: net_missing, exit_code: 1)
+    gone.host.remove_private_network("hd-priv-7")
+
+    broken = SpecSupport::Harness.new
+    broken.runner.on("virsh", host_args("net-undefine"), stderr: "error: internal error", exit_code: 1)
+    expect_raises(Hotdish::Host::Error, /internal error/) { broken.host.remove_private_network("hd-priv-7") }
+  end
+
+  it "attaches a virtio nic persistently and live when the domain is running" do
+    harness = SpecSupport::Harness.new(domain_state: "running")
+    harness.runner.on("virsh", host_args("domiflist"), stdout: fx("domiflist_running.txt"))
+    harness.host.attach_private_nic("web01", "hd-priv-7", "52:54:00:AA:BB:77")
+    call = harness.runner.find("virsh", host_args("attach-interface")).not_nil!
+    call.args.should eq(host_args("attach-interface", "web01", "network", "hd-priv-7", "--model", "virtio", "--mac", "52:54:00:aa:bb:77", "--config", "--live"))
+    call.timeout.should eq(10.seconds)
+  end
+
+  it "attaches with config only when the domain is off, and skips a mac that is already there" do
+    off = SpecSupport::Harness.new(domain_state: "shut off")
+    off.runner.on("virsh", host_args("domiflist"), stdout: fx("domiflist_shutoff.txt"))
+    off.host.attach_private_nic("web01", "hd-priv-7", "52:54:00:aa:bb:77")
+    off.runner.find("virsh", host_args("attach-interface")).not_nil!.args.last.should eq("--config")
+
+    present = SpecSupport::Harness.new
+    present.runner.on("virsh", host_args("domiflist"), stdout: "Interface Type Source Model MAC\n-----\nvnet1 network hd-priv-7 virtio 52:54:00:aa:bb:77\n")
+    present.host.attach_private_nic("web01", "hd-priv-7", "52:54:00:AA:BB:77")
+    present.runner.ran?("virsh", host_args("attach-interface")).should be_false
+  end
+
+  it "rejects a bad mac or key before touching virsh" do
+    harness = SpecSupport::Harness.new
+    expect_raises(Hotdish::Host::Error, /isn't a valid MAC address/) { harness.host.attach_private_nic("web01", "hd-priv-7", "nope") }
+    expect_raises(Hotdish::Host::Error, /isn't a valid private network key/) { harness.host.attach_private_nic("web01", "default", "52:54:00:aa:bb:77") }
+    harness.runner.calls.should be_empty
+  end
+
+  it "detaches by mac, config and live when running" do
+    harness = SpecSupport::Harness.new(domain_state: "running")
+    harness.runner.on("virsh", host_args("domiflist"), stdout: "Interface Type Source Model MAC\n-----\nvnet1 network hd-priv-7 virtio 52:54:00:aa:bb:77\n")
+    harness.host.detach_private_nic("web01", "52:54:00:AA:BB:77")
+    harness.runner.find("virsh", host_args("detach-interface")).not_nil!.args.should eq(host_args("detach-interface", "web01", "network", "--mac", "52:54:00:aa:bb:77", "--config", "--live"))
+  end
+
+  it "detach does nothing when the mac is absent" do
+    harness = SpecSupport::Harness.new(domain_state: "running")
+    harness.runner.on("virsh", host_args("domiflist"), stdout: fx("domiflist_running.txt"))
+    harness.host.detach_private_nic("web01", "52:54:00:aa:bb:77")
+    harness.runner.ran?("virsh", host_args("detach-interface")).should be_false
+  end
+
+  it "detach uses only config when the domain is off" do
+    harness = SpecSupport::Harness.new(domain_state: "shut off")
+    harness.runner.on("virsh", host_args("domiflist"), stdout: "Interface Type Source Model MAC\n-----\n- network hd-priv-7 virtio 52:54:00:aa:bb:77\n")
+    harness.host.detach_private_nic("web01", "52:54:00:aa:bb:77")
+    harness.runner.find("virsh", host_args("detach-interface")).not_nil!.args.last.should eq("--config")
+  end
+end

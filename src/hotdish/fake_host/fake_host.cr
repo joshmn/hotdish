@@ -18,6 +18,7 @@ module Hotdish
       @random = Random.new(seed.to_u64)
       @mutex = Mutex.new
       @domains = {} of String => FakeDomain
+      @private_networks = Set(String).new
       @booted_at = Time.monotonic
       @pending = HostTypes::PendingUpdates.new(7, 2, false, ["libc6", "libssl3t64", "openssh-server", "tzdata", "systemd", "curl", "linux-image-generic"])
       @last_sample_at = Time.monotonic
@@ -145,6 +146,40 @@ module Hotdish
       raise Error.new("#{name} has no network interface with MAC #{mac}") unless domain.mac == mac.downcase
       raise Error.new("a traffic filter needs at least one IP address") if addresses.empty?
       domain.filter_addresses = addresses.dup
+    end
+
+    def ensure_private_network(key : String) : Nil
+      raise Error.new("#{key} isn't a valid private network key") unless key.matches?(/\Ahd-priv-\d+\z/)
+      @mutex.synchronize { @private_networks << key }
+    end
+
+    def remove_private_network(key : String) : Nil
+      raise Error.new("#{key} isn't a valid private network key") unless key.matches?(/\Ahd-priv-\d+\z/)
+      @mutex.synchronize do
+        @private_networks.delete(key)
+        @domains.each_value { |domain| domain.private_nics.reject! { |_, network| network == key } }
+      end
+    end
+
+    def attach_private_nic(name : String, key : String, mac : String) : Nil
+      domain = fetch(name)
+      @mutex.synchronize do
+        raise Error.new("no private network #{key}") unless @private_networks.includes?(key)
+        domain.private_nics[mac.downcase] = key
+      end
+    end
+
+    def detach_private_nic(name : String, mac : String) : Nil
+      domain = fetch(name)
+      @mutex.synchronize { domain.private_nics.delete(mac.downcase) }
+    end
+
+    def private_networks : Array(String)
+      @mutex.synchronize { @private_networks.to_a }
+    end
+
+    def private_nics(name : String) : Hash(String, String)
+      @mutex.synchronize { @domains[name]?.try(&.private_nics.dup) || {} of String => String }
     end
 
     def filter_addresses(name : String) : Array(String)

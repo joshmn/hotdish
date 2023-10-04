@@ -14,6 +14,7 @@ module Hotdish
       property address : String
       property tailscale_ip : String?
       property autostart : Bool = true
+      getter private_nics = {} of String => String
       property filter_addresses : Array(String) = [] of String
 
       def filter_address : String?

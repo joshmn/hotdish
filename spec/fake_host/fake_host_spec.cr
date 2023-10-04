@@ -71,6 +71,26 @@ describe Hotdish::FakeHost do
       host.domain("web01").should be_nil
     end
 
+    it "tracks private networks and extra nics per domain" do
+      host = fake
+      host.ensure_private_network("hd-priv-3")
+      host.ensure_private_network("hd-priv-3")
+      host.private_networks.should eq(["hd-priv-3"])
+      host.attach_private_nic("web01", "hd-priv-3", "52:54:00:AA:00:01")
+      host.private_nics("web01").should eq({"52:54:00:aa:00:01" => "hd-priv-3"})
+      expect_raises(Hotdish::Host::Error, /no private network/) { host.attach_private_nic("web01", "hd-priv-9", "52:54:00:aa:00:02") }
+      expect_raises(Hotdish::Host::NotFound) { host.attach_private_nic("nope", "hd-priv-3", "52:54:00:aa:00:02") }
+      host.detach_private_nic("web01", "52:54:00:aa:00:01")
+      host.detach_private_nic("web01", "52:54:00:aa:00:01")
+      host.private_nics("web01").should be_empty
+      host.attach_private_nic("web01", "hd-priv-3", "52:54:00:aa:00:03")
+      host.remove_private_network("hd-priv-3")
+      host.remove_private_network("hd-priv-3")
+      host.private_networks.should be_empty
+      host.private_nics("web01").should be_empty
+      expect_raises(Hotdish::Host::Error, /isn't a valid private network key/) { host.ensure_private_network("default") }
+    end
+
     it "records several filter addresses" do
       host = fake
       host.set_ip_filter("web01", "52:54:00:11:00:01", ["10.77.0.99", "10.77.0.100"])
