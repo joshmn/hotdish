@@ -213,12 +213,13 @@ module Hotdish
       private def self.insert_vm(name : String, params : CreateParams, host : Host, image : Image, script : Script?) : {Int64, IpPool::Address, String}
         Hotdish.db.transaction do |conn|
           raise ValidationError.new("there's already a VM named #{name}") if conn.query_one?("SELECT 1 FROM vms WHERE name = ?", name, as: Int32)
-          new_mac = unique_mac(conn)
+          row_id, provider_mac = IpPool.pick(conn, host.id, params.address)
+          new_mac = provider_mac || unique_mac(conn)
           id = conn.exec(<<-SQL, host.id, name, new_mac, image.id, script.try(&.id), params.baseline ? 1 : 0, params.protected ? 1 : 0, params.vcpus, params.ram_mb, params.disk_gb, Images.username_for(image)).last_insert_id
             INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, username)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 'provisioning', ?)
             SQL
-          reserved = IpPool.reserve_in(conn, host.id, id, params.address)
+          reserved = IpPool.assign(conn, row_id, id, true)
           conn.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", id)
           {id, reserved, new_mac}
         end
@@ -324,7 +325,7 @@ module Hotdish
           ram_mb: params.ram_mb,
           disk_gb: params.disk_gb,
           image: image_spec,
-          network: HostTypes::NetworkSpec.new(bridge_for(host), mac, address.address, address.prefix, address.gateway, address.dns),
+          network: HostTypes::NetworkSpec.new(bridge_for(host), mac, address.address, address.prefix, address.gateway, address.dns, address.on_link),
           username: image_spec.username,
           ssh_keys: keys.map(&.public_key),
           hotdish_public_key: Keys.ssh_public_key,
@@ -450,7 +451,7 @@ module Hotdish
       private def self.forget_known_hosts(vm : VM, reporter : Jobs::Reporter) : Nil
         path = Keys.known_hosts_path
         return unless File.exists?(path)
-        [vm.tailscale_ip, vm.ip_address].compact.uniq.each do |address|
+        ([vm.tailscale_ip] + Repo.addresses(vm.id).map(&.address)).compact.uniq.each do |address|
           Shell.run("ssh-keygen", ["-R", address, "-f", path])
         end
         Hotdish.delete_file?("#{path}.old")

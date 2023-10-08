@@ -55,15 +55,8 @@ module Hotdish
           if address && IPv4.parse?(address) == IPv4.parse?(old.address)
             raise ValidationError.new("#{current.name} already uses #{old.address}")
           end
-          alive = begin
-            host.agent_ping(current.name)
-          rescue Host::Error
-            false
-          end
-          unless alive
-            raise AgentDeadError.new("the guest agent on #{current.name} isn't answering, so the address can't be changed from here. open the web console for #{current.name}, change the network config by hand, and try again")
-          end
-          fresh = IpPool.reserve(host.id, current.id, address)
+          ensure_agent!(host, current, "the address can't be changed from here")
+          fresh = IpPool.reserve(host.id, current.id, address, false, current.mac)
           params = {"from" => old.address, "to" => fresh.address}
           begin
             enqueue_claimed("vm.change_ip", host, current.id, current.name, actor, params) do |reporter|
@@ -72,6 +65,40 @@ module Hotdish
           rescue error
             IpPool.release_address(fresh.id)
             raise error
+          end
+        end
+      end
+
+      def self.add_ip(vm : VM, address : String?, actor : Audit::Actor) : Int64
+        guarded(vm, actor, "vm.add_ip", {"requested" => address.presence || "next free"}) do |current|
+          host = host_for(current)
+          if pending = IpPool.reserved_for(current.id)
+            raise Error.new("#{current.name} still has #{pending.address} reserved from an earlier change. Check the jobs page before adding another")
+          end
+          ensure_agent!(host, current, "an address can't be added from here")
+          fresh = IpPool.reserve(host.id, current.id, address, false, current.mac)
+          begin
+            enqueue_claimed("vm.add_ip", host, current.id, current.name, actor, {"address" => fresh.address}) do |reporter|
+              run_add_ip(host, current, fresh, actor, reporter)
+            end
+          rescue error
+            IpPool.release_address(fresh.id)
+            raise error
+          end
+        end
+      end
+
+      def self.remove_ip(vm : VM, address : String, actor : Audit::Actor) : Int64
+        guarded(vm, actor, "vm.remove_ip", {"address" => address}) do |current|
+          host = host_for(current)
+          wanted = IPv4.parse?(address).try { |value| IPv4.format(value) } || raise ValidationError.new("#{address.strip.inspect} doesn't look like an IP address")
+          held = IpPool.addresses_for(current.id)
+          target = held.find { |entry| entry.address == wanted } || raise ValidationError.new("#{current.name} doesn't use #{wanted}")
+          raise ValidationError.new("#{wanted} is #{current.name}'s main address. change the main address instead") if target.is_primary
+          raise Error.new("#{wanted} is still being set up. Wait for that job to finish") unless target.state == "used"
+          ensure_agent!(host, current, "an address can't be removed from here")
+          enqueue_claimed("vm.remove_ip", host, current.id, current.name, actor, {"address" => wanted}) do |reporter|
+            run_remove_ip(host, current, target, actor, reporter)
           end
         end
       end
@@ -173,9 +200,9 @@ module Hotdish
         details = {"from" => old.address, "to" => fresh.address}
         begin
           reporter.phase("writing the network config")
-          yaml = Netplan.render(vm.mac, fresh.address, fresh.prefix, fresh.gateway, fresh.dns)
-          host.exec(vm.name, ["/bin/bash", "-c", DEMOTE_CLOUD_INIT_NETPLAN], timeout: 20.seconds)
-          host.write_file(vm.name, Netplan::PATH, yaml, 0o600)
+          extras = IpPool.addresses_for(vm.id).reject { |entry| entry.id == old.id || entry.id == fresh.id }
+          yaml = Netplan.render_for(vm.mac, [fresh] + extras)
+          write_network(host, vm, yaml)
           reporter.phase("applying the network config")
           apply_netplan(host, vm.name, reporter)
           reporter.phase("waiting for #{fresh.address}")
@@ -183,15 +210,62 @@ module Hotdish
             raise Error.new("#{vm.name} didn't show #{fresh.address} within #{address_timeout.total_seconds.to_i} seconds")
           end
           reporter.phase("updating the traffic filter")
-          host.set_ip_filter(vm.name, vm.mac, fresh.address)
+          host.set_ip_filter(vm.name, vm.mac, ([fresh] + extras).map(&.address))
           IpPool.complete_change(old.id, fresh.id, vm.id)
           reporter.log("#{vm.name} now uses #{fresh.address}, and #{old.address} is released")
           Repo.publish_state(vm.id)
           Audit.record("vm.changed_ip", actor, vm.name, details)
         rescue error
           IpPool.release_address(fresh.id)
-          restore_old_network(host, vm, old, reporter)
+          restore_network(host, vm, IpPool.addresses_for(vm.id), reporter)
           Audit.record("vm.changed_ip", actor, vm.name, details.merge({"error" => error.message.to_s}), Audit::Result::Failed)
+          raise error
+        end
+      end
+
+      private def self.run_add_ip(host : Host, vm : VM, fresh : IpPool::Address, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+        details = {"address" => fresh.address}
+        begin
+          held = IpPool.addresses_for(vm.id)
+          reporter.phase("writing the network config")
+          write_network(host, vm, Netplan.render_for(vm.mac, held))
+          reporter.phase("applying the network config")
+          apply_netplan(host, vm.name, reporter)
+          reporter.phase("waiting for #{fresh.address}")
+          unless wait_for_address(host, vm.name, fresh.address)
+            raise Error.new("#{vm.name} didn't show #{fresh.address} within #{address_timeout.total_seconds.to_i} seconds")
+          end
+          reporter.phase("updating the traffic filter")
+          host.set_ip_filter(vm.name, vm.mac, held.map(&.address))
+          IpPool.mark_used(fresh.id)
+          reporter.log("#{vm.name} now also uses #{fresh.address}")
+          Repo.publish_state(vm.id)
+          Audit.record("vm.added_ip", actor, vm.name, details)
+        rescue error
+          IpPool.release_address(fresh.id)
+          restore_network(host, vm, IpPool.addresses_for(vm.id), reporter)
+          Audit.record("vm.added_ip", actor, vm.name, details.merge({"error" => error.message.to_s}), Audit::Result::Failed)
+          raise error
+        end
+      end
+
+      private def self.run_remove_ip(host : Host, vm : VM, target : IpPool::Address, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+        details = {"address" => target.address}
+        begin
+          remaining = IpPool.addresses_for(vm.id).reject { |entry| entry.id == target.id }
+          reporter.phase("writing the network config")
+          write_network(host, vm, Netplan.render_for(vm.mac, remaining))
+          reporter.phase("applying the network config")
+          apply_netplan(host, vm.name, reporter)
+          reporter.phase("updating the traffic filter")
+          host.set_ip_filter(vm.name, vm.mac, remaining.map(&.address))
+          IpPool.release_address(target.id)
+          reporter.log("#{vm.name} no longer uses #{target.address}")
+          Repo.publish_state(vm.id)
+          Audit.record("vm.removed_ip", actor, vm.name, details)
+        rescue error
+          restore_network(host, vm, IpPool.addresses_for(vm.id), reporter)
+          Audit.record("vm.removed_ip", actor, vm.name, details.merge({"error" => error.message.to_s}), Audit::Result::Failed)
           raise error
         end
       end
@@ -218,13 +292,29 @@ module Hotdish
         end
       end
 
-      private def self.restore_old_network(host : Host, vm : VM, old : IpPool::Address, reporter : Jobs::Reporter) : Nil
-        yaml = Netplan.render(vm.mac, old.address, old.prefix, old.gateway, old.dns)
+      private def self.write_network(host : Host, vm : VM, yaml : String) : Nil
+        host.exec(vm.name, ["/bin/bash", "-c", DEMOTE_CLOUD_INIT_NETPLAN], timeout: 20.seconds)
         host.write_file(vm.name, Netplan::PATH, yaml, 0o600)
+      end
+
+      private def self.restore_network(host : Host, vm : VM, addresses : Array(IpPool::Address), reporter : Jobs::Reporter) : Nil
+        return if addresses.empty?
+        host.write_file(vm.name, Netplan::PATH, Netplan.render_for(vm.mac, addresses), 0o600)
         host.exec(vm.name, ["netplan", "apply"], timeout: netplan_timeout)
-        reporter.log("put the old network config back for #{vm.name}")
+        host.set_ip_filter(vm.name, vm.mac, addresses.map(&.address))
+        reporter.log("restored the previous network config on #{vm.name}")
       rescue error
-        reporter.log("couldn't put the old network config back: #{error.message}")
+        reporter.log("couldn't restore the previous network config: #{error.message}")
+      end
+
+      private def self.ensure_agent!(host : Host, vm : VM, consequence : String) : Nil
+        alive = begin
+          host.agent_ping(vm.name)
+        rescue Host::Error
+          false
+        end
+        return if alive
+        raise AgentDeadError.new("the guest agent on #{vm.name} isn't answering, so #{consequence}. open the web console for #{vm.name}, change the network config by hand, and try again")
       end
     end
   end

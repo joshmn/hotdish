@@ -156,19 +156,20 @@ module Hotdish
 
       private def self.ip_mismatches(host : Host, known : Array(VM), domains : Array(HostTypes::DomainInfo)) : Array(IpMismatch)
         running = domains.select(&.state.up?).map(&.name).to_set
-        known.compact_map do |vm|
-          expected = vm.ip_address
-          next unless expected && vm.ready? && running.includes?(vm.name)
+        known.flat_map do |vm|
+          none = [] of IpMismatch
+          next none unless vm.ready? && running.includes?(vm.name)
+          expected = Repo.addresses(vm.id).select { |entry| entry.state == "used" }.map(&.address)
+          next none if expected.empty?
           interfaces = begin
             host.guest_interfaces(vm.name)
           rescue Host::Error
-            next
+            next none
           end
-          next if interfaces.empty?
+          next none if interfaces.empty?
           actual = interfaces.reject { |interface| interface.name == "lo" || interface.name == "tailscale0" }
             .flat_map(&.addresses).map { |entry| IPv4.strip_prefix(entry) }.select { |entry| IPv4.valid?(entry) }
-          next if actual.includes?(expected)
-          IpMismatch.new(vm.name, expected, actual)
+          (expected - actual).map { |missing| IpMismatch.new(vm.name, missing, actual) }
         end
       end
     end

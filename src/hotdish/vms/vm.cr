@@ -1,5 +1,6 @@
 require "json"
 require "./errors"
+require "./ip_pool"
 
 module Hotdish
   module VMs
@@ -71,7 +72,7 @@ module Hotdish
           v.vcpus, v.ram_mb, v.disk_gb, v.desired_state, v.status, v.tailscale_ip, v.tailscale_device_id,
           v.notes, v.created_at, v.updated_at,
           (SELECT i.address FROM ips i WHERE i.vm_id = v.id AND i.state IN ('used', 'reserved')
-           ORDER BY i.state = 'reserved', i.id LIMIT 1),
+           ORDER BY i.is_primary DESC, i.state = 'reserved', i.id LIMIT 1),
           v.username
         FROM vms v
         SQL
@@ -82,6 +83,10 @@ module Hotdish
 
       def self.for_host(host_id : Int64) : Array(VM)
         Hotdish.db.reader.query_all("#{SELECT} WHERE v.host_id = ? ORDER BY v.name", host_id) { |rs| VM.from_rs(rs) }
+      end
+
+      def self.addresses(vm_id : Int64) : Array(IpPool::Address)
+        IpPool.addresses_for(vm_id)
       end
 
       def self.find?(id : Int64) : VM?

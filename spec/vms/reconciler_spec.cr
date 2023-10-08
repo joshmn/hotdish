@@ -98,7 +98,7 @@ describe Hotdish::VMs::Reconciler do
     Hotdish::VMs::IpPool.address_for(vm_id).not_nil!.address.should eq(fresh.address)
     Hotdish::VMs::IpPool.address_for(vm_id).not_nil!.state.should eq("used")
     Hotdish::VMs::IpPool.find_address?(1_i64, old.address).not_nil!.state.should eq("free")
-    host.filters.map(&.[2]).should eq([fresh.address])
+    host.filters.map(&.[2]).should eq([[fresh.address]])
     Hotdish::Jobs.find(job_id).not_nil!.status.should eq("failed")
   end
 

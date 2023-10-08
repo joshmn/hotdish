@@ -120,7 +120,7 @@ describe Hotdish::VMs::Service do
       written[1].should eq(0o600)
       YAML.parse(written[0])["network"]["ethernets"]["eth0"]["addresses"].as_a.first.as_s.should eq("10.0.0.9/28")
       host.execs.should contain(["netplan", "apply"])
-      host.filters.should eq([{"web01", vm.mac, "10.0.0.9"}])
+      host.filters.should eq([{"web01", vm.mac, ["10.0.0.9"]}])
       fresh = Hotdish::VMs::Repo.find!(vm.id)
       fresh.ip_address.should eq("10.0.0.9")
       Hotdish::VMs::IpPool.find_address?(1_i64, old).not_nil!.state.should eq("free")
@@ -147,7 +147,7 @@ describe Hotdish::VMs::Service do
       Hotdish::Jobs.find(job_id).not_nil!.status.should eq("failed")
       Hotdish::VMs::Repo.find!(vm.id).ip_address.should eq(old)
       Hotdish::VMs::IpPool.find_address?(1_i64, "10.0.0.9").not_nil!.state.should eq("free")
-      host.filters.should be_empty
+      host.filters.map(&.[2]).should eq([[old.not_nil!]])
       YAML.parse(host.written["/etc/netplan/50-hotdish.yaml"][0])["network"]["ethernets"]["eth0"]["addresses"].as_a.first.as_s.should start_with(old.not_nil!)
     end
 

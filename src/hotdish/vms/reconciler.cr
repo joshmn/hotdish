@@ -40,6 +40,8 @@ module Hotdish
             Repo.set_status(vm.id, "failed")
           when "vm.change_ip"
             settle_ip_change(vm, job, reporter)
+          when "vm.add_ip"
+            settle_added_ip(vm, job, reporter)
           end
           Audit.record(job.kind, Audit::Actor.system, vm.name, {"error" => INTERRUPTED, "job_id" => job.id.to_s}, Audit::Result::Failed)
         end
@@ -60,7 +62,8 @@ module Hotdish
         if seen.empty?
           reporter.log("the guest agent isn't answering, so #{pending.address} stays reserved next to the current address until Hot Dish can check")
         elsif seen.includes?(pending.address) && old && old.id != pending.id
-          host.set_ip_filter(vm.name, vm.mac, pending.address)
+          extras = IpPool.addresses_for(vm.id).reject { |entry| entry.id == old.id || entry.id == pending.id }
+          host.set_ip_filter(vm.name, vm.mac, ([pending] + extras).map(&.address))
           IpPool.complete_change(old.id, pending.id, vm.id)
           reporter.log("#{vm.name} already uses #{pending.address}, so Hot Dish finished the change and released #{old.address}")
         elsif old.nil? || seen.includes?(old.address)
@@ -71,6 +74,30 @@ module Hotdish
         end
       rescue error : Host::Error
         reporter.log("couldn't settle the address change: #{error.message}")
+      end
+
+      private def self.settle_added_ip(vm : VM, job : Jobs::Job, reporter : Jobs::Reporter) : Nil
+        pending = IpPool.reserved_for(vm.id)
+        return unless pending
+        host = Hosts.get(job.host_id)
+        interfaces = begin
+          host.guest_interfaces(vm.name)
+        rescue Host::Error
+          [] of HostTypes::GuestInterface
+        end
+        seen = interfaces.flat_map(&.addresses).map { |entry| IPv4.strip_prefix(entry) }
+        if seen.empty?
+          reporter.log("the guest agent isn't answering, so #{pending.address} stays reserved until Hot Dish can check")
+        elsif seen.includes?(pending.address)
+          IpPool.mark_used(pending.id)
+          host.set_ip_filter(vm.name, vm.mac, IpPool.addresses_for(vm.id).map(&.address))
+          reporter.log("#{vm.name} already uses #{pending.address}, so Hot Dish finished adding it")
+        else
+          IpPool.release_address(pending.id)
+          reporter.log("#{vm.name} never got #{pending.address}, so Hot Dish released it")
+        end
+      rescue error : Host::Error
+        reporter.log("couldn't settle the added address: #{error.message}")
       end
     end
   end

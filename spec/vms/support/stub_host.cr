@@ -5,7 +5,7 @@ module VMSpec
     getter provisioned = [] of ProvisionSpec
     getter written = {} of String => {String, Int32}
     getter execs = [] of Array(String)
-    getter filters = [] of {String, String, String}
+    getter filters = [] of {String, String, Array(String)}
     getter resources = [] of {String, Int32?, Int64?}
     getter grown = [] of {String, Int64}
     getter removed = [] of String
@@ -87,9 +87,9 @@ module VMSpec
       @domains.delete(name)
     end
 
-    def set_ip_filter(name : String, mac : String, address : String) : Nil
-      @calls << "set_ip_filter #{name} #{address}"
-      @filters << {name, mac, address}
+    def set_ip_filter(name : String, mac : String, addresses : Array(String)) : Nil
+      @calls << "set_ip_filter #{name} #{addresses.join(",")}"
+      @filters << {name, mac, addresses}
     end
 
     def adopt_info(name : String) : DomainInfo

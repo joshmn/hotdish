@@ -64,13 +64,15 @@ describe Hotdish::VMs::IpPool do
     expect_raises(Hotdish::VMs::ValidationError, /in any subnet/) { Pool.reserve(1_i64, b, "172.16.0.5") }
   end
 
-  it "rejects subnets bigger than a /22 and accepts a /22" do
+  it "rejects subnets bigger than a /20 and accepts a /22 and a /20" do
     expect_raises(Hotdish::VMs::ValidationError, /too big/) do
-      Pool.add_subnet(1_i64, "10.0.0.0/21", "10.0.0.1", ["1.1.1.1"], [] of String, VMSpec.actor)
+      Pool.add_subnet(1_i64, "10.0.0.0/19", "10.0.0.1", ["1.1.1.1"], [] of String, VMSpec.actor)
     end
     id = Pool.add_subnet(1_i64, "10.4.0.0/22", "10.4.0.1", ["1.1.1.1"], [] of String, VMSpec.actor)
     Pool.addresses(id).size.should eq(1022)
     Pool.free_count(1_i64).should eq(1021)
+    big = Pool.add_subnet(1_i64, "10.8.0.0/20", "10.8.0.1", ["1.1.1.1"], [] of String, VMSpec.actor)
+    Pool.addresses(big).size.should eq(4094)
   end
 
   it "rejects a gateway outside the subnet and overlapping subnets" do
@@ -78,7 +80,7 @@ describe Hotdish::VMs::IpPool do
       Pool.add_subnet(1_i64, "10.0.0.0/24", "10.0.1.1", ["1.1.1.1"], [] of String, VMSpec.actor)
     end
     VMSpec.seed_pool(cidr: "10.0.0.0/24", gateway: "10.0.0.1")
-    expect_raises(Hotdish::VMs::ValidationError, /overlaps/) do
+    expect_raises(Hotdish::VMs::ValidationError, /already in another pool/) do
       Pool.add_subnet(1_i64, "10.0.0.0/25", "10.0.0.1", ["1.1.1.1"], [] of String, VMSpec.actor)
     end
   end
