@@ -160,10 +160,25 @@ describe Hotdish::Remote::Agent do
       controller = rig.connect
       SpecSupport.read_frame(controller)
       SpecSupport.eventually { rig.client.connected? }
+      controller.send(AProtocol.request("replay", {from_seq: 0}))
+      SpecSupport.read_frame(controller).should be_a(AProtocol::Response)
       seq = rig.client.emit("alert", {op: "fire"})
       event = SpecSupport.read_frame(controller).as(AProtocol::Event)
       event.seq.should eq(seq)
       event.kind.should eq("alert")
+    end
+
+    it "holds events back from the live stream until the replay has run" do
+      rig = SpecSupport::AgentRig.new
+      controller = rig.connect
+      SpecSupport.read_frame(controller)
+      SpecSupport.eventually { rig.client.connected? }
+      first = rig.client.emit("alert", {op: "fire", n: 1})
+      expect_raises(Hotdish::Remote::Transport::Timeout) { controller.receive(300.milliseconds) }
+      controller.send(AProtocol.request("replay", {from_seq: 0}))
+      frames = [] of AProtocol::Frame
+      2.times { frames << SpecSupport.read_frame(controller) }
+      frames.select(AProtocol::Event).map(&.as(AProtocol::Event).seq).should eq([first])
     end
   end
 

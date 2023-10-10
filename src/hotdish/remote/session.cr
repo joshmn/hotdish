@@ -6,6 +6,7 @@ require "./liveness"
 require "./event_applier"
 require "./agent_config"
 require "./hooks"
+require "./stream_broker"
 
 module Hotdish
   module Remote
@@ -41,14 +42,18 @@ module Hotdish
 
       def forget(host_id : Int64) : Nil
         session, remote = @mutex.synchronize { {@sessions.delete(host_id), @remotes.delete(host_id)} }
-        session.try(&.close)
         remote.try(&.disconnect)
+        session.try(&.close)
+        StreamBroker.close_host(host_id)
+        EventApplier.forget_host(host_id)
       end
     end
 
     class Session
       HEARTBEAT  = 15.seconds
       DEAD_AFTER = 45
+
+      class_property heartbeat_interval : Time::Span = HEARTBEAT
 
       getter host_id : Int64
       getter host_name : String
@@ -62,6 +67,7 @@ module Hotdish
       def initialize(@host_id : Int64, @host_name : String, @transport : Transport, @remote : RemoteHost, @liveness : Liveness, @registry : SessionRegistry)
         @last_frame = Remote.now
         @applier = EventApplier.new(@host_id, @host_name, @remote)
+        @fingerprint = @transport.peer_fingerprint
       end
 
       def close : Nil
@@ -107,7 +113,8 @@ module Hotdish
         @registry.claim(self)
         @outdated = true
         @remote.attach(@transport, hello.version)
-        Hotdish.db.writer.exec("UPDATE hosts SET agent_version = ?, arch = ?, status = 'offline', last_seen_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", hello.version, hello.arch, @host_id)
+        Hotdish.db.writer.exec("UPDATE hosts SET agent_version = ?, arch = ?, status = 'offline', outdated = 1, last_seen_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", hello.version, hello.arch, @host_id)
+        @liveness.seen(@host_id)
         @transport.send(Protocol::ErrorFrame.new("version_too_old", "agent #{hello.version} is older than #{MIN_AGENT_VERSION}, update it"))
         Log.warn { "#{@host_name} runs #{hello.version}, older than the #{MIN_AGENT_VERSION} the panel needs" }
       end
@@ -115,16 +122,26 @@ module Hotdish
       private def admit(hello : Protocol::Hello) : Nil
         @registry.claim(self)
         @remote.attach(@transport, hello.version)
+        @remote.given_up = ->{ @liveness.state(@host_id) == Liveness::State::Alerted }
+        restart_dedupe(hello)
+        Hotdish.db.writer.exec("UPDATE hosts SET outdated = 0, cert_fingerprint_previous = CASE WHEN cert_fingerprint = ? THEN NULL ELSE cert_fingerprint_previous END WHERE id = ?", @fingerprint, @host_id)
         Hosts.register(@remote)
-        Hotdish.db.writer.exec("UPDATE hosts SET agent_version = ?, arch = ?, status = 'catching_up', last_seen_at = CAST(strftime('%s', 'now') AS INTEGER), behind_events = ? WHERE id = ?", hello.version, hello.arch, hello.pending_events, @host_id)
         @liveness.seen(@host_id)
+        Hotdish.db.writer.exec("UPDATE hosts SET agent_version = ?, arch = ?, status = 'catching_up', last_seen_at = CAST(strftime('%s', 'now') AS INTEGER), behind_events = ? WHERE id = ?", hello.version, hello.arch, hello.pending_events, @host_id)
         Events.publish("host:#{@host_id}", "status", {status: "catching_up"})
-        from_seq = Hotdish.db.reader.query_one("SELECT last_acked_seq FROM hosts WHERE id = ?", @host_id, as: Int64)
-        spawn(name: "remote-replay-#{@host_id}") { replay(from_seq) }
+        spawn(name: "remote-replay-#{@host_id}") { replay }
       end
 
-      private def replay(from_seq : Int64) : Nil
-        @remote.call("replay", Protocol::Params::Replay.new(from_seq: from_seq), Nil)
+      private def restart_dedupe(hello : Protocol::Hello) : Nil
+        return if hello.epoch.empty?
+        stored = Hotdish.db.reader.query_one?("SELECT agent_epoch FROM hosts WHERE id = ?", @host_id, as: String?)
+        return if stored == hello.epoch
+        EventApplier.forget_host(@host_id)
+        Hotdish.db.writer.exec("UPDATE hosts SET agent_epoch = ? WHERE id = ?", hello.epoch, @host_id)
+      end
+
+      private def replay : Nil
+        @remote.call("replay", Protocol::Params::Replay.new(from_seq: 0_i64), Nil)
         @applier.flush_hours
         Hotdish.db.writer.exec("UPDATE hosts SET status = 'online', behind_events = 0 WHERE id = ?", @host_id)
         Events.publish("host:#{@host_id}", "status", {status: "online"})
@@ -143,10 +160,21 @@ module Hotdish
         Log.warn { "config sync to #{@host_name} failed: #{error.message}" }
       end
 
+      private def credentials_valid? : Bool
+        fingerprint = @fingerprint
+        return true unless fingerprint
+        Remote.host_for_fingerprint(fingerprint).try(&.first) == @host_id
+      end
+
       private def heartbeat : Nil
         until @transport.closed?
-          sleep HEARTBEAT
+          sleep Session.heartbeat_interval
           break if @transport.closed?
+          unless credentials_valid?
+            Log.warn { "#{@host_name} no longer has a valid certificate, closing its connection" }
+            @transport.close
+            break
+          end
           if Remote.now - @last_frame > DEAD_AFTER
             Log.warn { "#{@host_name} went quiet, closing its connection" }
             @transport.close
@@ -173,17 +201,40 @@ module Hotdish
       end
 
       private def handle(frame : Protocol::Frame) : Nil
-        @liveness.seen(@host_id) unless outdated?
+        @liveness.seen(@host_id)
         case frame
         when Protocol::Response, Protocol::ErrorFrame
           @remote.complete(frame)
         when Protocol::Event
           receive_event(frame)
+        when Protocol::Request
+          spawn(name: "remote-agent-request") { answer(frame) }
         when Protocol::Ping
           @transport.send(Protocol::Pong.new(frame.ts))
         when Protocol::Pong
           Hotdish.db.writer.exec("UPDATE hosts SET last_seen_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", @host_id)
         end
+      end
+
+      private def answer(request : Protocol::Request) : Nil
+        return @transport.send(Protocol::ErrorFrame.new("refused", "this agent is too old for the panel, update it", request.id)) if outdated?
+        case request.method
+        when "renew" then renew(request)
+        else              @transport.send(Protocol::ErrorFrame.new("unknown_method", "unknown method #{request.method}", request.id))
+        end
+      rescue Transport::Closed
+      rescue error
+        Log.warn { "#{request.method} from #{@host_name} failed: #{error.message}" }
+        @transport.send(Protocol::ErrorFrame.new("error", "the panel couldn't handle #{request.method}", request.id)) rescue nil
+      end
+
+      private def renew(request : Protocol::Request) : Nil
+        csr = Protocol::Params::Renew.from_json(request.params.to_json)[:csr]
+        certificate = PKI.sign_agent_csr(csr)
+        fingerprint = PKI.fingerprint(certificate)
+        Hotdish.db.writer.exec("UPDATE hosts SET cert_fingerprint_previous = cert_fingerprint, cert_fingerprint = ? WHERE id = ?", fingerprint, @host_id)
+        Audit.record("host.renew", Audit::Actor.new("agent:#{@host_name}"), target: "host:#{@host_name}", details: {"fingerprint" => fingerprint})
+        @transport.send(Protocol::Response.new(request.id, JSON.parse({certificate: certificate}.to_json)))
       end
 
       private def receive_event(event : Protocol::Event) : Nil
@@ -198,7 +249,7 @@ module Hotdish
           acknowledge = false
         end
         return if event.live? || !acknowledge
-        Hotdish.db.writer.exec("UPDATE hosts SET last_acked_seq = MAX(last_acked_seq, ?), behind_events = MAX(behind_events - 1, 0) WHERE id = ?", event.seq, @host_id)
+        Hotdish.db.writer.exec("UPDATE hosts SET behind_events = MAX(behind_events - 1, 0) WHERE id = ?", @host_id)
         @transport.send(Protocol::Ack.new(event.seq))
       end
     end

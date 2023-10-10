@@ -22,11 +22,16 @@ module Hotdish
         {random, fingerprint}
       end
 
-      def self.create_token(host_name : String, actor : Audit::Actor, now : Time = Time.utc) : String
-        name = host_name.strip
+      def self.check_name(name : String) : Nil
         raise EnrollmentError.new("host names are letters, numbers, dots, dashes and underscores") unless name.matches?(NAME_FORMAT)
         existing = Hotdish.db.reader.query_one?("SELECT kind FROM hosts WHERE name = ?", name, as: String)
         raise EnrollmentError.new("#{name} is the host the panel runs on, so it doesn't enroll") if existing == "local"
+        raise EnrollmentError.new("#{name} can't be enrolled") if existing && existing != "remote"
+      end
+
+      def self.create_token(host_name : String, actor : Audit::Actor, now : Time = Time.utc) : String
+        name = host_name.strip
+        check_name(name)
         PKI.ensure_ca
         token = "#{Random::Secure.urlsafe_base64(24)}.#{PKI.ca_fingerprint}"
         Hotdish.db.writer.exec("INSERT INTO enrollment_tokens (host_name, token_hash, expires_at) VALUES (?, ?, ?)", name, hash(token), (now + TTL).to_unix)
@@ -43,6 +48,7 @@ module Hotdish
         claimed = Hotdish.db.writer.exec("UPDATE enrollment_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?", now.to_unix, digest, now.to_unix).rows_affected
         raise EnrollmentError.new("that token has already been used or has expired") unless claimed == 1
         begin
+          check_name(name)
           PKI.ensure_server
           certificate = PKI.sign_agent_csr(csr_pem)
         rescue error
@@ -51,11 +57,15 @@ module Hotdish
         end
         fingerprint = PKI.fingerprint(certificate)
         host_id = Hotdish.db.transaction do |conn|
-          conn.exec(<<-SQL, name, fingerprint)
+          conn.query_one?(<<-SQL, name, fingerprint, as: Int64)
             INSERT INTO hosts (name, kind, cert_fingerprint, status) VALUES (?, 'remote', ?, 'offline')
-            ON CONFLICT (name) DO UPDATE SET cert_fingerprint = excluded.cert_fingerprint, status = 'offline' WHERE kind = 'remote'
+            ON CONFLICT (name) DO UPDATE SET cert_fingerprint = excluded.cert_fingerprint, status = 'offline' WHERE hosts.kind = 'remote'
+            RETURNING id
             SQL
-          conn.query_one("SELECT id FROM hosts WHERE name = ?", name, as: Int64)
+        end
+        unless host_id
+          Hotdish.db.writer.exec("UPDATE enrollment_tokens SET used_at = NULL WHERE token_hash = ?", digest)
+          raise EnrollmentError.new("#{name} can't be enrolled")
         end
         Audit.record("host.enroll", Audit::Actor.new("agent:#{name}"), target: "host:#{name}", details: {"fingerprint" => fingerprint})
         Result.new(host_id, name, certificate, PKI.ca_pem, PKI.server_pem)

@@ -8,7 +8,7 @@ module Hotdish
       class Dispatcher
         property replay : Proc(Int64, Nil) = ->(_from : Int64) {}
         property config_sync : Proc(AgentConfig, Nil) = ->(_config : AgentConfig) {}
-        property upgrade : Proc(String, String, Nil) = ->(_version : String, _url : String) {}
+        property upgrade : Proc(String, Nil) = ->(_version : String) {}
         property open_stream : Proc(String, String, String, Nil) = ->(_kind : String, _vm : String, _token : String) {}
 
         @jobs = {} of Int64 => JobReporter
@@ -60,7 +60,21 @@ module Hotdish
             "null"
           when "set_ip_filter"
             p = params(request, Protocol::Params::SetIpFilter)
-            @host.set_ip_filter(p[:name], p[:mac], p[:address])
+            @host.set_ip_filter(p[:name], p[:mac], p[:addresses])
+            "null"
+          when "ensure_private_network"
+            @host.ensure_private_network(params(request, Protocol::Params::PrivateNetwork)[:key])
+            "null"
+          when "remove_private_network"
+            @host.remove_private_network(params(request, Protocol::Params::PrivateNetwork)[:key])
+            "null"
+          when "attach_private_nic"
+            p = params(request, Protocol::Params::AttachNic)
+            @host.attach_private_nic(p[:name], p[:key], p[:mac])
+            "null"
+          when "detach_private_nic"
+            p = params(request, Protocol::Params::DetachNic)
+            @host.detach_private_nic(p[:name], p[:mac])
             "null"
           when "adopt_info" then @host.adopt_info(params(request, Protocol::Params::Name)[:name]).to_json
           when "agent_ping" then @host.agent_ping(params(request, Protocol::Params::Name)[:name]).to_json
@@ -119,11 +133,17 @@ module Hotdish
             "null"
           when "self_upgrade"
             p = params(request, Protocol::Params::SelfUpgrade)
-            @upgrade.call(p[:version], p[:url])
+            raise Host::Error.new("#{running_jobs} job(s) are still running on this host, try again when they finish") if running_jobs > 0
+            @upgrade.call(p[:version])
             "null"
           else
             raise Host::Error.new("unknown method #{request.method}")
           end
+        end
+
+        def self.result_json(value) : JSON::Any?
+          return nil if value.nil?
+          JSON.parse(value.to_json)
         end
 
         def cancel(job_id : Int64) : Bool
@@ -143,7 +163,7 @@ module Hotdish
           @mutex.synchronize { @jobs[job_id] = reporter }
           begin
             result = yield reporter
-            reporter.finish("succeeded")
+            reporter.finish("succeeded", result: Dispatcher.result_json(result))
             result
           rescue error : Jobs::Cancelled
             reporter.finish("cancelled")

@@ -17,8 +17,8 @@ module Hotdish
         @@calls << Call.new("fire", rule_key, subject, message, host_id)
       end
 
-      def self.resolve(rule_key : String, subject : String) : Nil
-        @@calls << Call.new("resolve", rule_key, subject, "", nil)
+      def self.resolve(rule_key : String, subject : String, host_id : Int64? = nil) : Nil
+        @@calls << Call.new("resolve", rule_key, subject, "", host_id)
       end
     end
 
@@ -93,7 +93,23 @@ module SpecSupport
     def remove_domain(name : String) : Nil
     end
 
-    def set_ip_filter(name : String, mac : String, address : String) : Nil
+    def set_ip_filter(name : String, mac : String, addresses : Array(String)) : Nil
+    end
+
+    def ensure_private_network(key : String) : Nil
+      calls << "ensure_private_network #{key}"
+    end
+
+    def remove_private_network(key : String) : Nil
+      calls << "remove_private_network #{key}"
+    end
+
+    def attach_private_nic(name : String, key : String, mac : String) : Nil
+      calls << "attach_private_nic #{name} #{key} #{mac}"
+    end
+
+    def detach_private_nic(name : String, mac : String) : Nil
+      calls << "detach_private_nic #{name} #{mac}"
     end
 
     def adopt_info(name : String) : Hotdish::HostTypes::DomainInfo
@@ -191,8 +207,10 @@ module SpecSupport
 
   class RecordingNotifier < Hotdish::Remote::Agent::Notifier
     getter sent = [] of {String, String, String}
+    getter rules = [] of String
 
-    def deliver(config : Hotdish::Remote::AgentConfig, title : String, body : String, status : String) : Int32
+    def deliver(config : Hotdish::Remote::AgentConfig, title : String, body : String, status : String, rule : String = "panel_unreachable") : Int32
+      @rules << rule
       @sent << {title, body, status}
       1
     end

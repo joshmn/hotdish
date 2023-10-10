@@ -1,43 +1,4 @@
-require "./remote_helper"
-
-alias LProtocol = Hotdish::Remote::Protocol
-
-class LoopRig
-  getter agent : SpecSupport::AgentRig
-  getter registry = Hotdish::Remote::SessionRegistry.new
-  getter liveness = Hotdish::Remote::Liveness.new
-  getter host_id : Int64
-  getter session : Hotdish::Remote::Session? = nil
-
-  def initialize(name : String = "rack", @version : String? = nil)
-    @host_id = SpecSupport.add_remote_host(name)
-    @agent = SpecSupport::AgentRig.new(@host_id, name)
-    Hotdish::Monitoring::Alerts.reset!
-    Hotdish::VMs::Reconciler.hosts.clear
-    Hotdish::Monitoring::Rollup.hours.clear
-    Hotdish::Hosts.clear
-  end
-
-  def start : Nil
-    controller, agent_side = Hotdish::Remote::MemoryTransport.pair
-    remote = @registry.remote_for(@host_id, "rack")
-    @session = Hotdish::Remote::Session.new(@host_id, "rack", controller, remote, @liveness, @registry)
-    spawn { @session.not_nil!.run }
-    spawn { @agent.client.serve(agent_side) }
-  end
-
-  def remote : Hotdish::Remote::RemoteHost
-    @registry.remote?(@host_id).not_nil!
-  end
-
-  def status : String
-    Hotdish.db.reader.query_one("SELECT status FROM hosts WHERE id = ?", @host_id, as: String)
-  end
-
-  def settle : Nil
-    SpecSupport.eventually { status == "online" }
-  end
-end
+require "./rigs"
 
 describe "controller and agent over an in-memory transport" do
   it "registers the host, replays, reconciles and syncs config on hello" do
@@ -70,7 +31,12 @@ describe "controller and agent over an in-memory transport" do
     host.set_resources("web01", 2, nil)
     host.grow_disk("web01", 30_i64)
     host.remove_domain("web01")
-    host.set_ip_filter("web01", "52:54:00:00:00:01", "10.0.0.2")
+    host.set_ip_filter("web01", "52:54:00:00:00:01", ["10.0.0.2"])
+    host.ensure_private_network("hd-priv-1")
+    host.attach_private_nic("web01", "hd-priv-1", "52:54:00:00:00:09")
+    host.detach_private_nic("web01", "52:54:00:00:00:09")
+    host.remove_private_network("hd-priv-1")
+    rig.agent.host.calls.select(&.includes?("private")).should eq(["ensure_private_network hd-priv-1", "attach_private_nic web01 hd-priv-1 52:54:00:00:00:09", "detach_private_nic web01 52:54:00:00:00:09", "remove_private_network hd-priv-1"])
     host.adopt_info("web01").name.should eq("web01")
     host.agent_ping("web01").should be_true
     host.exec("web01", ["uname", "-a"], nil, 5.seconds).stdout.should eq("ran uname -a")
@@ -81,7 +47,7 @@ describe "controller and agent over an in-memory transport" do
     host.capacity.cpu_count.should eq(4)
     request = Hotdish::HostTypes::BackupRequest.new("web01", "hotdish/web01/1", Hotdish::HostTypes::S3Target.new("e", "r", "b", "p", "a", "s", false), "age1x", {} of String => String)
     host.backup(request, Hotdish::Jobs::MemoryReporter.new).object_prefix.should eq("hotdish/web01/1")
-    restore = Hotdish::HostTypes::RestoreRequest.new(Hotdish::HostTypes::RestoreMode::AsNew, "web01", "web02", "p", request.s3, "AGE-SECRET", nil, 1, 512_i64, "ubuntu22.04", "kvm")
+    restore = Hotdish::HostTypes::RestoreRequest.new(Hotdish::HostTypes::RestoreMode::AsNew, "web01", "web02", "p", request.s3, "AGE-SECRET", nil, 1, 512_i64, "ubuntu22.04", "kvm", "abc123", 10_i64, 20_i64, 30_i64)
     host.restore(restore, Hotdish::Jobs::MemoryReporter.new)
     host.cancel_domain_job("web01")
     image = Hotdish::HostTypes::ImageSpec.new("ubuntu", "/p", "o", "ubuntu", "amd64", "u", "qemu-guest-agent")
@@ -112,6 +78,7 @@ describe "controller and agent over an in-memory transport" do
 
   it "applies alert, audit and job events live, then acks them" do
     rig = LoopRig.new
+    SpecSupport.add_vm(rig.host_id, "web01")
     rig.start
     rig.settle
     client = rig.agent.client
@@ -121,10 +88,10 @@ describe "controller and agent over an in-memory transport" do
     SpecSupport.eventually { rig.agent.client.events.pending_count == 0 }
     Hotdish::Monitoring::Alerts.calls.last.rule_key.should eq("host_disk")
     Hotdish::Monitoring::Alerts.calls.last.host_id.should eq(rig.host_id)
-    Hotdish.db.reader.query_one("SELECT actor FROM audit_log WHERE action = 'backup.scheduled'", as: String).should eq("agent:rack/scheduler")
+    Hotdish.db.reader.query_one("SELECT actor FROM audit_log WHERE action = 'agent.backup.scheduled'", as: String).should eq("agent:rack/scheduler")
     job = Hotdish.db.reader.query_one("SELECT kind, status, actor, vm_name FROM jobs WHERE host_id = ?", rig.host_id, as: {String, String, String, String?})
     job.should eq({"backup", "succeeded", "agent:rack", "web01"})
-    Hotdish.db.reader.query_one("SELECT last_acked_seq FROM hosts WHERE id = ?", rig.host_id, as: Int64).should be >= 3
+    Hotdish.db.reader.query_one("SELECT target FROM audit_log WHERE action = 'agent.backup.scheduled'", as: String).should eq("vm:web01")
   end
 
   it "does not record the same agent job twice" do
@@ -188,10 +155,10 @@ describe "controller and agent over an in-memory transport" do
     Hotdish::Hosts.get?(host_id).should be_nil
     Hotdish.db.reader.query_one("SELECT status FROM hosts WHERE id = ?", host_id, as: String).should eq("offline")
     Hotdish.db.reader.query_one("SELECT agent_version FROM hosts WHERE id = ?", host_id, as: String).should eq("0.0.1")
-    spawn { remote.self_upgrade("0.1.0", "https://example.test/hotdish") }
+    spawn { remote.self_upgrade("0.1.0") }
     request = SpecSupport.read_frame(agent_side).as(LProtocol::Request)
     request.method.should eq("self_upgrade")
-    request.params["url"].as_s.should eq("https://example.test/hotdish")
+    request.params["version"].as_s.should eq("0.1.0")
   end
 
   it "rejects a hello for another host id" do
@@ -227,7 +194,17 @@ describe "controller and agent over an in-memory transport" do
     Hotdish.db.writer.exec("INSERT INTO alert_channels (name, kind, format, target) VALUES ('ops', 'webhook', 'slack', 'https://hooks.slack.test/x')")
     config = Hotdish::Remote::ConfigBuilder.build(host_id)
     config.age_recipient.should eq("age1abc")
-    config.s3.not_nil!.secret_key.should eq("SK")
+    config.s3.should be_nil
+    vm = SpecSupport.add_vm(host_id, "web01")
+    Hotdish.db.writer.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", vm)
+    Hotdish::Remote::ConfigBuilder.build(host_id).s3.not_nil!.secret_key.should eq("SK")
+    Hotdish::Remote::ConfigBuilder.host_s3_custom?(host_id).should be_false
+    Hotdish.db.writer.exec("UPDATE hosts SET s3_access_key = ?, s3_secret_key = ?, s3_prefix = ? WHERE id = ?", Hotdish.secret_box.encrypt("HOSTAK"), Hotdish.secret_box.encrypt("HOSTSK"), "rack", host_id)
+    own = Hotdish::Remote::ConfigBuilder.build(host_id).s3.not_nil!
+    own.secret_key.should eq("HOSTSK")
+    own.access_key.should eq("HOSTAK")
+    own.prefix.should eq("rack")
+    own.bucket.should eq("bkt")
     config.channels.map(&.format).should eq(["slack"])
     config.hosts.map(&.id).should eq([host_id])
     config.rule("host_disk").not_nil!.threshold.should eq(85.0)

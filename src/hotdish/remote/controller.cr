@@ -16,12 +16,20 @@ require "./stream_broker"
 module Hotdish
   module Remote
     class Listener
+      MAX_CONNECTIONS = 256
+      MAX_PER_IP      =  16
+      HANDSHAKE_LIMIT = 10.seconds
+      MAX_BODY        = 65536
+
       getter port : Int32 = 0
       getter? closed : Bool = false
 
       @server : TCPServer? = nil
+      @total = 0
+      @per_ip = Hash(String, Int32).new(0)
+      @counts = Mutex.new
 
-      def initialize(@host : String, @bind_port : Int32, @context : OpenSSL::SSL::Context::Server, @registry : SessionRegistry, @liveness : Liveness)
+      def initialize(@host : String, @bind_port : Int32, @context : OpenSSL::SSL::Context::Server, @registry : SessionRegistry, @liveness : Liveness, @handshake_limit : Time::Span = HANDSHAKE_LIMIT, @max_connections : Int32 = MAX_CONNECTIONS, @max_per_ip : Int32 = MAX_PER_IP, @control_limit : Int32 = CONTROL_MESSAGE_LIMIT, @stream_limit : Int32 = STREAM_MESSAGE_LIMIT)
       end
 
       def start : Listener
@@ -38,32 +46,79 @@ module Hotdish
         @server.try(&.close)
       end
 
+      def connections : Int32
+        @counts.synchronize { @total }
+      end
+
+      private def admit(address : String) : Bool
+        @counts.synchronize do
+          return false if @total >= @max_connections || @per_ip[address] >= @max_per_ip
+          @total += 1
+          @per_ip[address] += 1
+          true
+        end
+      end
+
+      private def release(address : String) : Nil
+        @counts.synchronize do
+          @total -= 1
+          count = @per_ip[address] - 1
+          count <= 0 ? @per_ip.delete(address) : (@per_ip[address] = count)
+        end
+      end
+
       private def accept_loop(server : TCPServer) : Nil
         while !closed? && (client = server.accept?)
-          spawn(name: "remote-connection") { serve(client) }
+          address = client.remote_address.address rescue "unknown"
+          if admit(address)
+            spawn(name: "remote-connection") do
+              begin
+                serve(client)
+              ensure
+                release(address)
+              end
+            end
+          else
+            client.close rescue nil
+          end
         end
       rescue IO::Error
       end
 
       private def serve(tcp : TCPSocket) : Nil
         ssl = nil
+        settled = Channel(Nil).new(1)
+        spawn(name: "remote-handshake-deadline") do
+          select
+          when settled.receive?
+          when timeout(@handshake_limit)
+            tcp.close rescue nil
+          end
+        end
         begin
-          tcp.read_timeout = 10.seconds
+          tcp.read_timeout = @handshake_limit
           tcp.write_timeout = 30.seconds
           tcp.tcp_nodelay = true
           ssl = OpenSSL::SSL::Socket::Server.new(tcp, @context, sync_close: true)
           fingerprint = ssl.peer_certificate.try { |certificate| certificate.digest("sha256").hexstring }
-          request = HTTP::Request.from_io(ssl)
-          unless request.is_a?(HTTP::Request)
+          request = HTTP::Request.from_io(ssl, max_request_line_size: 8192, max_headers_size: 16384)
+          settled.send(nil)
+          case request
+          when HTTP::Request
+            if request.headers.has_key?("Transfer-Encoding")
+              Listener.respond(ssl, 400, "transfer-encoding isn't accepted here")
+            else
+              route(ssl, tcp, request, fingerprint)
+            end
+          else
             Listener.respond(ssl, 400, "couldn't read that request")
-            return
           end
-          route(ssl, tcp, request, fingerprint)
         rescue error : OpenSSL::SSL::Error | IO::Error
           Log.debug { "agent connection dropped: #{error.message}" }
         rescue error
           Log.error(exception: error) { "agent connection crashed" }
         ensure
+          settled.close
           ssl.try(&.close) rescue nil
           tcp.close rescue nil
         end
@@ -85,10 +140,20 @@ module Hotdish
         end
       end
 
+      def self.read_body(request : HTTP::Request, limit : Int32 = MAX_BODY) : String?
+        length = request.headers["Content-Length"]?.try(&.to_i?)
+        return nil unless length && length >= 0 && length <= limit
+        body = request.body || return nil
+        text = IO::Sized.new(body, length.to_i64).gets_to_end
+        text.bytesize == length ? text : nil
+      end
+
       private def enroll(ssl : OpenSSL::SSL::Socket::Server, request : HTTP::Request) : Nil
-        length = request.headers["Content-Length"]?.try(&.to_i?) || 0
-        return Listener.respond(ssl, 413, {error: "that request is too big"}.to_json, "application/json") if length > 65536
-        json = JSON.parse(request.body.try(&.gets_to_end) || "")
+        length = request.headers["Content-Length"]?.try(&.to_i?)
+        return Listener.respond(ssl, 411, {error: "send a Content-Length header"}.to_json, "application/json") unless length
+        return Listener.respond(ssl, 413, {error: "that request is too big"}.to_json, "application/json") if length > MAX_BODY
+        text = Listener.read_body(request) || return Listener.respond(ssl, 400, {error: "couldn't read that enrollment request"}.to_json, "application/json")
+        json = JSON.parse(text)
         result = Enrollment.redeem(json["token"].as_s, json["csr"].as_s)
         Controller.registry.forget(result.host_id)
         Hosts.unregister(result.host_id)
@@ -103,9 +168,9 @@ module Hotdish
       end
 
       private def control(ssl : OpenSSL::SSL::Socket::Server, tcp : TCPSocket, request : HTTP::Request, fingerprint : String?) : Nil
-        host = Controller.host_for_fingerprint(fingerprint)
+        host = Remote.host_for_fingerprint(fingerprint)
         return Listener.respond(ssl, 401, "that certificate doesn't belong to a host") unless host
-        socket = Listener.upgrade(ssl, request) || return
+        socket = Listener.upgrade(ssl, request, @control_limit) || return
         tcp.read_timeout = nil
         transport = WebSocketTransport.new(socket)
         transport.peer_fingerprint = fingerprint
@@ -115,18 +180,31 @@ module Hotdish
       end
 
       private def stream(ssl : OpenSSL::SSL::Socket::Server, tcp : TCPSocket, request : HTTP::Request, fingerprint : String?, token : String) : Nil
-        host = Controller.host_for_fingerprint(fingerprint)
+        host = Remote.host_for_fingerprint(fingerprint)
         return Listener.respond(ssl, 401, "that certificate doesn't belong to a host") unless host
-        channel = StreamBroker.claim(token, host[0])
-        return Listener.respond(ssl, 404, "no stream is waiting on that token") unless channel
-        socket = Listener.upgrade(ssl, request) || return
+        entry = StreamBroker.claim(token, host[0])
+        return Listener.respond(ssl, 404, "no stream is waiting on that token") unless entry
+        socket = Listener.upgrade(ssl, request, @stream_limit)
+        unless socket
+          entry.abandon
+          return
+        end
         tcp.read_timeout = nil
-        io = WebSocketIO.new(socket)
-        channel.send(io)
-        io.run
+        io = WebSocketIO.new(socket, host[0])
+        StreamBroker.track(host[0], io)
+        begin
+          if entry.deliver(io)
+            io.run
+          else
+            io.close
+          end
+        ensure
+          StreamBroker.untrack(host[0], io)
+          io.close
+        end
       end
 
-      def self.upgrade(ssl : IO, request : HTTP::Request) : HTTP::WebSocket?
+      def self.upgrade(ssl : IO, request : HTTP::Request, max_message : Int32 = CONTROL_MESSAGE_LIMIT) : BoundedWebSocket?
         key = request.headers["Sec-WebSocket-Key"]?
         unless key && request.headers["Upgrade"]?.try(&.downcase) == "websocket"
           respond(ssl, 400, "this endpoint needs a websocket upgrade")
@@ -134,7 +212,9 @@ module Hotdish
         end
         ssl << "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: #{HTTP::WebSocket::Protocol.key_challenge(key)}\r\n\r\n"
         ssl.flush
-        HTTP::WebSocket.new(ssl)
+        socket = BoundedWebSocket.new(ssl)
+        socket.max_message = max_message
+        socket
       end
 
       def self.respond(io : IO, code : Int32, body : String, content_type : String = "text/plain") : Nil
@@ -163,12 +243,12 @@ module Hotdish
       end
 
       def self.host_for_fingerprint(fingerprint : String?) : {Int64, String}?
-        return nil unless fingerprint
-        Hotdish.db.reader.query_one?("SELECT id, name FROM hosts WHERE kind = 'remote' AND cert_fingerprint = ?", fingerprint, as: {Int64, String})
+        Remote.host_for_fingerprint(fingerprint)
       end
 
       def self.wire(liveness : Liveness = @@liveness) : Nil
-        liveness.on_offline = ->(host_id : Int64) { went_offline(host_id) }
+        liveness.on_online = ->(host_id : Int64) { came_online(host_id) }
+        liveness.on_offline = ->(host_id : Int64) { went_offline(host_id, liveness) }
         liveness.on_alert = ->(host_id : Int64) { raise_offline_alert(host_id) }
         liveness.on_resolve = ->(host_id : Int64) { resolve_offline_alert(host_id) }
       end
@@ -177,10 +257,20 @@ module Hotdish
         Hotdish.db.reader.query_one?("SELECT name FROM hosts WHERE id = ?", host_id, as: String)
       end
 
-      def self.went_offline(host_id : Int64) : Nil
+      def self.came_online(host_id : Int64, registry : SessionRegistry = @@registry) : Nil
+        session = registry.get?(host_id)
+        return unless session && !session.outdated?
+        Hosts.register(session.remote)
+        Hotdish.db.writer.exec("UPDATE hosts SET status = 'online' WHERE id = ? AND kind = 'remote' AND status = 'offline'", host_id)
+        Events.publish("host:#{host_id}", "status", {status: "online"})
+      end
+
+      def self.went_offline(host_id : Int64, liveness : Liveness = @@liveness, registry : SessionRegistry = @@registry) : Nil
+        return if liveness.state(host_id) == Liveness::State::Online
         Hotdish.db.writer.exec("UPDATE hosts SET status = 'offline' WHERE id = ? AND kind = 'remote'", host_id)
         current = Hosts.get?(host_id)
         Hosts.unregister(host_id) if current.is_a?(RemoteHost)
+        registry.get?(host_id).try(&.close)
         Events.publish("host:#{host_id}", "status", {status: "offline"})
         Log.warn { "#{host_name(host_id)} went offline" }
       end
@@ -227,9 +317,7 @@ module Hotdish
         remote = @@registry.remote?(host_id)
         raise Host::AgentUnavailable.new("that host isn't connected") unless remote && remote.online?
         version = Hotdish::VERSION
-        url = Settings.get("agent.upgrade_url", "https://github.com/joshmn/hotdish/releases/download/v%{version}/hotdish-linux-%{arch}")
-        url = url.gsub("%{version}", version).gsub("%{arch}", remote.arch)
-        remote.self_upgrade(version, url)
+        remote.self_upgrade(version)
         Audit.record("host.upgrade_agent", actor, target: "host:#{remote.name}", details: {"version" => version})
       end
 

@@ -18,11 +18,12 @@ module Hotdish
         @last_connected : Int64
         @persisted_at : Int64 = 0_i64
         @deadman_at : Int64 = 0_i64
-        @firing = Set(String).new
+        @firing : Set(String)
         @since = {} of String => Int64
 
         def initialize(@db : Database, @configs : ConfigStore, @link : Link, @notifier : Notifier, @pinger : Pinger, now : Int64 = Remote.now)
           @last_connected = State.get_int(@db, "last_connected") || now
+          @firing = (State.get(@db, "firing") || "").split(',').reject(&.empty?).to_set
         end
 
         def last_connected : Int64
@@ -66,7 +67,7 @@ module Hotdish
           return if last && now - last < REPEAT_EVERY
           hours = (now - @last_connected) // 3600
           body = "#{@link.host_name} hasn't been able to reach the Hotdish panel for #{hours} hours. VMs, backups and local alerts keep running."
-          @notifier.deliver(config, "[firing] Panel unreachable", body, "firing")
+          @notifier.deliver(config, "[firing] Panel unreachable", body, "firing", "panel_unreachable")
           State.set(@db, "unreachable_notified_at", now.to_s)
         end
 
@@ -74,7 +75,7 @@ module Hotdish
           return unless State.get(@db, "unreachable_notified_at")
           State.delete(@db, "unreachable_notified_at")
           config = @configs.load || return
-          @notifier.deliver(config, "[resolved] Panel unreachable", "#{@link.host_name} can reach the Hotdish panel again.", "resolved")
+          @notifier.deliver(config, "[resolved] Panel unreachable", "#{@link.host_name} can reach the Hotdish panel again.", "resolved", "panel_unreachable")
         end
 
         def dead_man(config : AgentConfig, now : Int64) : Nil
@@ -118,18 +119,24 @@ module Hotdish
           return if was == firing
           if firing
             @firing << key
+            save_firing
             emit_alert.call(Protocol::AlertEvent.new("fire", key, subject, message))
-            direct("[firing] #{key}", message, "firing", now)
+            direct("[firing] #{key}", message, "firing", now, key)
           else
             @firing.delete(key)
+            save_firing
             emit_alert.call(Protocol::AlertEvent.new("resolve", key, subject))
           end
         end
 
-        private def direct(title : String, message : String, status : String, now : Int64) : Nil
+        private def save_firing : Nil
+          State.set(@db, "firing", @firing.to_a.sort.join(','))
+        end
+
+        private def direct(title : String, message : String, status : String, now : Int64, rule : String) : Nil
           return if @connected || now - @last_connected < DIRECT_AFTER
           config = @configs.load || return
-          @notifier.deliver(config, title, message, status)
+          @notifier.deliver(config, title, message, status, rule)
         end
       end
     end

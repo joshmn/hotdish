@@ -64,10 +64,26 @@ module Hotdish
     end
 
     module ConfigBuilder
+      CRITICAL_RULES = Set{"host_disk", "host_ram", "libvirtd_down", "mdraid_degraded", "panel_unreachable"}
+
       def self.build(host_id : Int64) : AgentConfig
+        selected = rules
+        notify = selected.any? { |rule| rule.enabled && CRITICAL_RULES.includes?(rule.key) }
+        selected_channels = notify ? channels : [] of AgentChannel
+        selected_smtp = selected_channels.any? { |channel| channel.kind == "email" } ? smtp : nil
+        scheduled = schedules(host_id)
         AgentConfig.new(
-          schedules(host_id), s3, Settings.string("backup.age_public_key"), channels, smtp, deadman,
-          rules, hosts, Settings.int("backup.window_start_hour"), Settings.int("backup.window_end_hour"))
+          scheduled, scheduled.empty? ? nil : s3(host_id), Settings.string("backup.age_public_key"), selected_channels, selected_smtp, deadman,
+          selected, hosts, Settings.int("backup.window_start_hour"), Settings.int("backup.window_end_hour"))
+      end
+
+      def self.host_s3(host_id : Int64) : {String?, String?, String?}
+        Hotdish.db.reader.query_one?("SELECT s3_access_key, s3_secret_key, s3_prefix FROM hosts WHERE id = ?", host_id, as: {String?, String?, String?}) || {nil, nil, nil}
+      end
+
+      def self.host_s3_custom?(host_id : Int64) : Bool
+        access, secret, _ = host_s3(host_id)
+        !access.nil? && !secret.nil?
       end
 
       def self.schedules(host_id : Int64) : Array(AgentSchedule)
@@ -78,12 +94,21 @@ module Hotdish
           SQL
       end
 
-      def self.s3 : HostTypes::S3Target?
+      def self.s3(host_id : Int64) : HostTypes::S3Target?
         bucket = Settings.string("s3.bucket")
-        access = Settings.secret("s3.access_key")
-        secret = Settings.secret("s3.secret_key")
-        return nil if bucket.empty? || access.nil? || secret.nil?
-        HostTypes::S3Target.new(Settings.string("s3.endpoint"), Settings.string("s3.region"), bucket, Settings.string("s3.prefix"), access, secret, Settings.bool("s3.path_style"))
+        return nil if bucket.empty?
+        custom_access, custom_secret, custom_prefix = host_s3(host_id)
+        if custom_access && custom_secret
+          access = Hotdish.secret_box.decrypt(custom_access)
+          secret = Hotdish.secret_box.decrypt(custom_secret)
+          prefix = custom_prefix.try(&.strip.presence) || Settings.string("s3.prefix")
+        else
+          access = Settings.secret("s3.access_key")
+          secret = Settings.secret("s3.secret_key")
+          prefix = Settings.string("s3.prefix")
+        end
+        return nil if access.nil? || secret.nil?
+        HostTypes::S3Target.new(Settings.string("s3.endpoint"), Settings.string("s3.region"), bucket, prefix, access, secret, Settings.bool("s3.path_style"))
       end
 
       def self.channels : Array(AgentChannel)

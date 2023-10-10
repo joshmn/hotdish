@@ -62,9 +62,9 @@ describe "hosts page" do
   end
 
   it "refuses removal of the local host, a wrong confirmation and a host with VMs" do
-    remote = Hotdish::Web::Routes::Hosts::Row.new(2_i64, "rack", "remote", "online", "0.1.0", "amd64", nil, 0_i64, 0_i64, false)
-    local = Hotdish::Web::Routes::Hosts::Row.new(1_i64, "local", "local", "online", nil, nil, nil, 0_i64, 3_i64, false)
-    busy = Hotdish::Web::Routes::Hosts::Row.new(3_i64, "shelf", "remote", "online", "0.1.0", "amd64", nil, 0_i64, 2_i64, false)
+    remote = Hotdish::Web::Routes::Hosts::Row.new(2_i64, "rack", "remote", "online", "0.1.0", "amd64", nil, 0_i64, 0_i64, false, false, false, "")
+    local = Hotdish::Web::Routes::Hosts::Row.new(1_i64, "local", "local", "online", nil, nil, nil, 0_i64, 3_i64, false, false, false, "")
+    busy = Hotdish::Web::Routes::Hosts::Row.new(3_i64, "shelf", "remote", "online", "0.1.0", "amd64", nil, 0_i64, 2_i64, false, false, false, "")
     Hotdish::Web::Routes::Hosts.removal_error(local, "local").not_nil!.should contain("local host")
     Hotdish::Web::Routes::Hosts.removal_error(remote, "nope").not_nil!.should contain("Type rack")
     Hotdish::Web::Routes::Hosts.removal_error(busy, "shelf").not_nil!.should contain("2 VMs")

@@ -17,6 +17,8 @@ module Hotdish
       getter agent_version : String = ""
       getter latest_at : Int64 = 0_i64
       property clock : Proc(Int64) = ->{ Remote.now }
+      property given_up : Proc(Bool) = ->{ false }
+      getter? forgotten : Bool = false
 
       @transport : Transport? = nil
       @pending = {} of String => Channel(Outcome)
@@ -49,6 +51,7 @@ module Hotdish
       end
 
       def disconnect : Nil
+        @forgotten = true
         transport = @mutex.synchronize { @transport.tap { @transport = nil } }
         transport.try(&.close)
         fail_pending
@@ -104,28 +107,37 @@ module Hotdish
         @mutex.synchronize { @reporters.has_key?(job_id) }
       end
 
+      private def abandoned? : Bool
+        forgotten? || given_up.call
+      end
+
       def request(method : String, params : JSON::Any, timeout : Time::Span = Protocol.timeout(method)) : JSON::Any
+        raise AgentUnavailable.new("#{name} was removed from the panel") if forgotten?
         raise AgentUnavailable.new("#{name} isn't connected") unless online?
         id = Random::Secure.hex(8)
         frame = Protocol::Request.new(id, method, params).to_json
         waiter = Channel(Outcome).new(1)
         @mutex.synchronize { @pending[id] = waiter }
         deadline = Time.monotonic + timeout
+        sent = false
         begin
           loop do
             remaining = deadline - Time.monotonic
             raise AgentUnavailable.new("#{name} didn't answer #{method} before it timed out") if remaining <= Time::Span.zero
-            transport = @mutex.synchronize { @transport }
-            if transport
+            raise AgentUnavailable.new("giving up on #{method}, #{name} was removed or has been offline too long") if abandoned?
+            unless sent
+              transport = @mutex.synchronize { @transport }
+              unless transport
+                wait_for_reconnect(deadline, method)
+                next
+              end
               begin
                 transport.send(frame)
+                sent = true
               rescue Transport::Closed
                 wait_for_reconnect(deadline, method)
                 next
               end
-            else
-              wait_for_reconnect(deadline, method)
-              next
             end
             select
             when outcome = waiter.receive
@@ -135,10 +147,10 @@ module Hotdish
               when Protocol::ErrorFrame
                 raise translate(outcome)
               else
+                sent = false
                 wait_for_reconnect(deadline, method)
               end
-            when timeout(remaining)
-              raise AgentUnavailable.new("#{name} didn't answer #{method} before it timed out")
+            when timeout({remaining, 1.second}.min)
             end
           end
         ensure
@@ -148,7 +160,7 @@ module Hotdish
 
       private def wait_for_reconnect(deadline : Time::Span, method : String) : Nil
         until online?
-          raise AgentUnavailable.new("#{name} disconnected during #{method}") if Time.monotonic >= deadline
+          raise AgentUnavailable.new("#{name} disconnected during #{method}") if Time.monotonic >= deadline || abandoned?
           sleep 100.milliseconds
         end
       end
@@ -230,8 +242,24 @@ module Hotdish
         call("remove_domain", Protocol::Params::Name.new(name: name), Nil)
       end
 
-      def set_ip_filter(name : String, mac : String, address : String) : Nil
-        call("set_ip_filter", Protocol::Params::SetIpFilter.new(name: name, mac: mac, address: address), Nil)
+      def ensure_private_network(key : String) : Nil
+        call("ensure_private_network", Protocol::Params::PrivateNetwork.new(key: key), Nil)
+      end
+
+      def remove_private_network(key : String) : Nil
+        call("remove_private_network", Protocol::Params::PrivateNetwork.new(key: key), Nil)
+      end
+
+      def attach_private_nic(name : String, key : String, mac : String) : Nil
+        call("attach_private_nic", Protocol::Params::AttachNic.new(name: name, key: key, mac: mac), Nil)
+      end
+
+      def detach_private_nic(name : String, mac : String) : Nil
+        call("detach_private_nic", Protocol::Params::DetachNic.new(name: name, mac: mac), Nil)
+      end
+
+      def set_ip_filter(name : String, mac : String, addresses : Array(String)) : Nil
+        call("set_ip_filter", Protocol::Params::SetIpFilter.new(name: name, mac: mac, addresses: addresses), Nil)
       end
 
       def adopt_info(name : String) : DomainInfo
@@ -302,17 +330,18 @@ module Hotdish
       end
 
       def open_stream(kind : String, vm : String) : IO
-        token, channel = StreamBroker.expect(id)
+        token, entry = StreamBroker.expect(id)
         begin
           call("stream_open", Protocol::Params::StreamOpen.new(kind: kind, vm: vm, token: token), Nil)
           select
-          when io = channel.receive
+          when io = entry.channel.receive
             io
           when timeout(Protocol.timeout("stream_open"))
             raise Error.new("#{self.name} never connected back to the panel for the #{kind} stream")
           end
         rescue error
           StreamBroker.cancel(token)
+          entry.abandon
           raise error
         end
       end
@@ -341,8 +370,8 @@ module Hotdish
         call("journal", Protocol::Params::Journal.new(lines: lines), String)
       end
 
-      def self_upgrade(version : String, url : String) : Nil
-        call("self_upgrade", Protocol::Params::SelfUpgrade.new(version: version, url: url), Nil)
+      def self_upgrade(version : String) : Nil
+        call("self_upgrade", Protocol::Params::SelfUpgrade.new(version: version), Nil)
       end
 
       def config_sync(config : JSON::Serializable) : Nil

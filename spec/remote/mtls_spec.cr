@@ -1,47 +1,4 @@
-require "./remote_helper"
-
-class MtlsRig
-  getter listener : Hotdish::Remote::Listener
-  getter host_id : Int64
-  getter link : Hotdish::Remote::Agent::Link
-  getter agent : SpecSupport::AgentRig? = nil
-  getter panel_url : String
-
-  def initialize
-    SpecSupport.remote_paths
-    SpecSupport.real_shell
-    Hotdish::Remote::Controller.reset!
-    Hotdish::Remote::PKI.ensure_server
-    Hotdish::Remote::Controller.wire
-    @listener = Hotdish::Remote::Listener.new("127.0.0.1", 0, Hotdish::Remote::TLS.server(Hotdish::Remote::PKI.server_cert_path, Hotdish::Remote::PKI.server_key_path, Hotdish::Remote::PKI.ca_path), Hotdish::Remote::Controller.registry, Hotdish::Remote::Controller.liveness).start
-    @panel_url = "https://127.0.0.1:#{@listener.port}"
-    token = Hotdish::Remote::Enrollment.create_token("rack", Hotdish::Audit::Actor.system)
-    result = Hotdish::Remote::Agent.enroll(@panel_url, token)
-    @host_id = result.host_id
-    @link = Hotdish::Remote::Agent::Files.load_link.not_nil!
-  end
-
-  def start_agent : SpecSupport::AgentRig
-    rig = SpecSupport::AgentRig.new(@host_id, "rack")
-    connector = Hotdish::Remote::Agent::TLSConnector.new(@panel_url)
-    client = Hotdish::Remote::Agent.build(rig.host, @link, rig.database, rig.box, connector, rig.notifier, rig.pinger)
-    spawn { client.serve(connector.control) }
-    @agent = rig
-    @client = client
-    rig
-  end
-
-  def client : Hotdish::Remote::Agent::Client
-    @client.not_nil!
-  end
-
-  @client : Hotdish::Remote::Agent::Client? = nil
-
-  def finish : Nil
-    @listener.close
-    Hotdish::Remote::Controller.reset!
-  end
-end
+require "./rigs"
 
 describe "agent over real mutual TLS" do
   it "enrolls, connects with its client cert, says hello and answers a request" do
@@ -112,11 +69,16 @@ describe "agent over real mutual TLS" do
       File.write(cert_path, Hotdish::Remote::PKI.sign_agent_csr(csr))
       Hotdish::Paths.root = original
       context = Hotdish::Remote::TLS.pinned_client(Hotdish::Remote::Agent::Files.ca, cert_path, key)
-      expect_raises(Exception) do
+      refused = begin
         Hotdish::Remote::TLS.websocket("127.0.0.1", rig.listener.port, "/agent/control", context)
-        sleep 100.milliseconds
-        raise "should not have been accepted"
+        nil
+      rescue error : OpenSSL::SSL::Error | IO::Error | Hotdish::Remote::Error
+        error
       end
+      refused.should_not be_nil
+      sleep 100.milliseconds
+      Hotdish::Remote::Controller.registry.sessions.should be_empty
+      Hotdish.db.reader.query_one("SELECT status FROM hosts WHERE id = ?", rig.host_id, as: String).should eq("offline")
     ensure
       rig.finish
     end
@@ -160,25 +122,19 @@ describe "agent over real mutual TLS" do
     end
   end
 
-  it "asks a connected agent to upgrade with the controller version and its arch" do
+  it "asks a connected agent to upgrade to the controller version, sending no url" do
     rig = MtlsRig.new
     begin
       agent = rig.start_agent
-      received = Channel({String, String}).new(1)
-      rig.client.dispatcher.upgrade = ->(version : String, url : String) { received.send({version, url}); nil }
+      received = Channel(String).new(1)
+      rig.client.dispatcher.upgrade = ->(version : String) { received.send(version); nil }
       SpecSupport.eventually(10.seconds) { Hotdish.db.reader.query_one("SELECT status FROM hosts WHERE id = ?", rig.host_id, as: String) == "online" }
       Hotdish::Remote::Controller.upgrade_agent(rig.host_id, Hotdish::Audit::Actor.new("josh"))
-      version, url = received.receive
-      version.should eq(Hotdish::VERSION)
-      url.should eq("https://github.com/joshmn/hotdish/releases/download/v#{Hotdish::VERSION}/hotdish-linux-#{Hotdish::Host::COMPILED_ARCH}")
+      received.receive.should eq(Hotdish::VERSION)
       Hotdish.db.reader.query_one("SELECT actor FROM audit_log WHERE action = 'host.upgrade_agent'", as: String).should eq("josh")
     ensure
       rig.finish
     end
-  end
-
-  it "refuses to download an upgrade over plain http" do
-    expect_raises(Hotdish::Remote::Error, /refusing/) { Hotdish::Remote::Agent::Upgrade.install("0.2.0", "http://example.test/hotdish", "/tmp/never-written") }
   end
 
   it "starts the listener from settings and stops it" do

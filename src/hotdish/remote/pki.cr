@@ -1,3 +1,4 @@
+require "../files"
 require "../ip_address"
 require "base64"
 require "digest/sha256"
@@ -144,6 +145,27 @@ module Hotdish
 
       def self.fingerprint(pem : String) : String
         Digest::SHA256.hexdigest(der(pem))
+      end
+
+      def self.validity(pem_path : String) : {Time, Time}
+        result = Shell.run!("openssl", ["x509", "-in", pem_path, "-noout", "-startdate", "-enddate"], timeout: 10.seconds)
+        starts = result.stdout.match(/notBefore=(.+)/).try(&.[1].strip) || raise PKIError.new("couldn't find a start date in #{pem_path}")
+        ends = result.stdout.match(/notAfter=(.+)/).try(&.[1].strip) || raise PKIError.new("couldn't find an end date in #{pem_path}")
+        {parse_openssl_time(starts), parse_openssl_time(ends)}
+      end
+
+      def self.parse_openssl_time(text : String) : Time
+        Time.parse(text.gsub(/\s+/, " "), "%b %e %H:%M:%S %Y GMT", Time::Location::UTC)
+      end
+
+      def self.renewal_due?(not_before : Time, not_after : Time, now : Time = Time.utc, fraction : Float64 = 0.8) : Bool
+        total = (not_after - not_before).total_seconds
+        total > 0 && (now - not_before).total_seconds >= total * fraction
+      end
+
+      def self.rotate_server : Nil
+        Hotdish.delete_file?(server_cert_path)
+        Hotdish.delete_file?(server_key_path)
       end
 
       def self.ca_pem : String

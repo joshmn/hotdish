@@ -4,6 +4,7 @@ require "http/client"
 require "http/web_socket"
 require "base64"
 require "./remote"
+require "./transport"
 
 module Hotdish
   module Remote
@@ -64,12 +65,12 @@ module Hotdish
         client
       end
 
-      def self.websocket(host : String, port : Int32, path : String, context : OpenSSL::SSL::Context::Client, timeout : Time::Span = CONNECT_TIMEOUT) : HTTP::WebSocket
+      def self.websocket(host : String, port : Int32, path : String, context : OpenSSL::SSL::Context::Client, timeout : Time::Span = CONNECT_TIMEOUT, max_message : Int32 = CONTROL_MESSAGE_LIMIT) : BoundedWebSocket
         ssl = socket(host, port, context, timeout)
         begin
           key = Base64.strict_encode(Random::Secure.random_bytes(16))
           headers = HTTP::Headers.new
-          headers["Host"] = "#{host}:#{port}"
+          headers["Host"] = "#{Remote.host_for_url(host)}:#{port}"
           headers["Connection"] = "Upgrade"
           headers["Upgrade"] = "websocket"
           headers["Sec-WebSocket-Version"] = HTTP::WebSocket::Protocol::VERSION
@@ -79,7 +80,9 @@ module Hotdish
           response = HTTP::Client::Response.from_io(ssl, ignore_body: true)
           raise Error.new("the panel refused the websocket handshake (status #{response.status_code})") unless response.status.switching_protocols?
           raise Error.new("the websocket handshake answer didn't check out") unless response.headers["Sec-WebSocket-Accept"]? == HTTP::WebSocket::Protocol.key_challenge(key)
-          HTTP::WebSocket.new(HTTP::WebSocket::Protocol.new(ssl, masked: true, sync_close: true))
+          socket = BoundedWebSocket.new(HTTP::WebSocket::Protocol.new(ssl, masked: true, sync_close: true))
+          socket.max_message = max_message
+          socket
         rescue error
           ssl.close rescue nil
           raise error
@@ -88,8 +91,8 @@ module Hotdish
 
       def self.parse_url(url : String) : {String, Int32}
         uri = URI.parse(url.includes?("://") ? url : "https://#{url}")
-        host = uri.host || raise Error.new("panel url has no host")
-        {host, uri.port || 8041}
+        host = uri.hostname || raise Error.new("panel url has no host")
+        {host, uri.port || DEFAULT_PORT}
       end
     end
   end

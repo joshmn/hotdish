@@ -27,11 +27,14 @@
           <% if host.status == "catching_up" && host.behind_events > 0 %>
           <span class="small text-body-secondary"><%= h(host.behind_events) %> events behind</span>
           <% end %>
+          <% if !host.local? && !host.s3_custom && s3_global %>
+          <div class="small text-warning-emphasis">this host has the panel's main S3 key</div>
+          <% end %>
         </td>
         <td class="d-none d-md-table-cell">
           <%= h(host.agent_version || "-") %>
           <% if host.outdated? %>
-          <span class="badge bg-warning-subtle text-warning-emphasis">needs <%= h(min_version) %></span>
+          <span class="badge bg-warning-subtle text-warning-emphasis">outdated, needs <%= h(min_version) %></span>
           <% end %>
         </td>
         <td class="d-none d-md-table-cell text-body-secondary"><%= h(host.local? ? "this machine" : time_ago(host.last_seen_at)) %></td>
@@ -45,6 +48,7 @@
               <button class="btn btn-sm btn-outline-secondary" type="submit">Upgrade agent</button>
             </form>
             <% end %>
+            <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#s3-<%= host.id %>">S3 key</button>
             <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#remove-<%= host.id %>">Remove</button>
           </div>
           <% end %>
@@ -82,6 +86,43 @@
 </section>
 
 <% hosts.reject(&.local?).each do |host| %>
+<div class="modal fade" id="s3-<%= host.id %>" tabindex="-1" aria-labelledby="s3-title-<%= host.id %>" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="/hosts/<%= host.id %>/s3" autocomplete="off">
+      <%= csrf_field(env) %>
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="s3-title-<%= host.id %>">S3 key for <%= h(host.name) %></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="small text-body-secondary">Without its own key, this host holds the panel's main S3 key and can read and write every backup. Give it a key scoped to its own prefix instead. The bucket and endpoint still come from the panel's S3 settings.</p>
+        <div class="mb-3">
+          <label class="form-label" for="s3-access-<%= host.id %>">Access key</label>
+          <input class="form-control" id="s3-access-<%= host.id %>" name="s3_access_key" type="text" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="s3-secret-<%= host.id %>">Secret key</label>
+          <input class="form-control" id="s3-secret-<%= host.id %>" name="s3_secret_key" type="password" autocomplete="new-password">
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="s3-prefix-<%= host.id %>">Prefix</label>
+          <input class="form-control" id="s3-prefix-<%= host.id %>" name="s3_prefix" type="text" value="<%= h(host.s3_prefix) %>" autocomplete="off" spellcheck="false">
+          <div class="form-text">Blank uses the panel's prefix.</div>
+        </div>
+        <% if host.s3_custom %>
+        <p class="small mb-0">This host has its own key saved. Saving replaces it.</p>
+        <% end %>
+      </div>
+      <div class="modal-footer">
+        <% if host.s3_custom %>
+        <button class="btn btn-outline-danger me-auto" type="submit" name="clear" value="1">Use the main key</button>
+        <% end %>
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-primary" type="submit">Save key</button>
+      </div>
+    </form>
+  </div>
+</div>
 <div class="modal fade" id="remove-<%= host.id %>" tabindex="-1" aria-labelledby="remove-title-<%= host.id %>" aria-hidden="true" data-confirm-modal>
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/hosts/<%= host.id %>/remove">

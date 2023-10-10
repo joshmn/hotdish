@@ -1,53 +1,175 @@
+require "../../files"
 require "http/client"
-require "digest/sha256"
+require "json"
 require "../remote"
 
 module Hotdish
   module Remote
     module Agent
       module Upgrade
-        MAX_REDIRECTS = 5
+        REPOSITORY     = "joshmn/hotdish"
+        API            = "https://api.github.com"
+        MAX_BINARY     = 256_i64 * 1024 * 1024
+        MAX_SIGNATURE  = 8192_i64
+        MAX_REDIRECTS  =        5
+        DEADLINE       = 8.minutes
+        VERSION_FORMAT = /\A\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?\z/
 
-        def self.fetch(url : String, redirects : Int32 = 0, &block : IO -> T) : T forall T
-          raise Error.new("refusing to download from #{url}") unless url.starts_with?("https://")
-          raise Error.new("too many redirects") if redirects > MAX_REDIRECTS
-          location = nil
-          result = nil
-          HTTP::Client.get(url) do |response|
-            if response.status_code.in?(301, 302, 303, 307, 308)
-              location = response.headers["Location"]?
-            elsif response.status_code == 200
-              result = block.call(response.body_io)
-            else
-              raise Error.new("#{url} answered #{response.status_code}")
-            end
-          end
-          if location
-            return fetch(URI.parse(url).resolve(location).to_s, redirects + 1, &block)
-          end
-          result.as(T)
+        record Asset, id : Int64, name : String
+
+        abstract class Source
+          abstract def find(tag : String, names : Array(String)) : Hash(String, Asset)
+          abstract def download(asset : Asset, io : IO, limit : Int64, deadline : Time::Span) : Nil
         end
 
-        def self.install(version : String, url : String, executable : String = Process.executable_path || raise(Error.new("can't find the running binary"))) : Nil
-          expected = fetch("#{url}.sha256") { |io| io.gets_to_end.strip.split(/\s+/).first }
-          raise Error.new("the release checksum is malformed") unless expected.matches?(/\A[0-9a-f]{64}\z/i)
-          staged = "#{executable}.new"
-          digest = Digest::SHA256.new
-          File.open(staged, "w", perm: 0o755) do |file|
-            fetch(url) do |io|
-              buffer = Bytes.new(65536)
-              while (count = io.read(buffer)) > 0
-                digest.update(buffer[0, count])
-                file.write(buffer[0, count])
+        class GitHubSource < Source
+          def initialize(@token : String)
+          end
+
+          def self.from_etc : GitHubSource
+            path = File.join(Paths.etc, "github-token")
+            raise Error.new("this host has no github token at #{path}") unless File.exists?(path)
+            token = File.read(path).strip
+            raise Error.new("the github token at #{path} is empty") if token.empty?
+            new(token)
+          end
+
+          def find(tag : String, names : Array(String)) : Hash(String, Asset)
+            headers = base_headers
+            headers["Accept"] = "application/vnd.github+json"
+            response = begin
+              HTTP::Client.get("#{API}/repos/#{REPOSITORY}/releases/tags/#{tag}", headers)
+            rescue error : IO::Error | Socket::Error | OpenSSL::SSL::Error
+              raise Error.new("couldn't reach github: #{error.message}")
+            end
+            raise Error.new("github answered #{response.status_code} for release #{tag}") unless response.success?
+            release = JSON.parse(response.body)
+            list = release["assets"]?.try(&.as_a?) || [] of JSON::Any
+            found = {} of String => Asset
+            list.each do |entry|
+              id = entry["id"]?.try(&.as_i64?)
+              name = entry["name"]?.try(&.as_s?)
+              found[name] = Asset.new(id, name) if id && name && names.includes?(name)
+            end
+            names.each { |name| found[name]? || raise Error.new("release #{tag} has no #{name} asset") }
+            found
+          end
+
+          def download(asset : Asset, io : IO, limit : Int64, deadline : Time::Span) : Nil
+            headers = base_headers
+            headers["Accept"] = "application/octet-stream"
+            url = "#{API}/repos/#{REPOSITORY}/releases/assets/#{asset.id}"
+            (MAX_REDIRECTS + 1).times do
+              uri = URI.parse(url)
+              raise Error.new("won't download #{asset.name} over anything but https") unless uri.scheme == "https"
+              client = HTTP::Client.new(uri)
+              client.connect_timeout = 10.seconds
+              client.read_timeout = 60.seconds
+              redirect = nil
+              begin
+                client.get(uri.request_target, headers) do |response|
+                  if response.status.redirection?
+                    redirect = response.headers["Location"]?
+                  elsif response.success?
+                    copy_capped(response.body_io, io, limit, deadline, asset.name)
+                    return
+                  else
+                    raise Error.new("github answered #{response.status_code} downloading #{asset.name}")
+                  end
+                end
+              ensure
+                client.close
               end
+              url = URI.parse(url).resolve(redirect || raise Error.new("github redirected without a location")).to_s
+              headers.delete("Authorization")
+            end
+            raise Error.new("too many redirects downloading #{asset.name}")
+          end
+
+          private def copy_capped(source : IO, io : IO, limit : Int64, deadline : Time::Span, name : String) : Nil
+            total = 0_i64
+            buffer = Bytes.new(65536)
+            while (count = source.read(buffer)) > 0
+              total += count
+              raise Error.new("#{name} is bigger than the #{limit} byte cap") if total > limit
+              raise Error.new("downloading #{name} took too long") if Time.monotonic > deadline
+              io.write(buffer[0, count])
             end
           end
-          unless digest.final.hexstring.downcase == expected.downcase
-            File.delete(staged)
-            raise Error.new("downloaded binary does not match its checksum, refusing to install")
+
+          private def base_headers : HTTP::Headers
+            headers = HTTP::Headers.new
+            headers["Authorization"] = "Bearer #{@token}"
+            headers["User-Agent"] = "hotdish-agent"
+            headers["X-GitHub-Api-Version"] = "2022-11-28"
+            headers
           end
-          File.rename(staged, executable)
-          Log.info { "installed #{version}, restarting" }
+        end
+
+        record Staged, binary : String, signature : String, version : String
+
+        def self.valid_version?(version : String) : Bool
+          VERSION_FORMAT.matches?(version)
+        end
+
+        def self.arch : String
+          {% if flag?(:aarch64) %}
+            "arm64"
+          {% else %}
+            "amd64"
+          {% end %}
+        end
+
+        def self.binary_name(arch : String = self.arch) : String
+          "hotdish-linux-#{arch}"
+        end
+
+        def self.staging_dir : String
+          File.join(Paths.host, "staging")
+        end
+
+        def self.stage(version : String, source : Source = GitHubSource.from_etc, arch : String = self.arch, dir : String = staging_dir) : Staged
+          raise Error.new("#{version} isn't a version number") unless valid_version?(version)
+          raise Error.new("unknown architecture #{arch}") unless arch.in?("amd64", "arm64")
+          tag = "v#{version}"
+          name = binary_name(arch)
+          signature_name = "#{name}.minisig"
+          assets = source.find(tag, [name, signature_name])
+          Dir.mkdir_p(dir, 0o700)
+          File.chmod(dir, 0o700)
+          clear(dir)
+          binary = File.join(dir, "#{name}-#{version}")
+          signature = "#{binary}.minisig"
+          deadline = Time.monotonic + DEADLINE
+          begin
+            File.open(binary, "w", perm: 0o600) { |file| source.download(assets[name], file, MAX_BINARY, deadline) }
+            File.open(signature, "w", perm: 0o600) { |file| source.download(assets[signature_name], file, MAX_SIGNATURE, deadline) }
+            raise Error.new("the downloaded hotdish binary is empty") if File.size(binary) == 0
+            raise Error.new("the downloaded binary signature is empty") if File.size(signature) == 0
+          rescue error
+            discard(binary, signature)
+            raise error
+          end
+          Staged.new(binary, signature, version)
+        end
+
+        def self.clear(dir : String) : Nil
+          Dir.each_child(dir) { |entry| Hotdish.delete_file?(File.join(dir, entry)) }
+        rescue File::Error
+        end
+
+        def self.discard(binary : String, signature : String) : Nil
+          Hotdish.delete_file?(binary)
+          Hotdish.delete_file?(signature)
+        end
+
+        def self.install(staged : Staged, sudo : Array(String) = ["sudo", "-n"]) : Nil
+          command = sudo + [Paths.helper, "install-release", staged.binary, staged.signature, staged.version]
+          result = Shell.run(command.first, command[1..], timeout: 2.minutes)
+          unless result.success?
+            discard(staged.binary, staged.signature)
+            raise Error.new("the install step refused the release: #{result.stderr.strip.presence || result.stdout.strip.presence || "exit #{result.exit_code}"}")
+          end
         end
       end
     end

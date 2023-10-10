@@ -7,20 +7,20 @@ module Hotdish
   module Remote
     module Agent
       abstract class Notifier
-        abstract def deliver(config : AgentConfig, title : String, body : String, status : String) : Int32
+        abstract def deliver(config : AgentConfig, title : String, body : String, status : String, rule : String = "panel_unreachable") : Int32
       end
 
       class ChannelNotifier < Notifier
         TIMEOUT = 10.seconds
 
-        def deliver(config : AgentConfig, title : String, body : String, status : String) : Int32
+        def deliver(config : AgentConfig, title : String, body : String, status : String, rule : String = "panel_unreachable") : Int32
           sent = 0
           config.channels.each do |channel|
             begin
               if channel.kind == "email"
                 email(config.smtp, channel, title, body)
               else
-                webhook(channel, title, body, status)
+                webhook(channel, title, body, status, rule)
               end
               sent += 1
             rescue error
@@ -30,7 +30,7 @@ module Hotdish
           sent
         end
 
-        def webhook(channel : AgentChannel, title : String, body : String, status : String) : Nil
+        def webhook(channel : AgentChannel, title : String, body : String, status : String, rule : String = "panel_unreachable") : Nil
           uri = URI.parse(channel.target.strip)
           raise Error.new("webhook url is not valid") unless uri.host && uri.scheme.in?("http", "https")
           headers = HTTP::Headers{"Content-Type" => "application/json"}
@@ -41,7 +41,7 @@ module Hotdish
                       headers = HTTP::Headers{"Content-Type" => "text/plain", "Title" => title, "Priority" => status == "resolved" ? "default" : "high"}
                       body
                     else
-                      {rule: "panel_unreachable", status: status, message: body, title: title}.to_json
+                      {rule: rule, status: status, message: body, title: title}.to_json
                     end
           client = HTTP::Client.new(uri)
           client.connect_timeout = TIMEOUT

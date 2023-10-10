@@ -10,6 +10,7 @@ module Hotdish
         last_acked_seq : Int64,
         arch : String = "amd64",
         pending_events : Int64 = 0_i64,
+        epoch : String = "",
         protocol : Int32 = PROTOCOL_VERSION,
         type : String = "hello" do
         include JSON::Serializable
@@ -93,10 +94,10 @@ module Hotdish
         Request.new(id, method, JSON.parse(params.to_json))
       end
 
-      READ_ONLY = Set{
+      UNSTORED = Set{
         "list_domains", "domain", "agent_ping", "guest_interfaces", "host_stats", "domain_stats",
         "capacity", "console_log", "console_read", "pending_updates", "smart", "hardening",
-        "journal", "adopt_info", "cancel_job", "replay", "config_sync",
+        "journal", "adopt_info", "cancel_job", "replay", "config_sync", "stream_open", "renew",
       }
 
       LONG = Set{"provision", "backup", "restore", "refresh_image", "apt_upgrade"}
@@ -138,7 +139,7 @@ module Hotdish
       end
 
       def self.idempotent_store?(method : String) : Bool
-        !READ_ONLY.includes?(method)
+        !UNSTORED.includes?(method)
       end
 
       module Params
@@ -147,7 +148,7 @@ module Hotdish
         alias Power = NamedTuple(name: String, action: HostTypes::PowerAction)
         alias SetResources = NamedTuple(name: String, vcpus: Int32?, ram_mb: Int64?)
         alias GrowDisk = NamedTuple(name: String, disk_gb: Int64)
-        alias SetIpFilter = NamedTuple(name: String, mac: String, address: String)
+        alias SetIpFilter = NamedTuple(name: String, mac: String, addresses: Array(String))
         alias Exec = NamedTuple(name: String, argv: Array(String), input: String?, timeout_seconds: Float64)
         alias WriteFile = NamedTuple(name: String, path: String, content: String, mode: Int32)
         alias Backup = NamedTuple(job_id: Int64, request: HostTypes::BackupRequest)
@@ -160,7 +161,11 @@ module Hotdish
         alias CancelJob = NamedTuple(job_id: Int64)
         alias Journal = NamedTuple(lines: Int32)
         alias Replay = NamedTuple(from_seq: Int64)
-        alias SelfUpgrade = NamedTuple(version: String, url: String)
+        alias SelfUpgrade = NamedTuple(version: String)
+        alias Renew = NamedTuple(csr: String)
+        alias PrivateNetwork = NamedTuple(key: String)
+        alias AttachNic = NamedTuple(name: String, key: String, mac: String)
+        alias DetachNic = NamedTuple(name: String, mac: String)
       end
 
       record JobEvent,

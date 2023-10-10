@@ -5,6 +5,58 @@ require "./protocol"
 
 module Hotdish
   module Remote
+    CONTROL_MESSAGE_LIMIT = 16 * 1024 * 1024
+    STREAM_MESSAGE_LIMIT  = 1 * 1024 * 1024
+
+    class BoundedWebSocket < HTTP::WebSocket
+      property max_message : Int32 = CONTROL_MESSAGE_LIMIT
+      getter? overflowed : Bool = false
+
+      def run : Nil
+        loop do
+          begin
+            info = @ws.receive(@buffer)
+          rescue
+            @on_close.try &.call(HTTP::WebSocket::CloseCode::AbnormalClosure, "")
+            @closed = true
+            break
+          end
+          if info.opcode.close?
+            @current_message.write @buffer[0, info.size]
+            if info.final
+              @on_close.try &.call(HTTP::WebSocket::CloseCode::NormalClosure, "")
+              close
+              break
+            end
+            next
+          end
+          if @current_message.size + info.size > max_message
+            @overflowed = true
+            @current_message.clear
+            @on_close.try &.call(HTTP::WebSocket::CloseCode::MessageTooBig, "message too big")
+            close(HTTP::WebSocket::CloseCode::MessageTooBig, "message too big") rescue nil
+            break
+          end
+          @current_message.write @buffer[0, info.size]
+          next unless info.final
+          message = @current_message
+          case info.opcode
+          when .ping?
+            text = message.to_s
+            @on_ping.try &.call(text)
+            pong(text) unless closed?
+          when .pong?
+            @on_pong.try &.call(message.to_s)
+          when .text?
+            @on_message.try &.call(message.to_s)
+          when .binary?
+            @on_binary.try &.call(message.to_slice)
+          end
+          @current_message.clear
+        end
+      end
+    end
+
     abstract class Transport
       class Closed < Exception
       end
@@ -83,9 +135,15 @@ module Hotdish
       @write_lock = Mutex.new
       @closed = AtomicFlag.new(false)
 
+      INBOX_TIMEOUT = 30.seconds
+
       def initialize(@socket : HTTP::WebSocket)
         @socket.on_message do |text|
-          @inbox.send(text) unless closed?
+          select
+          when @inbox.send(text)
+          when timeout(INBOX_TIMEOUT)
+            close
+          end
         rescue Channel::ClosedError
         end
         @socket.on_close { |_code, _reason| shutdown }
@@ -139,27 +197,46 @@ module Hotdish
     end
 
     class WebSocketIO < IO
+      IDLE_TIMEOUT = 30.minutes
+      SEND_TIMEOUT = 30.seconds
+
+      property idle_timeout : Time::Span = IDLE_TIMEOUT
+      getter host_id : Int64 = 0_i64
+
       @inbox = Channel(Bytes).new(256)
       @buffer = Bytes.empty
       @write_lock = Mutex.new
       @closed = AtomicFlag.new(false)
       @done = Channel(Nil).new
+      @last_activity : Atomic(Int64) = Atomic(Int64).new(0_i64)
 
-      def initialize(@socket : HTTP::WebSocket)
-        @socket.on_binary do |bytes|
-          copy = bytes.dup
-          select
-          when @inbox.send(copy)
-          when timeout(30.seconds)
-            close
-          end
-        rescue Channel::ClosedError
-        end
-        @socket.on_message do |text|
-          @inbox.send(text.to_slice.dup)
-        rescue Channel::ClosedError
-        end
+      def initialize(@socket : HTTP::WebSocket, @host_id : Int64 = 0_i64)
+        touch
+        @socket.on_binary { |bytes| deliver(bytes.dup) }
+        @socket.on_message { |text| deliver(text.to_slice.dup) }
         @socket.on_close { |_code, _reason| finish }
+        spawn(name: "remote-stream-idle") { watch_idle }
+      end
+
+      private def touch : Nil
+        @last_activity.set(Remote.now)
+      end
+
+      private def deliver(bytes : Bytes) : Nil
+        touch
+        select
+        when @inbox.send(bytes)
+        when timeout(SEND_TIMEOUT)
+          close
+        end
+      rescue Channel::ClosedError
+      end
+
+      private def watch_idle : Nil
+        until closed?
+          sleep 5.seconds
+          close if Remote.now - @last_activity.get > @idle_timeout.total_seconds
+        end
       end
 
       def run : Nil
@@ -184,11 +261,13 @@ module Hotdish
         count = {slice.size, @buffer.size}.min
         @buffer[0, count].copy_to(slice)
         @buffer = @buffer[count..]
+        touch
         count
       end
 
       def write(slice : Bytes) : Nil
         raise IO::Error.new("the stream is closed") if closed?
+        touch
         @write_lock.synchronize { @socket.send(slice) }
       rescue error : OpenSSL::SSL::Error
         finish

@@ -43,6 +43,8 @@ module Hotdish
         @transport : Transport? = nil
         @replaying = false
         @mutex = Mutex.new
+        @replay_lock = Mutex.new
+        @replay_runs = 0
 
         def initialize(@host : Host, @link : Link, @events : EventStore, @commands : CommandStore, @configs : ConfigStore, @watch : Watch, @connector : Connector, @version : String = Hotdish::VERSION)
           @dispatcher = Dispatcher.new(@host, ->(event : Protocol::JobEvent) { emit_live("job", event) }, ->(event : Protocol::JobEvent) { emit("job", event) })
@@ -96,8 +98,11 @@ module Hotdish
         end
 
         def serve(transport : Transport) : Nil
-          @mutex.synchronize { @transport = transport }
-          transport.send(Protocol::Hello.new(@version, @link.host_id, @link.host_name, @events.last_acked_seq, @host.arch, @events.pending_count))
+          @mutex.synchronize do
+            @transport = transport
+            @replaying = true
+          end
+          transport.send(Protocol::Hello.new(@version, @link.host_id, @link.host_name, @events.last_acked_seq, @host.arch, @events.pending_count, @events.epoch))
           @watch.connected!
           while (text = transport.receive(RECEIVE_TIMEOUT))
             frame = begin
@@ -142,14 +147,15 @@ module Hotdish
           if stored
             case @commands.claim(request.id)
             when :done
-              send_text(@commands.stored(request.id).not_nil!)
+              cached = @commands.stored(request.id)
+              send_text(cached || Protocol::ErrorFrame.new("error", "the agent saved an answer for this command but can't read it back", request.id).to_json)
               return
             when :pending
               return
             end
           end
           text = @dispatcher.handle(request).to_json
-          @commands.finish(request.id, text) if stored
+          @commands.finish(request.id, text, CommandStore.secret?(request.method)) if stored
           send_text(text)
         end
 
@@ -160,6 +166,18 @@ module Hotdish
         end
 
         def replay(from_seq : Int64) : Nil
+          seen = @replay_runs
+          @replay_lock.synchronize do
+            return if @replay_runs != seen
+            begin
+              run_replay
+            ensure
+              @replay_runs += 1
+            end
+          end
+        end
+
+        private def run_replay : Nil
           transport = @mutex.synchronize do
             @replaying = true
             @transport

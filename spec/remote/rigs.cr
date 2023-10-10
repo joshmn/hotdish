@@ -1,0 +1,85 @@
+require "./remote_helper"
+
+alias LProtocol = Hotdish::Remote::Protocol
+
+class LoopRig
+  getter agent : SpecSupport::AgentRig
+  getter registry = Hotdish::Remote::SessionRegistry.new
+  getter liveness : Hotdish::Remote::Liveness
+  property offset : Int64 = 0_i64
+  getter host_id : Int64
+  getter session : Hotdish::Remote::Session? = nil
+
+  def initialize(name : String = "rack", @version : String? = nil)
+    @liveness = Hotdish::Remote::Liveness.new(->{ Hotdish::Remote.now + @offset })
+    @host_id = SpecSupport.add_remote_host(name)
+    @agent = SpecSupport::AgentRig.new(@host_id, name)
+    Hotdish::Monitoring::Alerts.reset!
+    Hotdish::VMs::Reconciler.hosts.clear
+    Hotdish::Monitoring::Rollup.hours.clear
+    Hotdish::Hosts.clear
+  end
+
+  def start : Nil
+    controller, agent_side = Hotdish::Remote::MemoryTransport.pair
+    remote = @registry.remote_for(@host_id, "rack")
+    @session = Hotdish::Remote::Session.new(@host_id, "rack", controller, remote, @liveness, @registry)
+    spawn { @session.not_nil!.run }
+    spawn { @agent.client.serve(agent_side) }
+  end
+
+  def remote : Hotdish::Remote::RemoteHost
+    @registry.remote?(@host_id).not_nil!
+  end
+
+  def status : String
+    Hotdish.db.reader.query_one("SELECT status FROM hosts WHERE id = ?", @host_id, as: String)
+  end
+
+  def settle : Nil
+    SpecSupport.eventually { status == "online" }
+  end
+end
+
+class MtlsRig
+  getter listener : Hotdish::Remote::Listener
+  getter host_id : Int64
+  getter link : Hotdish::Remote::Agent::Link
+  getter agent : SpecSupport::AgentRig? = nil
+  getter panel_url : String
+
+  def initialize
+    SpecSupport.remote_paths
+    SpecSupport.real_shell
+    Hotdish::Remote::Controller.reset!
+    Hotdish::Remote::PKI.ensure_server
+    Hotdish::Remote::Controller.wire
+    @listener = Hotdish::Remote::Listener.new("127.0.0.1", 0, Hotdish::Remote::TLS.server(Hotdish::Remote::PKI.server_cert_path, Hotdish::Remote::PKI.server_key_path, Hotdish::Remote::PKI.ca_path), Hotdish::Remote::Controller.registry, Hotdish::Remote::Controller.liveness).start
+    @panel_url = "https://127.0.0.1:#{@listener.port}"
+    token = Hotdish::Remote::Enrollment.create_token("rack", Hotdish::Audit::Actor.system)
+    result = Hotdish::Remote::Agent.enroll(@panel_url, token)
+    @host_id = result.host_id
+    @link = Hotdish::Remote::Agent::Files.load_link.not_nil!
+  end
+
+  def start_agent : SpecSupport::AgentRig
+    rig = SpecSupport::AgentRig.new(@host_id, "rack")
+    connector = Hotdish::Remote::Agent::TLSConnector.new(@panel_url)
+    client = Hotdish::Remote::Agent.build(rig.host, @link, rig.database, rig.box, connector, rig.notifier, rig.pinger)
+    spawn { client.serve(connector.control) }
+    @agent = rig
+    @client = client
+    rig
+  end
+
+  def client : Hotdish::Remote::Agent::Client
+    @client.not_nil!
+  end
+
+  @client : Hotdish::Remote::Agent::Client? = nil
+
+  def finish : Nil
+    @listener.close
+    Hotdish::Remote::Controller.reset!
+  end
+end

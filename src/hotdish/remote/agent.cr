@@ -63,17 +63,21 @@ module Hotdish
         watch = Watch.new(database, configs, link, notifier, pinger)
         client = Client.new(host, link, events, commands, configs, watch, connector)
         watch.emit_alert = ->(event : Protocol::AlertEvent) { client.emit("alert", event); nil }
-        client.dispatcher.upgrade = ->(version : String, url : String) { schedule_upgrade(version, url) }
+        client.dispatcher.upgrade = ->(version : String) { schedule_upgrade(version) }
         @@configs = configs
         client
       end
 
-      def self.schedule_upgrade(version : String, url : String) : Nil
-        Upgrade.install(version, url)
-        spawn(name: "remote-agent-restart") do
-          sleep 2.seconds
-          Runtime.stop!
-          exit 0
+      def self.schedule_upgrade(version : String, source : Upgrade::Source? = nil) : Nil
+        staged = Upgrade.stage(version, source || Upgrade::GitHubSource.from_etc)
+        spawn(name: "remote-agent-upgrade") do
+          sleep 1.second
+          begin
+            Upgrade.install(staged)
+          rescue error
+            Log.error { "upgrade to #{version} didn't finish: #{error.message}" }
+            emit_audit("upgrade.failed", "agent", nil, {"version" => version, "error" => (error.message || "unknown")[0, 400]}, "failed")
+          end
         end
       end
 

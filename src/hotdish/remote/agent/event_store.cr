@@ -34,6 +34,14 @@ module Hotdish
             SQL
         end
 
+        def epoch : String
+          State.get(@db, "epoch") || begin
+            value = Random::Secure.hex(8)
+            State.set(@db, "epoch", value)
+            value
+          end
+        end
+
         def last_acked_seq : Int64
           @db.reader.query_one?("SELECT value FROM state WHERE key = 'last_acked_seq'", as: String).try(&.to_i64?) || 0_i64
         end
@@ -74,21 +82,38 @@ module Hotdish
       class CommandStore
         TTL = 24 * 3600
 
-        def initialize(@db : Database)
+        SECRET_PREFIX  = "enc1:"
+        SECRET_METHODS = Set{"exec"}
+
+        def initialize(@db : Database, @box : SecretBox? = nil)
+        end
+
+        def self.secret?(method : String) : Bool
+          SECRET_METHODS.includes?(method)
         end
 
         def claim(id : String, now : Int64 = Remote.now) : Symbol
           inserted = @db.writer.exec("INSERT OR IGNORE INTO command_ids (id, response, created_at) VALUES (?, NULL, ?)", id, now).rows_affected
           return :new if inserted == 1
-          stored(id) ? :done : :pending
+          raw(id) ? :done : :pending
         end
 
         def stored(id : String) : String?
+          raw = @db.reader.query_one?("SELECT response FROM command_ids WHERE id = ?", id, as: String?)
+          return raw unless raw && raw.starts_with?(SECRET_PREFIX)
+          box = @box || return nil
+          box.decrypt(raw.lchop(SECRET_PREFIX))
+        rescue SecretBox::Error
+          nil
+        end
+
+        def raw(id : String) : String?
           @db.reader.query_one?("SELECT response FROM command_ids WHERE id = ?", id, as: String?)
         end
 
-        def finish(id : String, response : String) : Nil
-          @db.writer.exec("UPDATE command_ids SET response = ? WHERE id = ?", response, id)
+        def finish(id : String, response : String, secret : Bool = false) : Nil
+          value = secret && (box = @box) ? "#{SECRET_PREFIX}#{box.encrypt(response)}" : response
+          @db.writer.exec("UPDATE command_ids SET response = ? WHERE id = ?", value, id)
         end
 
         def interrupt_pending : Int32

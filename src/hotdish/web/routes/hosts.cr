@@ -20,14 +20,17 @@ module Hotdish
           last_seen_at : Int64?,
           behind_events : Int64,
           vm_count : Int64,
-          connected : Bool do
+          connected : Bool,
+          flagged_outdated : Bool,
+          s3_custom : Bool,
+          s3_prefix : String do
           def local? : Bool
             kind == "local"
           end
 
           def outdated? : Bool
             version = agent_version
-            !local? && !version.nil? && !Remote.version_at_least?(version)
+            !local? && (flagged_outdated || (!version.nil? && !Remote.version_at_least?(version)))
           end
 
           def to_json_hash
@@ -43,6 +46,7 @@ module Hotdish
               vm_count:      vm_count,
               connected:     connected,
               outdated:      outdated?,
+              s3_custom:     s3_custom,
             }
           end
         end
@@ -60,6 +64,10 @@ module Hotdish
             remove(env)
           end
 
+          post "/hosts/:id/s3" do |env|
+            save_s3(env)
+          end
+
           post "/hosts/:id/upgrade" do |env|
             upgrade(env)
           end
@@ -73,18 +81,30 @@ module Hotdish
         def self.rows : Array(Row)
           Hotdish.db.reader.query_all(<<-SQL) do |rs|
             SELECT h.id, h.name, h.kind, h.status, h.agent_version, h.arch, h.last_seen_at, h.behind_events,
-              (SELECT COUNT(*) FROM vms WHERE vms.host_id = h.id)
+              (SELECT COUNT(*) FROM vms WHERE vms.host_id = h.id), h.outdated,
+              (h.s3_access_key IS NOT NULL AND h.s3_secret_key IS NOT NULL), COALESCE(h.s3_prefix, '')
             FROM hosts h ORDER BY h.id
             SQL
             id = rs.read(Int64)
-            Row.new(id, rs.read(String), rs.read(String), rs.read(String), rs.read(String?), rs.read(String?), rs.read(Int64?), rs.read(Int64), rs.read(Int64), Remote::Controller.registry.remote?(id).try(&.online?) || false)
+            name = rs.read(String)
+            kind = rs.read(String)
+            status = rs.read(String)
+            version = rs.read(String?)
+            arch = rs.read(String?)
+            seen = rs.read(Int64?)
+            behind = rs.read(Int64)
+            vms = rs.read(Int64)
+            flagged = rs.read(Int64) == 1
+            custom = rs.read(Int64) == 1
+            prefix = rs.read(String)
+            Row.new(id, name, kind, status, version, arch, seen, behind, vms, Remote::Controller.registry.remote?(id).try(&.online?) || false, flagged, custom, prefix)
           end
         end
 
         def self.panel_url(env : HTTP::Server::Context) : String
           configured = Settings.get("agent.public_url").to_s.strip
           return configured unless configured.empty?
-          host = (env.request.headers["Host"]? || "panel").split(':').first
+          host = Remote.url_host(env.request.headers["Host"]? || "panel")
           _, port = Remote.split_address(Remote.listen_address)
           "https://#{host}:#{port}"
         end
@@ -95,6 +115,7 @@ module Hotdish
           hosts = rows
           command = new_token ? "hotdish agent enroll #{new_token} --panel #{panel_url(env)}" : nil
           min_version = Remote::MIN_AGENT_VERSION
+          s3_global = !Settings.string("s3.bucket").empty?
           env.set "scripts", "js/system.js"
           render "src/views/hosts/index.ecr", "src/views/layout.ecr"
         end
@@ -133,11 +154,34 @@ module Hotdish
           nil
         end
 
+        def self.save_s3(env : HTTP::Server::Context) : String?
+          row = find(env)
+          return redirect_with(env, "/hosts", "error", "That host doesn't exist.") unless row
+          return redirect_with(env, "/hosts", "error", "The local host uses the panel's S3 settings, so there's nothing to set here.") if row.local?
+          box = Hotdish.secret_box
+          if env.params.body["clear"]?
+            Hotdish.db.writer.exec("UPDATE hosts SET s3_access_key = NULL, s3_secret_key = NULL, s3_prefix = NULL WHERE id = ?", row.id)
+            Hotdish::Audit.record("host.s3_cleared", actor(env), target: "host:#{row.name}")
+            Remote::Controller.push_config(row.id)
+            return redirect_with(env, "/hosts", "success", "#{row.name} uses the panel's S3 key again.")
+          end
+          access = (env.params.body["s3_access_key"]? || "").strip
+          secret = (env.params.body["s3_secret_key"]? || "").strip
+          prefix = (env.params.body["s3_prefix"]? || "").strip.strip('/')
+          if access.empty? || secret.empty?
+            return redirect_with(env, "/hosts", "error", "Enter both the access key and the secret key.")
+          end
+          Hotdish.db.writer.exec("UPDATE hosts SET s3_access_key = ?, s3_secret_key = ?, s3_prefix = ? WHERE id = ?", box.encrypt(access), box.encrypt(secret), prefix.empty? ? nil : prefix, row.id)
+          Hotdish::Audit.record("host.s3_set", actor(env), target: "host:#{row.name}")
+          Remote::Controller.push_config(row.id)
+          redirect_with(env, "/hosts", "success", "Saved the S3 key for #{row.name} and sent it to the host.")
+        end
+
         def self.delete_host(id : Int64) : Nil
-          Remote::Controller.registry.forget(id)
-          Remote::Controller.liveness.forget(id)
-          Hotdish::Hosts.unregister(id)
+          name = Hotdish.db.reader.query_one?("SELECT name FROM hosts WHERE id = ?", id, as: String)
           Hotdish.db.transaction do |conn|
+            name.try { |value| conn.exec("DELETE FROM enrollment_tokens WHERE host_name = ?", value) }
+            conn.exec("DELETE FROM remote_applied_events WHERE host_id = ?", id)
             conn.exec("DELETE FROM backups WHERE host_id = ?", id)
             conn.exec("DELETE FROM jobs WHERE host_id = ?", id)
             conn.exec("DELETE FROM subnets WHERE host_id = ?", id)
@@ -146,6 +190,9 @@ module Hotdish
             conn.exec("UPDATE alerts SET host_id = NULL WHERE host_id = ?", id)
             conn.exec("DELETE FROM hosts WHERE id = ?", id)
           end
+          Remote::Controller.registry.forget(id)
+          Remote::Controller.liveness.forget(id)
+          Hotdish::Hosts.unregister(id)
         end
 
         def self.upgrade(env : HTTP::Server::Context) : String?
