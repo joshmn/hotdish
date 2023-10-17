@@ -102,9 +102,10 @@ describe "vm page" do
     pg.sparks = [Hotdish::Web::Spark.new("cpu", "CPU", "percent", [1.0, 2.5]), Hotdish::Web::Spark.new("net", "Network", "rate", [] of Float64)]
     html = WebSpec.render_vm_show(pg)
     html.should contain(">web01</h1>")
-    html.should contain(%(action="/vms/web01/start"))
+    html.should contain(%(action="/vms/web01/stop"))
     html.should contain(%(action="/vms/web01/force-off"))
     html.should contain(%(action="/vms/web01/reboot"))
+    html.should_not contain(%(action="/vms/web01/start"))
     html.should contain(%(data-protect-switch))
     html.should contain(%(data-confirm-name="web01"))
     html.should contain(%(data-spark="cpu"))
@@ -113,6 +114,14 @@ describe "vm page" do
     html.should contain("100.64.0.9")
     clean(html)
     html.should contain(%(<button class="btn btn-outline-secondary" type="submit" disabled>Stop</button>))
+  end
+
+  it "offers start instead of the running controls when the VM is stopped" do
+    html = WebSpec.render_vm_show(page(WebSpec.vm, "overview", "shut_off"))
+    html.should contain(%(action="/vms/web01/start"))
+    html.should_not contain(%(action="/vms/web01/stop"))
+    html.should_not contain(%(action="/vms/web01/force-off"))
+    html.should_not contain(%(action="/vms/web01/reboot"))
   end
 
   it "offers protection on when the VM is unprotected and enables stop" do
@@ -139,7 +148,7 @@ describe "vm page" do
     html = WebSpec.render_vm_show(pg)
     html.should contain(%(action="/vms/web01/cleanup"))
     html.should contain("Clean up")
-    html.should contain("disk full")
+    html.should contain("Disk full.")
     clean(html)
   end
 
@@ -176,7 +185,7 @@ describe "vm page" do
 
   it "hides the run result until there is one" do
     html = WebSpec.render_vm_show(page(WebSpec.vm, "run"))
-    html.should match(/class="mt-4 d-none" data-run-result/)
+    html.should match(/class="d-none" data-run-result/)
   end
 
   it "renders the backups tab" do
@@ -254,7 +263,7 @@ describe "dashboard" do
     html.should contain(%(data-vm-row="web01"))
     html.should contain("12.5%")
     html.should contain("10.0.0.5")
-    html.should contain("ago")
+    html.should contain("Not scheduled")
   end
 
   it "shows banners for remote hosts that are offline or catching up" do
@@ -300,7 +309,7 @@ describe "scripts" do
     scripts = Hotdish::VMs::Scripts.all
     html = WebSpec.render_scripts_index(scripts)
     html.should contain("Guest baseline")
-    html.should contain("built in")
+    html.should contain("Built-in")
     html.should contain(%(href="/scripts/new"))
   end
 

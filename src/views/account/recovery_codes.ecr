@@ -1,8 +1,8 @@
-<h1 class="h3 mb-3">Recovery codes</h1>
+<h2 class="h5 mb-3">Recovery codes</h2>
 <div class="alert alert-warning" role="alert">
   Save these now. They are shown once. Each code works one time if you lose your authenticator.
 </div>
-<ul class="list-unstyled font-monospace row row-cols-2 g-2 mb-4">
+<ul class="list-unstyled font-monospace row row-cols-2 g-2 mb-3">
   <% codes.each do |code| %>
   <li class="col user-select-all"><%= h(code) %></li>
   <% end %>

@@ -88,23 +88,23 @@
       <button class="btn btn-danger" type="button" disabled>Delete VM</button>
       <div class="form-text">Turn protection off on the Overview tab first.</div>
       <% else %>
-      <button class="btn btn-danger" type="button" data-bs-toggle="modal" data-bs-target="#delete-modal">Delete VM</button>
+      <button class="btn btn-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_delete_vm">Delete VM</button>
       <% end %>
     </section>
   </div>
 </div>
 
 <% unless vm.protected? %>
-<div class="modal fade" id="delete-modal" tabindex="-1" aria-labelledby="delete-title" aria-hidden="true">
+<div class="modal fade" id="modal_delete_vm" tabindex="-1" aria-labelledby="modal_delete_vm_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/delete" data-confirm-name="<%= h(vm.name) %>">
       <%= csrf_field(env) %>
       <div class="modal-header">
-        <h2 class="modal-title h5" id="delete-title">Delete <%= h(vm.name) %></h2>
+        <h2 class="modal-title h5" id="modal_delete_vm_title">Delete <%= h(vm.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <p>This can't be undone. The disk is removed from the host.</p>
+        <p>This can't be undone. The disk is removed from the host and the IP address is released. Backups in S3 stay.</p>
         <label class="form-label" for="delete_confirm">Type <span class="fw-medium"><%= h(vm.name) %></span> to confirm</label>
         <input class="form-control" id="delete_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
       </div>

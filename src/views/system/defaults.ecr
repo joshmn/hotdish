@@ -1,7 +1,7 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <h1 class="mb-0">Defaults</h1>
 </div>
-<p class="text-body-secondary">Changes apply right away. VMs that already exist keep their settings.</p>
+<p class="text-body-secondary">Starting values for new VMs, the capacity checks, and how long Hotdish keeps things. Changes apply right away. VMs that already exist keep their settings.</p>
 
 <div class="row">
   <div class="col-lg-7">
@@ -16,8 +16,8 @@
     <% end %>
     <form method="post" action="/system/defaults">
       <%= csrf_field(env) %>
-      <% cards.each do |card| %>
-      <section class="border-top border-dark pt-3 mt-5">
+      <% cards.each_with_index do |card, index| %>
+      <section class="border-top border-dark pt-3 <%= index == 0 ? "mt-4" : "mt-5" %>">
         <h2 class="h4"><%= h(card.title) %></h2>
         <p class="text-body-secondary"><%= h(card.intro) %></p>
         <% card.fields.each do |field| %>

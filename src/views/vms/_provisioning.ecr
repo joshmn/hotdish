@@ -1,0 +1,48 @@
+<% vm = page.vm %>
+<% job = page.active_job.not_nil! %>
+<% percent_done = (job.percent || 0.0).clamp(0.0, 100.0) %>
+<div data-job-id="<%= job.id %>" data-reload-on-finish>
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+    <h1 class="mb-0"><%= h(vm.name) %></h1>
+    <span data-vm-state="<%= h(vm.name) %>" data-vm-status="<%= h(vm.status) %>"><%= state_badge("provisioning") %></span>
+    <div class="ms-auto d-flex gap-2">
+      <a class="btn btn-outline-secondary" href="/jobs/<%= job.id %>">Job #<%= job.id %></a>
+      <% if Hotdish::Web::JobText.cancellable?(job) %>
+      <form method="post" action="/jobs/<%= job.id %>/cancel">
+        <%= csrf_field(env) %>
+        <button class="btn btn-outline-secondary" type="submit">Cancel</button>
+      </form>
+      <% end %>
+    </div>
+  </div>
+
+  <div class="d-flex justify-content-between small mb-1">
+    <span data-job-phase><%= h(job.phase) %></span>
+  </div>
+  <div class="progress mb-2" role="progressbar" aria-label="Setup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= percent_done.round.to_i %>" data-job-progress>
+    <div class="progress-bar" style="width: <%= percent_done.round(1) %>%"></div>
+  </div>
+  <p class="form-text mb-4">Started <%= h(timestamp(job.started_at || job.created_at)) %>. The seed ISO is deleted once the VM is ready, because it holds the Tailscale key.</p>
+
+  <div class="row">
+    <div class="col-lg-8 col-xl-6">
+      <dl class="row mb-0">
+        <dt class="col-sm-4 fw-normal text-body-secondary">Host</dt><dd class="col-sm-8"><%= h(page.host_name) %></dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">IP address</dt><dd class="col-sm-8 font-monospace"><%= h(vm.ip_address || "-") %></dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Image</dt><dd class="col-sm-8"><%= h(page.image_name) %></dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Size</dt><dd class="col-sm-8"><%= vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(vm.ram_mb)) %> RAM, <%= vm.disk_gb %> GB disk</dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Startup script</dt>
+        <dd class="col-sm-8">
+          <% if name = page.script_name %><%= h(name) %><%= vm.baseline? ? ", after the guest baseline" : "" %><% elsif vm.baseline? %>Guest baseline<% else %><span class="text-body-tertiary">None</span><% end %>
+        </dd>
+      </dl>
+    </div>
+  </div>
+
+  <section class="border-top border-dark pt-3 mt-5">
+    <h2 class="h4 mb-3">Log</h2>
+    <div class="ratio ratio-21x9 border rounded">
+      <pre class="m-0 p-3 small font-monospace overflow-auto bg-body-tertiary rounded" data-job-log tabindex="0" aria-label="Setup log"><%= h(job.log) %></pre>
+    </div>
+  </section>
+</div>

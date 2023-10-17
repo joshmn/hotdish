@@ -1,10 +1,11 @@
 <% vm = page.vm %>
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <div class="btn-group ms-auto" role="group" aria-label="Range">
+  <div class="btn-group" role="group" aria-label="Range">
     <% Hotdish::Web::VMPresenter::RANGES.each do |key| %>
     <a class="btn btn-outline-secondary<%= key == page.range ? " active" : "" %>" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>?tab=charts&amp;range=<%= h(key) %>"<%= key == page.range ? %( aria-current="page") : "" %>><%= h(key) %></a>
     <% end %>
   </div>
+  <span class="text-body-secondary small">1-minute points for 7 days, 1-hour points for 90 days.</span>
 </div>
 <div class="row g-4" data-vm-charts data-vm="<%= h(vm.name) %>" data-range="<%= h(page.range) %>">
   <% page.charts.each do |chart| %>

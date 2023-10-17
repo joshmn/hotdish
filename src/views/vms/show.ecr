@@ -5,11 +5,22 @@
     <li class="breadcrumb-item active" aria-current="page"><%= h(vm.name) %></li>
   </ol>
 </nav>
+<% if vm.provisioning? && page.active_job %>
+<%= render "src/views/vms/_provisioning.ecr" %>
+<% elsif vm.failed? %>
+<%= render "src/views/vms/_failed.ecr" %>
+<% else %>
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <h1 class="mb-0"><%= h(vm.name) %></h1>
-  <span data-vm-state="<%= h(vm.name) %>" data-vm-status="<%= h(vm.status) %>"><%= state_badge(page.state) %></span>
+  <span data-vm-state="<%= h(vm.name) %>" data-vm-status="<%= h(vm.status) %>"><%= state_badge(page.state == "shut_off" ? "stopped" : page.state) %></span>
   <% if vm.protected? %>
-  <span class="badge bg-body-secondary text-body-secondary">protected</span>
+  <span class="badge bg-body-secondary text-body-secondary">Protected</span>
+  <% end %>
+  <% if page.state == "running" %>
+  <div class="ms-auto d-flex flex-wrap gap-2">
+    <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/terminal">Terminal</a>
+    <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/vnc">VNC console</a>
+  </div>
   <% end %>
 </div>
 
@@ -24,9 +35,9 @@
 
 <%= render "src/views/vms/_job.ecr" %>
 
-<ul class="nav nav-underline border-bottom mb-4">
+<ul class="nav nav-underline border-bottom mb-3" aria-label="VM sections">
   <% Hotdish::Web::VMPresenter::TABS.each do |(key, label)| %>
-  <%= tab_link(label, key == "overview" ? Hotdish::Web::VMPresenter.path(vm.name) : Hotdish::Web::VMPresenter.path(vm.name, "?tab=#{key}"), page.tab == key) %>
+  <%= tab_link(key == "console" ? "Console log" : label, key == "overview" ? Hotdish::Web::VMPresenter.path(vm.name) : Hotdish::Web::VMPresenter.path(vm.name, "?tab=#{key}"), page.tab == key) %>
   <% end %>
 </ul>
 
@@ -44,4 +55,5 @@
 <%= render "src/views/vms/_history.ecr" %>
 <% else %>
 <%= render "src/views/vms/_overview.ecr" %>
+<% end %>
 <% end %>

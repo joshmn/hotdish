@@ -2,12 +2,12 @@
   <h1 class="mb-0">Startup scripts</h1>
   <a class="btn btn-primary ms-auto" href="/scripts/new">New script</a>
 </div>
-<p class="text-body-secondary">Bash scripts that run as root after a VM's first boot. Pick one when you create a VM. The Guest baseline can be switched on or off per VM.</p>
+<p class="text-body-secondary">Saved bash snippets. Pick one when you create a VM. It runs once as root after the first boot.</p>
 
 <div class="table-responsive">
   <table class="table table-hover align-middle">
     <thead class="small">
-      <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary d-none d-md-table-cell">Lines</th><th class="text-body-secondary d-none d-md-table-cell">Updated</th><th class="pe-0"></th></tr>
+      <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary d-none d-md-table-cell">Kind</th><th class="text-body-secondary d-none d-md-table-cell">Updated</th><th class="pe-0"></th></tr>
     </thead>
     <tbody>
       <% if scripts.empty? %>
@@ -15,12 +15,43 @@
       <% end %>
       <% scripts.each do |script| %>
       <tr>
-        <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/scripts/<%= script.id %>/edit"><%= h(script.name) %></a><% if script.builtin? %> <span class="badge bg-body-secondary text-body-secondary">built in</span><% end %></td>
-        <td class="d-none d-md-table-cell text-body-secondary"><%= script.body.lines.size %></td>
-        <td class="d-none d-md-table-cell text-body-secondary"><%= h(time_ago(script.updated_at)) %></td>
-        <td class="pe-0 text-end"><a class="btn btn-sm btn-outline-secondary" href="/scripts/<%= script.id %>/edit">Edit</a></td>
+        <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/scripts/<%= script.id %>/edit"><%= h(script.name) %></a></td>
+        <td class="d-none d-md-table-cell"><% if script.builtin? %><span class="badge bg-body-secondary text-body-secondary">Built-in</span><% else %>Custom<% end %></td>
+        <td class="d-none d-md-table-cell text-body-secondary"><%= h(timestamp(script.updated_at)) %></td>
+        <td class="pe-0 text-end">
+          <div class="d-inline-flex gap-1">
+            <a class="btn btn-sm btn-outline-secondary" href="/scripts/<%= script.id %>/edit">Edit</a>
+            <% if script.builtin? %>
+            <button class="btn btn-sm btn-outline-secondary" type="button" disabled>Delete</button>
+            <% else %>
+            <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_delete_script_<%= script.id %>">Delete</button>
+            <% end %>
+          </div>
+        </td>
       </tr>
       <% end %>
     </tbody>
   </table>
 </div>
+
+<% scripts.each do |script| %>
+<% next if script.builtin? %>
+<div class="modal fade" id="modal_delete_script_<%= script.id %>" tabindex="-1" aria-labelledby="modal_delete_script_<%= script.id %>_title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="/scripts/<%= script.id %>/delete">
+      <%= csrf_field(env) %>
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal_delete_script_<%= script.id %>_title">Delete <%= h(script.name) %></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-0">Deletes the script. VMs that already ran it keep what it did, and new VMs can't pick it.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-danger">Delete script</button>
+      </div>
+    </form>
+  </div>
+</div>
+<% end %>

@@ -7,18 +7,23 @@
 </nav>
 <div data-terminal data-vm-name="<%= h(name) %>" data-mode="<%= h(mode) %>">
   <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-    <h1 class="mb-0"><%= h(name) %></h1>
-    <span class="small text-body-secondary" role="status" data-terminal-status>Connecting</span>
-    <div class="ms-auto d-flex flex-wrap align-items-center gap-2">
-      <div class="btn-group" role="group" aria-label="Connection mode">
-        <input class="btn-check" type="radio" name="mode" id="mode_ssh" value="ssh" autocomplete="off"<%= checked(mode == "ssh") %>>
-        <label class="btn btn-outline-secondary" for="mode_ssh">SSH</label>
-        <input class="btn-check" type="radio" name="mode" id="mode_serial" value="serial" autocomplete="off"<%= checked(mode == "serial") %>>
-        <label class="btn btn-outline-secondary" for="mode_serial">Serial</label>
-      </div>
-      <button class="btn btn-outline-secondary d-none" type="button" data-terminal-reconnect>Reconnect</button>
-      <a class="btn btn-outline-secondary" href="/vms/<%= h(name) %>/vnc">Web console</a>
+    <h1 class="mb-0">Terminal</h1>
+    <div class="btn-group ms-auto" role="group" aria-label="Mode">
+      <input class="btn-check" type="radio" name="mode" id="mode_ssh" value="ssh" autocomplete="off"<%= checked(mode == "ssh") %>>
+      <label class="btn btn-outline-secondary" for="mode_ssh">SSH</label>
+      <input class="btn-check" type="radio" name="mode" id="mode_serial" value="serial" autocomplete="off"<%= checked(mode == "serial") %>>
+      <label class="btn btn-outline-secondary" for="mode_serial">Serial</label>
     </div>
   </div>
-  <div class="overflow-hidden rounded bg-black p-2" data-terminal-screen></div>
+  <div class="d-flex flex-wrap align-items-center gap-2 small text-body-secondary mb-3">
+    <span class="badge bg-warning-subtle text-warning-emphasis" role="status" data-terminal-status>Connecting</span>
+    <span class="text-body-tertiary">Closes after <%= Hotdish::Settings.int("terminal.idle_minutes") %> minutes idle</span>
+    <span class="text-body-tertiary">Recording</span>
+    <button class="btn btn-sm btn-outline-secondary d-none" type="button" data-terminal-reconnect>Reconnect</button>
+    <a class="btn btn-sm btn-outline-secondary ms-auto" href="/vms/<%= h(name) %>">End session</a>
+  </div>
+  <div class="ratio ratio-4x3 border rounded bg-body" data-bs-theme="dark">
+    <div class="p-2" data-terminal-screen></div>
+  </div>
+  <p class="form-text mt-2">Serial works when the VM's network is broken. Hotdish falls back to it on its own if SSH can't connect.</p>
 </div>

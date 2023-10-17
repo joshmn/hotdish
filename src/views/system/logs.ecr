@@ -4,11 +4,23 @@
 <p class="text-body-secondary">The last <%= LINES %> lines of the system journal.</p>
 
 <% if hosts.size > 1 %>
-<ul class="nav nav-underline border-bottom mb-3">
-  <% hosts.each do |host| %>
-  <%= tab_link(host.name, "/system/logs?host_id=#{host.id}", current_host.try(&.id) == host.id) %>
-  <% end %>
-</ul>
+<form class="row g-2 align-items-end mb-3" method="get" action="/system/logs">
+  <div class="col-sm-6 col-lg-3">
+    <label class="form-label" for="logs_host">Host</label>
+    <select class="form-select" id="logs_host" name="host_id">
+      <% hosts.each do |host| %>
+      <option value="<%= host.id %>"<%= selected(current_host.try(&.id) == host.id) %>><%= h(host.name) %></option>
+      <% end %>
+    </select>
+  </div>
+  <div class="col-sm-6 col-lg-3">
+    <button class="btn btn-outline-secondary" type="submit">Refresh</button>
+  </div>
+</form>
+<% else %>
+<form class="mb-3" method="get" action="/system/logs">
+  <button class="btn btn-outline-secondary" type="submit">Refresh</button>
+</form>
 <% end %>
 
 <% if current_host.nil? %>
@@ -16,5 +28,7 @@
 <% elsif message = error %>
 <div class="alert alert-danger" role="alert"><%= h(message) %></div>
 <% elsif text = journal %>
-<pre class="bg-body-tertiary border rounded p-3 small overflow-auto mb-0"><code><%= h(text) %></code></pre>
+<div class="ratio ratio-16x9 border rounded">
+  <pre class="m-0 p-3 small font-monospace overflow-auto bg-body-tertiary rounded" tabindex="0" aria-label="Hotdish journal"><%= h(text) %></pre>
+</div>
 <% end %>

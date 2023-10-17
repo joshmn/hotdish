@@ -1,12 +1,14 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">Account and 2FA</h1>
+  <h1 class="mb-0">Account</h1>
 </div>
-<p class="text-body-secondary">Signed in as <span class="fw-medium text-body"><%= h(user.username) %></span>.</p>
-
 <div class="row">
-  <div class="col-lg-6">
+  <div class="col-lg-7">
+    <dl class="row mb-0">
+      <dt class="col-sm-4 fw-normal text-body-secondary">Username</dt><dd class="col-sm-8"><%= h(user.username) %></dd>
+    </dl>
+
     <section class="border-top border-dark pt-3 mt-5">
-      <h2 class="h4">Password</h2>
+      <h2 class="h4 mb-3">Password</h2>
       <p class="text-body-secondary">Changing it signs out your other sessions.</p>
       <% if error && error_form == "password" %>
       <div class="alert alert-danger" role="alert"><%= h(error) %></div>
@@ -24,35 +26,33 @@
         </div>
         <div class="mb-3">
           <label class="form-label" for="confirm_password">Confirm new password</label>
-          <input class="form-control" id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" required>
+          <input class="form-control" id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" minlength="<%= Hotdish::Auth::MIN_PASSWORD_LENGTH %>" required>
         </div>
         <button class="btn btn-primary" type="submit">Change password</button>
       </form>
     </section>
 
     <section class="border-top border-dark pt-3 mt-5">
-      <h2 class="h4">Two-factor authentication</h2>
-      <p>
+      <h2 class="h4 mb-3">Two-factor</h2>
+      <dl class="row mb-3">
+        <dt class="col-sm-4 fw-normal text-body-secondary">Status</dt>
+        <dd class="col-sm-8">
+          <% if user.totp_enabled %>
+          <span class="badge bg-success-subtle text-success-emphasis">On</span>
+          <% else %>
+          <span class="badge bg-warning-subtle text-warning-emphasis">Not set up</span>
+          <% end %>
+        </dd>
         <% if user.totp_enabled %>
-        <span class="badge bg-success-subtle text-success-emphasis">On</span>
-        <% else %>
-        <span class="badge bg-warning-subtle text-warning-emphasis">Not set up</span>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Recovery codes</dt><dd class="col-sm-8"><%= recovery_left %> of <%= Hotdish::Auth::RecoveryCodes::COUNT %> left</dd>
         <% end %>
-      </p>
+      </dl>
       <% if user.totp_enabled %>
-      <p class="text-body-secondary">You have <%= recovery_left %> unused recovery <%= recovery_left == 1 ? "code" : "codes" %>. Making new ones replaces the old set.</p>
+      <p class="text-body-secondary">Two-factor is required for this account, so it can't be turned off. Regenerating recovery codes invalidates the old ones.</p>
       <% if error && error_form == "codes" %>
       <div class="alert alert-danger" role="alert"><%= h(error) %></div>
       <% end %>
-      <form method="post" action="/account/recovery-codes">
-        <%= csrf_field(env) %>
-        <div class="mb-3">
-          <label class="form-label" for="codes_password">Password</label>
-          <input class="form-control" id="codes_password" name="password" type="password" autocomplete="current-password" required>
-          <div class="form-text">The new codes are shown once.</div>
-        </div>
-        <button class="btn btn-outline-secondary" type="submit">Make new recovery codes</button>
-      </form>
+      <button class="btn btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_regen">Regenerate recovery codes</button>
       <% else %>
       <p class="text-body-secondary">You can't use the panel until two-factor is on.</p>
       <a class="btn btn-primary" href="/account/totp/setup">Set up two-factor</a>
@@ -60,3 +60,26 @@
     </section>
   </div>
 </div>
+
+<% if user.totp_enabled %>
+<div class="modal fade" id="modal_regen" tabindex="-1" aria-labelledby="modal_regen_title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="/account/recovery-codes">
+      <%= csrf_field(env) %>
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal_regen_title">Regenerate recovery codes</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>The <%= recovery_left == 1 ? "1 code" : "#{recovery_left} codes" %> you have left <%= recovery_left == 1 ? "stops" : "stop" %> working. You get <%= Hotdish::Auth::RecoveryCodes::COUNT %> new ones, shown once.</p>
+        <label class="form-label" for="codes_password">Password</label>
+        <input class="form-control" id="codes_password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">Make new codes</button>
+      </div>
+    </form>
+  </div>
+</div>
+<% end %>

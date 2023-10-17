@@ -17,6 +17,7 @@
     paused: "bg-warning-subtle text-warning-emphasis"
   };
   const NEUTRAL = "bg-body-secondary text-body-secondary";
+  const LABELS = { shut_off: "stopped" };
   const BADGE_PREFIX = /\b(bg|text)-[a-z-]+/g;
 
   const LIVE = {
@@ -52,7 +53,7 @@
     const key = String(state || "unknown").replace(/ /g, "_");
     const classes = badge.className.replace(BADGE_PREFIX, "").replace(/\s+/g, " ").trim();
     badge.className = `${classes} ${STATE_CLASSES[key] || NEUTRAL}`.trim();
-    badge.textContent = key.replace(/_/g, " ");
+    badge.textContent = (LABELS[key] || key).replace(/_/g, " ");
   };
 
   const wireIpPicker = (picker) => {
@@ -233,7 +234,7 @@
     const showResult = (body) => {
       failure.classList.add("d-none");
       const ok = body.exit_code === 0 && !body.timed_out;
-      code.textContent = String(body.exit_code);
+      code.textContent = `exit code ${body.exit_code}`;
       code.className = `badge ${ok ? "bg-success-subtle text-success-emphasis" : "bg-danger-subtle text-danger-emphasis"}`;
       timeout.classList.toggle("d-none", !body.timed_out);
       stdout.textContent = body.stdout || "";

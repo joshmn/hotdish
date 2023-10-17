@@ -1,22 +1,23 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <h1 class="mb-0">SSH keys</h1>
 </div>
-<p class="text-body-secondary">New VMs get these keys in authorized_keys. Removing a key here doesn't remove it from VMs that already have it.</p>
+<p class="text-body-secondary">New VMs get the keys you tick on the create form. Push or revoke a key on an existing VM from its Settings tab. Removing a key here doesn't remove it from VMs that already have it.</p>
 
 <div class="table-responsive">
   <table class="table table-hover align-middle">
     <thead class="small">
-      <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary">Fingerprint</th><th class="text-body-secondary d-none d-md-table-cell">Added</th><th class="pe-0"></th></tr>
+      <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary d-none d-md-table-cell">Type</th><th class="text-body-secondary">Fingerprint</th><th class="text-body-secondary d-none d-lg-table-cell">Added</th><th class="pe-0"></th></tr>
     </thead>
     <tbody>
       <% if keys.empty? %>
-      <tr><td class="ps-0 text-body-secondary" colspan="4">No keys yet. Add one below before you create a VM.</td></tr>
+      <tr><td class="ps-0 text-body-secondary" colspan="5">No keys yet. Add one below before you create a VM.</td></tr>
       <% end %>
       <% keys.each do |key| %>
       <tr>
         <td class="ps-0 fw-medium"><%= h(key.name) %></td>
+        <td class="d-none d-md-table-cell"><%= h(key.public_key.split(' ', 2).first.sub("ssh-", "")) %></td>
         <td class="font-monospace small text-break"><%= h(key.fingerprint) %></td>
-        <td class="d-none d-md-table-cell text-body-secondary"><%= h(timestamp(key_time(key))) %></td>
+        <td class="d-none d-lg-table-cell text-body-secondary"><%= h(timestamp(key_time(key))) %></td>
         <td class="pe-0 text-end">
           <form method="post" action="/system/ssh-keys/<%= key.id %>/remove">
             <%= csrf_field(env) %>
@@ -30,7 +31,7 @@
 </div>
 
 <section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4">Add a key</h2>
+  <h2 class="h4 mb-3">Add a key</h2>
   <% if error %>
   <div class="alert alert-danger" role="alert"><%= h(error) %></div>
   <% end %>
@@ -40,12 +41,12 @@
         <%= csrf_field(env) %>
         <div class="mb-3">
           <label class="form-label" for="key_name">Name</label>
-          <input class="form-control" id="key_name" name="name" type="text" value="<%= h(name) %>" required>
+          <input class="form-control" id="key_name" name="name" type="text" autocomplete="off" value="<%= h(name) %>" required>
         </div>
         <div class="mb-3">
           <label class="form-label" for="key_public">Public key</label>
-          <textarea class="form-control font-monospace" id="key_public" name="public_key" rows="3" spellcheck="false" required><%= h(public_key) %></textarea>
-          <div class="form-text">The whole line from your .pub file, starting with ssh-ed25519 or ssh-rsa.</div>
+          <textarea class="form-control font-monospace" id="key_public" name="public_key" rows="3" spellcheck="false" placeholder="ssh-ed25519 AAAA..." required><%= h(public_key) %></textarea>
+          <div class="form-text">One line, as it appears in an authorized_keys file.</div>
         </div>
         <button class="btn btn-primary" type="submit">Add key</button>
       </form>

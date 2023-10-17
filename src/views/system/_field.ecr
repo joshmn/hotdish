@@ -9,7 +9,7 @@
   <label class="form-label" for="<%= h(field.input_id) %>"><%= h(field.label) %></label>
   <% if secret_state[field.key]? %>
   <div class="input-group" data-secret-set>
-    <input class="form-control" type="text" value="set" aria-label="<%= h(field.label) %> is saved" disabled>
+    <input class="form-control" type="text" value="Saved" aria-label="<%= h(field.label) %> is saved" autocomplete="off" readonly>
     <button class="btn btn-outline-secondary" type="button" data-secret-replace>Replace</button>
     <button class="btn btn-outline-secondary" type="submit" name="clear[]" value="<%= h(field.key) %>" formnovalidate>Clear</button>
   </div>
@@ -20,7 +20,7 @@
   <% else %>
   <input class="form-control" id="<%= h(field.input_id) %>" name="<%= h(field.key) %>" type="password" autocomplete="new-password" spellcheck="false" placeholder="Nothing saved yet">
   <% end %>
-  <% if help = field.help %><div class="form-text"><%= h(help) %></div><% end %>
+  <div class="form-text"><% if help = field.help %><%= h(help) %> <% end %>Write-only. The saved value is never sent back to the browser.</div>
 </div>
 <% elsif field.kind == "select" %>
 <div class="mb-3">

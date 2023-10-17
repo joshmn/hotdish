@@ -20,7 +20,6 @@
     const term = new Terminal({ cursorBlink: true, fontSize: 14, fontFamily: FONT, scrollback: 5000, theme: THEME });
     const fit = new FitAddon.FitAddon();
     term.loadAddon(fit);
-    sizeScreen();
     term.open(screen);
 
     let socket = null;
@@ -28,13 +27,20 @@
     let closing = false;
     let lastError = "";
 
-    const sizeScreen = () => {
-      const top = screen.getBoundingClientRect().top;
-      screen.style.height = `${Math.max(240, window.innerHeight - top - 24)}px`;
+    const BADGE = {
+      success: "bg-success-subtle text-success-emphasis",
+      warning: "bg-warning-subtle text-warning-emphasis",
+      danger: "bg-danger-subtle text-danger-emphasis",
+      neutral: "bg-body-secondary text-body-secondary"
     };
 
     const setStatus = (text) => {
+      let kind = "danger";
+      if (/^Connected/.test(text)) kind = "success";
+      else if (/^(Connecting|Switched)/.test(text)) kind = "warning";
+      else if (/^Session closed/.test(text)) kind = "neutral";
       status.textContent = text;
+      status.className = `badge ${BADGE[kind]}`;
     };
 
     const setMode = (value) => {
@@ -51,7 +57,6 @@
     };
 
     const refit = () => {
-      sizeScreen();
       try {
         fit.fit();
       } catch (_error) {
@@ -160,8 +165,8 @@
     const screen = root.querySelector("[data-player-screen]");
     const toggle = root.querySelector("[data-player-toggle]");
     const time = root.querySelector("[data-player-time]");
-    const progressBar = root.querySelector("[data-player-progress]");
-    const speeds = Array.from(root.querySelectorAll('input[name="speed"]'));
+    const speedSelect = root.querySelector("[data-player-speed]");
+    const seek = root.querySelector("[data-player-seek]");
     const MAX_GAP = 2;
 
     const limit = Number(root.dataset.maxBytes) || 0;
@@ -219,9 +224,7 @@
 
     const show = () => {
       time.textContent = `${formatClock(clock)} / ${formatClock(total)}`;
-      const percent = total > 0 ? Math.min(100, (clock / total) * 100) : 100;
-      progressBar.style.width = `${percent}%`;
-      if (progressBar.parentElement) progressBar.parentElement.setAttribute("aria-valuenow", String(Math.round(percent)));
+      seek.value = String(total > 0 ? Math.min(100, (clock / total) * 100) : 100);
     };
 
     const apply = (event) => {
@@ -274,13 +277,27 @@
     };
 
     toggle.addEventListener("click", () => (playing ? pause() : play()));
-    speeds.forEach((radio) => {
-      radio.addEventListener("change", () => {
-        if (radio.checked) speed = Number(radio.value) || 1;
-      });
+    speedSelect.addEventListener("change", () => {
+      speed = Number(speedSelect.value) || 1;
+    });
+
+    seek.addEventListener("input", () => {
+      pause();
+      const target = (Number(seek.value) / 100) * total;
+      term.reset();
+      term.resize(header.width || 80, header.height || 24);
+      index = 0;
+      while (index < events.length && events[index][0] <= target) {
+        apply(events[index]);
+        index += 1;
+      }
+      clock = target;
+      time.textContent = `${formatClock(clock)} / ${formatClock(total)}`;
+      toggle.textContent = index >= events.length ? "Replay" : "Play";
     });
 
     toggle.disabled = events.length === 0;
+    seek.disabled = events.length === 0;
     show();
   };
 

@@ -1,12 +1,14 @@
 <div data-ip-picker>
-  <div class="btn-group mb-2" role="group" aria-label="Address">
-    <input class="btn-check" type="radio" name="address_mode" id="<%= h(ip_id) %>_auto" value="auto" autocomplete="off" data-ip-mode<%= checked(ip_address.nil?) %>>
-    <label class="btn btn-outline-secondary" for="<%= h(ip_id) %>_auto">Next free address</label>
-    <input class="btn-check" type="radio" name="address_mode" id="<%= h(ip_id) %>_pick" value="pick" autocomplete="off" data-ip-mode<%= checked(!ip_address.nil?) %><%= free_addresses.empty? ? " disabled" : "" %>>
-    <label class="btn btn-outline-secondary" for="<%= h(ip_id) %>_pick">Pick one</label>
+  <div class="form-check">
+    <input class="form-check-input" type="radio" name="address_mode" id="<%= h(ip_id) %>_auto" value="auto" autocomplete="off" data-ip-mode<%= checked(ip_address.nil?) %>>
+    <label class="form-check-label" for="<%= h(ip_id) %>_auto">Next free address<% if first_free = free_addresses.first? %> <span class="font-monospace text-body-secondary"><%= h(first_free.address) %></span><% end %></label>
+  </div>
+  <div class="form-check">
+    <input class="form-check-input" type="radio" name="address_mode" id="<%= h(ip_id) %>_pick" value="pick" autocomplete="off" data-ip-mode<%= checked(!ip_address.nil?) %><%= free_addresses.empty? ? " disabled" : "" %>>
+    <label class="form-check-label" for="<%= h(ip_id) %>_pick">Pick an address</label>
   </div>
   <label class="visually-hidden" for="<%= h(ip_id) %>_address">Address</label>
-  <select class="form-select" id="<%= h(ip_id) %>_address" name="address" data-ip-select>
+  <select class="form-select mt-2" id="<%= h(ip_id) %>_address" name="address" data-ip-select>
     <% free_addresses.each do |free| %>
     <option value="<%= h(free.address) %>" data-host-id="<%= free.host_id %>"<%= selected(free.address == ip_address) %>><%= h(free.address) %> (<%= h(free.subnet) %>)</option>
     <% end %>

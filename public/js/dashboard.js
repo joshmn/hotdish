@@ -15,6 +15,7 @@
     paused: "bg-warning-subtle text-warning-emphasis"
   };
   const NEUTRAL = "bg-body-secondary text-body-secondary";
+  const LABELS = { shut_off: "stopped" };
   const BADGE_COLORS = /\b(bg|text)-[a-z-]+/g;
   const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"];
 
@@ -42,7 +43,7 @@
     const key = String(state || "unknown").replace(/ /g, "_");
     const classes = badge.className.replace(BADGE_COLORS, "").replace(/\s+/g, " ").trim();
     badge.className = `${classes} ${STATE_CLASSES[key] || NEUTRAL}`.trim();
-    badge.textContent = key.replace(/_/g, " ");
+    badge.textContent = (LABELS[key] || key).replace(/_/g, " ");
   };
 
   const text = (root, key, value) => {

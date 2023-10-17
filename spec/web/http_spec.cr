@@ -38,7 +38,7 @@ describe "vm web over HTTP" do
     browser = WebBrowser.session
     browser.post("/vms/web01/cleanup", {"confirm_name" => "wrong"}).status.should eq(302)
     Hotdish::VMs::Repo.find_by_name?("web01").should_not be_nil
-    browser.get("/vms/web01").body.should contain("cleanup-modal")
+    browser.get("/vms/web01").body.should contain("modal_cleanup")
     reply = WebBrowser.token.post_json("/api/v1/vms/web01/cleanup", %({"confirm_name": "wrong"}))
     reply.status.should eq(422)
   end

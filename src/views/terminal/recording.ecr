@@ -1,41 +1,39 @@
 <nav aria-label="breadcrumb">
   <ol class="breadcrumb mb-2">
-    <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
-    <li class="breadcrumb-item"><a href="/vms/<%= h(row.vm_name) %>"><%= h(row.vm_name) %></a></li>
-    <li class="breadcrumb-item active" aria-current="page">Recording <%= h(row.id) %></li>
+    <li class="breadcrumb-item"><a href="/audit">Audit log</a></li>
+    <li class="breadcrumb-item active" aria-current="page">Terminal recording</li>
   </ol>
 </nav>
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">Recording <%= h(row.id) %></h1>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+  <h1 class="mb-0">Terminal recording</h1>
   <a class="btn btn-outline-secondary ms-auto" href="/recordings/<%= h(row.id) %>.cast">Download .cast</a>
 </div>
-<dl class="row small mb-3">
-  <dt class="col-sm-2 text-body-secondary fw-normal">VM</dt>
-  <dd class="col-sm-10"><%= h(row.vm_name) %></dd>
-  <dt class="col-sm-2 text-body-secondary fw-normal">User</dt>
-  <dd class="col-sm-10"><%= h(row.actor) %></dd>
-  <dt class="col-sm-2 text-body-secondary fw-normal">Mode</dt>
-  <dd class="col-sm-10"><%= h(row.mode) %></dd>
-  <dt class="col-sm-2 text-body-secondary fw-normal">Started</dt>
-  <dd class="col-sm-10"><%= h(timestamp(row.started_at)) %></dd>
-  <dt class="col-sm-2 text-body-secondary fw-normal">Duration</dt>
-  <dd class="col-sm-10"><%= h(length) %></dd>
-</dl>
+<div class="row mb-4">
+  <div class="col-lg-8 col-xl-6">
+    <dl class="row mb-0">
+      <dt class="col-sm-4 fw-normal text-body-secondary">VM</dt><dd class="col-sm-8"><a href="/vms/<%= h(row.vm_name) %>"><%= h(row.vm_name) %></a></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Actor</dt><dd class="col-sm-8"><%= h(row.actor) %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Mode</dt><dd class="col-sm-8"><%= row.mode == "ssh" ? "SSH" : "Serial" %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Started</dt><dd class="col-sm-8"><%= h(timestamp(row.started_at)) %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Length</dt><dd class="col-sm-8"><%= h(length) %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Kept until</dt><dd class="col-sm-8"><%= h(timestamp(row.started_at + Hotdish::Settings.int("terminal.recording_retention_days").to_i64 * 86400)) %></dd>
+    </dl>
+  </div>
+</div>
 <div data-player data-cast-url="/recordings/<%= h(row.id) %>.cast" data-max-bytes="<%= h(limit) %>">
-  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <div class="ratio ratio-4x3 border rounded bg-body mb-3" data-bs-theme="dark">
+    <div class="p-2" data-player-screen></div>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
     <button class="btn btn-primary" type="button" data-player-toggle disabled>Play</button>
-    <div class="btn-group" role="group" aria-label="Speed">
-      <input class="btn-check" type="radio" name="speed" id="speed_1" value="1" autocomplete="off" checked>
-      <label class="btn btn-outline-secondary" for="speed_1">1x</label>
-      <input class="btn-check" type="radio" name="speed" id="speed_2" value="2" autocomplete="off">
-      <label class="btn btn-outline-secondary" for="speed_2">2x</label>
-      <input class="btn-check" type="radio" name="speed" id="speed_4" value="4" autocomplete="off">
-      <label class="btn btn-outline-secondary" for="speed_4">4x</label>
-    </div>
-    <span class="small text-body-secondary" role="status" data-player-time>Loading</span>
+    <label class="visually-hidden" for="rec_speed">Speed</label>
+    <select class="form-select w-auto" id="rec_speed" data-player-speed>
+      <option value="1">1x</option>
+      <option value="2">2x</option>
+      <option value="4">4x</option>
+    </select>
+    <label class="visually-hidden" for="rec_seek">Position</label>
+    <input class="form-range flex-grow-1 w-auto" id="rec_seek" type="range" min="0" max="100" step="any" value="0" data-player-seek disabled>
+    <span class="small text-body-secondary font-monospace" role="status" data-player-time>Loading</span>
   </div>
-  <div class="progress mb-3" role="progressbar" aria-label="Playback position" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
-    <div class="progress-bar" data-player-progress></div>
-  </div>
-  <div class="overflow-auto rounded bg-black p-2" data-player-screen></div>
 </div>

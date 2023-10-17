@@ -1,0 +1,95 @@
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb mb-2">
+    <li class="breadcrumb-item"><a href="/network/private">Private networks</a></li>
+    <li class="breadcrumb-item active" aria-current="page"><%= h(network.name) %></li>
+  </ol>
+</nav>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="mb-0"><%= h(network.name) %></h1>
+  <span class="badge bg-body-secondary text-body-secondary"><%= h(host_name) %></span>
+</div>
+<p class="text-body-secondary">Addresses in <span class="font-monospace"><%= h(network.cidr) %></span>. Only the VMs below can reach each other here. Nothing leaves <%= h(host_name) %>.</p>
+<p class="small text-body-secondary">VMs on different hosts can already reach each other over Tailscale.</p>
+
+<div class="table-responsive">
+  <table class="table table-hover align-middle">
+    <thead class="small">
+      <tr>
+        <th class="ps-0 text-body-secondary">VM</th>
+        <th class="text-body-secondary">Private address</th>
+        <th class="text-body-secondary d-none d-md-table-cell">Added</th>
+        <th class="pe-0"></th>
+      </tr>
+    </thead>
+    <tbody>
+      <% if row.members.empty? %>
+      <tr><td class="ps-0 text-body-secondary" colspan="4">No VMs on this network yet.</td></tr>
+      <% end %>
+      <% row.members.each do |item| %>
+      <tr>
+        <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/vms/<%= h(URI.encode_path_segment(item.vm_name)) %>"><%= h(item.vm_name) %></a></td>
+        <td class="font-monospace"><%= h(item.member.address) %></td>
+        <td class="d-none d-md-table-cell text-body-secondary"><%= h(timestamp(item.member.created_at)) %></td>
+        <td class="pe-0 text-end">
+          <form method="post" action="/network/private/<%= network.id %>/members/<%= h(URI.encode_path_segment(item.vm_name)) %>/remove">
+            <%= csrf_field(env) %>
+            <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
+          </form>
+        </td>
+      </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Add VMs</h2>
+  <div class="row">
+    <div class="col-lg-9 col-xl-8">
+      <% if candidates.empty? %>
+      <p class="text-body-secondary">Every VM on <%= h(host_name) %> is already on this network.</p>
+      <% else %>
+      <form method="post" action="/network/private/<%= network.id %>/members">
+        <%= csrf_field(env) %>
+        <div class="mb-3">
+          <% candidates.each do |candidate| %>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="vm_ids[]" value="<%= candidate.vm.id %>" id="private_vm_<%= candidate.vm.id %>"<%= candidate.running ? "" : " disabled" %>>
+            <label class="form-check-label" for="private_vm_<%= candidate.vm.id %>"><%= h(candidate.vm.name) %><% unless candidate.running %> <span class="text-body-secondary">(stopped, start it first)</span><% end %></label>
+          </div>
+          <% end %>
+          <div class="form-text">Each VM gets a second network card and the next free address. It takes a few seconds and the VM keeps running.</div>
+        </div>
+        <button class="btn btn-primary" type="submit">Add to <%= h(network.name) %></button>
+      </form>
+      <% end %>
+    </div>
+  </div>
+</section>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Delete</h2>
+  <p class="text-body-secondary">Takes every VM off this network and removes it. The VMs themselves are not touched.</p>
+  <button class="btn btn-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_delete_private_network">Delete network</button>
+</section>
+
+<div class="modal fade" id="modal_delete_private_network" tabindex="-1" aria-labelledby="modal_delete_private_network_title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="/network/private/<%= network.id %>/delete" data-confirm-name="<%= h(network.name) %>">
+      <%= csrf_field(env) %>
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal_delete_private_network_title">Delete <%= h(network.name) %></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>The <%= row.members.size %> <%= row.members.size == 1 ? "VM" : "VMs" %> on it lose their private address and network card. This can't be undone.</p>
+        <label class="form-label" for="delete_private_network_confirm">Type <span class="fw-medium"><%= h(network.name) %></span> to confirm</label>
+        <input class="form-control" id="delete_private_network_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-danger" disabled>Delete network</button>
+      </div>
+    </form>
+  </div>
+</div>

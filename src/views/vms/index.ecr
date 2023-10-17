@@ -3,19 +3,19 @@
   <a class="btn btn-primary ms-auto" href="/vms/new">New VM</a>
 </div>
 
-<form class="d-flex flex-wrap gap-2 mb-3" method="get" action="/vms">
-  <div>
-    <label class="visually-hidden" for="filter_state">State</label>
+<form class="row g-2 align-items-end mb-4" method="get" action="/vms">
+  <div class="col-sm-6 col-lg-3">
+    <label class="form-label" for="filter_state">State</label>
     <select class="form-select" id="filter_state" name="state">
       <option value="">All states</option>
       <% states.each do |state| %>
-      <option value="<%= h(state) %>"<%= selected(state == state_filter) %>><%= h(state.tr("_", " ")) %></option>
+      <option value="<%= h(state) %>"<%= selected(state == state_filter) %>><%= h(state == "shut_off" ? "Stopped" : state.tr("_", " ").capitalize) %></option>
       <% end %>
     </select>
   </div>
   <% if hosts.size > 1 %>
-  <div>
-    <label class="visually-hidden" for="filter_host">Host</label>
+  <div class="col-sm-6 col-lg-3">
+    <label class="form-label" for="filter_host">Host</label>
     <select class="form-select" id="filter_host" name="host">
       <option value="">All hosts</option>
       <% hosts.each do |host| %>
@@ -24,44 +24,51 @@
     </select>
   </div>
   <% end %>
-  <button class="btn btn-outline-secondary" type="submit">Filter</button>
-  <% if filtered %>
-  <a class="btn btn-outline-secondary" href="/vms">Clear</a>
-  <% end %>
+  <div class="col-sm-6 col-lg-2 d-flex gap-2">
+    <button class="btn btn-primary" type="submit">Filter</button>
+    <a class="btn btn-outline-secondary" href="/vms">Clear</a>
+  </div>
 </form>
 
+<% if rows.empty? %>
+<p class="text-body-secondary"><%= filtered ? "No VMs match those filters." : "No VMs yet." %></p>
+<a class="btn btn-primary" href="/vms/new">New VM</a>
+<% else %>
 <div class="table-responsive">
   <table class="table table-hover align-middle">
     <thead class="small">
-      <tr>
-        <th class="ps-0 text-body-secondary">Name</th>
-        <th class="text-body-secondary">State</th>
-        <th class="text-body-secondary d-none d-md-table-cell">IP address</th>
-        <th class="text-body-secondary d-none d-lg-table-cell">Tailscale IP</th>
-        <th class="text-body-secondary d-none d-lg-table-cell">Size</th>
-        <% if hosts.size > 1 %><th class="text-body-secondary d-none d-xl-table-cell">Host</th><% end %>
-        <th class="pe-0"></th>
-      </tr>
+      <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary">State</th><% if hosts.size > 1 %><th class="text-body-secondary d-none d-md-table-cell">Host</th><% end %><th class="text-body-secondary">IP</th><th class="text-body-secondary d-none d-lg-table-cell">Size</th><th class="text-body-secondary d-none d-xl-table-cell">Created</th><th class="pe-0"></th></tr>
     </thead>
     <tbody>
-      <% if rows.empty? %>
-      <tr>
-        <td class="ps-0 text-body-secondary" colspan="<%= hosts.size > 1 ? 7 : 6 %>">
-          <% if filtered %>No VMs match those filters.<% else %>No VMs yet. Create one to get started.<% end %>
-        </td>
-      </tr>
-      <% end %>
       <% rows.each do |row| %>
+      <% path = Hotdish::Web::VMPresenter.path(row.vm.name) %>
       <tr>
-        <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="<%= h(Hotdish::Web::VMPresenter.path(row.vm.name)) %>"><%= h(row.vm.name) %></a></td>
-        <td><%= state_badge(row.state) %><% if row.vm.protected? %> <span class="badge bg-body-secondary text-body-secondary">protected</span><% end %></td>
-        <td class="d-none d-md-table-cell font-monospace small"><%= h(row.vm.ip_address || "-") %></td>
-        <td class="d-none d-lg-table-cell font-monospace small"><%= h(row.vm.tailscale_ip || "-") %></td>
+        <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="<%= h(path) %>"><%= h(row.vm.name) %></a><% if row.vm.protected? %> <span class="badge bg-body-secondary text-body-secondary">Protected</span><% end %></td>
+        <td><%= state_badge(row.state == "shut_off" ? "stopped" : row.state) %></td>
+        <% if hosts.size > 1 %><td class="d-none d-md-table-cell"><%= h(row.host_name) %></td><% end %>
+        <td class="font-monospace small"><%= h(row.vm.ip_address || "-") %><% if tailscale = row.vm.tailscale_ip %><div class="text-body-secondary"><%= h(tailscale) %></div><% end %></td>
         <td class="d-none d-lg-table-cell text-body-secondary"><%= row.vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(row.vm.ram_mb)) %>, <%= row.vm.disk_gb %> GB</td>
-        <% if hosts.size > 1 %><td class="d-none d-xl-table-cell text-body-secondary"><%= h(row.host_name) %></td><% end %>
-        <td class="pe-0 text-end"><a class="btn btn-sm btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(row.vm.name)) %>">Open</a></td>
+        <td class="d-none d-xl-table-cell text-body-secondary"><%= h(timestamp(row.vm.created_at)) %></td>
+        <td class="pe-0 text-end">
+          <% if row.state == "running" %>
+          <form method="post" action="<%= h(path) %>/reboot">
+            <%= csrf_field(env) %>
+            <button class="btn btn-sm btn-outline-secondary" type="submit">Reboot</button>
+          </form>
+          <% elsif row.state == "shut_off" %>
+          <form method="post" action="<%= h(path) %>/start">
+            <%= csrf_field(env) %>
+            <button class="btn btn-sm btn-outline-secondary" type="submit">Start</button>
+          </form>
+          <% elsif row.state == "provisioning" %>
+          <a class="btn btn-sm btn-outline-secondary" href="<%= h(path) %>">View log</a>
+          <% elsif row.state == "failed" %>
+          <a class="btn btn-sm btn-outline-secondary" href="<%= h(path) %>">Clean up</a>
+          <% end %>
+        </td>
       </tr>
       <% end %>
     </tbody>
   </table>
 </div>
+<% end %>

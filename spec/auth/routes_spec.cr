@@ -229,7 +229,7 @@ describe "csrf body formats" do
     multipart = "--#{boundary}\r\nContent-Disposition: form-data; name=\"_csrf\"\r\n\r\n#{token}\r\n--#{boundary}\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nci\r\n--#{boundary}\r\nContent-Disposition: form-data; name=\"scope\"\r\n\r\nread\r\n--#{boundary}--\r\n"
     reply = browser.post_raw("/system/tokens", multipart, "multipart/form-data; boundary=#{boundary}")
     reply.status.should eq(200)
-    reply.body.should contain("Token <span")
+    reply.body.should contain("Created ci. Copy the token now")
   end
 
   it "rejects a multipart post with a wrong or missing token" do

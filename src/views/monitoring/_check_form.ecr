@@ -14,27 +14,23 @@
     </select>
   </div>
   <div class="col-md-4 col-lg-2">
-    <label class="form-label" for="check_kind">Kind</label>
+    <label class="form-label" for="check_kind">Type</label>
     <select class="form-select" id="check_kind" name="kind">
       <option value="http"<%= selected(selected_kind == "http") %>>HTTP</option>
       <option value="tcp"<%= selected(selected_kind == "tcp") %>>TCP</option>
     </select>
   </div>
-  <div class="col-lg-7">
-    <label class="form-label" for="check_target">URL or host:port</label>
-    <input class="form-control" id="check_target" name="target" type="text" value="<%= h(target_value) %>" placeholder="https://web01.example.com/health" required>
+  <div class="col-lg-4">
+    <label class="form-label" for="check_target">URL, or host and port for TCP</label>
+    <input class="form-control" id="check_target" name="target" type="text" value="<%= h(target_value) %>" placeholder="http://10.77.0.13/up" required>
     <div class="form-text">HTTP checks send a GET and don't follow redirects, so a 301 only passes if you expect 301. TCP checks open a connection to host:port and close it.</div>
   </div>
-  <div class="col-md-4 col-lg-2">
-    <label class="form-label" for="check_expected">Expected status</label>
+  <div class="col-md-4 col-lg-1">
+    <label class="form-label" for="check_expected">Status</label>
     <input class="form-control" id="check_expected" name="expected_status" type="number" min="100" max="599" value="<%= h(expected_value) %>" placeholder="200">
-    <div class="form-text">HTTP only.</div>
   </div>
   <div class="col-md-4 col-lg-2">
-    <label class="form-label" for="check_interval">Interval</label>
-    <div class="input-group">
-      <input class="form-control" id="check_interval" name="interval_seconds" type="number" min="10" max="86400" value="<%= h(interval_value) %>">
-      <span class="input-group-text">seconds</span>
-    </div>
+    <label class="form-label" for="check_interval">Every (seconds)</label>
+    <input class="form-control" id="check_interval" name="interval_seconds" type="number" min="10" max="86400" value="<%= h(interval_value) %>">
   </div>
 </div>

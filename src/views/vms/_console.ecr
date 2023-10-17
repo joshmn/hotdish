@@ -1,9 +1,11 @@
 <% vm = page.vm %>
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <p class="text-body-secondary mb-0">Boot and cloud-init output from the serial port.</p>
-  <div class="ms-auto d-flex gap-2">
-    <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/terminal">Open terminal</a>
-    <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/vnc">Open graphical console</a>
+  <p class="text-body-secondary mb-0">Serial console, written to <span class="font-monospace small"><%= h(Hotdish::Paths.console_log(vm.name)) %></span>.</p>
+  <div class="ms-auto d-flex flex-wrap gap-2">
+    <a class="btn btn-sm btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/terminal">Terminal</a>
+    <a class="btn btn-sm btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/vnc">VNC console</a>
   </div>
 </div>
-<pre class="bg-body-tertiary rounded p-3 small overflow-auto mb-0" style="max-height: 32rem" data-console="<%= h(vm.name) %>"><%= h(page.console_text) %></pre>
+<div class="ratio ratio-21x9 border rounded">
+  <pre class="m-0 p-3 small font-monospace overflow-auto bg-body-tertiary rounded" data-console="<%= h(vm.name) %>" tabindex="0" aria-label="Console log"><%= h(page.console_text) %></pre>
+</div>

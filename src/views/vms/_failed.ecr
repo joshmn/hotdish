@@ -1,0 +1,60 @@
+<% vm = page.vm %>
+<% failed = page.failed_job %>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+  <h1 class="mb-0"><%= h(vm.name) %></h1>
+  <%= state_badge("failed") %>
+  <button class="btn btn-danger ms-auto" type="button" data-bs-toggle="modal" data-bs-target="#modal_cleanup">Clean up</button>
+</div>
+
+<div class="alert alert-danger" role="alert">
+  Provisioning failed.<% if failed && (error = failed.error) %> <%= h(Hotdish::Web::VMPresenter.sentence(error)) %><% end %>
+</div>
+
+<div class="row">
+  <div class="col-lg-8 col-xl-6">
+    <dl class="row mb-0">
+      <dt class="col-sm-4 fw-normal text-body-secondary">Host</dt><dd class="col-sm-8"><%= h(page.host_name) %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">IP address</dt><dd class="col-sm-8 font-monospace"><%= h(vm.ip_address || "-") %><% if vm.ip_address %> <span class="text-body-secondary">(still reserved)</span><% end %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Image</dt><dd class="col-sm-8"><%= h(page.image_name) %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Size</dt><dd class="col-sm-8"><%= vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(vm.ram_mb)) %> RAM, <%= vm.disk_gb %> GB disk</dd>
+      <% if failed && (finished = failed.finished_at) %>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Failed</dt><dd class="col-sm-8"><%= h(timestamp(finished)) %></dd>
+      <% end %>
+    </dl>
+  </div>
+</div>
+
+<% if failed %>
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Log</h2>
+  <div class="ratio ratio-21x9 border rounded">
+    <pre class="m-0 p-3 small font-monospace overflow-auto bg-body-tertiary rounded" tabindex="0" aria-label="Setup log"><%= h(failed.log) %></pre>
+  </div>
+</section>
+<% end %>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Clean up</h2>
+  <p class="text-body-secondary mb-0">Destroys the domain, removes its disk and releases <%= vm.ip_address ? h(vm.ip_address) : "its IP address" %>. It does not touch anything else.</p>
+</section>
+
+<div class="modal fade" id="modal_cleanup" tabindex="-1" aria-labelledby="modal_cleanup_title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/cleanup" data-confirm-name="<%= h(vm.name) %>">
+      <%= csrf_field(env) %>
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal_cleanup_title">Clean up <%= h(vm.name) %></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>This destroys the domain, removes its disk and releases <%= vm.ip_address ? h(vm.ip_address) : "its IP address" %>.</p>
+        <label class="form-label" for="cleanup_confirm">Type <span class="fw-medium"><%= h(vm.name) %></span> to confirm</label>
+        <input class="form-control" id="cleanup_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-danger" disabled>Clean up</button>
+      </div>
+    </form>
+  </div>
+</div>

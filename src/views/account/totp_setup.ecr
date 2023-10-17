@@ -1,7 +1,7 @@
 <h2 class="h5">Set up two-factor</h2>
 <p class="text-body-secondary">Two-factor is required. Scan the code with your authenticator app, then enter the 6-digit code it shows.</p>
 <% if qr %>
-<div class="text-center mb-3"><%= qr %></div>
+<div class="text-center mb-3"><div class="d-inline-block border rounded bg-white p-2"><%= qr %></div></div>
 <% end %>
 <p class="small text-body-secondary mb-1">Can't scan it? Add the account by hand with this secret.</p>
 <p><code class="font-monospace user-select-all text-break"><%= h(secret) %></code></p>

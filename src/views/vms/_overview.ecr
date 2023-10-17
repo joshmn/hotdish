@@ -2,13 +2,13 @@
 <div class="row">
   <div class="col-lg-8 col-xl-6">
     <dl class="row mb-0">
-      <dt class="col-sm-4 fw-normal text-body-secondary">State</dt><dd class="col-sm-8"><%= state_badge(page.state) %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">State</dt><dd class="col-sm-8"><%= state_badge(page.state == "shut_off" ? "stopped" : page.state) %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Host</dt><dd class="col-sm-8"><%= h(page.host_name) %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">IP address</dt><dd class="col-sm-8 font-monospace"><%= h(vm.ip_address || "-") %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Tailscale IP</dt><dd class="col-sm-8 font-monospace"><%= h(vm.tailscale_ip || "-") %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Login user</dt><dd class="col-sm-8 font-monospace"><%= h(vm.username) %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Image</dt><dd class="col-sm-8"><%= h(page.image_name) %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Size</dt><dd class="col-sm-8"><%= vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(vm.ram_mb)) %> RAM, <%= vm.disk_gb %> GB disk</dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Host</dt><dd class="col-sm-8"><%= h(page.host_name) %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Startup</dt>
       <dd class="col-sm-8">
         <%= vm.baseline? ? "Guest baseline" : "No baseline" %><% if name = page.script_name %>, <%= h(name) %><% end %>
@@ -18,19 +18,20 @@
       <dd class="col-sm-8">
         <% if vm.protected? %>
         <div class="form-check form-switch mb-0">
-          <input class="form-check-input" type="checkbox" role="switch" id="vm_protected" checked data-protect-switch data-bs-toggle="modal" data-bs-target="#protect-off-modal">
-          <label class="form-check-label" for="vm_protected">On</label>
+          <input class="form-check-input" type="checkbox" role="switch" id="vm_protected" checked data-protect-switch data-bs-toggle="modal" data-bs-target="#modal_protect_off">
+          <label class="form-check-label" for="vm_protected">Protected</label>
         </div>
-        <div class="form-text mt-0">Stop, force off, delete and disk shrink are refused while this is on.</div>
+        <div class="form-text">Stop, force off, delete and restore in place are refused while this is on.</div>
         <% else %>
         <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/protect">
           <%= csrf_field(env) %>
           <input type="hidden" name="protected" value="true">
           <div class="form-check form-switch mb-0">
             <input class="form-check-input" type="checkbox" role="switch" id="vm_protected" data-submit-on-change>
-            <label class="form-check-label" for="vm_protected">Off</label>
+            <label class="form-check-label" for="vm_protected">Protected</label>
           </div>
         </form>
+        <div class="form-text">Stop, force off, delete and restore in place are refused while this is on.</div>
         <% end %>
       </dd>
     </dl>
@@ -41,31 +42,44 @@
   <h2 class="h4 mb-3">Power</h2>
   <% usable = vm.ready? %>
   <% running = page.state == "running" %>
+  <% path = Hotdish::Web::VMPresenter.path(vm.name) %>
   <div class="d-flex flex-wrap gap-2">
-    <% [{"start", "Start", false}, {"stop", "Stop", true}, {"reboot", "Reboot", false}, {"force-off", "Force off", true}].each do |(action, label, guarded)| %>
-    <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/<%= action %>">
+    <% if running %>
+    <form method="post" action="<%= h(path) %>/reboot">
       <%= csrf_field(env) %>
-      <% off = !usable || (action == "start" && running) || (guarded && vm.protected?) %>
-      <button class="btn btn-outline-secondary" type="submit"<%= off ? " disabled" : "" %>><%= label %></button>
+      <button class="btn btn-outline-secondary" type="submit"<%= usable ? "" : " disabled" %>>Reboot</button>
+    </form>
+    <form method="post" action="<%= h(path) %>/stop">
+      <%= csrf_field(env) %>
+      <button class="btn btn-outline-secondary" type="submit"<%= usable && !vm.protected? ? "" : " disabled" %>>Stop</button>
+    </form>
+    <form method="post" action="<%= h(path) %>/force-off">
+      <%= csrf_field(env) %>
+      <button class="btn btn-outline-secondary" type="submit"<%= usable && !vm.protected? ? "" : " disabled" %>>Force off</button>
+    </form>
+    <% else %>
+    <form method="post" action="<%= h(path) %>/start">
+      <%= csrf_field(env) %>
+      <button class="btn btn-primary" type="submit"<%= usable ? "" : " disabled" %>>Start</button>
     </form>
     <% end %>
   </div>
-  <% if vm.protected? %>
-  <div class="form-text">Stop and force off are disabled while protection is on.</div>
+  <% if running && vm.protected? %>
+  <div class="form-text">Stop and force off are disabled while the VM is protected. Reboot still works.</div>
   <% end %>
 </section>
 
 <section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Last hour</h2>
-  <div class="row g-4">
+  <h2 class="h4 mb-3">Right now</h2>
+  <div class="row row-cols-2 row-cols-lg-4 g-3">
     <% page.sparks.each do |spark| %>
     <% last = spark.points.last? %>
-    <div class="col-sm-6 col-xl-3">
-      <div class="d-flex justify-content-between align-items-baseline">
-        <span class="small text-body-secondary"><%= h(spark.label) %></span>
-        <span class="small" data-spark-value="<%= h(spark.key) %>"><%= h(spark.unit == "percent" ? percent(last) : rate(last)) %></span>
-      </div>
-      <div data-spark="<%= h(spark.key) %>" data-vm="<%= h(vm.name) %>" data-points="<%= h(spark.points.to_json) %>"></div>
+    <div class="col">
+      <div class="card h-100"><div class="card-body">
+        <div class="small text-body-secondary"><%= h(spark.label) %></div>
+        <div class="h3 mb-2" data-spark-value="<%= h(spark.key) %>"><%= h(spark.unit == "percent" ? percent(last) : rate(last)) %></div>
+        <div data-spark="<%= h(spark.key) %>" data-vm="<%= h(vm.name) %>" data-points="<%= h(spark.points.to_json) %>"></div>
+      </div></div>
     </div>
     <% end %>
   </div>
@@ -75,24 +89,24 @@
   <h2 class="h4 mb-3">Notes</h2>
   <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/notes">
     <%= csrf_field(env) %>
-    <label class="visually-hidden" for="vm_notes">Notes</label>
-    <textarea class="form-control mb-3" id="vm_notes" name="notes" rows="4"><%= h(vm.notes) %></textarea>
+    <label class="form-label visually-hidden" for="vm_notes">Notes</label>
+    <textarea class="form-control mb-3" id="vm_notes" name="notes" rows="3"><%= h(vm.notes) %></textarea>
     <button class="btn btn-outline-secondary" type="submit">Save notes</button>
   </form>
 </section>
 
 <% if vm.protected? %>
-<div class="modal fade" id="protect-off-modal" tabindex="-1" aria-labelledby="protect-off-title" aria-hidden="true">
+<div class="modal fade" id="modal_protect_off" tabindex="-1" aria-labelledby="modal_protect_off_title" aria-hidden="true">
   <div class="modal-dialog">
-    <form class="modal-content" method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/protect" data-confirm-name="<%= h(vm.name) %>">
+    <form class="modal-content" method="post" action="<%= h(path) %>/protect" data-confirm-name="<%= h(vm.name) %>">
       <%= csrf_field(env) %>
       <input type="hidden" name="protected" value="false">
       <div class="modal-header">
-        <h2 class="modal-title h5" id="protect-off-title">Turn off protection</h2>
+        <h2 class="modal-title h5" id="modal_protect_off_title">Turn off protection for <%= h(vm.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <p>With protection off, <%= h(vm.name) %> can be stopped, forced off and deleted. This is recorded in the audit log.</p>
+        <p>Stop, force off, delete, restore in place and disk shrink will work on this VM. The change is written to the audit log.</p>
         <label class="form-label" for="protect_confirm">Type <span class="fw-medium"><%= h(vm.name) %></span> to confirm</label>
         <input class="form-control" id="protect_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
       </div>

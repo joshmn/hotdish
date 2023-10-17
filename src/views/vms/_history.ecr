@@ -1,8 +1,7 @@
-<p class="text-body-secondary">The last 100 recorded actions on <%= h(page.vm.name) %>. The full log is on the <a href="/audit">Audit log</a> page.</p>
 <div class="table-responsive">
   <table class="table table-hover align-middle">
     <thead class="small">
-      <tr><th class="ps-0 text-body-secondary">When</th><th class="text-body-secondary">Who</th><th class="text-body-secondary">Action</th><th class="text-body-secondary d-none d-lg-table-cell">Details</th><th class="pe-0 text-body-secondary">Result</th></tr>
+      <tr><th class="ps-0 text-body-secondary">When</th><th class="text-body-secondary">Actor</th><th class="text-body-secondary">Action</th><th class="text-body-secondary d-none d-md-table-cell">Details</th><th class="pe-0 text-body-secondary">Result</th></tr>
     </thead>
     <tbody>
       <% if page.history.empty? %>
@@ -13,10 +12,11 @@
         <td class="ps-0 text-nowrap"><%= h(timestamp(entry.ts)) %></td>
         <td><%= h(entry.actor) %></td>
         <td class="font-monospace small"><%= h(entry.action) %></td>
-        <td class="d-none d-lg-table-cell small text-body-secondary text-break"><%= h(entry.summary) %></td>
+        <td class="d-none d-md-table-cell text-body-secondary"><%= h(entry.summary) %></td>
         <td class="pe-0"><%= state_badge(entry.result) %></td>
       </tr>
       <% end %>
     </tbody>
   </table>
 </div>
+<p class="form-text">The last 100 actions on <%= h(page.vm.name) %>. The full log is on the <a href="/audit">Audit log</a> page.</p>

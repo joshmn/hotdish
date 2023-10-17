@@ -1,4 +1,5 @@
-<%= header_html("channels") %>
+<% active_tab = "channels" %>
+<%= render "src/views/monitoring/_tabs.ecr" %>
 <% if error %>
 <div class="alert alert-danger mt-3" role="alert"><%= h(error) %></div>
 <% end %>
@@ -39,6 +40,8 @@
       </tbody>
     </table>
   </div>
+  <% renotify = Hotdish::Settings.int("alerts.renotify_hours") %>
+  <p class="form-text">Alerts are sent once, repeat every <%= renotify == 1 ? "hour" : "#{renotify} hours" %> while firing, and send a resolved message.</p>
   <% end %>
 </section>
 

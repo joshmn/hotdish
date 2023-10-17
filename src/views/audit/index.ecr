@@ -80,11 +80,25 @@
 
 <% if pages > 1 %>
 <nav aria-label="Audit log pages">
-  <ul class="pagination">
-    <li class="page-item<%= current_page <= 1 ? " disabled" : "" %>"><a class="page-link" href="/audit?<%= h(filter.to_query({"page" => (current_page - 1).to_s})) %>">Previous</a></li>
-    <li class="page-item disabled"><span class="page-link">Page <%= current_page %> of <%= pages %></span></li>
-    <li class="page-item<%= current_page >= pages ? " disabled" : "" %>"><a class="page-link" href="/audit?<%= h(filter.to_query({"page" => (current_page + 1).to_s})) %>">Next</a></li>
+  <ul class="pagination pagination-sm mb-0">
+    <% if current_page <= 1 %>
+    <li class="page-item disabled"><span class="page-link">Previous</span></li>
+    <% else %>
+    <li class="page-item"><a class="page-link" href="/audit?<%= h(filter.to_query({"page" => (current_page - 1).to_s})) %>">Previous</a></li>
+    <% end %>
+    <% ({current_page - 2, 1}.max..{current_page + 2, pages}.min).each do |number| %>
+    <% if number == current_page %>
+    <li class="page-item active" aria-current="page"><span class="page-link"><%= number %></span></li>
+    <% else %>
+    <li class="page-item"><a class="page-link" href="/audit?<%= h(filter.to_query({"page" => number.to_s})) %>"><%= number %></a></li>
+    <% end %>
+    <% end %>
+    <% if current_page >= pages %>
+    <li class="page-item disabled"><span class="page-link">Next</span></li>
+    <% else %>
+    <li class="page-item"><a class="page-link" href="/audit?<%= h(filter.to_query({"page" => (current_page + 1).to_s})) %>">Next</a></li>
+    <% end %>
   </ul>
 </nav>
 <% end %>
-<p class="small text-body-secondary"><%= total %> <%= total == 1 ? "entry matches" : "entries match" %> match.</p>
+<p class="form-text mt-2"><%= total %> <%= total == 1 ? "entry matches" : "entries match" %> match.</p>
