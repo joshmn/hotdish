@@ -8,8 +8,6 @@ module Hotdish
       module Updates
         extend Helpers
 
-        record HostView, host : Hotdish::Host, updates : HostTypes::PendingUpdates?, error : String?, restarting : Array(String), upgrading : Bool
-
         def self.draw : Nil
           get "/system/updates" do |env|
             page(env)
@@ -32,25 +30,14 @@ module Hotdish
           Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE host_id = ? AND kind = 'host.upgrade' AND status IN ('queued', 'running')", host_id, as: Int64) > 0
         end
 
-        def self.host_views : Array(HostView)
-          Hotdish::Hosts.all.sort_by(&.id).map do |host|
-            updates = nil
-            error = nil
-            begin
-              updates = host.pending_updates
-            rescue exception : Hotdish::Host::Error
-              error = exception.message || "could not read updates"
-            end
-            HostView.new(host, updates, error, restarting_vms(host.id), upgrade_job_active?(host.id))
-          end
+        def self.page(env : HTTP::Server::Context) : String
+          local = Hotdish.db.reader.query_one?("SELECT id FROM hosts WHERE kind = 'local' ORDER BY id LIMIT 1", as: Int64) || 1_i64
+          env.redirect("/hosts/#{local}?tab=updates")
+          ""
         end
 
-        def self.page(env : HTTP::Server::Context) : String
-          title = "Updates"
-          nav = "updates"
-          views = host_views
-          env.set "scripts", "js/system.js"
-          render "src/views/system/updates.ecr", "src/views/layout.ecr"
+        def self.updates_path(host_id : Int64) : String
+          "/hosts/#{host_id}?tab=updates"
         end
 
         def self.host_for(env : HTTP::Server::Context) : Hotdish::Host?
@@ -60,9 +47,9 @@ module Hotdish
 
         def self.upgrade(env : HTTP::Server::Context) : String?
           host = host_for(env)
-          return redirect_with(env, "/system/updates", "error", "That host isn't connected right now.") unless host
+          return redirect_with(env, "/hosts", "error", "That host isn't connected right now.") unless host
           if upgrade_job_active?(host.id)
-            return redirect_with(env, "/system/updates", "error", "#{host.name} is already upgrading.")
+            return redirect_with(env, updates_path(host.id), "error", "#{host.name} is already upgrading.")
           end
           who = actor(env)
           job_id = Hotdish::Jobs.enqueue("host.upgrade", host_id: host.id, actor: who.name, params: {host: host.name}) do |reporter|
@@ -74,10 +61,10 @@ module Hotdish
 
         def self.reboot(env : HTTP::Server::Context) : String?
           host = host_for(env)
-          return redirect_with(env, "/system/updates", "error", "That host isn't connected right now.") unless host
+          return redirect_with(env, "/hosts", "error", "That host isn't connected right now.") unless host
           who = actor(env)
           unless env.params.body["confirm"]? == host.name
-            return redirect_with(env, "/system/updates", "error", "Type #{host.name} to confirm the reboot.")
+            return redirect_with(env, updates_path(host.id), "error", "Type #{host.name} to confirm the reboot.")
           end
           vms = restarting_vms(host.id)
           Hotdish::Audit.record("host.reboot", who, target: host.name, details: {vms: vms})
@@ -85,9 +72,9 @@ module Hotdish
             host.reboot_host
           rescue error : Hotdish::Host::Error
             Hotdish::Audit.record("host.reboot", who, target: host.name, details: {error: error.message.to_s}, result: Hotdish::Audit::Result::Failed)
-            return redirect_with(env, "/system/updates", "error", "Couldn't reboot #{host.name}: #{error.message}")
+            return redirect_with(env, updates_path(host.id), "error", "Couldn't reboot #{host.name}: #{error.message}")
           end
-          redirect_with(env, "/system/updates", "success", "Rebooting #{host.name}. This page will be unreachable for a few minutes.")
+          redirect_with(env, updates_path(host.id), "success", "Rebooting #{host.name}. This page will be unreachable for a few minutes.")
         end
       end
     end

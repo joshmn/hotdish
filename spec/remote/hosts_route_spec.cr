@@ -71,3 +71,82 @@ describe "hosts page" do
     Hotdish::Web::Routes::Hosts.removal_error(remote, "rack").should be_nil
   end
 end
+
+def host_tab_context(tab : String, headers : HTTP::Headers = HTTP::Headers{"Host" => "panel.tailnet.ts.net"}) : HTTP::Server::Context
+  request = HTTP::Request.new("GET", "/hosts/1?tab=#{tab}", headers)
+  response = HTTP::Server::Response.new(IO::Memory.new)
+  context = HTTP::Server::Context.new(request, response)
+  context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "josh", nil, "csrf-token", true)
+  context
+end
+
+describe "host page" do
+  it "renders every tab for the local host and a remote host" do
+    SpecSupport.add_remote_host("rack", "aa" * 32, "online")
+    Hotdish::Web::Routes::Hosts.rows.each do |row|
+      Hotdish::Web::HostPresenter::TABS.each do |(key, _)|
+        html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context(key), row)
+        html.should contain(row.name)
+        html.should contain("Host sections")
+      end
+    end
+  end
+
+  it "says the local agent runs inside the panel and shows no connection details" do
+    row = Hotdish::Web::Routes::Hosts.rows.first
+    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("agent"), row)
+    html.should contain("Runs inside the panel")
+    html.should_not contain("mTLS")
+    html.should_not contain("Remove host")
+  end
+
+  it "shows the remote agent details, the S3 form and a remove confirmation" do
+    SpecSupport.add_remote_host("rack", "aa" * 32, "online")
+    row = Hotdish::Web::Routes::Hosts.rows.last
+    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("agent"), row)
+    html.should contain("mTLS")
+    html.should contain(%(action="/hosts/#{row.id}/s3"))
+    html.should contain(%(action="/hosts/#{row.id}/remove"))
+    html.should contain("csrf-token")
+  end
+
+  it "adds an address pool from pasted text and lists it with a remove button for free addresses" do
+    fields = Hotdish::Web::Params::Fields{"addresses" => "203.0.113.10-12", "gateway" => "203.0.113.1", "dns" => "1.1.1.1"}
+    Hotdish::Web::Routes::Hosts.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
+    row = Hotdish::Web::Routes::Hosts.rows.first
+    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("ips"), row)
+    html.should contain("203.0.113.10")
+    html.should contain("203.0.113.12")
+    html.should match(%r{action="/hosts/1/ips/\d+/remove"})
+    html.should contain(%(action="/hosts/1/ips"))
+    html.should contain("This provider gives each IP its own MAC address")
+  end
+
+  it "keeps what was typed and shows the plain error when the pool is refused" do
+    row = Hotdish::Web::Routes::Hosts.rows.first
+    fields = Hotdish::Web::Params::Fields{"addresses" => "<b>nope</b>", "gateway" => "203.0.113.1"}
+    error = begin
+      Hotdish::Web::Routes::Hosts.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
+      nil
+    rescue exception : Hotdish::VMs::Error
+      Hotdish::Web::VMPresenter.sentence(exception.message)
+    end
+    error.should_not be_nil
+    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("ips"), row, error, Hotdish::Web::HostIpForm.from_fields(fields))
+    html.should contain(Hotdish::Web::VMPresenter.sentence(error))
+    html.should_not contain("<b>nope</b>")
+    html.should contain("&lt;b&gt;nope&lt;/b&gt;")
+  end
+
+  it "refuses to remove an address that belongs to another host" do
+    SpecSupport.add_remote_host("rack", "aa" * 32, "online")
+    fields = Hotdish::Web::Params::Fields{"addresses" => "203.0.113.20-22", "gateway" => "203.0.113.1", "dns" => "1.1.1.1"}
+    Hotdish::Web::Routes::Hosts.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
+    id = Hotdish.db.reader.query_one("SELECT id FROM ips LIMIT 1", as: Int64)
+    other = Hotdish::Web::Routes::Hosts.rows.last
+    expect_raises(Hotdish::VMs::NotFoundError) { Hotdish::Web::Routes::Hosts.remove_address(other, id, Hotdish::Audit::Actor.system) }
+    local = Hotdish::Web::Routes::Hosts.rows.first
+    Hotdish::Web::Routes::Hosts.remove_address(local, id, Hotdish::Audit::Actor.system)
+    Hotdish.db.reader.query_one("SELECT COUNT(*) FROM ips WHERE id = ?", id, as: Int64).should eq(0)
+  end
+end

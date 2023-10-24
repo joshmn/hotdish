@@ -70,6 +70,14 @@ module Hotdish
             change_ip(env)
           end
 
+          post "/vms/:name/ips" do |env|
+            add_ip(env)
+          end
+
+          post "/vms/:name/ips/remove" do |env|
+            remove_ip(env)
+          end
+
           post "/vms/:name/run" do |env|
             run(env)
           end
@@ -134,6 +142,23 @@ module Hotdish
           post "/api/v1/vms/:name/ip" do |env|
             Api.vm(env) do |vm|
               job_id = Hotdish::VMs::Service.change_ip(vm, Params.address(Params.from_request(env)), actor(env))
+              {job_id: job_id}.to_json
+            end
+          end
+
+          post "/api/v1/vms/:name/ips" do |env|
+            Api.vm(env) do |vm|
+              job_id = Hotdish::VMs::Service.add_ip(vm, Params.address(Params.from_request(env)), actor(env))
+              env.response.status_code = 202
+              {job_id: job_id}.to_json
+            end
+          end
+
+          post "/api/v1/vms/:name/ips/remove" do |env|
+            Api.vm(env) do |vm|
+              address = Params.text(Params.from_request(env), "address") || raise Hotdish::VMs::ValidationError.new("say which address to remove")
+              job_id = Hotdish::VMs::Service.remove_ip(vm, address, actor(env))
+              env.response.status_code = 202
               {job_id: job_id}.to_json
             end
           end
@@ -347,6 +372,21 @@ module Hotdish
               env.response.status_code = 409
               show(env, VMPresenter.sentence(error.message), true, "settings")
             end
+          end
+        end
+
+        def self.add_ip(env : HTTP::Server::Context) : String
+          with_vm(env) do |vm|
+            job_id = Hotdish::VMs::Service.add_ip(vm, Params.address(Params.from_form(env.params.body)), actor(env))
+            redirect_with(env, "/jobs/#{job_id}", "success", "Adding another address to #{vm.name}.")
+          end
+        end
+
+        def self.remove_ip(env : HTTP::Server::Context) : String
+          with_vm(env) do |vm|
+            address = Params.text(Params.from_form(env.params.body), "address") || raise Hotdish::VMs::ValidationError.new("say which address to remove")
+            job_id = Hotdish::VMs::Service.remove_ip(vm, address, actor(env))
+            redirect_with(env, "/jobs/#{job_id}", "success", "Removing #{address} from #{vm.name}.")
           end
         end
 

@@ -28,6 +28,7 @@ module Hotdish
       last_backup : Int64?,
       next_backup : Int64?
 
+    record PrivateMembership, network_id : Int64, name : String, address : String
     record FreeAddress, address : String, host_id : Int64, subnet : String
     record Spark, key : String, label : String, unit : String, points : Array(Float64)
     record ChartSpec, title : String, unit : String, series_json : String

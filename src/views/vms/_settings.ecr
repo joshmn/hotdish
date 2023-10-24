@@ -29,7 +29,61 @@
     </section>
 
     <section class="border-top border-dark pt-3 mt-5">
-      <h2 class="h4 mb-3">IP address</h2>
+      <h2 class="h4 mb-3">IP addresses</h2>
+            <div class="table-responsive">
+        <table class="table table-hover align-middle">
+          <thead class="small">
+            <tr><th class="ps-0 text-body-secondary">Address</th><th class="text-body-secondary">Role</th><th class="pe-0"></th></tr>
+          </thead>
+          <tbody>
+            <% if page.addresses.empty? %>
+            <tr><td class="ps-0 text-body-secondary" colspan="3">This VM has no addresses.</td></tr>
+            <% end %>
+            <% page.addresses.each do |entry| %>
+            <tr>
+              <td class="ps-0 font-monospace small"><%= h(entry.address) %></td>
+              <td>
+                <% if entry.is_primary %>
+                <span class="badge bg-body-secondary text-body-secondary">Main</span>
+                <% elsif entry.state == "reserved" %>
+                <span class="badge bg-warning-subtle text-warning-emphasis">Being added</span>
+                <% else %>
+                <span class="text-body-secondary">Extra</span>
+                <% end %>
+              </td>
+              <td class="pe-0 text-end">
+                <% if !entry.is_primary && entry.state == "used" %>
+                <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/ips/remove">
+                  <%= csrf_field(env) %>
+                  <input type="hidden" name="tab" value="settings">
+                  <input type="hidden" name="address" value="<%= h(entry.address) %>">
+                  <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
+                </form>
+                <% end %>
+              </td>
+            </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+      <h3 class="h6 mt-4 mb-2">Add an IP</h3>
+      <p class="text-body-secondary">Gives the VM another address on the same network. The guest agent adds it to the network config, and the job shows when it answers.</p>
+      <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/ips">
+        <%= csrf_field(env) %>
+        <input type="hidden" name="tab" value="settings">
+        <% ip_id = "add_ip" %>
+        <% ip_address = nil.as(String?) %>
+        <% ip_truncated = false %>
+        <% free_addresses = page.free_addresses %>
+        <div class="mb-3">
+          <%= render "src/views/vms/_ip_picker.ecr" %>
+        </div>
+        <button class="btn btn-outline-secondary" type="submit">Add IP</button>
+      </form>
+    </section>
+
+    <section class="border-top border-dark pt-3 mt-5">
+      <h2 class="h4 mb-3">Main address</h2>
       <p class="text-body-secondary">Now <span class="font-monospace"><%= h(vm.ip_address || "-") %></span>. Changing it rewrites the network config through the guest agent. If the agent isn't answering, use the <a href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/vnc">web console</a> instead.</p>
       <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/ip">
         <%= csrf_field(env) %>
@@ -42,6 +96,19 @@
         </div>
         <button class="btn btn-outline-secondary" type="submit">Change address</button>
       </form>
+    </section>
+
+    <section class="border-top border-dark pt-3 mt-5">
+      <h2 class="h4 mb-3">Private networks</h2>
+      <% if page.private_networks.empty? %>
+      <p class="text-body-secondary mb-0">Not in any private network. <a href="/network/private">Set one up</a> to let VMs on this host talk privately.</p>
+      <% else %>
+      <ul class="list-unstyled mb-0">
+        <% page.private_networks.each do |member| %>
+        <li><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/network/private/<%= member.network_id %>"><%= h(member.name) %></a> <span class="font-monospace small text-body-secondary"><%= h(member.address) %></span></li>
+        <% end %>
+      </ul>
+      <% end %>
     </section>
 
     <section class="border-top border-dark pt-3 mt-5">

@@ -1,0 +1,58 @@
+<% row = page.row %>
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb mb-2">
+    <li class="breadcrumb-item"><a href="/hosts">Hosts</a></li>
+    <li class="breadcrumb-item active" aria-current="page"><%= h(row.name) %></li>
+  </ol>
+</nav>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+  <h1 class="mb-0"><%= h(row.name) %></h1>
+  <%= state_badge(row.status) %>
+  <a class="btn btn-outline-secondary ms-auto" href="/monitoring">Alerts</a>
+</div>
+<div class="d-flex flex-wrap gap-3 small text-body-secondary mb-3">
+  <% if row.local? %>
+  <span>Runs inside the panel</span>
+  <% else %>
+  <span>Version <%= h(row.agent_version || "-") %></span>
+  <span>Last seen <%= h(time_ago(row.last_seen_at)) %></span>
+  <% end %>
+  <% if arch = row.arch %><span><%= h(arch) %></span><% end %>
+  <% if stats = page.stats %><span><%= stats.cpu_count %> vCPUs, <%= h(bytes(stats.memory_total_kb * 1024)) %> RAM</span><% end %>
+  <span><%= row.vm_count %> <%= row.vm_count == 1 ? "VM" : "VMs" %></span>
+</div>
+
+<% if page.error %>
+<div class="alert alert-danger" role="alert"><%= h(page.error) %></div>
+<% end %>
+<% if row.status == "catching_up" %>
+<div class="alert alert-warning" role="alert">
+  <%= h(row.name) %> is catching up after a reconnect. It's sending what it recorded while it was away<% if row.behind_events > 0 %>, with <%= row.behind_events %> <%= row.behind_events == 1 ? "event" : "events" %> still to go<% end %>. Charts and alerts may be incomplete until it's done.
+</div>
+<% elsif row.status == "offline" && !row.local? %>
+<div class="alert alert-danger" role="alert"><%= h(row.name) %> is offline. Last heard from it <%= h(time_ago(row.last_seen_at)) %> ago. Its VMs keep running, and the numbers here are the last ones received.</div>
+<% end %>
+
+<ul class="nav nav-underline border-bottom mb-3" aria-label="Host sections">
+  <% Hotdish::Web::HostPresenter::TABS.each do |(key, label)| %>
+  <%= tab_link(label, Hotdish::Web::HostPresenter.path(row.id, key), page.tab == key) %>
+  <% end %>
+</ul>
+
+<% if page.tab == "charts" %>
+<%= render "src/views/hosts/_charts.ecr" %>
+<% elsif page.tab == "storage" %>
+<%= render "src/views/hosts/_storage.ecr" %>
+<% elsif page.tab == "hardware" %>
+<%= render "src/views/hosts/_hardware.ecr" %>
+<% elsif page.tab == "security" %>
+<%= render "src/views/hosts/_security.ecr" %>
+<% elsif page.tab == "updates" %>
+<%= render "src/views/hosts/_updates.ecr" %>
+<% elsif page.tab == "ips" %>
+<%= render "src/views/hosts/_ips.ecr" %>
+<% elsif page.tab == "agent" %>
+<%= render "src/views/hosts/_agent.ecr" %>
+<% else %>
+<%= render "src/views/hosts/_overview.ecr" %>
+<% end %>

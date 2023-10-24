@@ -1,5 +1,6 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <h1 class="mb-0">Network</h1>
+  <a class="btn btn-outline-secondary ms-auto" href="/network/private">Private networks</a>
 </div>
 
 <% blocks = networks.flat_map { |network| network.blocks.map { |block| {network.host, block} } } %>
@@ -18,7 +19,7 @@
         <% in_use = block.count("used") + block.count("reserved") %>
         <tr>
           <td class="ps-0 font-monospace small"><%= h(block.subnet.cidr) %></td>
-          <td><%= h(host.name) %></td>
+          <td><a href="/hosts/<%= host.id %>?tab=ips"><%= h(host.name) %></a></td>
           <td class="d-none d-md-table-cell font-monospace small"><%= h(block.subnet.gateway) %></td>
           <td class="d-none d-lg-table-cell font-monospace small"><%= h(block.subnet.dns.join(", ")) %></td>
           <td class="d-none d-lg-table-cell font-monospace small text-body-secondary"><%= h(block.subnet.excluded.join(", ")) %></td>
@@ -38,7 +39,7 @@
       </tbody>
     </table>
   </div>
-  <p class="form-text">A subnet can be removed once nothing in it is in use.</p>
+  <p class="form-text">You can remove a subnet once nothing in it is in use. If your provider gave you a list of addresses instead of a subnet, add them on the host's <a href="/hosts">IP addresses</a> tab.</p>
   <% end %>
 </section>
 
@@ -88,7 +89,7 @@
   <% panel = "subnet_#{block.subnet.id}_addresses" %>
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
     <h3 class="h6 mb-0 font-monospace"><%= h(block.subnet.cidr) %></h3>
-    <span class="small text-body-secondary"><%= h(host.name) %>, <%= block.count("free") %> free</span>
+    <span class="small text-body-secondary"><a href="/hosts/<%= host.id %>?tab=ips"><%= h(host.name) %></a>, <%= block.count("free") %> free</span>
     <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#<%= panel %>" aria-expanded="false" aria-controls="<%= panel %>">Show addresses</button>
   </div>
   <div class="collapse mb-4" id="<%= panel %>">

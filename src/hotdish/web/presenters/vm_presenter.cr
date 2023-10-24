@@ -216,6 +216,10 @@ module Hotdish
         when "settings"
           page.free_addresses = free_addresses(vm.host_id)[0]
           page.ssh_keys = Hotdish::SSHKeys.all
+          page.addresses = Hotdish::VMs::IpPool.addresses_for(vm.id)
+          page.private_networks = Hotdish::PrivateNetworks::Repo.memberships(vm.id).map do |member|
+            PrivateMembership.new(member.network_id, Hotdish::PrivateNetworks::Repo.find?(member.network_id).try(&.name) || "Private network #{member.network_id}", member.address)
+          end
         when "history"
           page.history = history(vm.name, vm.created_at)
         end

@@ -3,6 +3,12 @@ require "json"
 require "../helpers"
 require "../../remote/enrollment"
 require "../../remote/controller"
+require "../presenters/params"
+require "../presenters/vm_presenter"
+require "../presenters/api"
+require "../presenters/pages"
+require "../presenters/host_presenter"
+require "../../vms/ip_pool"
 
 module Hotdish
   module Web
@@ -60,6 +66,18 @@ module Hotdish
             add(env)
           end
 
+          get "/hosts/:id" do |env|
+            show(env)
+          end
+
+          post "/hosts/:id/ips" do |env|
+            add_ips(env)
+          end
+
+          post "/hosts/:id/ips/:address_id/remove" do |env|
+            remove_ip(env)
+          end
+
           post "/hosts/:id/remove" do |env|
             remove(env)
           end
@@ -75,6 +93,24 @@ module Hotdish
           get "/api/v1/hosts" do |env|
             env.response.content_type = "application/json"
             {hosts: rows.map(&.to_json_hash)}.to_json
+          end
+
+          post "/api/v1/hosts/:id/ips" do |env|
+            Api.call(env) do
+              row = find(env) || raise Hotdish::VMs::NotFoundError.new("that host doesn't exist")
+              before = Hotdish::VMs::IpPool.free_count(row.id)
+              subnet_id = create_pool(row.id, Params.from_request(env), actor(env))
+              env.response.status_code = 201
+              {subnet_id: subnet_id, added: Hotdish::VMs::IpPool.free_count(row.id) - before}.to_json
+            end
+          end
+
+          post "/api/v1/hosts/:id/ips/:address_id/remove" do |env|
+            Api.call(env) do
+              row = find(env) || raise Hotdish::VMs::NotFoundError.new("that host doesn't exist")
+              remove_address(row, env.params.url["address_id"]?.try(&.to_i64?), actor(env))
+              {ok: true}.to_json
+            end
           end
         end
 
@@ -107,6 +143,81 @@ module Hotdish
           host = Remote.url_host(env.request.headers["Host"]? || "panel")
           _, port = Remote.split_address(Remote.listen_address)
           "https://#{host}:#{port}"
+        end
+
+        def self.back_path(env : HTTP::Server::Context, row : Row, tab : String = "agent") : String
+          env.params.body["back"]? == "host" ? HostPresenter.path(row.id, tab) : "/hosts"
+        end
+
+        def self.show(env : HTTP::Server::Context, error : String? = nil, form : HostIpForm? = nil) : String
+          row = find(env)
+          return Pages.not_found(env, "hosts", "Host not found", "That host doesn't exist.", "/hosts", "Back to hosts") unless row
+          host_page(env, row, error, form)
+        end
+
+        def self.host_page(env : HTTP::Server::Context, row : Row, error : String? = nil, form : HostIpForm? = nil) : String
+          page = HostPresenter.page(row, env.params.query["tab"]? || "overview", env.params.query["range"]? || "1h")
+          page.error = error
+          page.form = form if form
+          title = row.name
+          nav = "hosts"
+          panel_s3 = !Settings.string("s3.bucket").empty?
+          min_version = Remote::MIN_AGENT_VERSION
+          case page.tab
+          when "overview"
+            env.set "scripts", "js/dashboard.js"
+          when "charts"
+            env.set "scripts", "vendor/uplot/uPlot.iife.min.js js/charts.js js/monitoring.js"
+            env.set "styles", "vendor/uplot/uPlot.min.css"
+          when "updates", "agent"
+            env.set "scripts", "js/system.js"
+          end
+          render "src/views/hosts/show.ecr", "src/views/layout.ecr"
+        end
+
+        def self.create_pool(host_id : Int64, fields : Params::Fields, actor : Hotdish::Audit::Actor) : Int64
+          Hotdish::VMs::IpPool.add_addresses(
+            host_id,
+            Params.text(fields, "addresses") || "",
+            Params.text(fields, "gateway") || "",
+            Params.words(fields, "dns"),
+            HostPresenter.provider_macs(fields),
+            actor
+          )
+        end
+
+        def self.add_ips(env : HTTP::Server::Context) : String
+          row = find(env)
+          return redirect_with(env, "/hosts", "error", "That host doesn't exist.") unless row
+          fields = Params.from_form(env.params.body)
+          begin
+            before = Hotdish::VMs::IpPool.free_count(row.id)
+            create_pool(row.id, fields, actor(env))
+            added = Hotdish::VMs::IpPool.free_count(row.id) - before
+            redirect_with(env, HostPresenter.path(row.id, "ips"), "success", "Added #{added} #{added == 1 ? "address" : "addresses"} to #{row.name}'s IP pool.")
+          rescue error : Hotdish::VMs::Error
+            env.response.status_code = 422
+            env.params.query["tab"] = "ips"
+            host_page(env, row, VMPresenter.sentence(error.message), HostIpForm.from_fields(fields))
+          end
+        end
+
+        def self.remove_address(row : Row, address_id : Int64?, actor : Hotdish::Audit::Actor) : Nil
+          id = address_id || raise Hotdish::VMs::ValidationError.new("that isn't a valid address id")
+          owned = Hotdish.db.reader.query_one?("SELECT COUNT(*) FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE i.id = ? AND s.host_id = ?", id, row.id, as: Int64) || 0_i64
+          raise Hotdish::VMs::NotFoundError.new("that address isn't on #{row.name}") if owned == 0
+          Hotdish::VMs::IpPool.remove_address(id, actor)
+        end
+
+        def self.remove_ip(env : HTTP::Server::Context) : String
+          row = find(env)
+          return redirect_with(env, "/hosts", "error", "That host doesn't exist.") unless row
+          begin
+            remove_address(row, env.params.url["address_id"]?.try(&.to_i64?), actor(env))
+            redirect_with(env, HostPresenter.path(row.id, "ips"), "success", "Removed the address from the IP pool.")
+          rescue error : Hotdish::VMs::Error
+            redirect_with(env, HostPresenter.path(row.id, "ips"), "error", VMPresenter.sentence(error.message))
+          end
         end
 
         def self.page(env : HTTP::Server::Context, error : String? = nil, name : String = "", new_token : String? = nil, new_name : String? = nil) : String
@@ -163,18 +274,24 @@ module Hotdish
             Hotdish.db.writer.exec("UPDATE hosts SET s3_access_key = NULL, s3_secret_key = NULL, s3_prefix = NULL WHERE id = ?", row.id)
             Hotdish::Audit.record("host.s3_cleared", actor(env), target: "host:#{row.name}")
             Remote::Controller.push_config(row.id)
-            return redirect_with(env, "/hosts", "success", "#{row.name} uses the panel's S3 key again.")
+            return redirect_with(env, back_path(env, row), "success", "#{row.name} uses the panel's S3 key again.")
           end
           access = (env.params.body["s3_access_key"]? || "").strip
           secret = (env.params.body["s3_secret_key"]? || "").strip
           prefix = (env.params.body["s3_prefix"]? || "").strip.strip('/')
+          if access.empty? && secret.empty? && row.s3_custom
+            Hotdish.db.writer.exec("UPDATE hosts SET s3_prefix = ? WHERE id = ?", prefix.empty? ? nil : prefix, row.id)
+            Hotdish::Audit.record("host.s3_set", actor(env), target: "host:#{row.name}")
+            Remote::Controller.push_config(row.id)
+            return redirect_with(env, back_path(env, row), "success", "Saved the S3 prefix for #{row.name} and sent it to the host.")
+          end
           if access.empty? || secret.empty?
-            return redirect_with(env, "/hosts", "error", "Enter both the access key and the secret key.")
+            return redirect_with(env, back_path(env, row), "error", "Enter both the access key and the secret key.")
           end
           Hotdish.db.writer.exec("UPDATE hosts SET s3_access_key = ?, s3_secret_key = ?, s3_prefix = ? WHERE id = ?", box.encrypt(access), box.encrypt(secret), prefix.empty? ? nil : prefix, row.id)
           Hotdish::Audit.record("host.s3_set", actor(env), target: "host:#{row.name}")
           Remote::Controller.push_config(row.id)
-          redirect_with(env, "/hosts", "success", "Saved the S3 key for #{row.name} and sent it to the host.")
+          redirect_with(env, back_path(env, row), "success", "Saved the S3 key for #{row.name} and sent it to the host.")
         end
 
         def self.delete_host(id : Int64) : Nil
@@ -200,7 +317,7 @@ module Hotdish
           return redirect_with(env, "/hosts", "error", "That host doesn't exist.") unless row
           return redirect_with(env, "/hosts", "error", "The local host runs the panel's own binary, so it upgrades when the panel does.") if row.local?
           Remote::Controller.upgrade_agent(row.id, actor(env))
-          redirect_with(env, "/hosts", "success", "Asked #{row.name} to upgrade. It restarts and reconnects on its own.")
+          redirect_with(env, back_path(env, row), "success", "Asked #{row.name} to upgrade. It restarts and reconnects on its own.")
         rescue error : Host::Error | Remote::Error
           redirect_with(env, "/hosts", "error", error.message || "Couldn't start the agent upgrade.")
         end

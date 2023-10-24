@@ -1,0 +1,181 @@
+require "json"
+require "./vm_presenter"
+require "../../hosts"
+require "../../vms/ip_pool"
+
+module Hotdish
+  module Web
+    record HostVm, vm : Hotdish::VMs::VM, state : String, stats : HostTypes::DomainStats?
+    record HostVmHealth, name : String, desired : String, state : String, agent : String, tailscale : String
+
+    class HostPage
+      property row : Routes::Hosts::Row
+      property tab : String
+      property range : String
+      property stats : HostTypes::HostStats? = nil
+      property vms : Array(HostVm) = [] of HostVm
+      property allocated_vcpus : Int32 = 0
+      property allocated_ram_mb : Int64 = 0
+      property charts : Array(ChartSpec) = [] of ChartSpec
+      property health : Array(HostVmHealth) = [] of HostVmHealth
+      property smart : Array(HostTypes::SmartReport) = [] of HostTypes::SmartReport
+      property smart_error : String? = nil
+      property hardening : Array(HostTypes::HardeningCheck) = [] of HostTypes::HardeningCheck
+      property hardening_error : String? = nil
+      property updates : HostTypes::PendingUpdates? = nil
+      property updates_error : String? = nil
+      property restarting : Array(String) = [] of String
+      property upgrading : Bool = false
+      property blocks : Array(SubnetBlock) = [] of SubnetBlock
+      property vm_names : Hash(Int64, String) = {} of Int64 => String
+      property error : String? = nil
+      property form : HostIpForm = HostIpForm.defaults
+
+      def initialize(@row : Routes::Hosts::Row, @tab : String = "overview", @range : String = "1h")
+      end
+
+      def reboot_required? : Bool
+        updates.try(&.reboot_required) || false
+      end
+    end
+
+    record HostIpForm, addresses : String, gateway : String, dns : String, provider_macs : Bool, macs : String do
+      def self.defaults : HostIpForm
+        new("", "", Hotdish::Settings.get("vm.dns", "").split(',').map(&.strip).reject(&.empty?).join(", "), false, "")
+      end
+
+      def self.from_fields(fields : Params::Fields) : HostIpForm
+        new(
+          Params.text(fields, "addresses") || "",
+          Params.text(fields, "gateway") || "",
+          Params.words(fields, "dns").join(", "),
+          Params.bool(Params.text(fields, "provider_macs"), false),
+          lines(fields["macs"]?).join("\n")
+        )
+      end
+
+      def self.lines(value : String | Array(String) | Nil) : Array(String)
+        items = case value
+                when Array(String) then value
+                when String        then value.lines
+                else                    [] of String
+                end
+        items.map(&.strip).reject(&.empty?)
+      end
+    end
+
+    module HostPresenter
+      TABS = [
+        {"overview", "Overview"}, {"charts", "Charts"}, {"storage", "Storage"}, {"hardware", "Hardware"},
+        {"security", "Security"}, {"updates", "Updates"}, {"ips", "IP addresses"}, {"agent", "Agent"},
+      ]
+      RANGES = ["1h", "24h", "7d", "90d"]
+      CHARTS = [
+        {"CPU", "percent", [{"cpu", "CPU"}]},
+        {"Memory", "percent", [{"mem", "Used"}]},
+        {"Load, 1 minute", "number", [{"load1", "Load"}]},
+        {"Disk I/O", "bytes_per_second", [{"disk_read", "Read"}, {"disk_write", "Write"}]},
+        {"Network", "bytes_per_second", [{"net_rx", "Receive"}, {"net_tx", "Transmit"}]},
+      ]
+
+      def self.path(id : Int64, tab : String = "overview") : String
+        tab == "overview" ? "/hosts/#{id}" : "/hosts/#{id}?tab=#{tab}"
+      end
+
+      def self.tab_keys : Array(String)
+        TABS.map(&.[0])
+      end
+
+      def self.page(row : Routes::Hosts::Row, tab : String, range : String) : HostPage
+        tab = "overview" unless tab_keys.includes?(tab)
+        range = "1h" unless RANGES.includes?(range)
+        page = HostPage.new(row, tab, range)
+        page.stats = Hotdish::Monitoring.latest_host(row.id)
+        machines = Hotdish::VMs::Repo.for_host(row.id)
+        page.allocated_vcpus = machines.sum(&.vcpus)
+        page.allocated_ram_mb = machines.sum(&.ram_mb.to_i64)
+        live = Hotdish::Hosts.get?(row.id)
+        case tab
+        when "overview"
+          page.vms = machines.sort_by(&.name).map do |machine|
+            stats = Hotdish::Monitoring.latest_vm(machine.name)
+            HostVm.new(machine, VMPresenter.state(machine, stats), stats)
+          end
+          page.health = health(row.id)
+        when "charts"
+          page.charts = charts(row.id, range)
+        when "storage"
+          load_smart(page, live)
+        when "security"
+          load_hardening(page, live)
+        when "updates"
+          load_updates(page, live, machines)
+        when "ips"
+          page.blocks = Hotdish::VMs::IpPool.subnets(row.id).map { |subnet| SubnetBlock.new(subnet, Hotdish::VMs::IpPool.addresses(subnet.id)) }
+          page.vm_names = machines.to_h { |machine| {machine.id, machine.name} }
+        end
+        page
+      end
+
+      def self.load_smart(page : HostPage, live : Hotdish::Host?) : Nil
+        return page.smart_error = "this host isn't connected, so the drives can't be read" unless live
+        page.smart = live.smart
+      rescue error : Hotdish::Host::Error
+        page.smart_error = error.message || "Couldn't read the drives."
+      end
+
+      def self.load_hardening(page : HostPage, live : Hotdish::Host?) : Nil
+        return page.hardening_error = "This host isn't connected, so its checks can't run." unless live
+        page.hardening = live.hardening
+      rescue error : Hotdish::Host::Error
+        page.hardening_error = error.message || "Couldn't run the checks."
+      end
+
+      def self.load_updates(page : HostPage, live : Hotdish::Host?, machines : Array(Hotdish::VMs::VM)) : Nil
+        page.restarting = machines.select { |machine| machine.desired_state == "running" && machine.status == "ready" }.map(&.name).sort!
+        page.upgrading = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE host_id = ? AND kind = 'host.upgrade' AND status IN ('queued', 'running')", page.row.id, as: Int64) > 0
+        return page.updates_error = "this host isn't connected, so the updates can't be read" unless live
+        page.updates = live.pending_updates
+      rescue error : Hotdish::Host::Error
+        page.updates_error = error.message || "Couldn't read the updates."
+      end
+
+      def self.charts(host_id : Int64, range : String) : Array(ChartSpec)
+        CHARTS.map do |(title, unit, metrics)|
+          series = metrics.map do |(metric, label)|
+            {url: "/api/v1/metrics?host_id=#{host_id}&subject=host&metric=#{metric}&range=#{range}", label: label, metric: metric}
+          end
+          ChartSpec.new(title, unit, series.to_json)
+        end
+      end
+
+      def self.health(host_id : Int64) : Array(HostVmHealth)
+        store = Hotdish::Monitoring.store
+        Hotdish::VMs::Repo.for_host(host_id).sort_by(&.name).map do |machine|
+          state = store.vm_state(host_id, machine.name)
+          agent = store.agent_state(host_id, machine.name)
+          tailscale = store.tailscale(machine.name)
+          HostVmHealth.new(
+            machine.name,
+            machine.desired_state,
+            state ? (state.up ? "running" : "offline") : "unknown",
+            agent ? (agent.responsive ? "online" : "offline") : "unknown",
+            tailscale.nil? ? "unknown" : (tailscale ? "online" : "offline")
+          )
+        end
+      end
+
+      def self.provider_macs(fields : Params::Fields) : Hash(String, String)
+        macs = {} of String => String
+        HostIpForm.lines(fields["macs"]?).each do |line|
+          parts = line.split(/[\s,=]+/).reject(&.empty?)
+          unless parts.size == 2
+            raise Hotdish::VMs::ValidationError.new("#{line.inspect} needs an IP address and a MAC address, like 203.0.113.10 52:54:00:12:34:56")
+          end
+          macs[parts[0]] = parts[1]
+        end
+        macs
+      end
+    end
+  end
+end

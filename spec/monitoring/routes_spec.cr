@@ -117,13 +117,15 @@ describe Hotdish::Web::Routes::Monitoring do
 
   describe "pages" do
     it "renders every tab" do
-      ["/monitoring", "/monitoring/rules", "/monitoring/channels", "/monitoring/checks", "/monitoring/host"].each do |path|
+      ["/monitoring", "/monitoring/rules", "/monitoring/channels", "/monitoring/checks"].each do |path|
         call_route("GET", path).status.should eq 200
       end
     end
 
-    it "loads the chart stylesheet through the layout on the host tab" do
-      call_route("GET", "/monitoring/host").body.should contain "/assets/vendor/uplot/uPlot.min.css"
+    it "sends the old host tab to the host page charts" do
+      response = call_route("GET", "/monitoring/host")
+      response.status.should eq 302
+      response.location.should eq "/hosts/1?tab=charts"
     end
   end
 end

@@ -1,0 +1,65 @@
+<% if message = page.updates_error %>
+<div class="alert alert-warning" role="alert"><%= h(message) %></div>
+<% elsif updates = page.updates %>
+<p>
+  <% if updates.count == 0 %>
+  <span class="text-body-secondary">Everything is up to date.</span>
+  <% else %>
+  <%= updates.count %> <%= updates.count == 1 ? "update" : "updates" %> pending<% if updates.security_count > 0 %>, <%= updates.security_count %> <%= updates.security_count == 1 ? "security fix" : "security fixes" %><% else %>, no security fixes<% end %>.
+  <% end %>
+  <% if updates.reboot_required %><span class="badge bg-warning-subtle text-warning-emphasis">Reboot required</span><% end %>
+</p>
+<% unless updates.packages.empty? %>
+<details class="mb-3">
+  <summary class="small text-body-secondary">Show packages</summary>
+  <ul class="small font-monospace mt-2 mb-0">
+    <% updates.packages.each do |package| %>
+    <li><%= h(package) %></li>
+    <% end %>
+  </ul>
+</details>
+<% end %>
+<% end %>
+<p class="text-body-secondary">Security fixes also install by themselves through unattended-upgrades, if Automatic security updates is on in the hardening choices. Upgrades and reboots go in the audit log.</p>
+<div class="d-flex flex-wrap gap-2">
+  <% if page.upgrading %>
+  <button class="btn btn-primary" type="button" disabled>Upgrade running</button>
+  <% else %>
+  <form method="post" action="/system/updates/<%= row.id %>/upgrade">
+    <%= csrf_field(env) %>
+    <button class="btn btn-primary" type="submit">Run full upgrade</button>
+  </form>
+  <% end %>
+  <button class="btn btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_reboot">Reboot host</button>
+</div>
+
+<div class="modal fade" id="modal_reboot" tabindex="-1" aria-labelledby="modal_reboot_title" aria-hidden="true" data-confirm-modal>
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="/system/updates/<%= row.id %>/reboot">
+      <%= csrf_field(env) %>
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal_reboot_title">Reboot <%= h(row.name) %></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <% if page.restarting.empty? %>
+        <p>No VMs are running on this host.</p>
+        <% else %>
+        <p>These VMs shut down cleanly and start again when the host is back:</p>
+        <ul>
+          <% page.restarting.each do |name| %>
+          <li><%= h(name) %></li>
+          <% end %>
+        </ul>
+        <% end %>
+        <p class="text-body-secondary">The panel can't reach this host until it finishes booting.</p>
+        <label class="form-label" for="reboot_confirm">Type <span class="fw-medium"><%= h(row.name) %></span> to confirm</label>
+        <input class="form-control" id="reboot_confirm" name="confirm" type="text" autocomplete="off" spellcheck="false" data-confirm-input data-confirm-value="<%= h(row.name) %>" data-confirm-submit="#reboot_submit">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-danger" id="reboot_submit" type="submit" disabled>Reboot host</button>
+      </div>
+    </form>
+  </div>
+</div>

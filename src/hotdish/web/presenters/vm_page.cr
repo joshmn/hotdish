@@ -1,5 +1,7 @@
 require "./records"
 require "../../ssh_keys"
+require "../../vms/ip_pool"
+require "../../private_networks"
 
 module Hotdish
   module Web
@@ -25,6 +27,8 @@ module Hotdish
       property free_addresses : Array(FreeAddress) = [] of FreeAddress
       property ssh_keys : Array(Hotdish::SSHKeys::Key) = [] of Hotdish::SSHKeys::Key
       property history : Array(HistoryRow) = [] of HistoryRow
+      property addresses : Array(Hotdish::VMs::IpPool::Address) = [] of Hotdish::VMs::IpPool::Address
+      property private_networks : Array(PrivateMembership) = [] of PrivateMembership
 
       def initialize(@vm : Hotdish::VMs::VM, @tab : String = "overview", @range : String = "1h")
       end

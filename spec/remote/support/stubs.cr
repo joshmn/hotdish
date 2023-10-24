@@ -1,5 +1,34 @@
 module Hotdish
   module Monitoring
+    record StubVmState, up : Bool
+    record StubAgentState, responsive : Bool
+
+    class StubStore
+      def vm_state(host_id : Int64, name : String) : StubVmState?
+        nil
+      end
+
+      def agent_state(host_id : Int64, name : String) : StubAgentState?
+        nil
+      end
+
+      def tailscale(name : String) : Bool?
+        nil
+      end
+    end
+
+    def self.store : StubStore
+      StubStore.new
+    end
+
+    def self.latest_host(host_id : Int64) : Hotdish::HostTypes::HostStats?
+      nil
+    end
+
+    def self.latest_vm(name : String) : Hotdish::HostTypes::DomainStats?
+      nil
+    end
+
     module Alerts
       record Call, op : String, rule_key : String, subject : String, message : String, host_id : Int64?
 

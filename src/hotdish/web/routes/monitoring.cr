@@ -9,29 +9,8 @@ module Hotdish
         extend Helpers
 
         PAGE_SIZE      = 25
-        CHART_SCRIPTS  = "vendor/uplot/uPlot.iife.min.js js/charts.js js/monitoring.js"
-        CHART_STYLES   = "vendor/uplot/uPlot.min.css"
         PAGE_SCRIPTS   = "js/monitoring.js"
         SUBJECT_FORMAT = /\Avm:[A-Za-z0-9][A-Za-z0-9_.-]*\z/
-
-        TABS = [
-          {"alerts", "Alerts", "/monitoring"},
-          {"rules", "Rules", "/monitoring/rules"},
-          {"channels", "Channels", "/monitoring/channels"},
-          {"checks", "Checks", "/monitoring/checks"},
-          {"host", "Host", "/monitoring/host"},
-        ]
-
-        CHARTS = [
-          {"CPU", "percent", [{"cpu", "CPU"}]},
-          {"Memory", "percent", [{"mem", "Used"}]},
-          {"Load, 1 minute", "number", [{"load1", "Load"}]},
-          {"Disk I/O", "bytes_per_second", [{"disk_read", "Read"}, {"disk_write", "Write"}]},
-          {"Network", "bytes_per_second", [{"net_rx", "Receive"}, {"net_tx", "Transmit"}]},
-        ]
-
-        record HostRow, id : Int64, name : String, status : String
-        record VMHealth, name : String, desired : String, state : String, agent : String, tailscale : String
 
         def self.draw : Nil
           draw_pages
@@ -49,7 +28,13 @@ module Hotdish
             next redirect_with(env, "/monitoring/checks", "error", "No check with that ID.") unless check
             page_check_edit(env, check)
           end
-          get "/monitoring/host" { |env| page_host(env) }
+          get "/monitoring/host" do |env|
+            requested = env.params.query["host"]?.try(&.to_i64?)
+            host_id = requested || Hotdish.db.reader.query_one?("SELECT id FROM hosts ORDER BY id LIMIT 1", as: Int64) || 1_i64
+            range = env.params.query["range"]?
+            env.redirect("/hosts/#{host_id}?tab=charts#{range ? "&range=#{URI.encode_www_form(range)}" : ""}")
+            ""
+          end
         end
 
         def self.draw_actions : Nil
@@ -214,16 +199,6 @@ module Hotdish
           ""
         end
 
-        def self.header_html(active : String) : String
-          links = TABS.join { |(key, label, path)| tab_link(label, path, key == active) }
-          <<-HTML
-          <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-            <h1 class="mb-0">Monitoring</h1>
-          </div>
-          <ul class="nav nav-underline border-bottom mb-2">#{links}</ul>
-          HTML
-        end
-
         def self.form_values(env : HTTP::Server::Context) : Hash(String, String)
           values = {} of String => String
           env.params.body.each { |key, value| values[key] = value unless key == "_csrf" }
@@ -311,44 +286,6 @@ module Hotdish
           vms = vm_options
           env.set "scripts", PAGE_SCRIPTS
           render "src/views/monitoring/check_edit.ecr", "src/views/layout.ecr"
-        end
-
-        def self.page_host(env : HTTP::Server::Context) : String
-          title = "Monitoring"
-          nav = "monitoring"
-          hosts = Hotdish.db.reader.query_all("SELECT id, name, status FROM hosts ORDER BY id") { |rs| HostRow.new(rs.read(Int64), rs.read(String), rs.read(String)) }
-          requested = env.params.query["host"]?.try(&.to_i64?)
-          host = hosts.find { |row| row.id == requested } || hosts.first?
-          requested_range = env.params.query["range"]? || "1h"
-          range = Hotdish::Monitoring::RANGES.has_key?(requested_range) ? requested_range : "1h"
-          stats = host.try { |row| Hotdish::Monitoring.latest_host(row.id) }
-          vm_health = host ? vm_health_for(host.id) : [] of VMHealth
-          env.set "scripts", CHART_SCRIPTS
-          env.set "styles", CHART_STYLES
-          render "src/views/monitoring/host.ecr", "src/views/layout.ecr"
-        end
-
-        def self.vm_health_for(host_id : Int64) : Array(VMHealth)
-          store = Hotdish::Monitoring.store
-          rows = Hotdish.db.reader.query_all("SELECT name, desired_state FROM vms WHERE host_id = ? ORDER BY name", host_id) { |rs| {rs.read(String), rs.read(String)} }
-          rows.map do |(name, desired)|
-            state = store.vm_state(host_id, name)
-            agent = store.agent_state(host_id, name)
-            tailscale = store.tailscale(name)
-            VMHealth.new(
-              name,
-              desired,
-              state ? (state.up ? "running" : "offline") : "unknown",
-              agent ? (agent.responsive ? "online" : "offline") : "unknown",
-              tailscale.nil? ? "unknown" : (tailscale ? "online" : "offline")
-            )
-          end
-        end
-
-        def self.chart_series(host_id : Int64, range : String, metrics : Array({String, String})) : String
-          metrics.map do |(metric, label)|
-            {url: "/api/v1/metrics?host_id=#{host_id}&subject=host&metric=#{metric}&range=#{range}", label: label, metric: metric}
-          end.to_json
         end
 
         def self.rule_unit(rule : Hotdish::Monitoring::Rule) : String

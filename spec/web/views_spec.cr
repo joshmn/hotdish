@@ -214,6 +214,22 @@ describe "vm page" do
     html.should_not contain(%(action="/vms/web01/delete"))
   end
 
+  it "lists every address with a remove button for extras, an add form and private networks" do
+    pg = page(WebSpec.vm, "settings")
+    main = Hotdish::VMs::IpPool::Address.new(1_i64, 1_i64, "10.0.0.5", "used", 1_i64, 24, "10.0.0.1", ["1.1.1.1"], false, nil, true)
+    extra = Hotdish::VMs::IpPool::Address.new(2_i64, 1_i64, "10.0.0.6", "used", 1_i64, 24, "10.0.0.1", ["1.1.1.1"], false, nil, false)
+    pg.addresses = [main, extra]
+    pg.private_networks = [Hotdish::Web::PrivateMembership.new(3_i64, "backend", "10.99.0.2")]
+    html = WebSpec.render_vm_show(pg)
+    html.should contain("10.0.0.6")
+    html.should contain(%(action="/vms/web01/ips/remove"))
+    html.should contain(%(name="address" value="10.0.0.6"))
+    html.should_not contain(%(name="address" value="10.0.0.5"))
+    html.should contain(%(action="/vms/web01/ips"))
+    html.should contain(%(href="/network/private/3"))
+    html.should contain("10.99.0.2")
+  end
+
   it "renders the delete modal when unprotected" do
     html = WebSpec.render_vm_show(page(WebSpec.vm(locked: false), "settings"))
     html.should contain(%(action="/vms/web01/delete"))
