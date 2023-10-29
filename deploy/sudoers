@@ -1,2 +1,4 @@
-Defaults!/usr/local/lib/hotdish/hotdish-helper !log_allowed
-hotdish ALL=(root) NOPASSWD: /usr/local/lib/hotdish/hotdish-helper
+Cmnd_Alias HOTDISH_CONSOLE = /usr/local/lib/hotdish/hotdish-helper console-read *
+Cmnd_Alias HOTDISH_HELPER = /usr/local/lib/hotdish/hotdish-helper apt-upgrade, /usr/local/lib/hotdish/hotdish-helper pending-updates, /usr/local/lib/hotdish/hotdish-helper reboot, /usr/local/lib/hotdish/hotdish-helper smart, /usr/local/lib/hotdish/hotdish-helper harden-check, /usr/local/lib/hotdish/hotdish-helper install-release *, HOTDISH_CONSOLE
+Defaults!HOTDISH_CONSOLE !log_allowed
+hotdish ALL=(root) NOPASSWD: HOTDISH_HELPER

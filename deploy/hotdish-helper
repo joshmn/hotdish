@@ -6,9 +6,12 @@ export LC_ALL=C
 
 SELF=/usr/local/lib/hotdish/hotdish-helper
 HOST_DIR=/var/lib/hotdish/host
-DISK_DIR="$HOST_DIR/disks"
-SEED_DIR="$HOST_DIR/seeds"
 CONSOLE_DIR="$HOST_DIR/console"
+BIN_PATH=/usr/local/bin/hotdish
+UNIT_PATH=/etc/systemd/system/hotdish.service
+SUDOERS_PATH=/etc/sudoers.d/hotdish
+MINISIGN_PUBLIC_KEY="RWTcycSBSQfEuQfaO+zURERiFbIzZfkRFmvRPOLHFiIvq49GT98+9oHi"
+APT_UNIT=hotdish-apt-upgrade
 NAME_PATTERN='^[a-z][a-z0-9-]{0,62}$'
 MAX_CONSOLE_BYTES=262144
 
@@ -26,20 +29,30 @@ need_tool() {
 }
 
 usage() {
-  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | reset-identity <disk> <netplan> | harden-check | console-read <name> <offset> <max-bytes>"
+  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version>"
 }
 
 apt_upgrade() {
   [ "$#" -eq 0 ] || usage
-  if [ -z "${HOTDISH_HELPER_ESCAPED:-}" ] && [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1; then
-    exec systemd-run --pipe --wait --collect --quiet \
-      --setenv=HOTDISH_HELPER_ESCAPED=1 --setenv=DEBIAN_FRONTEND=noninteractive \
-      "$SELF" apt-upgrade
+  if [ -n "${HOTDISH_HELPER_ESCAPED:-}" ] || [ ! -d /run/systemd/system ] || ! command -v systemd-run >/dev/null 2>&1; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get -o DPkg::Lock::Timeout=600 update
+    apt-get -y -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef dist-upgrade
+    apt-get -y -o DPkg::Lock::Timeout=600 autoremove
+    return
   fi
-  export DEBIAN_FRONTEND=noninteractive
-  apt-get update
-  apt-get -y -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef dist-upgrade
-  apt-get -y autoremove
+  local follower status
+  journalctl -f -n 0 -u "$APT_UNIT.service" -o cat --no-pager &
+  follower=$!
+  status=0
+  systemd-run --unit="$APT_UNIT" --wait --collect --quiet \
+    -p StandardOutput=journal -p StandardError=journal \
+    --setenv=HOTDISH_HELPER_ESCAPED=1 --setenv=DEBIAN_FRONTEND=noninteractive \
+    "$SELF" apt-upgrade || status=$?
+  sleep 1
+  kill "$follower" 2>/dev/null || true
+  wait "$follower" 2>/dev/null || true
+  return "$status"
 }
 
 pending_updates() {
@@ -105,127 +118,19 @@ smart_report() {
       passed=$(printf '%s' "$out" | jq -r '.smart_status.passed // "none"' 2>/dev/null || echo none)
       case "$passed" in
         true)
-          jq -nc --arg device "$device" '{device: $device, healthy: true, summary: "PASSED"}'
+          jq -nc --arg device "$device" '{device: $device, healthy: true, summary: "passed"}'
           ;;
         false)
           warning=$(printf '%s' "$out" | jq -r '.nvme_smart_health_information_log.critical_warning // empty' 2>/dev/null || true)
-          summary="FAILED"
+          summary="failed"
           if [ -n "$warning" ] && [ "$warning" != "0" ]; then
-            summary=$(printf 'FAILED: critical warning 0x%02x' "$warning")
+            summary=$(printf 'failed, critical warning 0x%02x' "$warning")
           fi
           jq -nc --arg device "$device" --arg summary "$summary" '{device: $device, healthy: false, summary: $summary}'
           ;;
       esac
     done < <(smartctl --scan 2>/dev/null || true)
   } | jq -sc .
-}
-
-nbd_device=""
-mount_point=""
-lock_fd=""
-
-reset_cleanup() {
-  set +e
-  if [ -n "$mount_point" ] && mountpoint -q "$mount_point"; then
-    sync
-    umount "$mount_point" || umount -l "$mount_point"
-  fi
-  if [ -n "$nbd_device" ]; then
-    qemu-nbd --disconnect "$nbd_device" >/dev/null 2>&1
-  fi
-  if [ -n "$mount_point" ]; then
-    rmdir "$mount_point" 2>/dev/null
-  fi
-}
-
-inside_mount() {
-  local resolved
-  resolved=$(realpath -m -- "$1")
-  case "$resolved" in
-    "$mount_point" | "$mount_point"/*) printf '%s' "$resolved" ;;
-    *) die "$1 points outside the guest disk" ;;
-  esac
-}
-
-free_nbd() {
-  local node
-  for node in /sys/block/nbd*; do
-    [ -e "$node" ] || continue
-    if [ ! -e "$node/pid" ]; then
-      printf '/dev/%s' "${node##*/}"
-      return 0
-    fi
-  done
-  return 1
-}
-
-find_root_partition() {
-  local device=$1 name
-  name=$(lsblk -J -b -o NAME,FSTYPE,LABEL,SIZE "$device" | jq -r '
-    [.blockdevices[0].children[]? | select(.fstype == "ext4")] as $parts
-    | (($parts | map(select(.label == "cloudimg-rootfs"))) + ($parts | sort_by(-(.size | tonumber))))
-    | .[0].name // empty')
-  [ -n "$name" ] || return 1
-  printf '/dev/%s' "$name"
-}
-
-reset_identity() {
-  [ "$#" -eq 2 ] || usage
-  need_tool qemu-nbd
-  need_tool jq
-  local disk netplan
-  disk=$(realpath -e -- "$1" 2>/dev/null) || die "disk $1 doesn't exist"
-  netplan=$(realpath -e -- "$2" 2>/dev/null) || die "netplan file $2 doesn't exist"
-  case "$disk" in
-    "$DISK_DIR"/*.qcow2) ;;
-    *) die "disk must be a .qcow2 under $DISK_DIR" ;;
-  esac
-  case "$netplan" in
-    "$SEED_DIR"/*) ;;
-    *) die "netplan file must be under $SEED_DIR" ;;
-  esac
-  [ -f "$disk" ] || die "disk isn't a regular file"
-  [ -f "$netplan" ] || die "netplan file isn't a regular file"
-  [ "$(stat -c %s "$netplan")" -le 65536 ] || die "netplan file is too big"
-
-  exec {lock_fd}>"$HOST_DIR/.nbd.lock"
-  flock "$lock_fd"
-  trap reset_cleanup EXIT
-  modprobe nbd max_part=8
-  nbd_device=$(free_nbd) || die "no free nbd device"
-  qemu-nbd --connect="$nbd_device" --format=qcow2 "$disk"
-  udevadm settle --timeout=10 || true
-  partprobe "$nbd_device" 2>/dev/null || true
-
-  local partition=""
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if partition=$(find_root_partition "$nbd_device"); then
-      break
-    fi
-    partition=""
-    sleep 1
-  done
-  [ -n "$partition" ] || die "couldn't find an ext4 root partition in $disk"
-
-  mount_point=$(mktemp -d /tmp/hotdish-reset.XXXXXX)
-  mount -t ext4 -o nodev,nosuid "$partition" "$mount_point"
-
-  local state ssh_dir machine_id netplan_dir file
-  state=$(inside_mount "$mount_point/var/lib/tailscale/tailscaled.state")
-  rm -f -- "$state"
-  ssh_dir=$(inside_mount "$mount_point/etc/ssh")
-  if [ -d "$ssh_dir" ]; then
-    for file in "$ssh_dir"/ssh_host_*; do
-      [ -e "$file" ] || [ -L "$file" ] || continue
-      rm -f -- "$file"
-    done
-  fi
-  machine_id=$(inside_mount "$mount_point/etc/machine-id")
-  : >"$machine_id"
-  netplan_dir=$(inside_mount "$mount_point/etc/netplan")
-  mkdir -p -- "$netplan_dir"
-  install -m 0600 -o root -g root -- "$netplan" "$netplan_dir/50-hotdish.yaml"
-  sync
 }
 
 harden_items=()
@@ -240,7 +145,7 @@ sysctl_value() {
 }
 
 check_ssh() {
-  local config bad="" listen
+  local config bad="" listen port
   config=$(sshd -T 2>/dev/null || true)
   if [ -z "$config" ]; then
     item ssh_key_only "SSH is key-only" false "couldn't read sshd's config"
@@ -255,9 +160,11 @@ check_ssh() {
   else
     item ssh_key_only "SSH is key-only" false "check${bad}"
   fi
-  listen=$(printf '%s\n' "$config" | awk 'tolower($1) == "listenaddress" {print $2}' | sed 's/:[0-9]*$//; s/^\[//; s/\]$//')
+  port=$(printf '%s\n' "$config" | awk 'tolower($1) == "port" {print $2; exit}')
+  port=${port:-22}
+  listen=$(ss -H -ltn "sport = :$port" 2>/dev/null | awk '{print $4}' | sed 's/:[0-9]*$//; s/^\[//; s/\]$//' | sort -u)
   if [ -z "$listen" ]; then
-    item ssh_tailscale_only "SSH listens only on Tailscale" false "sshd listens on every address"
+    item ssh_tailscale_only "SSH listens only on Tailscale" false "nothing is listening on port $port"
   elif printf '%s\n' "$listen" | grep -Evq '^(100\.|fd7a:)'; then
     item ssh_tailscale_only "SSH listens only on Tailscale" false "listening on $(printf '%s' "$listen" | tr '\n' ' ')"
   else
@@ -416,17 +323,32 @@ harden_check() {
 
 console_read() {
   [ "$#" -eq 3 ] || usage
-  local name=$1 offset=$2 max=$3 path size start available count
+  local name=$1 offset=$2 max=$3 path fd real info size start available count dir_info
   [[ "$name" =~ $NAME_PATTERN ]] || die "that isn't a valid VM name"
   [[ "$offset" =~ ^-?[0-9]{1,15}$ ]] || die "the offset has to be a number"
   [[ "$max" =~ ^[0-9]{1,9}$ ]] || die "max-bytes has to be a number"
-  [ "$max" -ge 1 ] && [ "$max" -le "$MAX_CONSOLE_BYTES" ] || die "max-bytes must be between 1 and $MAX_CONSOLE_BYTES"
+  if [ "$max" -lt 1 ] || [ "$max" -gt "$MAX_CONSOLE_BYTES" ]; then
+    die "max-bytes must be between 1 and $MAX_CONSOLE_BYTES"
+  fi
+  dir_info=$(stat -c '%u %a' -- "$CONSOLE_DIR" 2>/dev/null || true)
+  case "$dir_info" in
+    "0 750" | "0 700" | "0 755") ;;
+    *) die "$CONSOLE_DIR has to be owned by root and not writable by anyone else" ;;
+  esac
   path="$CONSOLE_DIR/$name.log"
-  if [ -L "$path" ] || [ ! -f "$path" ]; then
+  if ! { exec {fd}<"$path"; } 2>/dev/null; then
     echo 0 >&2
     return 0
   fi
-  size=$(stat -c %s -- "$path")
+  real=$(readlink "/proc/$$/fd/$fd" 2>/dev/null || true)
+  [ "$real" = "$path" ] || die "$path resolves somewhere else, not reading it"
+  info=$(stat -L -c '%u %h %F %a' "/proc/$$/fd/$fd")
+  case "$info" in
+    "0 1 regular file "* | "0 1 regular empty file "*) ;;
+    *) die "$path isn't a plain root-owned file, not reading it" ;;
+  esac
+  [ $(( 0${info##* } & 022 )) -eq 0 ] || die "$path is writable by others, not reading it"
+  size=$(stat -L -c %s "/proc/$$/fd/$fd")
   if [ "$offset" -lt 0 ]; then
     start=$((size + offset))
     [ "$start" -ge 0 ] || start=0
@@ -437,9 +359,150 @@ console_read() {
     available=$((size - start))
     count=$max
     [ "$available" -ge "$count" ] || count=$available
-    dd if="$path" bs=65536 skip="$start" count="$count" iflag=skip_bytes,count_bytes status=none
+    dd bs=65536 skip="$start" count="$count" iflag=skip_bytes,count_bytes status=none <&"$fd"
   fi
+  exec {fd}<&-
   echo "$size" >&2
+}
+
+stage_copy() {
+  local source=$1 target=$2 limit=$3 fd real info size
+  [[ "$source" = /* ]] || die "$source isn't an absolute path"
+  if ! { exec {fd}<"$source"; } 2>/dev/null; then
+    die "couldn't open $source"
+  fi
+  real=$(readlink "/proc/$$/fd/$fd" 2>/dev/null || true)
+  [ "$real" = "$source" ] || die "$source goes through a symlink, not using it"
+  info=$(stat -L -c '%h|%F|%s' "/proc/$$/fd/$fd")
+  case "$info" in
+    "1|regular file|"* | "1|regular empty file|"*) ;;
+    *) die "$source isn't a plain file, not using it" ;;
+  esac
+  size=${info##*|}
+  [ "$size" -le "$limit" ] || die "$source is bigger than $limit bytes, not using it"
+  head -c "$size" <&"$fd" >"$target"
+  exec {fd}<&-
+  [ "$(stat -c %s "$target")" -eq "$size" ] || die "$source changed while it was being read"
+}
+
+verify_release_file() {
+  local file=$1 signature=$2 expected=$3 label=$4 output comment
+  output=$(minisign -V -m "$file" -x "$signature" -P "$MINISIGN_PUBLIC_KEY" 2>&1) || die "the signature on $label doesn't check out, nothing was installed"
+  comment=$(printf '%s\n' "$output" | sed -n 's/^Trusted comment: //p' | head -n 1)
+  [ "$comment" = "$expected" ] || die "the signature on $label belongs to something else ($comment), nothing was installed"
+}
+
+place_file() {
+  local source=$1 target=$2 mode=$3 staged
+  staged="$(dirname "$target")/.$(basename "$target").new"
+  rm -f -- "$staged"
+  install -o root -g root -m "$mode" -T -- "$source" "$staged"
+  sync -- "$staged"
+  if [ -e "$target" ] || [ -L "$target" ]; then
+    cp -p -- "$target" "$INSTALL_WORK/backup/${target//\//_}"
+    echo "$target" >>"$INSTALL_WORK/placed"
+  else
+    echo "-$target" >>"$INSTALL_WORK/placed"
+  fi
+  mv -T -- "$staged" "$target"
+  sync -f -- "$(dirname "$target")"
+}
+
+undo_install() {
+  local status=$? entry
+  set +e
+  if [ -n "${INSTALL_WORK:-}" ] && [ -d "$INSTALL_WORK" ]; then
+    if [ "$status" -ne 0 ] && [ -s "$INSTALL_WORK/placed" ]; then
+      while IFS= read -r entry; do
+        case "$entry" in
+          -*) rm -f -- "${entry#-}" ;;
+          *) cp -p -- "$INSTALL_WORK/backup/${entry//\//_}" "$entry.restore" && mv -T -- "$entry.restore" "$entry" ;;
+        esac
+      done <"$INSTALL_WORK/placed"
+      echo "hotdish-helper: the install didn't finish, so the previous files are back" >&2
+    fi
+    rm -rf -- "$INSTALL_WORK"
+  fi
+}
+
+install_release() {
+  local allow_downgrade=0
+  if [ "${1:-}" = "--allow-downgrade" ]; then
+    allow_downgrade=1
+    shift
+  fi
+  [ "$#" -eq 5 ] || usage
+  local version=$5 arch current lowest member line count=0
+  [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]] || die "$version isn't a valid version"
+  need_tool minisign
+  need_tool visudo
+  need_tool tar
+  arch=$(dpkg --print-architecture)
+  case "$arch" in
+    amd64 | arm64) ;;
+    *) die "$arch isn't a supported architecture" ;;
+  esac
+
+  local lock_fd
+  exec {lock_fd}>/run/lock/hotdish-install.lock
+  flock -n "$lock_fd" || die "another install is already running"
+
+  INSTALL_WORK=$(mktemp -d /var/tmp/hotdish-release.XXXXXX)
+  mkdir -p "$INSTALL_WORK/backup" "$INSTALL_WORK/deploy"
+  : >"$INSTALL_WORK/placed"
+  trap undo_install EXIT
+
+  stage_copy "$1" "$INSTALL_WORK/binary" 536870912
+  stage_copy "$2" "$INSTALL_WORK/binary.minisig" 4096
+  stage_copy "$3" "$INSTALL_WORK/deploy.tar.gz" 33554432
+  stage_copy "$4" "$INSTALL_WORK/deploy.tar.gz.minisig" 4096
+
+  verify_release_file "$INSTALL_WORK/binary" "$INSTALL_WORK/binary.minisig" "hotdish ${version#v} $arch" "the binary"
+  verify_release_file "$INSTALL_WORK/deploy.tar.gz" "$INSTALL_WORK/deploy.tar.gz.minisig" "hotdish ${version#v} deploy" "the deploy files"
+
+  current=""
+  if [ -x "$BIN_PATH" ]; then
+    current=$(timeout 10 "$BIN_PATH" version 2>/dev/null || true)
+  fi
+  current=${current#v}
+  if [ -n "$current" ] && [ "$current" != "${version#v}" ]; then
+    lowest=$(printf '%s\n%s\n' "$current" "${version#v}" | sort -V | head -n 1)
+    if [ "$lowest" = "${version#v}" ] && [ "$allow_downgrade" -eq 0 ]; then
+      die "$version is older than the $current that's installed, pass --allow-downgrade to go back"
+    fi
+  fi
+
+  while IFS= read -r line; do
+    case "$line" in
+      -*) ;;
+      *) die "the deploy files hold something other than plain files, nothing was installed" ;;
+    esac
+    count=$((count + 1))
+  done < <(tar -tvzf "$INSTALL_WORK/deploy.tar.gz")
+  [ "$count" -le 20 ] || die "the deploy files hold too many entries, nothing was installed"
+  while IFS= read -r member; do
+    member=${member#./}
+    [[ "$member" =~ ^[A-Za-z0-9._-]+$ ]] || die "the deploy files hold an odd path, nothing was installed"
+  done < <(tar -tzf "$INSTALL_WORK/deploy.tar.gz")
+  tar -xzf "$INSTALL_WORK/deploy.tar.gz" -C "$INSTALL_WORK/deploy" --no-same-owner --no-same-permissions
+  local file
+  for file in hotdish-helper sudoers hotdish.service; do
+    if [ ! -f "$INSTALL_WORK/deploy/$file" ] || [ -L "$INSTALL_WORK/deploy/$file" ]; then
+      die "the deploy files are missing $file"
+    fi
+  done
+  bash -n "$INSTALL_WORK/deploy/hotdish-helper" || die "the new helper has a syntax error"
+  visudo -cf "$INSTALL_WORK/deploy/sudoers" >/dev/null || die "the new sudoers file doesn't validate"
+  chmod 0755 "$INSTALL_WORK/binary"
+  [ "$(timeout 10 "$INSTALL_WORK/binary" version 2>/dev/null || true)" = "${version#v}" ] || die "the new binary doesn't say it's ${version#v}"
+
+  place_file "$INSTALL_WORK/deploy/hotdish-helper" "$SELF" 0755
+  place_file "$INSTALL_WORK/deploy/sudoers" "$SUDOERS_PATH" 0440
+  place_file "$INSTALL_WORK/deploy/hotdish.service" "$UNIT_PATH" 0644
+  place_file "$INSTALL_WORK/binary" "$BIN_PATH" 0755
+  systemctl daemon-reload
+  echo "installed hotdish ${version#v}, restarting the agent"
+  systemctl restart --no-block hotdish.service
 }
 
 main() {
@@ -452,9 +515,9 @@ main() {
     pending-updates) pending_updates "$@" ;;
     reboot) reboot_host "$@" ;;
     smart) smart_report "$@" ;;
-    reset-identity) reset_identity "$@" ;;
     harden-check) harden_check "$@" ;;
     console-read) console_read "$@" ;;
+    install-release) install_release "$@" ;;
     *) usage ;;
   esac
 }

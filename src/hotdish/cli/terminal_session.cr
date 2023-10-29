@@ -22,27 +22,14 @@ module Hotdish
 
       def self.run(client : Client, name : String, mode : String) : Int32
         raise Failure.new("ssh and console need a real terminal on stdin and stdout") unless STDIN.tty? && STDOUT.tty?
-        cols, rows = window_size
-        uri = client.websocket_uri("/ws/terminal/#{URI.encode_path_segment(name)}", {"mode" => mode, "cols" => cols.to_s, "rows" => rows.to_s})
-        socket = begin
-          HTTP::WebSocket.new(uri, client.auth_headers)
-        rescue error : IO::Error | Socket::Error
-          raise Failure.new("couldn't open the terminal session: #{error.message}")
-        end
+        socket = connect(client, name, mode)
         done = Channel(Nil).new(1)
         problem = nil.as(String?)
         socket.on_binary do |bytes|
           STDOUT.write(bytes)
           STDOUT.flush
         end
-        socket.on_message do |text|
-          begin
-            parsed = JSON.parse(text)
-            problem = parsed["message"]?.try(&.as_s?) if parsed["type"]?.try(&.as_s?) == "error"
-          rescue JSON::ParseException
-            nil
-          end
-        end
+        socket.on_message { |text| problem = error_message(text) || problem }
         socket.on_close { |_code, _reason| done.send(nil) rescue nil }
         spawn(name: "cli-terminal-socket") do
           socket.run
@@ -51,28 +38,47 @@ module Hotdish
         ensure
           done.send(nil) rescue nil
         end
+        trap_resize(socket)
+        attach(socket, done)
+        STDOUT.puts
+        return 0 unless message = problem
+        STDERR.puts message
+        1
+      end
+
+      private def self.connect(client : Client, name : String, mode : String) : HTTP::WebSocket
+        cols, rows = window_size
+        uri = client.websocket_uri("/ws/terminal/#{URI.encode_path_segment(name)}", {"mode" => mode, "cols" => cols.to_s, "rows" => rows.to_s})
+        HTTP::WebSocket.new(uri, client.auth_headers)
+      rescue error : IO::Error | Socket::Error
+        raise Failure.new("couldn't open the terminal session: #{error.message}")
+      end
+
+      private def self.error_message(text : String) : String?
+        parsed = JSON.parse(text)
+        parsed["message"]?.try(&.as_s?) if parsed["type"]?.try(&.as_s?) == "error"
+      rescue JSON::ParseException
+        nil
+      end
+
+      private def self.trap_resize(socket : HTTP::WebSocket) : Nil
         Signal::WINCH.trap do
           next if socket.closed?
           width, height = window_size
           socket.send({type: "resize", cols: width, rows: height}.to_json) rescue nil
         end
+      end
+
+      private def self.attach(socket : HTTP::WebSocket, done : Channel(Nil)) : Nil
         Hotdish.set_blocking(STDIN.fd, false)
-        begin
-          STDIN.raw do
-            spawn(name: "cli-terminal-stdin") { pump_stdin(socket) }
-            done.receive
-          end
-        ensure
-          Hotdish.set_blocking(STDIN.fd, true)
-          Signal::WINCH.reset
-          socket.close rescue nil
+        STDIN.raw do
+          spawn(name: "cli-terminal-stdin") { pump_stdin(socket) }
+          done.receive
         end
-        STDOUT.puts
-        if message = problem
-          STDERR.puts message
-          return 1
-        end
-        0
+      ensure
+        Hotdish.set_blocking(STDIN.fd, true)
+        Signal::WINCH.reset
+        socket.close rescue nil
       end
 
       private def self.pump_stdin(socket : HTTP::WebSocket) : Nil

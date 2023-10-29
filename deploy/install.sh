@@ -3,7 +3,7 @@ set -euo pipefail
 
 REPO="joshmn/hotdish"
 API="https://api.github.com"
-MINISIGN_PUBLIC_KEY="RWQ_REPLACE_WITH_YOUR_MINISIGN_PUBLIC_KEY"
+MINISIGN_PUBLIC_KEY="RWTcycSBSQfEuQfaO+zURERiFbIzZfkRFmvRPOLHFiIvq49GT98+9oHi"
 
 BIN_PATH=/usr/local/bin/hotdish
 LIB_DIR=/usr/local/lib/hotdish
@@ -15,6 +15,11 @@ HOST_DIR="$STATE_DIR/host"
 UNIT_PATH=/etc/systemd/system/hotdish.service
 SUDOERS_PATH=/etc/sudoers.d/hotdish
 CONFIRM_FILE=/run/hotdish-confirm
+LOCKDOWN_LOCK=/run/hotdish-lockdown.lock
+LOCKDOWN_DECISION=/run/hotdish-lockdown.decision
+TRIAL_DIR=/run/hotdish-trial
+ROLLBACK_DIR=/var/lib/hotdish/rollback
+TRIAL_SECONDS=110
 IMAGE_BASE="https://cloud-images.ubuntu.com/jammy/current"
 
 ROLE=all
@@ -30,7 +35,7 @@ DEPLOY_DIR_OVERRIDE=""
 ALLOW_NO_KVM=0
 CONFIRM_OOB=0
 PANEL_URL=""
-ENROLL_TOKEN=""
+ENROLL_TOKEN="${HOTDISH_ENROLL_TOKEN:-}"
 TS_AUTH_KEY="${TS_AUTHKEY:-}"
 LISTEN="127.0.0.1"
 PORT=8040
@@ -44,6 +49,12 @@ REINSTALL=0
 
 log() {
   printf 'hotdish: %s\n' "$*"
+}
+
+refuse_symlink() {
+  if [ -L "$1" ]; then
+    die "$1 is a symlink and hotdish won't write through it. swap in the real file or folder and run this again"
+  fi
 }
 
 warn() {
@@ -61,7 +72,6 @@ usage: install.sh [options]
 
   --role all|controller|agent   what this machine does, default all
   --bridge name                 host bridge the vms attach to
-  --github-token token          github token for the private repo, or set GITHUB_TOKEN
   --version vX.Y.Z              install a specific release instead of the latest
   --no-harden                   skip ssh lockdown, firewall, sysctl and journald changes
   --confirm-oob                 you have ipmi or a rescue console, so skip the question
@@ -69,14 +79,17 @@ usage: install.sh [options]
   --import-from-s3              panel: restore the latest nightly database backup
   --recovery-kit file           recovery kit for --import-from-s3
   --panel url                   agent: the panel's agent address, like https://panel.ts.net:8041
-  --enroll-token token          agent: the one-time token from the panel
-  --tailscale-auth-key key      join tailscale with this key if the host isn't on it yet
   --listen address              panel listen address, default 127.0.0.1
   --port number                 panel port, default 8040
   --allow-no-kvm                go on without /dev/kvm, vms run emulated and slow
   --binary file                 use a local binary instead of downloading one
   --deploy-dir dir              use a local deploy directory instead of the release bundle
   -h, --help                    this text
+
+secrets never go on the command line. set them in the environment, or wait for the prompt:
+  GITHUB_TOKEN                  github token with read access to the private repo
+  TS_AUTHKEY                    tailscale auth key, or leave it out and log in with a browser link
+  HOTDISH_ENROLL_TOKEN          agent: the one-time token from the panel
 TEXT
 }
 
@@ -114,15 +127,13 @@ parse_args() {
       --import-from-s3) IMPORT_S3=1; shift ;;
       --recovery-kit) RECOVERY_KIT=${2:-}; shift 2 ;;
       --bridge) BRIDGE=${2:-}; shift 2 ;;
-      --github-token) GITHUB_TOKEN=${2:-}; shift 2 ;;
+      --github-token | --enroll-token | --tailscale-auth-key) die "$1 is gone because secrets on the command line end up in ps and shell history. set GITHUB_TOKEN, HOTDISH_ENROLL_TOKEN or TS_AUTHKEY in the environment, or wait for the prompt" ;;
       --version) VERSION=${2:-}; shift 2 ;;
       --binary) BINARY_OVERRIDE=${2:-}; shift 2 ;;
       --deploy-dir) DEPLOY_DIR_OVERRIDE=${2:-}; shift 2 ;;
       --allow-no-kvm) ALLOW_NO_KVM=1; shift ;;
       --confirm-oob) CONFIRM_OOB=1; shift ;;
       --panel) PANEL_URL=${2:-}; shift 2 ;;
-      --enroll-token) ENROLL_TOKEN=${2:-}; shift 2 ;;
-      --tailscale-auth-key) TS_AUTH_KEY=${2:-}; shift 2 ;;
       --listen) LISTEN=${2:-}; shift 2 ;;
       --port) PORT=${2:-}; shift 2 ;;
       -h | --help) usage; exit 0 ;;
@@ -199,11 +210,11 @@ package_installed() {
 }
 
 install_packages() {
-  local -a wanted=(ca-certificates curl jq openssh-client openssh-server tar zstd age minisign acl nftables)
+  local -a wanted=(ca-certificates curl jq openssh-client openssh-server tar zstd age minisign acl nftables util-linux)
   local -a missing=()
   local package
   if runs_host; then
-    wanted+=(libvirt-daemon-system libvirt-clients virtinst qemu-utils cloud-image-utils xorriso util-linux smartmontools unattended-upgrades chrony iptables ebtables dnsmasq-base apparmor)
+    wanted+=(libvirt-daemon-system libvirt-clients virtinst qemu-utils cloud-image-utils xorriso libguestfs-tools smartmontools unattended-upgrades chrony iptables ebtables dnsmasq-base apparmor)
     if [ "$ARCH" = arm64 ]; then
       wanted+=(qemu-system-arm qemu-efi-aarch64)
     else
@@ -223,12 +234,16 @@ install_packages() {
   apt-get install -y -qq "${missing[@]}"
 }
 
+gh_curl() {
+  printf 'header = "Authorization: Bearer %s"\n' "$GITHUB_TOKEN" | curl -fsSL -K - -H "X-GitHub-Api-Version: 2022-11-28" "$@"
+}
+
 gh_get() {
-  curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$API$1"
+  gh_curl -H "Accept: application/vnd.github+json" "$API$1"
 }
 
 gh_download() {
-  curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/octet-stream" -H "X-GitHub-Api-Version: 2022-11-28" -o "$2" "$API/repos/$REPO/releases/assets/$1"
+  gh_curl -H "Accept: application/octet-stream" -o "$2" "$API/repos/$REPO/releases/assets/$1"
 }
 
 resolve_token() {
@@ -236,27 +251,28 @@ resolve_token() {
     GITHUB_TOKEN=$(tr -d '[:space:]' <"$ETC_DIR/github-token")
   fi
   if [ -z "$GITHUB_TOKEN" ]; then
-    ask_secret GITHUB_TOKEN "github token with read access to $REPO"
+    ask_secret GITHUB_TOKEN "github token with read access to $REPO (typing is hidden)"
   fi
-  [ -n "$GITHUB_TOKEN" ] || die "a github token is required, pass --github-token or set GITHUB_TOKEN"
+  [ -n "$GITHUB_TOKEN" ] || die "no github token, and the release is private. make one with read access to $REPO, then run: GITHUB_TOKEN=yourtoken sudo -E ./install.sh"
+  [[ "$GITHUB_TOKEN" =~ ^[A-Za-z0-9_.-]+$ ]] || die "that doesn't look like a github token, it has characters a token never does"
 }
 
 save_token() {
-  install -d -m 0750 -o root -g root "$ETC_DIR"
+  [ -n "$GITHUB_TOKEN" ] || return 0
+  refuse_symlink "$ETC_DIR/github-token"
   if [ ! -f "$ETC_DIR/github-token" ] || [ "$(cat "$ETC_DIR/github-token")" != "$GITHUB_TOKEN" ]; then
     (umask 077 && printf '%s\n' "$GITHUB_TOKEN" >"$ETC_DIR/github-token")
-    log "saved the github token to $ETC_DIR/github-token"
+    log "saved the github token to $ETC_DIR/github-token so upgrades can reuse it"
   fi
   chmod 0600 "$ETC_DIR/github-token"
-  chown root:root "$ETC_DIR/github-token"
+  chown -h root:root "$ETC_DIR/github-token"
 }
 
 verify_signature() {
-  local file=$1 signature=$2
-  case "$MINISIGN_PUBLIC_KEY" in
-    RWQ_REPLACE*) die "the pinned minisign public key in this script is still the placeholder, put your real key in MINISIGN_PUBLIC_KEY" ;;
-  esac
-  minisign -V -q -m "$file" -x "$signature" -P "$MINISIGN_PUBLIC_KEY" || die "signature check failed for $(basename "$file"), not installing"
+  local file=$1 signature=$2 expected=$3 output comment
+  output=$(minisign -V -m "$file" -x "$signature" -P "$MINISIGN_PUBLIC_KEY" 2>&1) || die "the signature on $(basename "$file") didn't verify, nothing was installed"
+  comment=$(printf '%s\n' "$output" | sed -n 's/^Trusted comment: //p' | head -n 1)
+  [ "$comment" = "$expected" ] || die "the signature on $(basename "$file") is for a different release or file ($comment), nothing was installed"
 }
 
 verify_checksum() {
@@ -274,7 +290,7 @@ installed_version() {
 }
 
 fetch_release() {
-  WORK_DIR=$(mktemp -d /tmp/hotdish-install.XXXXXX)
+  WORK_DIR=$(mktemp -d /var/tmp/hotdish-install.XXXXXX)
   chmod 0700 "$WORK_DIR"
   DEPLOY_DIR="$WORK_DIR/deploy"
   mkdir -p "$DEPLOY_DIR"
@@ -293,7 +309,6 @@ fetch_release() {
   fi
 
   resolve_token
-  save_token
   local release tag path asset id
   if [ -n "$VERSION" ]; then
     path="/repos/$REPO/releases/tags/$VERSION"
@@ -314,17 +329,20 @@ fetch_release() {
     if [ "$(installed_version)" = "${tag#v}" ] && [ "$REINSTALL" -eq 0 ]; then
       log "hotdish ${tag#v} is already installed, so the binary stays"
     else
-      fetch_asset "$release" "$asset" "$NEW_BINARY" "$sums"
+      fetch_asset "$release" "$asset" "$NEW_BINARY" "$sums" "hotdish ${tag#v} $ARCH"
     fi
   fi
   if [ -z "$DEPLOY_DIR_OVERRIDE" ]; then
-    fetch_asset "$release" "hotdish-deploy.tar.gz" "$WORK_DIR/hotdish-deploy.tar.gz" "$sums"
-    tar -xzf "$WORK_DIR/hotdish-deploy.tar.gz" -C "$DEPLOY_DIR"
+    fetch_asset "$release" "hotdish-deploy.tar.gz" "$WORK_DIR/hotdish-deploy.tar.gz" "$sums" "hotdish ${tag#v} deploy"
+    if tar -tvzf "$WORK_DIR/hotdish-deploy.tar.gz" | grep -qv '^-'; then
+      die "the deploy bundle has more than plain files in it, nothing was installed"
+    fi
+    tar -xzf "$WORK_DIR/hotdish-deploy.tar.gz" -C "$DEPLOY_DIR" --no-same-owner --no-same-permissions
   fi
 }
 
 fetch_asset() {
-  local release=$1 name=$2 target=$3 sums=$4 id signature_id
+  local release=$1 name=$2 target=$3 sums=$4 expected_comment=$5 id signature_id
   id=$(printf '%s' "$release" | jq -r --arg name "$name" '.assets[] | select(.name == $name) | .id')
   signature_id=$(printf '%s' "$release" | jq -r --arg name "$name.minisig" '.assets[] | select(.name == $name) | .id')
   [ -n "$id" ] || die "the release has no $name asset"
@@ -333,7 +351,7 @@ fetch_asset() {
   gh_download "$id" "$target"
   gh_download "$signature_id" "$target.minisig"
   verify_checksum "$target" "$name" "$sums"
-  verify_signature "$target" "$target.minisig"
+  verify_signature "$target" "$target.minisig" "$expected_comment"
   log "$name matches its checksum and the signature verifies"
 }
 
@@ -349,6 +367,7 @@ ensure_group_member() {
 
 ensure_dir() {
   local mode=$1 owner=$2 path=$3
+  refuse_symlink "$path"
   install -d -m "$mode" -o "${owner%%:*}" -g "${owner##*:}" "$path"
 }
 
@@ -374,7 +393,8 @@ create_user_and_dirs() {
       (umask 077 && head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$ETC_DIR/secret.key" && printf '\n' >>"$ETC_DIR/secret.key")
       log "generated the secret key in $ETC_DIR/secret.key"
     fi
-    chown hotdish:hotdish "$ETC_DIR/secret.key"
+    refuse_symlink "$ETC_DIR/secret.key"
+    chown -h hotdish:hotdish "$ETC_DIR/secret.key"
     chmod 0600 "$ETC_DIR/secret.key"
   fi
   if runs_host; then
@@ -383,7 +403,7 @@ create_user_and_dirs() {
     ensure_dir 0711 hotdish:hotdish "$HOST_DIR/images"
     ensure_dir 0711 hotdish:hotdish "$HOST_DIR/seeds"
     ensure_dir 0750 hotdish:hotdish "$HOST_DIR/scratch"
-    ensure_dir 0750 hotdish:hotdish "$HOST_DIR/console"
+    ensure_dir 0750 root:hotdish "$HOST_DIR/console"
     ensure_dir 0700 hotdish:hotdish "$HOST_DIR/keys"
     local mounted
     mounted=$(findmnt -no TARGET --target "$HOST_DIR" 2>/dev/null || echo /)
@@ -397,6 +417,7 @@ create_user_and_dirs() {
 }
 
 write_config() {
+  refuse_symlink "$ETC_DIR/config.yml"
   if [ ! -f "$ETC_DIR/config.yml" ]; then
     {
       printf 'listen: %s\n' "$LISTEN"
@@ -407,7 +428,7 @@ write_config() {
         printf 'panel_url: %s\n' "$PANEL_URL"
       fi
     } >"$ETC_DIR/config.yml"
-    chown root:hotdish "$ETC_DIR/config.yml"
+    chown -h root:hotdish "$ETC_DIR/config.yml"
     chmod 0640 "$ETC_DIR/config.yml"
     log "wrote $ETC_DIR/config.yml"
     return
@@ -422,13 +443,18 @@ write_config() {
 }
 
 install_file() {
-  local mode=$1 owner=$2 source=$3 target=$4
+  local mode=$1 owner=$2 source=$3 target=$4 staged
+  refuse_symlink "$target"
   if [ -f "$target" ] && cmp -s "$source" "$target"; then
     chmod "$mode" "$target"
-    chown "$owner" "$target"
+    chown -h "$owner" "$target"
     return 1
   fi
-  install -m "$mode" -o "${owner%%:*}" -g "${owner##*:}" "$source" "$target"
+  staged="$(dirname "$target")/.$(basename "$target").new"
+  rm -f -- "$staged"
+  install -m "$mode" -o "${owner%%:*}" -g "${owner##*:}" -T "$source" "$staged"
+  sync "$staged"
+  mv -T -- "$staged" "$target"
   return 0
 }
 
@@ -436,6 +462,7 @@ install_helper() {
   [ -f "$DEPLOY_DIR/hotdish-helper" ] || die "no hotdish-helper in the deploy files"
   [ -f "$DEPLOY_DIR/sudoers" ] || die "no sudoers file in the deploy files"
   ensure_dir 0755 root:root "$LIB_DIR"
+  refuse_symlink "$LIB_DIR"
   if install_file 0755 root:root "$DEPLOY_DIR/hotdish-helper" "$HELPER_PATH"; then
     log "installed the root helper"
   else
@@ -449,6 +476,43 @@ install_helper() {
     log "installed the sudoers line"
   else
     log "the sudoers line is current"
+  fi
+}
+
+make_kernels_readable() {
+  local kernel current hook=/etc/kernel/postinst.d/zz-hotdish-vmlinuz
+  for kernel in /boot/vmlinuz-*; do
+    if [ ! -f "$kernel" ] || [ -L "$kernel" ]; then
+      continue
+    fi
+    current=$(dpkg-statoverride --list "$kernel" 2>/dev/null || true)
+    if [ "$current" != "root root 644 $kernel" ] && [ "$current" != "root root 0644 $kernel" ]; then
+      if [ -n "$current" ]; then
+        dpkg-statoverride --remove "$kernel"
+      fi
+      dpkg-statoverride --update --add root root 0644 "$kernel"
+      log "made $kernel readable so the guest disk tools can run"
+    fi
+  done
+  mkdir -p /etc/kernel/postinst.d
+  refuse_symlink "$hook"
+  cat >"$WORK_DIR/zz-hotdish-vmlinuz" <<'HOOK'
+#!/bin/sh
+set -e
+image="${2:-/boot/vmlinuz-$1}"
+case "$image" in
+  /boot/vmlinuz-*) ;;
+  *) exit 0 ;;
+esac
+[ -f "$image" ] || exit 0
+current=$(dpkg-statoverride --list "$image" 2>/dev/null || true)
+if [ -z "$current" ]; then
+  dpkg-statoverride --update --add root root 0644 "$image"
+fi
+chmod 0644 "$image"
+HOOK
+  if install_file 0755 root:root "$WORK_DIR/zz-hotdish-vmlinuz" "$hook"; then
+    log "installed $hook so new kernels stay readable"
   fi
 }
 
@@ -543,8 +607,10 @@ install_binary() {
     log "the binary is already current"
     return
   fi
-  install -m 0755 -o root -g root "$NEW_BINARY" "$BIN_PATH.new"
-  mv -f "$BIN_PATH.new" "$BIN_PATH"
+  refuse_symlink "$BIN_PATH"
+  install -m 0755 -o root -g root -T "$NEW_BINARY" "$BIN_PATH.new"
+  sync "$BIN_PATH.new"
+  mv -T -- "$BIN_PATH.new" "$BIN_PATH"
   BINARY_CHANGED=1
   log "installed $BIN_PATH $("$BIN_PATH" version 2>/dev/null || true)"
 }
@@ -553,6 +619,7 @@ fetch_cloud_image() {
   runs_host || return 0
   local name="jammy-server-cloudimg-$ARCH.img"
   local target="$HOST_DIR/images/$name"
+  refuse_symlink "$HOST_DIR/images"
   local sums="$WORK_DIR/image-SHA256SUMS" expected actual
   curl -fsSL -o "$sums" "$IMAGE_BASE/SHA256SUMS" || die "couldn't download the ubuntu image checksums"
   expected=$(awk -v name="$name" '{ n = $2; sub(/^\*/, "", n); if (n == name) print $1 }' "$sums" | head -n 1)
@@ -566,15 +633,13 @@ fetch_cloud_image() {
     log "the ubuntu image is out of date, fetching a new one"
   fi
   log "downloading $name"
-  curl -fSL --progress-bar -o "$target.part" "$IMAGE_BASE/$name"
-  actual=$(sha256sum "$target.part" | awk '{print $1}')
-  if [ "$actual" != "$expected" ]; then
-    rm -f "$target.part"
-    die "checksum mismatch for $name"
-  fi
-  mv -f "$target.part" "$target"
-  chown hotdish:hotdish "$target"
-  chmod 0644 "$target"
+  local staged="$WORK_DIR/$name"
+  curl -fSL --progress-bar -o "$staged" "$IMAGE_BASE/$name"
+  actual=$(sha256sum "$staged" | awk '{print $1}')
+  [ "$actual" = "$expected" ] || die "$name doesn't match its checksum, so the download is corrupt. run this again"
+  refuse_symlink "$target"
+  install -m 0644 -o hotdish -g hotdish -T "$staged" "$target"
+  rm -f "$staged"
   log "the ubuntu image is downloaded and checks out"
 }
 
@@ -594,12 +659,15 @@ join_tailscale() {
   fi
   systemctl enable --now tailscaled >/dev/null 2>&1 || true
   if [ -z "$TS_AUTH_KEY" ]; then
-    ask_secret TS_AUTH_KEY "tailscale auth key, blank to log in with a browser link"
+    ask_secret TS_AUTH_KEY "tailscale auth key, or press enter to log in with a browser link instead"
   fi
   if [ -n "$TS_AUTH_KEY" ]; then
-    tailscale up --auth-key="$TS_AUTH_KEY"
+    local key_file="$WORK_DIR/tailscale.key"
+    (umask 077 && printf '%s' "$TS_AUTH_KEY" >"$key_file")
+    tailscale up --auth-key="file:$key_file"
+    rm -f "$key_file"
   else
-    have_tty || die "no tailscale auth key and no terminal, pass --tailscale-auth-key"
+    have_tty || die "no tailscale auth key, and no terminal to show a login link on. set TS_AUTHKEY in the environment and run this again"
     tailscale up
   fi
   tailscale_running || die "tailscale didn't come up"
@@ -617,21 +685,19 @@ import_state() {
     log "a database already exists, so the import is skipped"
     return
   fi
-  local passphrase=""
-  ask_secret passphrase "passphrase for the export or recovery kit"
-  [ -n "$passphrase" ] || die "a passphrase is required for the import"
+  local passphrase="" source staged
+  ask_secret passphrase "passphrase for the export or recovery kit (typing is hidden)"
+  [ -n "$passphrase" ] || die "the import needs the passphrase you chose when you made the export or recovery kit"
   if [ -n "$IMPORT_FILE" ]; then
-    local staged
-    staged=$(mktemp "$CONTROLLER_DIR/import.XXXXXX")
-    cp "$IMPORT_FILE" "$staged"
-    chown hotdish:hotdish "$staged"
-    printf '%s\n' "$passphrase" | run_as_hotdish "$BIN_PATH" import "$staged" --passphrase-stdin || { rm -f "$staged"; die "the import failed"; }
-    rm -f "$staged"
+    source=$IMPORT_FILE
   else
-    local staged
-    staged=$(mktemp "$CONTROLLER_DIR/kit.XXXXXX")
-    cp "$RECOVERY_KIT" "$staged"
-    chown hotdish:hotdish "$staged"
+    source=$RECOVERY_KIT
+  fi
+  staged=$(runuser -u hotdish -- mktemp "$CONTROLLER_DIR/import.XXXXXX")
+  runuser -u hotdish -- tee "$staged" <"$source" >/dev/null || { runuser -u hotdish -- rm -f "$staged"; die "couldn't copy $source into place"; }
+  if [ -n "$IMPORT_FILE" ]; then
+    printf '%s\n' "$passphrase" | run_as_hotdish "$BIN_PATH" import "$staged" --passphrase-stdin || { runuser -u hotdish -- rm -f "$staged"; die "the import failed, check the passphrase and the file, then run this again"; }
+  else
     local var
     for var in HOTDISH_S3_ENDPOINT HOTDISH_S3_REGION HOTDISH_S3_BUCKET HOTDISH_S3_PREFIX HOTDISH_S3_ACCESS_KEY; do
       if [ -z "${!var:-}" ]; then
@@ -643,9 +709,9 @@ import_state() {
       ask_secret HOTDISH_S3_SECRET_KEY "HOTDISH_S3_SECRET_KEY"
     fi
     export HOTDISH_S3_SECRET_KEY
-    printf '%s\n' "$passphrase" | runuser -u hotdish -w HOTDISH_S3_ENDPOINT,HOTDISH_S3_REGION,HOTDISH_S3_BUCKET,HOTDISH_S3_PREFIX,HOTDISH_S3_ACCESS_KEY,HOTDISH_S3_SECRET_KEY,HOTDISH_S3_PATH_STYLE -- "$BIN_PATH" import --from-s3 --recovery-kit "$staged" --passphrase-stdin || { rm -f "$staged"; die "the import failed"; }
-    rm -f "$staged"
+    printf '%s\n' "$passphrase" | runuser -u hotdish -w HOTDISH_S3_ENDPOINT,HOTDISH_S3_REGION,HOTDISH_S3_BUCKET,HOTDISH_S3_PREFIX,HOTDISH_S3_ACCESS_KEY,HOTDISH_S3_SECRET_KEY,HOTDISH_S3_PATH_STYLE -- "$BIN_PATH" import --from-s3 --recovery-kit "$staged" --passphrase-stdin || { runuser -u hotdish -- rm -f "$staged"; die "the import failed, check the passphrase, the recovery kit and the S3 details, then run this again"; }
   fi
+  runuser -u hotdish -- rm -f "$staged"
   log "imported the panel state"
 }
 
@@ -681,10 +747,12 @@ enroll_agent() {
     log "this host is already enrolled"
     return
   fi
-  [ -n "$PANEL_URL" ] || ask PANEL_URL "panel agent address, like https://panel.ts.net:8041"
-  [ -n "$ENROLL_TOKEN" ] || ask_secret ENROLL_TOKEN "enrollment token from the panel"
-  [ -n "$PANEL_URL" ] && [ -n "$ENROLL_TOKEN" ] || die "an agent needs --panel and --enroll-token"
-  run_as_hotdish "$BIN_PATH" agent enroll "$ENROLL_TOKEN" --panel "$PANEL_URL"
+  [ -n "$PANEL_URL" ] || ask PANEL_URL "panel agent address, shown on the panel's hosts page, like https://panel.ts.net:8041"
+  [ -n "$ENROLL_TOKEN" ] || ask_secret ENROLL_TOKEN "enrollment token from the panel's hosts page (typing is hidden)"
+  if [ -z "$PANEL_URL" ] || [ -z "$ENROLL_TOKEN" ]; then
+    die "an agent needs the panel's agent address and an enrollment token, both from the panel's hosts page. pass --panel url and set HOTDISH_ENROLL_TOKEN, or run this at a terminal and it'll ask"
+  fi
+  printf '%s\n' "$ENROLL_TOKEN" | run_as_hotdish "$BIN_PATH" agent enroll --token-stdin --panel "$PANEL_URL"
   if [ -f "$ETC_DIR/config.yml" ] && ! grep -q '^panel_url:' "$ETC_DIR/config.yml"; then
     printf 'panel_url: %s\n' "$PANEL_URL" >>"$ETC_DIR/config.yml"
   fi
@@ -823,6 +891,54 @@ confirm_out_of_band() {
   [ "$confirmation" = "yes" ]
 }
 
+write_rollback_script() {
+  local script=$1 dropin=$2 socket_etc=$3 socket_run=$4 backup=$5
+  cat >"$script" <<ROLLBACK
+#!/usr/bin/env bash
+if [ "\${1:-}" != now ]; then
+  sleep 120
+fi
+exec 9>$LOCKDOWN_LOCK
+flock 9
+if [ -s $LOCKDOWN_DECISION ]; then
+  exit 0
+fi
+if [ -e $CONFIRM_FILE ]; then
+  echo kept >$LOCKDOWN_DECISION
+  exit 0
+fi
+echo rolled-back >$LOCKDOWN_DECISION
+nft -f $backup/nft.before
+if [ -e $backup/sshd.conf ]; then
+  cp -p $backup/sshd.conf $dropin
+else
+  rm -f $dropin
+fi
+rm -f $socket_run
+if [ -e $backup/socket.conf ]; then
+  cp -p $backup/socket.conf $socket_etc
+fi
+systemctl daemon-reload
+systemctl restart ssh.socket 2>/dev/null || true
+systemctl restart ssh.service 2>/dev/null || systemctl restart sshd.service 2>/dev/null || true
+ROLLBACK
+  chmod 0700 "$script"
+}
+
+decide_to_keep() {
+  local decision
+  exec 8>"$LOCKDOWN_LOCK"
+  flock 8
+  decision=$(cat "$LOCKDOWN_DECISION" 2>/dev/null || true)
+  if [ "$decision" = "rolled-back" ]; then
+    exec 8>&-
+    return 1
+  fi
+  echo kept >"$LOCKDOWN_DECISION"
+  exec 8>&-
+  return 0
+}
+
 harden_ssh_and_firewall() {
   local tsip user=${SUDO_USER:-root}
   tsip=$(tailscale ip -4 2>/dev/null | head -n 1 || true)
@@ -830,79 +946,136 @@ harden_ssh_and_firewall() {
     warn "tailscale has no ipv4 address, skipping the ssh lockdown and firewall"
     return 1
   fi
-  ssh_has_keys || { warn "no authorized_keys for $user or root, skipping the ssh lockdown so you can't lock yourself out"; return 1; }
-  install -d -m 0700 /var/lib/hotdish/rollback
-  local backup=/var/lib/hotdish/rollback/nft.before rollback=/var/lib/hotdish/rollback/rollback.sh
-  local dropin=/etc/ssh/sshd_config.d/10-hotdish.conf socket_dropin=/etc/systemd/system/ssh.socket.d/hotdish.conf
-  local nft_file="$ETC_DIR/hotdish.nft"
+  ssh_has_keys || { warn "no authorized_keys for $user or root, so the ssh lockdown is skipped (it would lock you out). add your public key to ~/.ssh/authorized_keys and run this again"; return 1; }
 
-  if nft list table inet hotdish >/dev/null 2>&1; then
-    { printf 'delete table inet hotdish\n'; nft list table inet hotdish; } >"$backup"
-  else
-    printf 'table inet hotdish\ndelete table inet hotdish\n' >"$backup"
-  fi
-  cat >"$rollback" <<ROLLBACK
-#!/usr/bin/env bash
-sleep 120
-if [ ! -e $CONFIRM_FILE ]; then
-  nft -f $backup
-  rm -f $dropin $socket_dropin
-  systemctl daemon-reload
-  systemctl restart ssh.socket 2>/dev/null || true
-  systemctl restart ssh.service 2>/dev/null || systemctl restart sshd.service 2>/dev/null || true
-fi
-ROLLBACK
-  chmod 0700 "$rollback"
-  rm -f "$CONFIRM_FILE"
+  local dropin=/etc/ssh/sshd_config.d/10-hotdish.conf
+  local socket_etc=/etc/systemd/system/ssh.socket.d/hotdish.conf
+  local socket_run=/run/systemd/system/ssh.socket.d/hotdish.conf
+  local nft_file="$ETC_DIR/hotdish.nft" nft_new="$TRIAL_DIR/hotdish.nft"
+  local rollback="$ROLLBACK_DIR/rollback.sh" backup="$ROLLBACK_DIR/previous"
+  refuse_symlink "$dropin"
+  refuse_symlink "$socket_etc"
+  refuse_symlink "$nft_file"
 
-  nft_rules >"$nft_file"
-  chmod 0644 "$nft_file"
-  nft -c -f "$nft_file" || die "nft rejected the firewall rules"
-
-  local ssh_changed=0 content
-  content="PasswordAuthentication no
-KbdInteractiveAuthentication no
-PermitRootLogin prohibit-password
-ListenAddress $tsip"
-  write_if_changed "$dropin" "$content" && ssh_changed=1
+  local socket_mode=0 ssh_content socket_content=""
   if systemctl is-enabled ssh.socket >/dev/null 2>&1; then
-    content="[Socket]
+    socket_mode=1
+  fi
+  ssh_content="PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password"
+  if [ "$socket_mode" -eq 1 ]; then
+    socket_content="[Socket]
 ListenStream=
 ListenStream=$tsip:22
 FreeBind=yes"
-    write_if_changed "$socket_dropin" "$content" && ssh_changed=1
-  fi
-  if ! sshd -t; then
-    rm -f "$dropin" "$socket_dropin"
-    die "sshd rejected the new configuration, removed it"
+  else
+    ssh_content="$ssh_content
+ListenAddress $tsip"
+    if write_if_changed /etc/sysctl.d/91-hotdish-ssh.conf "net.ipv4.ip_nonlocal_bind = 1"; then
+      log "let sshd bind the tailscale address before tailscale is up at boot"
+    fi
+    sysctl -q -w net.ipv4.ip_nonlocal_bind=1 >/dev/null || true
   fi
 
-  log "applying the firewall and ssh lockdown, they roll back in 2 minutes unless you confirm"
+  rm -rf "$TRIAL_DIR"
+  install -d -m 0700 "$TRIAL_DIR"
+  nft_rules >"$nft_new"
+  nft -c -f "$nft_new" || die "nft rejected the firewall rules"
+
+  local changed=0 ssh_changed=0
+  if [ "$(cat "$dropin" 2>/dev/null || true)" != "$ssh_content" ]; then
+    changed=1
+    ssh_changed=1
+  fi
+  if [ "$socket_mode" -eq 1 ] && [ "$(cat "$socket_etc" 2>/dev/null || true)" != "$socket_content" ]; then
+    changed=1
+    ssh_changed=1
+  fi
+  if ! cmp -s "$nft_new" "$nft_file" || ! nft list table inet hotdish >/dev/null 2>&1; then
+    changed=1
+  fi
+  if [ "$changed" -eq 0 ]; then
+    persist_firewall
+    log "the ssh lockdown and firewall are already in place"
+    rm -rf "$TRIAL_DIR"
+    return 0
+  fi
+
+  install -d -m 0700 "$ROLLBACK_DIR"
+  rm -rf "$backup"
+  install -d -m 0700 "$backup"
+  if nft list table inet hotdish >/dev/null 2>&1; then
+    { printf 'delete table inet hotdish\n'; nft list table inet hotdish; } >"$backup/nft.before"
+  else
+    printf 'table inet hotdish\ndelete table inet hotdish\n' >"$backup/nft.before"
+  fi
+  if [ -e "$dropin" ]; then
+    cp -p "$dropin" "$backup/sshd.conf"
+  fi
+  if [ -e "$socket_etc" ]; then
+    cp -p "$socket_etc" "$backup/socket.conf"
+  fi
+  write_rollback_script "$rollback" "$dropin" "$socket_etc" "$socket_run" "$backup"
+  rm -f "$CONFIRM_FILE" "$LOCKDOWN_DECISION"
+
+  if [ "$ssh_changed" -eq 1 ]; then
+    mkdir -p "$(dirname "$dropin")"
+    printf '%s\n' "$ssh_content" >"$dropin"
+    if [ "$socket_mode" -eq 1 ]; then
+      mkdir -p "$(dirname "$socket_run")"
+      printf '%s\n' "$socket_content" >"$socket_run"
+      rm -f "$socket_etc"
+    fi
+    install -d -m 0755 /run/sshd
+    if ! sshd -t; then
+      "$rollback" now
+      die "sshd rejected the new configuration, the old one is back"
+    fi
+  fi
+
+  log "applying the firewall and ssh lockdown as a trial, it rolls itself back unless you confirm"
   setsid nohup "$rollback" >/dev/null 2>&1 &
   local rollback_pid=$!
-  nft -f "$nft_file"
+  nft -f "$nft_new"
   if [ "$ssh_changed" -eq 1 ]; then
     systemctl daemon-reload
     systemctl restart ssh.socket 2>/dev/null || true
     systemctl restart ssh.service 2>/dev/null || systemctl restart sshd.service 2>/dev/null || true
   fi
-  log "from a NEW ssh connection over tailscale run: ssh $user@$tsip sudo touch $CONFIRM_FILE"
-  log "waiting up to 2 minutes for that"
+  if [ "$user" = root ]; then
+    log "now open a second terminal, connect over tailscale and run: ssh -t root@$tsip touch $CONFIRM_FILE"
+  else
+    log "now open a second terminal, connect over tailscale and run: ssh -t $user@$tsip sudo touch $CONFIRM_FILE"
+  fi
+  log "if it works, the lockdown stays. if you can't connect, do nothing and it undoes itself in about 2 minutes"
   local waited=0
-  while [ "$waited" -lt 120 ]; do
+  while [ "$waited" -lt "$TRIAL_SECONDS" ]; do
     if [ -e "$CONFIRM_FILE" ]; then
-      kill "$rollback_pid" 2>/dev/null || true
-      pkill -f "$rollback" 2>/dev/null || true
-      rm -f "$CONFIRM_FILE"
-      persist_firewall
-      log "confirmed, the lockdown stays"
-      return 0
+      break
     fi
     sleep 2
     waited=$((waited + 2))
   done
-  sleep 5
-  warn "no confirmation, the firewall and ssh changes are being rolled back"
+  if [ -e "$CONFIRM_FILE" ] && decide_to_keep; then
+    kill "$rollback_pid" 2>/dev/null || true
+    if [ "$socket_mode" -eq 1 ] && [ -f "$socket_run" ]; then
+      mkdir -p "$(dirname "$socket_etc")"
+      install -m 0644 -o root -g root -T "$socket_run" "$socket_etc"
+      rm -f "$socket_run"
+      systemctl daemon-reload
+    fi
+    install -m 0644 -o root -g root -T "$nft_new" "$nft_file"
+    rm -f "$CONFIRM_FILE"
+    rm -rf "$TRIAL_DIR"
+    persist_firewall
+    log "confirmed, the lockdown stays"
+    return 0
+  fi
+  "$rollback" now || true
+  kill "$rollback_pid" 2>/dev/null || true
+  rm -rf "$TRIAL_DIR"
+  warn "nothing confirmed in time, the firewall and ssh changes were undone"
   return 1
 }
 
@@ -950,8 +1123,10 @@ main() {
   install_packages
   fetch_release
   create_user_and_dirs
+  save_token
   if runs_host; then
     install_helper
+    make_kernels_readable
     configure_libvirt_and_patching
     choose_bridge
   fi

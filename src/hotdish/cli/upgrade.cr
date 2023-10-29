@@ -1,23 +1,20 @@
-require "../files"
 require "http/client"
 require "json"
-require "digest/sha256"
+require "file_utils"
 require "../paths"
-require "../shell"
 require "../version"
-require "../config"
 require "./errors"
 require "./args"
+require "./prompt"
 
 module Hotdish
   module CLI
     module Upgrade
-      MINISIGN_PUBLIC_KEY = "RWQ_REPLACE_WITH_YOUR_MINISIGN_PUBLIC_KEY"
-      REPOSITORY          = "joshmn/hotdish"
-      API                 = "https://api.github.com"
+      REPOSITORY = "joshmn/hotdish"
+      API        = "https://api.github.com"
 
       record Asset, id : Int64, name : String
-      record Assets, tag : String, binary : Asset, signature : Asset, sums : Asset
+      record Assets, tag : String, binary : Asset, signature : Asset, deploy : Asset, deploy_signature : Asset
 
       def self.arch : String
         {% if flag?(:aarch64) %}
@@ -32,92 +29,91 @@ module Hotdish
       end
 
       def self.pick_assets(release : JSON::Any, arch : String = self.arch) : Assets
-        tag = release["tag_name"]?.try(&.as_s?) || raise Failure.new("the release has no tag")
+        tag = release["tag_name"]?.try(&.as_s?) || raise Failure.new("that release has no tag name")
         list = release["assets"]?.try(&.as_a?) || [] of JSON::Any
         assets = list.compact_map do |entry|
           id = entry["id"]?.try(&.as_i64?)
           name = entry["name"]?.try(&.as_s?)
           Asset.new(id, name) if id && name
         end
-        find = ->(name : String) { assets.find { |asset| asset.name == name } || raise Failure.new("release #{tag} has no #{name} asset") }
-        Assets.new(tag, find.call(binary_name(arch)), find.call("#{binary_name(arch)}.minisig"), find.call("SHA256SUMS"))
-      end
-
-      def self.checksum_for(sums : String, name : String) : String?
-        sums.each_line do |line|
-          parts = line.strip.split(/\s+/, 2)
-          next unless parts.size == 2
-          return parts[0].downcase if parts[1].lchop('*') == name
-        end
-        nil
+        find = ->(name : String) { assets.find { |asset| asset.name == name } || raise Failure.new("release #{tag} has no #{name}, it may still be uploading") }
+        Assets.new(tag, find.call(binary_name(arch)), find.call("#{binary_name(arch)}.minisig"), find.call("hotdish-deploy.tar.gz"), find.call("hotdish-deploy.tar.gz.minisig"))
       end
 
       def self.same_version?(tag : String) : Bool
         tag.lchop('v') == VERSION
       end
 
-      def self.github_token(flag : String?) : String
-        value = flag || ENV["GITHUB_TOKEN"]?
-        value ||= File.read(File.join(Paths.etc, "github-token")).strip if File.exists?(File.join(Paths.etc, "github-token"))
-        raise Failure.new("no github token, pass --github-token, set GITHUB_TOKEN or put one in #{File.join(Paths.etc, "github-token")}") if value.nil? || value.empty?
-        value
+      def self.parts(version : String) : Array(Int32)
+        version.lchop('v').split('-').first.split('.').map { |part| part.to_i? || 0 }
+      end
+
+      def self.older?(tag : String, than : String = VERSION) : Bool
+        left = parts(tag)
+        right = parts(than)
+        [left.size, right.size].max.times do |index|
+          a = left[index]? || 0
+          b = right[index]? || 0
+          return a < b if a != b
+        end
+        false
+      end
+
+      def self.github_token(interactive : Bool = STDIN.tty?) : String
+        value = ENV["GITHUB_TOKEN"]?.presence
+        path = File.join(Paths.etc, "github-token")
+        value ||= File.read(path).strip.presence if File.readable?(path)
+        value ||= Prompt.secret("github token that can read #{REPOSITORY}: ").strip.presence if interactive
+        value || raise Failure.new("no github token found. set GITHUB_TOKEN, or run this with sudo so it can read #{path}")
+      end
+
+      def self.helper_command(arguments : Array(String)) : {String, Array(String)}
+        if LibC.getuid == 0
+          {Paths.helper, arguments}
+        else
+          {"sudo", ["-n", Paths.helper] + arguments}
+        end
       end
 
       def self.run(options : Args::Upgrade) : Int32
-        token = github_token(options.github_token)
+        token = github_token
         release = fetch_release(token, options.version)
         assets = pick_assets(release)
         if same_version?(assets.tag) && !options.force
-          puts "already on #{assets.tag}"
+          puts "already on #{assets.tag}, nothing to upgrade"
           return 0
+        end
+        if older?(assets.tag) && !options.allow_downgrade
+          raise Failure.new("#{assets.tag} is older than the #{VERSION} you're running, add --allow-downgrade if you mean to go back")
         end
         if options.check
           puts "#{assets.tag} is available, you're running #{VERSION}"
           return 0
         end
-        raise Failure.new("upgrade needs root, run it with sudo") unless LibC.getuid == 0
-        raise Failure.new("the pinned minisign public key is still the placeholder, build the release with your real key in src/hotdish/cli/upgrade.cr") if MINISIGN_PUBLIC_KEY.starts_with?("RWQ_REPLACE")
-        raise Failure.new("minisign isn't installed, apt install minisign") unless Process.find_executable("minisign")
-        target = Process.executable_path || "/usr/local/bin/hotdish"
-        staging = "#{target}.new"
-        signature_path = "#{staging}.minisig"
+        staging = File.join(Dir.tempdir, "hotdish-upgrade-#{Random::Secure.hex(6)}")
+        Dir.mkdir_p(staging, 0o700)
         begin
-          puts "downloading #{assets.binary.name} #{assets.tag}"
-          File.open(staging, "w", perm: 0o755) { |file| download(token, assets.binary, file) }
-          File.open(signature_path, "w", perm: 0o600) { |file| download(token, assets.signature, file) }
-          sums = String.build { |io| download(token, assets.sums, io) }
-          verify_checksum(staging, sums, assets.binary.name)
-          puts "checksum ok"
-          verify_signature(staging, signature_path)
-          puts "signature ok"
-          File.chmod(staging, 0o755)
-          File.rename(staging, target)
+          files = download_all(token, assets, staging)
+          arguments = ["install-release"]
+          arguments << "--allow-downgrade" if options.allow_downgrade
+          arguments.concat(files)
+          arguments << assets.tag
+          command, full = helper_command(arguments)
+          status = Process.run(command, full, input: Process::Redirect::Close, output: Process::Redirect::Inherit, error: Process::Redirect::Inherit)
+          raise Failure.new("the install didn't finish. nothing changed unless the lines above say otherwise") unless status.success?
         ensure
-          Hotdish.delete_file?(staging)
-          Hotdish.delete_file?(signature_path)
+          FileUtils.rm_rf(staging)
         end
-        puts "installed #{assets.tag} at #{target}"
-        restart
+        puts "upgraded to #{assets.tag}"
         0
       end
 
-      def self.verify_checksum(path : String, sums : String, name : String) : Nil
-        expected = checksum_for(sums, name) || raise Failure.new("SHA256SUMS doesn't list #{name}")
-        actual = Digest::SHA256.new.file(path).final.hexstring
-        raise Failure.new("checksum mismatch for #{name}, not installing") unless actual == expected
-      end
-
-      def self.verify_signature(path : String, signature : String) : Nil
-        result = Shell.run("minisign", ["-V", "-q", "-m", path, "-x", signature, "-P", MINISIGN_PUBLIC_KEY])
-        raise Failure.new("signature check failed, not installing: #{result.stderr.strip}") unless result.success?
-      end
-
-      def self.restart : Nil
-        result = Shell.run("systemctl", ["restart", "hotdish"])
-        if result.success?
-          puts "restarted hotdish"
-        else
-          puts "couldn't restart the service (#{result.stderr.strip}), restart hotdish yourself"
+      def self.download_all(token : String, assets : Assets, staging : String) : Array(String)
+        [assets.binary, assets.signature, assets.deploy, assets.deploy_signature].map do |asset|
+          path = File.join(staging, asset.name)
+          puts "downloading #{asset.name}"
+          File.open(path, "w", perm: 0o600) { |file| download(token, asset, file) }
+          path
         end
       end
 
@@ -127,8 +123,8 @@ module Hotdish
         headers["Accept"] = "application/vnd.github+json"
         response = HTTP::Client.get("#{API}#{path}", headers)
         unless response.success?
-          hint = response.status_code.in?(401, 403, 404) ? " (is the token allowed to read the private repo?)" : ""
-          raise Failure.new("github answered #{response.status_code} for #{path}#{hint}")
+          hint = response.status_code.in?(401, 403, 404) ? ", check that the token can read the private repo" : ""
+          raise Failure.new("github answered #{response.status_code} when asked for the release#{hint}")
         end
         JSON.parse(response.body)
       end
@@ -138,19 +134,19 @@ module Hotdish
         headers["Accept"] = "application/octet-stream"
         url = "#{API}/repos/#{REPOSITORY}/releases/assets/#{asset.id}"
         5.times do
-          uri = URI.parse(url)
           redirect = nil
-          HTTP::Client.get(uri, headers) do |response|
+          HTTP::Client.get(URI.parse(url), headers) do |response|
             if response.status.redirection?
               redirect = response.headers["Location"]?
             elsif response.success?
               IO.copy(response.body_io, io)
+              io.flush
               return
             else
-              raise Failure.new("github answered #{response.status_code} downloading #{asset.name}")
+              raise Failure.new("github answered #{response.status_code} when downloading #{asset.name}")
             end
           end
-          url = redirect || raise Failure.new("github redirected without a location")
+          url = redirect || raise Failure.new("github sent a redirect with no location")
           headers.delete("Authorization")
         end
         raise Failure.new("too many redirects while downloading #{asset.name}")

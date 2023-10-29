@@ -2,6 +2,7 @@ require "../core"
 require "./errors"
 require "./args"
 require "./client"
+require "./privilege"
 require "./client_commands"
 require "./server_commands"
 
@@ -13,12 +14,12 @@ module Hotdish
       on the panel or a host
         serve --role all|controller|agent [--host-driver local|fake] [--config path]
         admin create|passwd [username] [--password-stdin]
-        agent enroll <token> --panel <url>
+        agent enroll --token-stdin --panel <url>
         export --out hotdish.tar.age
         import <file> | import --from-s3 --recovery-kit <file>
         setting set <key> <value>
         doctor
-        upgrade [--check] [--version vX.Y.Z]
+        upgrade [--check] [--version vX.Y.Z] [--allow-downgrade]
         version
 
       against a panel's api
@@ -64,27 +65,66 @@ module Hotdish
       when "version", "-v", "--version"
         puts VERSION
         0
-      when "serve"     then ServerCommands.serve(Args.serve(rest))
-      when "admin"     then ServerCommands.admin(Args.admin(rest))
-      when "export"    then ServerCommands.export(Args.export(rest))
-      when "doctor"    then ServerCommands.doctor
-      when "upgrade"   then ServerCommands.upgrade(Args.upgrade(rest))
-      when "login"     then ClientCommands.login(Args.login(rest))
-      when "provision" then ClientCommands.vm_create(Args.vm_create(rest))
-      when "agent"     then agent(rest)
-      when "vm"        then vm(rest)
-      when "backup"    then backup(rest)
-      when "ip"        then ip(rest)
-      when "host"      then host(rest)
-      when "audit"     then ClientCommands.audit(Args.audit(rest))
+      when "serve", "admin", "export", "import", "setting", "doctor", "upgrade", "agent"
+        local_command(command, rest)
+      when "login", "provision", "vm", "backup", "ip", "host", "audit"
+        client_command(command, rest)
       else
         raise UsageError.new("there's no command called #{command}, run hotdish help")
       end
     end
 
+    def self.local_command(command : String, rest : Array(String)) : Int32
+      case command
+      when "serve"
+        options = Args.serve(rest)
+        Privilege.refuse_root("serve")
+        ServerCommands.serve(options)
+      when "admin"
+        options = Args.admin(rest)
+        Privilege.run_as_hotdish("admin", rest)
+        ServerCommands.admin(options)
+      when "export"
+        options = Args.export(rest)
+        Privilege.run_as_hotdish("export", rest)
+        ServerCommands.export(options)
+      when "import"
+        options = Args.import(rest)
+        Privilege.run_as_hotdish("import", rest)
+        ServerCommands.import(options)
+      when "setting"
+        options = Args.setting(rest)
+        Privilege.run_as_hotdish("setting", rest)
+        ServerCommands.setting(options)
+      when "doctor"
+        Args.doctor(rest)
+        Privilege.run_as_hotdish("doctor", rest)
+        ServerCommands.doctor
+      when "upgrade"
+        ServerCommands.upgrade(Args.upgrade(rest))
+      else
+        agent(rest)
+      end
+    end
+
+    def self.client_command(command : String, rest : Array(String)) : Int32
+      case command
+      when "login"     then ClientCommands.login(Args.login(rest))
+      when "provision" then ClientCommands.vm_create(Args.vm_create(rest))
+      when "vm"        then vm(rest)
+      when "backup"    then backup(rest)
+      when "ip"        then ip(rest)
+      when "host"      then host(rest)
+      else
+        ClientCommands.audit(Args.audit(rest))
+      end
+    end
+
     def self.agent(rest : Array(String)) : Int32
-      raise UsageError.new("usage: hotdish agent enroll <token> --panel <url>") unless rest.first? == "enroll"
-      ServerCommands.enroll(Args.enroll(rest[1..]))
+      raise UsageError.new("usage: hotdish agent enroll --token-stdin --panel <url>") unless rest.first? == "enroll"
+      options = Args.enroll(rest[1..])
+      Privilege.run_as_hotdish("agent", rest)
+      ServerCommands.enroll(options)
     end
 
     def self.vm(rest : Array(String)) : Int32
@@ -93,7 +133,7 @@ module Hotdish
       case sub
       when "list"                              then ClientCommands.vm_list(Args.vm_list(args))
       when "create"                            then ClientCommands.vm_create(Args.vm_create(args))
-      when "start", "stop", "reboot", "delete" then ClientCommands.vm_power(Args.vm_power(sub.not_nil!, args))
+      when "start", "stop", "reboot", "delete" then ClientCommands.vm_power(Args.vm_power(sub.to_s, args))
       when "resize"                            then ClientCommands.vm_resize(Args.vm_resize(args))
       when "ip"                                then ClientCommands.vm_ip(Args.vm_ip(args))
       when "exec"                              then ClientCommands.vm_exec(Args.vm_exec(args))

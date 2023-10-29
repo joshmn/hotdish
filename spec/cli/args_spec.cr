@@ -33,9 +33,14 @@ describe Hotdish::CLI::Args do
   it "parses agent enroll" do
     options = A.enroll(["tok", "--panel", "https://p.ts.net"])
     options.token.should eq("tok")
+    options.token_stdin.should be_false
     options.panel.should eq("https://p.ts.net")
+    piped = A.enroll(["--token-stdin", "--panel", "https://p.ts.net"])
+    piped.token.should be_nil
+    piped.token_stdin.should be_true
     expect_raises(Hotdish::CLI::UsageError, /--panel/) { A.enroll(["tok"]) }
     expect_raises(Hotdish::CLI::UsageError) { A.enroll(["--panel", "x"]) }
+    expect_raises(Hotdish::CLI::UsageError) { A.enroll(["tok", "--token-stdin", "--panel", "x"]) }
   end
 
   it "parses export" do
@@ -59,11 +64,12 @@ describe Hotdish::CLI::Args do
   it "parses login and upgrade" do
     A.login(["https://panel", "--token-stdin"]).token_stdin.should be_true
     expect_raises(Hotdish::CLI::UsageError) { A.login([] of String) }
-    options = A.upgrade(["--check", "--version", "v1.2.3", "--force", "--github-token", "ghp_x"])
+    options = A.upgrade(["--check", "--version", "v1.2.3", "--force", "--allow-downgrade"])
     options.check.should be_true
     options.version.should eq("v1.2.3")
     options.force.should be_true
-    options.github_token.should eq("ghp_x")
+    options.allow_downgrade.should be_true
+    expect_raises(Hotdish::CLI::UsageError, /isn't an option here/) { A.upgrade(["--github-token", "ghp_x"]) }
   end
 
   it "parses vm create with every flag" do
@@ -144,8 +150,15 @@ describe Hotdish::CLI::Args do
     restore = A.backup_restore(["12", "--as", "web02", "--wait"])
     restore.id.should eq(12)
     restore.as_name.should eq("web02")
-    A.backup_restore(["12"]).as_name.should be_nil
-    expect_raises(Hotdish::CLI::UsageError, /backup id/) { A.backup_restore(["abc"]) }
+    restore.in_place.should be_false
+    in_place = A.backup_restore(["12", "--in-place", "--confirm", "web01"])
+    in_place.in_place.should be_true
+    in_place.confirm.should eq("web01")
+    A.backup_restore(["12", "--in-place"]).confirm.should be_nil
+    expect_raises(Hotdish::CLI::UsageError, /choose a restore/) { A.backup_restore(["12"]) }
+    expect_raises(Hotdish::CLI::UsageError, /pick one/) { A.backup_restore(["12", "--as", "web02", "--in-place"]) }
+    expect_raises(Hotdish::CLI::UsageError, /--confirm only goes/) { A.backup_restore(["12", "--as", "web02", "--confirm", "web01"]) }
+    expect_raises(Hotdish::CLI::UsageError, /backup id/) { A.backup_restore(["abc", "--in-place"]) }
     expect_raises(Hotdish::CLI::UsageError) { A.backup_restore(["12", "--as", "Bad Name"]) }
   end
 

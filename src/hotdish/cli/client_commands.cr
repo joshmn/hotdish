@@ -104,11 +104,21 @@ module Hotdish
       end
 
       def self.backup_restore(options : Args::BackupRestore) : Int32
-        body = {} of String => JSON::Any
-        options.as_name.try { |value| body["as"] = JSON::Any.new(value) }
         api = client
-        label = options.as_name ? "restoring backup #{options.id} as #{options.as_name}" : "restoring backup #{options.id} in place"
+        if name = options.as_name
+          body = {"mode" => "new", "as" => name}
+          label = "restoring backup #{options.id} as #{name}"
+        else
+          confirm = options.confirm || ask_vm_name
+          body = {"mode" => "in_place", "confirm" => confirm}
+          label = "restoring backup #{options.id} over #{confirm}"
+        end
         job_result(api, api.post("/api/v1/backups/#{options.id}/restore", body), options.wait, options.json, label)
+      end
+
+      def self.ask_vm_name : String
+        raise Failure.new("there's no terminal to ask on. restoring in place overwrites the vm's disk, so pass --confirm <vm-name>") unless STDIN.tty?
+        Prompt.line("this replaces the vm's current disk with the backup. type the vm's name to continue: ").strip
       end
 
       def self.ip_list(options : Args::IPList) : Int32

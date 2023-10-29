@@ -1,0 +1,4 @@
+Lint/SpecFilename:
+  Excluded:
+    - spec/**/support/**
+    - spec/auth/route_support.cr

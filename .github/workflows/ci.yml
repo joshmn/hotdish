@@ -5,12 +5,44 @@ on:
     branches: [main]
   pull_request:
 
+permissions: {}
+
 jobs:
+  scripts:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v3
+        with:
+          persist-credentials: false
+      - name: no placeholder signing key
+        run: |
+          if grep -rn "RWQ_REPLACE" deploy src README.md; then
+            echo "a placeholder minisign key is still in the tree"
+            exit 1
+          fi
+      - name: bash syntax
+        run: |
+          bash -n deploy/install.sh
+          bash -n deploy/hotdish-helper
+      - name: shellcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+          shellcheck -x deploy/install.sh deploy/hotdish-helper script/lab-setup.sh
+      - name: sudoers file validates
+        run: sudo visudo -cf deploy/sudoers
+
   test:
     runs-on: ubuntu-22.04
     container: crystallang/crystal:1.4.1
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v3
+        with:
+          persist-credentials: false
       - name: system packages
         run: |
           apt-get update
@@ -21,7 +53,17 @@ jobs:
         run: crystal tool format --check src spec
       - name: ameba
         run: |
-          shards build ameba
+          mkdir -p bin
+          crystal build lib/ameba/bin/ameba.cr -o bin/ameba
           bin/ameba
       - name: specs
-        run: crystal spec
+        run: |
+          failed=""
+          for dir in core auth system vms local_host fake_host backups monitoring realtime remote web cli private_networks; do
+            echo "spec/$dir"
+            crystal spec "spec/$dir" || failed="$failed $dir"
+          done
+          if [ -n "$failed" ]; then
+            echo "failed:$failed"
+            exit 1
+          fi

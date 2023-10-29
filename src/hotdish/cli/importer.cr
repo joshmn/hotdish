@@ -89,8 +89,8 @@ module Hotdish
       end
 
       private def self.write_secret(path : String, content : String) : Nil
-        Hotdish.delete_file?(path)
-        File.write(path, content, perm: 0o600)
+        File.open(path, "w", perm: 0o600, &.print(content))
+        File.chmod(path, 0o600)
       end
     end
   end

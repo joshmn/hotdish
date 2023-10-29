@@ -12,12 +12,12 @@ module Hotdish
 
       record Serve, role : Role?, host_driver : String?, config_path : String?
       record Admin, action : String, username : String, password_stdin : Bool
-      record Enroll, token : String, panel : String
+      record Enroll, token : String?, panel : String, token_stdin : Bool
       record Export, path : String, passphrase_stdin : Bool
       record Import, path : String?, from_s3 : Bool, recovery_kit : String?, passphrase_stdin : Bool, force : Bool
       record Setting, key : String, value : String
       record Login, url : String, token_stdin : Bool
-      record Upgrade, github_token : String?, check : Bool, version : String?, force : Bool
+      record Upgrade, check : Bool, version : String?, force : Bool, allow_downgrade : Bool
       record VMList, json : Bool
       record VMCreate, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, address : String?, image : String?, script : String?, host : String?, baseline : Bool, protected : Bool, wait : Bool, json : Bool
       record VMPower, action : String, name : String, force : Bool, yes : Bool, wait : Bool, json : Bool
@@ -27,7 +27,7 @@ module Hotdish
       record VMSession, name : String
       record BackupNow, name : String, wait : Bool, json : Bool
       record BackupList, name : String, json : Bool
-      record BackupRestore, id : Int64, as_name : String?, wait : Bool, json : Bool
+      record BackupRestore, id : Int64, as_name : String?, in_place : Bool, confirm : String?, wait : Bool, json : Bool
       record IPList, json : Bool
       record HostList, json : Bool
       record Audit, since : String, limit : Int32?, json : Bool
@@ -92,19 +92,20 @@ module Hotdish
           parser.on("--password-stdin", "take the password from the first line of stdin instead of asking") { stdin = true }
         end
         action = parsed.positional[0]?
-        raise UsageError.new("usage: hotdish #{banner}") unless action.in?("create", "passwd") && parsed.positional.size <= 2 && parsed.after.empty?
-        Admin.new(action.not_nil!, parsed.positional[1]? || "admin", stdin)
+        raise UsageError.new("usage: hotdish #{banner}") unless action && action.in?("create", "passwd") && parsed.positional.size <= 2 && parsed.after.empty?
+        Admin.new(action, parsed.positional[1]? || "admin", stdin)
       end
 
       def self.enroll(argv : Array(String)) : Enroll
         panel = nil
-        banner = "agent enroll <token> --panel <url>"
+        stdin = false
+        banner = "agent enroll <token> --panel <url> | agent enroll --token-stdin --panel <url>"
         parsed = scan(argv, banner) do |parser|
-          parser.on("--panel URL", "the panel's address") { |value| panel = value }
+          parser.on("--panel URL", "where hosts reach the panel's agent port, like https://panel.example.ts.net:8041") { |value| panel = value }
+          parser.on("--token-stdin", "take the enrollment token from the first line of stdin, which keeps it out of your shell history") { stdin = true }
         end
-        token = exactly(parsed, 1, banner).first
-        raise UsageError.new("--panel is required") unless panel
-        Enroll.new(token, panel.not_nil!)
+        raise UsageError.new("usage: hotdish #{banner}") unless parsed.after.empty? && parsed.positional.size == (stdin ? 0 : 1)
+        panel.try { |address| Enroll.new(parsed.positional.first?, address, stdin) } || raise UsageError.new("--panel is required. use the panel's agent address from the hosts page")
       end
 
       def self.export(argv : Array(String)) : Export
@@ -116,8 +117,7 @@ module Hotdish
           parser.on("--passphrase-stdin", "take the passphrase from the first line of stdin instead of asking") { stdin = true }
         end
         exactly(parsed, 0, banner)
-        raise UsageError.new("--out is required, say where to write the export") unless destination
-        Export.new(destination.not_nil!, stdin)
+        destination.try { |path| Export.new(path, stdin) } || raise UsageError.new("--out is required, say where to write the export")
       end
 
       def self.import(argv : Array(String)) : Import
@@ -149,6 +149,11 @@ module Hotdish
         Setting.new(parsed.positional[1], parsed.positional[2])
       end
 
+      def self.doctor(argv : Array(String)) : Nil
+        banner = "doctor"
+        exactly(scan(argv, banner) { |_parser| }, 0, banner)
+      end
+
       def self.login(argv : Array(String)) : Login
         stdin = false
         banner = "login <panel-url> [--token-stdin]"
@@ -159,19 +164,19 @@ module Hotdish
       end
 
       def self.upgrade(argv : Array(String)) : Upgrade
-        token = nil
         check = false
         version = nil
         force = false
-        banner = "upgrade [--check] [--version vX.Y.Z] [--force] [--github-token token]"
+        downgrade = false
+        banner = "upgrade [--check] [--version vX.Y.Z] [--force] [--allow-downgrade]"
         parsed = scan(argv, banner) do |parser|
-          parser.on("--github-token TOKEN", "github token, default $GITHUB_TOKEN or /etc/hotdish/github-token") { |value| token = value }
           parser.on("--check", "say which release is available and stop, don't install it") { check = true }
           parser.on("--version TAG", "install this release tag instead of the latest") { |value| version = value }
           parser.on("--force", "install even if you already have that version") { force = true }
+          parser.on("--allow-downgrade", "allow going back to an older release") { downgrade = true }
         end
         exactly(parsed, 0, banner)
-        Upgrade.new(token, check, version, force)
+        Upgrade.new(check, version, force, downgrade)
       end
 
       def self.vm_list(argv : Array(String)) : VMList
@@ -264,7 +269,7 @@ module Hotdish
         json = false
         banner = "vm exec <name> [--json] -- <command>"
         parsed = scan(argv, banner) { |parser| parser.on("--json", "print the raw api response as json") { json = true } }
-        raise UsageError.new("usage: hotdish #{banner}") unless parsed.positional.size == 1 && !parsed.after.empty?
+        raise UsageError.new("usage: hotdish #{banner}") if parsed.positional.size != 1 || parsed.after.empty?
         command = parsed.after.size == 1 ? parsed.after.first : Process.quote_posix(parsed.after)
         VMExec.new(vm_name!(parsed.positional.first), command, json)
       end
@@ -295,18 +300,25 @@ module Hotdish
 
       def self.backup_restore(argv : Array(String)) : BackupRestore
         as_name = nil
+        in_place = false
+        confirm = nil
         wait = false
         json = false
-        banner = "backup restore <backup-id> [--as <new-name>] [--wait] [--json]"
+        banner = "backup restore <backup-id> --as <new-name> | backup restore <backup-id> --in-place [--confirm <vm-name>] [--wait] [--json]"
         parsed = scan(argv, banner) do |parser|
-          parser.on("--as NAME", "restore as a new vm instead of in place") { |value| as_name = vm_name!(value) }
+          parser.on("--as NAME", "restore into a new vm with this name") { |value| as_name = vm_name!(value) }
+          parser.on("--in-place", "overwrite the vm's current disk with this backup") { in_place = true }
+          parser.on("--confirm NAME", "name of the vm you're restoring over, so nothing asks you to type it") { |value| confirm = value }
           parser.on("--wait", "stay and show progress until the job finishes") { wait = true }
           parser.on("--json", "print the raw api response as json") { json = true }
         end
         raw = exactly(parsed, 1, banner).first
         id = raw.to_i64?
         raise UsageError.new("#{raw} isn't a backup id, use the number from hotdish backup list") unless id && id > 0
-        BackupRestore.new(id, as_name, wait, json)
+        raise UsageError.new("choose a restore: --as <new-name> makes a new vm, --in-place overwrites the existing vm's disk") unless as_name || in_place
+        raise UsageError.new("pick one: --as <new-name> or --in-place, not both") if as_name && in_place
+        raise UsageError.new("--confirm only goes with --in-place") if confirm && !in_place
+        BackupRestore.new(id, as_name, in_place, confirm, wait, json)
       end
 
       def self.ip_list(argv : Array(String)) : IPList

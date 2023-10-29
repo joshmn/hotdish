@@ -4,24 +4,42 @@ on:
   push:
     tags: ["v*"]
 
-permissions:
-  contents: write
-  packages: write
+permissions: {}
 
 jobs:
+  guard:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v3
+        with:
+          persist-credentials: false
+      - name: no placeholder signing key
+        run: |
+          if grep -rn "RWQ_REPLACE" deploy src README.md; then
+            echo "a placeholder minisign key is still in the tree"
+            exit 1
+          fi
+      - name: the tag matches shard.yml
+        run: |
+          version=$(awk '/^version:/ {print $2}' shard.yml)
+          test "v$version" = "$GITHUB_REF_NAME"
+
   build:
+    needs: guard
     strategy:
       matrix:
         include:
           - arch: amd64
             runner: ubuntu-22.04
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v3
-      - name: check the tag matches shard.yml
-        run: |
-          version=$(awk '/^version:/ {print $2}' shard.yml)
-          test "v$version" = "$GITHUB_REF_NAME"
+        with:
+          persist-credentials: false
       - name: build a static binary
         run: |
           docker run --rm -v "$PWD:/src" -w /src crystallang/crystal:1.4.1-alpine sh -ec '
@@ -41,8 +59,12 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v3
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v3
         with:
           path: dist
@@ -61,11 +83,29 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y minisign
           umask 077
-          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$RUNNER_TEMP/minisign.key"
-          for file in dist/hotdish-linux-amd64 dist/hotdish-deploy.tar.gz; do
-            printf '%s\n' "$MINISIGN_PASSWORD" | minisign -S -s "$RUNNER_TEMP/minisign.key" -m "$file" -x "$file.minisig"
+          version="${GITHUB_REF_NAME#v}"
+          key_file="$RUNNER_TEMP/minisign.key"
+          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key_file"
+          sign() {
+            printf '%s\n' "$MINISIGN_PASSWORD" | minisign -S -s "$key_file" -m "$1" -x "$1.minisig" -t "$2"
+          }
+          for file in dist/hotdish-linux-amd64; do
+            sign "$file" "hotdish $version ${file##*-}"
           done
-          rm -f "$RUNNER_TEMP/minisign.key"
+          sign dist/hotdish-deploy.tar.gz "hotdish $version deploy"
+          rm -f "$key_file"
+      - name: check the signatures against the pinned key
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          key=$(sed -n 's/^MINISIGN_PUBLIC_KEY="\(.*\)"$/\1/p' deploy/hotdish-helper)
+          check() {
+            output=$(minisign -V -m "$1" -x "$1.minisig" -P "$key")
+            printf '%s\n' "$output" | grep -qx "Trusted comment: $2"
+          }
+          for file in dist/hotdish-linux-amd64; do
+            check "$file" "hotdish $version ${file##*-}"
+          done
+          check dist/hotdish-deploy.tar.gz "hotdish $version deploy"
       - name: checksums
         working-directory: dist
         run: |
@@ -84,8 +124,13 @@ jobs:
   image:
     needs: build
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v3
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v3
         with:
           path: dist

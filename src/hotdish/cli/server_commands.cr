@@ -38,7 +38,9 @@ module Hotdish
 
       def self.enroll(options : Args::Enroll) : Int32
         Server.make_directories(Role::Agent)
-        result = Remote::Agent.enroll(options.panel, options.token)
+        token = options.token
+        token = Prompt.stdin_line if options.token_stdin || token.nil?
+        result = Remote::Agent.enroll(options.panel, token)
         puts "enrolled as #{result.host_name} (host #{result.host_id}), panel fingerprint #{result.controller_fingerprint}"
         puts "start the service and the host comes online"
         0
@@ -60,10 +62,14 @@ module Hotdish
         passphrase = ENV["HOTDISH_PASSPHRASE"]? || (options.passphrase_stdin ? Prompt.stdin_line : Prompt.secret("passphrase: "))
         raise Failure.new("you need to give a passphrase") if passphrase.empty?
         Server.make_directories(Role::Controller)
-        if options.from_s3
-          Importer.from_s3(options.recovery_kit.not_nil!, passphrase)
+        kit = options.recovery_kit
+        path = options.path
+        if options.from_s3 && kit
+          Importer.from_s3(kit, passphrase)
+        elsif path
+          Importer.from_export(path, passphrase)
         else
-          Importer.from_export(options.path.not_nil!, passphrase)
+          raise UsageError.new("say what to import: a file, or --from-s3 with --recovery-kit")
         end
         puts "imported, start the service and the panel comes up"
         0

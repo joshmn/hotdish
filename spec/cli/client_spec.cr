@@ -39,7 +39,7 @@ describe Hotdish::CLI::Client do
       response = Hotdish::CLI::Client.new(url, "abc").post("/api/v1/vms", {"name" => "web01"})
       response["job_id"].as_i.should eq(7)
     end
-    JSON.parse(body.not_nil!)["name"].as_s.should eq("web01")
+    JSON.parse(body.as(String))["name"].as_s.should eq("web01")
   end
 
   it "passes query parameters" do
