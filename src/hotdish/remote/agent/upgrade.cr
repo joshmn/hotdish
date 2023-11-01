@@ -106,7 +106,9 @@ module Hotdish
           end
         end
 
-        record Staged, binary : String, signature : String, version : String
+        DEPLOY_NAME = "hotdish-deploy.tar.gz"
+
+        record Staged, binary : String, signature : String, deploy : String, deploy_signature : String, version : String
 
         def self.valid_version?(version : String) : Bool
           VERSION_FORMAT.matches?(version)
@@ -134,23 +136,30 @@ module Hotdish
           tag = "v#{version}"
           name = binary_name(arch)
           signature_name = "#{name}.minisig"
-          assets = source.find(tag, [name, signature_name])
+          deploy_signature_name = "#{DEPLOY_NAME}.minisig"
+          assets = source.find(tag, [name, signature_name, DEPLOY_NAME, deploy_signature_name])
           Dir.mkdir_p(dir, 0o700)
           File.chmod(dir, 0o700)
           clear(dir)
           binary = File.join(dir, "#{name}-#{version}")
           signature = "#{binary}.minisig"
+          deploy = File.join(dir, "#{DEPLOY_NAME}-#{version}")
+          deploy_signature = "#{deploy}.minisig"
           deadline = Time.monotonic + DEADLINE
           begin
             File.open(binary, "w", perm: 0o600) { |file| source.download(assets[name], file, MAX_BINARY, deadline) }
             File.open(signature, "w", perm: 0o600) { |file| source.download(assets[signature_name], file, MAX_SIGNATURE, deadline) }
+            File.open(deploy, "w", perm: 0o600) { |file| source.download(assets[DEPLOY_NAME], file, MAX_BINARY, deadline) }
+            File.open(deploy_signature, "w", perm: 0o600) { |file| source.download(assets[deploy_signature_name], file, MAX_SIGNATURE, deadline) }
             raise Error.new("the downloaded hotdish binary is empty") if File.size(binary) == 0
+            raise Error.new("the downloaded deploy bundle is empty") if File.size(deploy) == 0
+            raise Error.new("the downloaded deploy signature is empty") if File.size(deploy_signature) == 0
             raise Error.new("the downloaded binary signature is empty") if File.size(signature) == 0
           rescue error
-            discard(binary, signature)
+            discard(binary, signature, deploy, deploy_signature)
             raise error
           end
-          Staged.new(binary, signature, version)
+          Staged.new(binary, signature, deploy, deploy_signature, version)
         end
 
         def self.clear(dir : String) : Nil
@@ -158,16 +167,15 @@ module Hotdish
         rescue File::Error
         end
 
-        def self.discard(binary : String, signature : String) : Nil
-          Hotdish.delete_file?(binary)
-          Hotdish.delete_file?(signature)
+        def self.discard(*paths : String) : Nil
+          paths.each { |path| Hotdish.delete_file?(path) }
         end
 
         def self.install(staged : Staged, sudo : Array(String) = ["sudo", "-n"]) : Nil
-          command = sudo + [Paths.helper, "install-release", staged.binary, staged.signature, staged.version]
+          command = sudo + [Paths.helper, "install-release", staged.binary, staged.signature, staged.deploy, staged.deploy_signature, staged.version]
           result = Shell.run(command.first, command[1..], timeout: 2.minutes)
           unless result.success?
-            discard(staged.binary, staged.signature)
+            discard(staged.binary, staged.signature, staged.deploy, staged.deploy_signature)
             raise Error.new("the install step refused the release: #{result.stderr.strip.presence || result.stdout.strip.presence || "exit #{result.exit_code}"}")
           end
         end

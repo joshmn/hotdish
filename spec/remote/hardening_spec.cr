@@ -5,11 +5,13 @@ require "../../src/hotdish/web/routes/hosts"
 
 class FakeSource < Hotdish::Remote::Agent::Upgrade::Source
   getter looked_up = [] of String
+  getter names = [] of String
   property fail_on : String? = nil
   property binary_bytes : Int32 = 100
 
   def find(tag : String, names : Array(String)) : Hash(String, Hotdish::Remote::Agent::Upgrade::Asset)
     @looked_up << tag
+    @names = names
     names.each_with_index.to_h { |name, index| {name, Hotdish::Remote::Agent::Upgrade::Asset.new(index.to_i64 + 1, name)} }
   end
 
@@ -337,12 +339,16 @@ describe "agent self upgrade" do
     source.looked_up.should eq(["v1.2.3"])
     File.size(staged.binary).should eq(100)
     File.size(staged.signature).should eq(50)
+    File.size(staged.deploy).should eq(100)
+    File.size(staged.deploy_signature).should eq(50)
+    File.basename(staged.deploy).should eq("hotdish-deploy.tar.gz-1.2.3")
+    source.names.should eq(["hotdish-linux-arm64", "hotdish-linux-arm64.minisig", "hotdish-deploy.tar.gz", "hotdish-deploy.tar.gz.minisig"])
     File.basename(staged.binary).should eq("hotdish-linux-arm64-1.2.3")
     (File.info(staged.binary).permissions.value & 0o077).should eq(0)
     Hotdish::Remote::Agent::Upgrade.install(staged)
     call = runner.calls.last
     call.command.should eq("sudo")
-    call.args.should eq(["-n", Hotdish::Paths.helper, "install-release", staged.binary, staged.signature, "1.2.3"])
+    call.args.should eq(["-n", Hotdish::Paths.helper, "install-release", staged.binary, staged.signature, staged.deploy, staged.deploy_signature, "1.2.3"])
   end
 
   it "refuses odd versions and cleans up after a failed download or helper" do
@@ -353,6 +359,9 @@ describe "agent self upgrade" do
     expect_raises(Hotdish::Remote::Error, /isn't a version/) { Hotdish::Remote::Agent::Upgrade.stage("../../x", source, "amd64", dir) }
     source.looked_up.should be_empty
     source.fail_on = "hotdish-linux-amd64.minisig"
+    expect_raises(Hotdish::Remote::Error, /boom/) { Hotdish::Remote::Agent::Upgrade.stage("1.2.3", source, "amd64", dir) }
+    Dir.children(dir).should be_empty
+    source.fail_on = "hotdish-deploy.tar.gz.minisig"
     expect_raises(Hotdish::Remote::Error, /boom/) { Hotdish::Remote::Agent::Upgrade.stage("1.2.3", source, "amd64", dir) }
     Dir.children(dir).should be_empty
     source.fail_on = nil
