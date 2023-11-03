@@ -96,10 +96,11 @@ module Hotdish
 
     private def self.log_result(result : Result, secrets : Enumerable(String)) : Nil
       args = result.args.map { |arg| redact(arg, secrets) }.join(" ")
-      Log.info &.emit("ran #{result.command}",
-        args: args,
-        exit_code: result.exit_code,
-        duration_ms: result.duration.total_milliseconds.round(1))
+      if result.success?
+        Log.debug &.emit("ran #{result.command}", args: args, exit_code: result.exit_code, duration_ms: result.duration.total_milliseconds.round(1))
+      else
+        Log.info &.emit("ran #{result.command}", args: args, exit_code: result.exit_code, duration_ms: result.duration.total_milliseconds.round(1))
+      end
     end
   end
 end
