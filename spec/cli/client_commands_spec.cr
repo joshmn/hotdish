@@ -155,3 +155,15 @@ describe Hotdish::CLI::ClientCommands do
     end
   end
 end
+
+describe "vm exec exit codes" do
+  it "passes the guest exit code through" do
+    Hotdish::CLI::ClientCommands.exec_exit_code(JSON.parse(%({"exit_code":3})), true).should eq(3)
+    Hotdish::CLI::ClientCommands.exec_exit_code(JSON.parse(%({"exit_code":0})), true).should eq(0)
+  end
+
+  it "reports a timeout" do
+    Hotdish::CLI::ClientCommands.exec_exit_code(JSON.parse(%({"exit_code":0,"timed_out":true})), true).should eq(124)
+    Hotdish::CLI::ClientCommands.exec_exit_code(JSON.parse(%({"exit_code":137,"timed_out":true})), true).should eq(137)
+  end
+end

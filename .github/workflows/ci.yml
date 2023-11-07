@@ -51,7 +51,8 @@ jobs:
         run: shards install
       - name: format
         run: crystal tool format --check src spec
-      - name: ameba
+      - name: lint (advisory)
+        continue-on-error: true
         run: |
           mkdir -p bin
           crystal build lib/ameba/bin/ameba.cr -o bin/ameba

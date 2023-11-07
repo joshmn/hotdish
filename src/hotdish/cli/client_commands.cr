@@ -83,7 +83,14 @@ module Hotdish
           STDOUT.print response["stdout"]?.try(&.as_s?) || ""
           STDERR.print response["stderr"]?.try(&.as_s?) || ""
         end
-        (response["exit_code"]?.try(&.as_i?) || 0) == 0 ? 0 : 1
+        exec_exit_code(response, options.json)
+      end
+
+      def self.exec_exit_code(response : JSON::Any, raw : Bool) : Int32
+        code = (response["exit_code"]?.try(&.as_i?) || 0).clamp(0, 255)
+        return code unless response["timed_out"]?.try(&.as_bool?)
+        STDERR.puts "the command ran out of time and was stopped" unless raw
+        code == 0 ? 124 : code
       end
 
       def self.vm_ssh(options : Args::VMSession) : Int32
@@ -162,7 +169,10 @@ module Hotdish
         end
         puts "#{label}, job #{id}" unless raw
         return 0 unless wait
-        Waiter.new(api, id, raw ? STDERR : STDOUT).run ? 0 : 1
+        waiter = Waiter.new(api, id, raw ? STDERR : STDOUT)
+        succeeded = waiter.run
+        puts (waiter.job || response).to_pretty_json if raw
+        succeeded ? 0 : 1
       end
 
       def self.confirm_delete(options : Args::VMPower) : Nil

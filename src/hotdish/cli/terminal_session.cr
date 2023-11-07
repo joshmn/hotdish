@@ -1,3 +1,4 @@
+require "../termination"
 require "../descriptors"
 require "json"
 require "./client"
@@ -39,7 +40,15 @@ module Hotdish
           done.send(nil) rescue nil
         end
         trap_resize(socket)
+        Hotdish.on_terminate do |_reason|
+          select
+          when done.send(nil)
+          else
+          end
+        end
         attach(socket, done)
+        Signal::INT.reset
+        Signal::TERM.reset
         STDOUT.puts
         return 0 unless message = problem
         STDERR.puts message

@@ -6,13 +6,17 @@ module Hotdish
     class Waiter
       POLL_INTERVAL = 3.seconds
       FINISHED      = {"succeeded", "failed", "cancelled"}
+      MAX_FAILURES  = 10
 
-      def initialize(@client : Client, @job_id : Int64, @out : IO = STDOUT, @tty : Bool = STDOUT.tty?)
+      getter job : JSON::Any? = nil
+
+      def initialize(@client : Client, @job_id : Int64, @out : IO = STDOUT, @tty : Bool = STDOUT.tty?, @interval : Time::Span = POLL_INTERVAL)
         @last_width = 0
         @last_phase = ""
         @last_line = ""
         @result = nil.as(Bool?)
         @error = nil.as(String?)
+        @failures = 0
       end
 
       def run : Bool
@@ -21,17 +25,18 @@ module Hotdish
         poll
         while @result.nil?
           if messages.closed?
-            sleep POLL_INTERVAL
+            sleep @interval
             poll
           else
             select
             when text = messages.receive?
               handle(text) if text
-            when timeout(POLL_INTERVAL)
+            when timeout(@interval)
               poll
             end
           end
         end
+        capture_final_job
         clear_line
         @out.puts "job #{@job_id} #{@result ? "succeeded" : "failed#{@error ? ": #{@error}" : ""}"}"
         @result == true
@@ -70,8 +75,9 @@ module Hotdish
       end
 
       private def poll : Nil
-        response = @client.get("/api/v1/jobs/#{@job_id}")
-        job = response["job"]? || response
+        job = fetch_job
+        @failures = 0
+        @job = job
         phase = job["phase"]?.try(&.as_s?)
         if phase
           line = ProgressLine.from_event(job)
@@ -80,7 +86,25 @@ module Hotdish
         finish(job["status"]?.try(&.as_s?), job["error"]?.try(&.as_s?))
       rescue error : ApiError
         raise Failure.new(error.message) if error.status.in?(401, 403)
+        give_up_after_failures("the panel answered #{error.status} when asked about job #{@job_id}")
       rescue ConnectionError
+        give_up_after_failures("couldn't reach the panel to check job #{@job_id}")
+      end
+
+      private def fetch_job : JSON::Any
+        response = @client.get("/api/v1/jobs/#{@job_id}")
+        response["job"]? || response
+      end
+
+      private def give_up_after_failures(reason : String) : Nil
+        @failures += 1
+        return if @failures < MAX_FAILURES
+        raise Failure.new("#{reason}, giving up after #{MAX_FAILURES} tries. the job may still be running, check on it in the panel or with hotdish vm list")
+      end
+
+      private def capture_final_job : Nil
+        @job = fetch_job
+      rescue ApiError | ConnectionError
         nil
       end
 

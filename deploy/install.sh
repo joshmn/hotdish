@@ -210,11 +210,11 @@ package_installed() {
 }
 
 install_packages() {
-  local -a wanted=(ca-certificates curl jq openssh-client openssh-server tar zstd age minisign acl nftables util-linux)
+  local -a wanted=(ca-certificates curl jq openssh-client openssh-server tar zstd age minisign acl nftables util-linux gpgv)
   local -a missing=()
   local package
   if runs_host; then
-    wanted+=(libvirt-daemon-system libvirt-clients virtinst qemu-utils cloud-image-utils xorriso libguestfs-tools smartmontools unattended-upgrades chrony iptables ebtables dnsmasq-base apparmor)
+    wanted+=(libvirt-daemon-system libvirt-clients virtinst qemu-utils cloud-image-utils xorriso libguestfs-tools smartmontools unattended-upgrades chrony iptables ebtables dnsmasq-base apparmor ubuntu-cloudimage-keyring)
     if [ "$ARCH" = arm64 ]; then
       wanted+=(qemu-system-arm qemu-efi-aarch64)
     else
@@ -553,16 +553,6 @@ APT::Periodic::Unattended-Upgrade "1";'
   fi
   systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true
   systemctl enable --now chrony.service >/dev/null 2>&1 || true
-
-  if [ -f /etc/apparmor.d/usr.sbin.virtlogd ]; then
-    local local_rules=/etc/apparmor.d/local/usr.sbin.virtlogd rule="$HOST_DIR/console/** rwk,"
-    mkdir -p /etc/apparmor.d/local
-    if ! grep -qxF "$rule" "$local_rules" 2>/dev/null; then
-      printf '%s\n' "$rule" >>"$local_rules"
-      apparmor_parser -r /etc/apparmor.d/usr.sbin.virtlogd 2>/dev/null || warn "couldn't reload the virtlogd apparmor profile"
-      log "let virtlogd write console logs under $HOST_DIR/console"
-    fi
-  fi
 }
 
 detect_bridges() {
@@ -622,6 +612,8 @@ fetch_cloud_image() {
   refuse_symlink "$HOST_DIR/images"
   local sums="$WORK_DIR/image-SHA256SUMS" expected actual
   curl -fsSL -o "$sums" "$IMAGE_BASE/SHA256SUMS" || die "couldn't download the ubuntu image checksums"
+  curl -fsSL -o "$sums.gpg" "$IMAGE_BASE/SHA256SUMS.gpg" || die "couldn't download the signature for the ubuntu image checksums"
+  gpgv --keyring /usr/share/keyrings/ubuntu-cloudimage-keyring.gpg "$sums.gpg" "$sums" >/dev/null 2>&1 || die "the ubuntu image checksums failed their signature check, so they aren't trusted. run this again, and if it keeps happening look at your network"
   expected=$(awk -v name="$name" '{ n = $2; sub(/^\*/, "", n); if (n == name) print $1 }' "$sums" | head -n 1)
   [ -n "$expected" ] || die "the ubuntu checksum file doesn't list $name"
   if [ -f "$target" ]; then
@@ -979,8 +971,8 @@ ListenAddress $tsip"
   fi
 
   rm -rf "$TRIAL_DIR"
-  install -d -m 0700 "$TRIAL_DIR"
-  nft_rules >"$nft_new"
+  install -d -m 0700 "$TRIAL_DIR" || die "couldn't make $TRIAL_DIR"
+  nft_rules >"$nft_new" || die "couldn't write the firewall rules"
   nft -c -f "$nft_new" || die "nft rejected the firewall rules"
 
   local changed=0 ssh_changed=0
@@ -1002,29 +994,33 @@ ListenAddress $tsip"
     return 0
   fi
 
-  install -d -m 0700 "$ROLLBACK_DIR"
+  install -d -m 0700 "$ROLLBACK_DIR" || die "couldn't make $ROLLBACK_DIR"
   rm -rf "$backup"
-  install -d -m 0700 "$backup"
+  install -d -m 0700 "$backup" || die "couldn't make $backup"
   if nft list table inet hotdish >/dev/null 2>&1; then
-    { printf 'delete table inet hotdish\n'; nft list table inet hotdish; } >"$backup/nft.before"
+    { printf 'delete table inet hotdish\n'; nft list table inet hotdish; } >"$backup/nft.before" || die "couldn't save the current firewall, not touching it"
   else
-    printf 'table inet hotdish\ndelete table inet hotdish\n' >"$backup/nft.before"
+    printf 'table inet hotdish\ndelete table inet hotdish\n' >"$backup/nft.before" || die "couldn't save the current firewall, not touching it"
   fi
   if [ -e "$dropin" ]; then
-    cp -p "$dropin" "$backup/sshd.conf"
+    cp -p "$dropin" "$backup/sshd.conf" || die "couldn't back up $dropin, not touching it"
   fi
   if [ -e "$socket_etc" ]; then
-    cp -p "$socket_etc" "$backup/socket.conf"
+    cp -p "$socket_etc" "$backup/socket.conf" || die "couldn't back up $socket_etc, not touching it"
   fi
-  write_rollback_script "$rollback" "$dropin" "$socket_etc" "$socket_run" "$backup"
+  write_rollback_script "$rollback" "$dropin" "$socket_etc" "$socket_run" "$backup" || die "couldn't write the rollback script, not touching anything"
   rm -f "$CONFIRM_FILE" "$LOCKDOWN_DECISION"
 
   if [ "$ssh_changed" -eq 1 ]; then
-    mkdir -p "$(dirname "$dropin")"
-    printf '%s\n' "$ssh_content" >"$dropin"
+    if ! { mkdir -p "$(dirname "$dropin")" && printf '%s\n' "$ssh_content" >"$dropin"; }; then
+      "$rollback" now || true
+      die "couldn't write $dropin"
+    fi
     if [ "$socket_mode" -eq 1 ]; then
-      mkdir -p "$(dirname "$socket_run")"
-      printf '%s\n' "$socket_content" >"$socket_run"
+      if ! { mkdir -p "$(dirname "$socket_run")" && printf '%s\n' "$socket_content" >"$socket_run"; }; then
+        "$rollback" now || true
+        die "couldn't write $socket_run"
+      fi
       rm -f "$socket_etc"
     fi
     install -d -m 0755 /run/sshd
@@ -1037,11 +1033,23 @@ ListenAddress $tsip"
   log "applying the firewall and ssh lockdown as a trial, it rolls itself back unless you confirm"
   setsid nohup "$rollback" >/dev/null 2>&1 &
   local rollback_pid=$!
-  nft -f "$nft_new"
+  if ! nft -f "$nft_new"; then
+    "$rollback" now || true
+    kill "$rollback_pid" 2>/dev/null || true
+    rm -rf "$TRIAL_DIR"
+    warn "the firewall rules wouldn't load, everything was put back"
+    return 1
+  fi
   if [ "$ssh_changed" -eq 1 ]; then
-    systemctl daemon-reload
+    systemctl daemon-reload || true
     systemctl restart ssh.socket 2>/dev/null || true
-    systemctl restart ssh.service 2>/dev/null || systemctl restart sshd.service 2>/dev/null || true
+    if ! { systemctl restart ssh.service 2>/dev/null || systemctl restart sshd.service 2>/dev/null; } && [ "$socket_mode" -eq 0 ]; then
+      "$rollback" now || true
+      kill "$rollback_pid" 2>/dev/null || true
+      rm -rf "$TRIAL_DIR"
+      warn "ssh wouldn't restart with the new settings, everything was put back"
+      return 1
+    fi
   fi
   if [ "$user" = root ]; then
     log "now open a second terminal, connect over tailscale and run: ssh -t root@$tsip touch $CONFIRM_FILE"
@@ -1060,12 +1068,17 @@ ListenAddress $tsip"
   if [ -e "$CONFIRM_FILE" ] && decide_to_keep; then
     kill "$rollback_pid" 2>/dev/null || true
     if [ "$socket_mode" -eq 1 ] && [ -f "$socket_run" ]; then
-      mkdir -p "$(dirname "$socket_etc")"
-      install -m 0644 -o root -g root -T "$socket_run" "$socket_etc"
+      if ! { mkdir -p "$(dirname "$socket_etc")" && install -m 0644 -o root -g root -T "$socket_run" "$socket_etc"; }; then
+        warn "couldn't save the ssh listener to $socket_etc, it will go away at the next reboot"
+        return 1
+      fi
       rm -f "$socket_run"
-      systemctl daemon-reload
+      systemctl daemon-reload || true
     fi
-    install -m 0644 -o root -g root -T "$nft_new" "$nft_file"
+    if ! install -m 0644 -o root -g root -T "$nft_new" "$nft_file"; then
+      warn "couldn't save the firewall rules to $nft_file, they will go away at the next reboot"
+      return 1
+    fi
     rm -f "$CONFIRM_FILE"
     rm -rf "$TRIAL_DIR"
     persist_firewall

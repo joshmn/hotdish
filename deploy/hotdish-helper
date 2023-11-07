@@ -174,8 +174,8 @@ check_ssh() {
 
 check_firewall() {
   local rules
-  rules=$(nft list ruleset 2>/dev/null || true)
-  if printf '%s\n' "$rules" | grep -q 'table inet hotdish' && printf '%s\n' "$rules" | grep -q 'policy drop'; then
+  rules=$(nft list chain inet hotdish input 2>/dev/null || true)
+  if printf '%s\n' "$rules" | grep -q 'policy drop'; then
     item firewall "Firewall is active" true "nftables table inet hotdish is loaded, default drop"
   else
     item firewall "Firewall is active" false "the hotdish nftables table (default drop) isn't loaded"
@@ -292,11 +292,11 @@ check_storage_and_accounts() {
   else
     item storage "VM storage is off the root filesystem" true "$HOST_DIR is on $mounted"
   fi
-  users=$(awk -F: '$2 !~ /^[!*]/ && $2 != "" {print $1}' /etc/shadow 2>/dev/null | tr '\n' ' ')
+  users=$(awk -F: '$2 !~ /^[!*]/ {print $1}' /etc/shadow 2>/dev/null | tr '\n' ' ')
   if [ -z "$users" ]; then
     item accounts "No account has a password" true "every account is locked or key-only"
   else
-    item accounts "No account has a password" false "passwords set for ${users}"
+    item accounts "No account has a password" false "passwords set or left empty for ${users}"
   fi
   target=$(grep -E '^ON_SHUTDOWN=' /etc/default/libvirt-guests 2>/dev/null | tail -n 1 || true)
   if [ "$target" = "ON_SHUTDOWN=shutdown" ]; then
