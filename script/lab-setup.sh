@@ -8,6 +8,7 @@ set -euo pipefail
 ip link show br0 >/dev/null 2>&1 || ip link add br0 type bridge
 ip addr show br0 | grep -q 10.77.0.1 || ip addr add 10.77.0.1/24 dev br0
 ip link set br0 up
+echo net.ipv4.ip_forward=1 > /etc/sysctl.d/90-hotdish-lab.conf
 sysctl -qw net.ipv4.ip_forward=1
 nft list table ip hotdishlab >/dev/null 2>&1 || nft -f - <<NFT
 table ip hotdishlab {
