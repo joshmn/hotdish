@@ -46,7 +46,7 @@ jobs:
       - name: system packages
         run: |
           apt-get update
-          apt-get install -y libsqlite3-dev libyaml-dev openssh-client age zstd git
+          apt-get install -y libsqlite3-dev libyaml-dev openssh-client age zstd git qemu-utils
       - name: shards
         run: shards install
       - name: format

@@ -13,9 +13,9 @@ describe Hotdish::Remote::PKI do
     File.exists?(ca).should be_true
     (File.info(Hotdish::Remote::PKI.ca_key_path).permissions.value & 0o077).should eq(0)
     Hotdish::Remote::PKI.verify(server, ca, "sslserver").should be_true
-    Hotdish::Shell.run("openssl", ["x509", "-in", server, "-noout", "-checkhost", "panel.tailnet.ts.net"]).success?.should be_true
-    Hotdish::Shell.run("openssl", ["x509", "-in", server, "-noout", "-checkip", "127.0.0.1"]).success?.should be_true
-    Hotdish::Shell.run("openssl", ["x509", "-in", server, "-noout", "-checkhost", "other.example"]).success?.should be_false
+    Hotdish::Shell.run("openssl", ["x509", "-in", server, "-noout", "-checkhost", "panel.tailnet.ts.net"]).stdout.should_not contain("NOT match")
+    Hotdish::Shell.run("openssl", ["x509", "-in", server, "-noout", "-checkip", "127.0.0.1"]).stdout.should_not contain("NOT match")
+    Hotdish::Shell.run("openssl", ["x509", "-in", server, "-noout", "-checkhost", "other.example"]).stdout.should contain("does NOT match")
   end
 
   it "keeps the same CA on the second call" do
