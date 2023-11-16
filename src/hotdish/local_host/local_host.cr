@@ -25,7 +25,7 @@ module Hotdish
     ONLINE_CACHE        = 5.seconds
     CONSOLE_READ_LIMIT  = 256 * 1024
     KVM_AGENT_TIMEOUT   = 5.minutes
-    TCG_AGENT_TIMEOUT   = 20.minutes
+    TCG_AGENT_TIMEOUT   = 45.minutes
     MAX_DOMAIN_RESTARTS = 3
     HELPER_TIMEOUT      = 60.seconds
     GUEST_GRACE         = 30.seconds

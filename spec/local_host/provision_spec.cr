@@ -104,7 +104,7 @@ describe "Hotdish::LocalHost#provision" do
 
   it "derives the agent timeout from the virt type" do
     Hotdish::LocalHost.agent_timeout("kvm").should eq(5.minutes)
-    Hotdish::LocalHost.agent_timeout("qemu").should eq(20.minutes)
+    Hotdish::LocalHost.agent_timeout("qemu").should eq(45.minutes)
   end
 
   it "writes the seed files with the rendered content and removes them after the eject" do
