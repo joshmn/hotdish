@@ -8,10 +8,9 @@ RUN shards build hotdish --production --release --static --no-debug
 
 FROM alpine:3.16 AS runtime-base
 RUN apk add --no-cache openssh-client openssh-keygen openssl tar zstd age ca-certificates tzdata \
-  && addgroup -S hotdish \
-  && adduser -S -G hotdish -h /var/lib/hotdish hotdish \
+  && adduser -S -D -H -u 99 -G users -h /var/lib/hotdish hotdish \
   && mkdir -p /var/lib/hotdish/controller \
-  && chown -R hotdish:hotdish /var/lib/hotdish
+  && chown -R 99:100 /var/lib/hotdish
 ENV HOTDISH_ETC=/var/lib/hotdish/controller/config
 ENV HOTDISH_LISTEN=0.0.0.0
 USER hotdish
