@@ -1,0 +1,22 @@
+<h2 class="h5">Create your account</h2>
+<p class="text-body-secondary">This panel is new. Pick the username and password you'll sign in with. You'll set up two-factor right after.</p>
+<form method="post" action="/login/setup">
+  <input type="hidden" name="_csrf" value="<%= h(login_csrf) %>">
+  <% if error %>
+  <div class="alert alert-danger" role="alert"><%= h(error) %></div>
+  <% end %>
+  <div class="mb-3">
+    <label class="form-label" for="setup_username">Username</label>
+    <input class="form-control" id="setup_username" name="username" type="text" value="<%= h(username) %>" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+  </div>
+  <div class="mb-3">
+    <label class="form-label" for="setup_password">Password</label>
+    <input class="form-control" id="setup_password" name="password" type="password" autocomplete="new-password" minlength="<%= Hotdish::Auth::MIN_PASSWORD_LENGTH %>" required>
+    <div class="form-text">At least <%= Hotdish::Auth::MIN_PASSWORD_LENGTH %> characters.</div>
+  </div>
+  <div class="mb-3">
+    <label class="form-label" for="setup_password_confirmation">Confirm password</label>
+    <input class="form-control" id="setup_password_confirmation" name="password_confirmation" type="password" autocomplete="new-password" minlength="<%= Hotdish::Auth::MIN_PASSWORD_LENGTH %>" required>
+  </div>
+  <button class="btn btn-primary w-100" type="submit">Create account</button>
+</form>

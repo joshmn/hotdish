@@ -17,7 +17,9 @@ module Hotdish
         def self.draw : Nil
           get "/login" do |env|
             user = env.current_user
-            if user.nil?
+            if user.nil? && Hotdish::Auth.setup_needed?
+              env.redirect("/login/setup")
+            elsif user.nil?
               login_page(env)
             elsif user.totp_verified
               env.redirect("/")
@@ -28,6 +30,15 @@ module Hotdish
 
           post "/login" do |env|
             attempt_login(env)
+          end
+
+          get "/login/setup" do |env|
+            next env.redirect("/login") unless Hotdish::Auth.setup_needed?
+            setup_page(env)
+          end
+
+          post "/login/setup" do |env|
+            attempt_setup(env)
           end
 
           get "/login/totp" do |env|
@@ -71,6 +82,43 @@ module Hotdish
           title = "Sign in"
           login_csrf = login_token(env)
           render "src/views/auth/login.ecr", "src/views/bare.ecr"
+        end
+
+        def self.setup_page(env : HTTP::Server::Context, error : String? = nil, username : String = "") : String
+          title = "Create your account"
+          login_csrf = login_token(env)
+          render "src/views/auth/setup.ecr", "src/views/bare.ecr"
+        end
+
+        def self.attempt_setup(env : HTTP::Server::Context) : String?
+          ip = Web.client_ip(env)
+          username = (env.params.body["username"]? || "").strip
+          password = env.params.body["password"]? || ""
+          confirmation = env.params.body["password_confirmation"]? || ""
+          submitted = env.params.body["_csrf"]? || ""
+          expected = env.request.cookies[LOGIN_COOKIE]?.try(&.value) || ""
+          if expected.empty? || !Crypto::Subtle.constant_time_compare(expected, submitted)
+            env.response.status_code = 400
+            return setup_page(env, "That form expired. Reload the page and try again.", username)
+          end
+          return redirect_to(env, "/login", 303) unless Hotdish::Auth.setup_needed?
+          if password != confirmation
+            env.response.status_code = 422
+            return setup_page(env, "The passwords don't match.", username)
+          end
+          begin
+            user_id = Hotdish::Auth.create_first_user(username, password)
+          rescue error : Hotdish::Auth::ValidationError
+            env.response.status_code = 422
+            return setup_page(env, error.message.to_s.capitalize + ".", username)
+          rescue Hotdish::Auth::SetupClosedError
+            return redirect_with(env, "/login", "info", "This panel already has an account. Sign in with it.")
+          end
+          name = Hotdish::Auth.normalize_username(username)
+          Hotdish::Audit.record("user.create", Hotdish::Audit::Actor.new(name, ip), target: name, details: {via: "first run"})
+          token, _ = Hotdish::Auth::Sessions.create(user_id, ip, env.request.headers["User-Agent"]?)
+          Web.set_session_cookie(env, token)
+          redirect_to(env, "/account/totp/setup", 303)
         end
 
         def self.totp_page(env : HTTP::Server::Context, error : String? = nil) : String

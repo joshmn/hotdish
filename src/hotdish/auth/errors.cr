@@ -8,5 +8,8 @@ module Hotdish
 
     class LockedError < Error
     end
+
+    class SetupClosedError < Error
+    end
   end
 end

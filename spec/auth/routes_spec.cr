@@ -2,6 +2,7 @@ require "./route_support"
 
 describe "sign in flow" do
   it "serves the login form with a double submit cookie" do
+    Hotdish::Auth.create_user("admin", "correct horse battery")
     browser = RouteBrowser.new
     reply = browser.get("/login")
     reply.status.should eq(200)
@@ -258,5 +259,54 @@ describe "csrf body formats" do
     browser = signed_in_browser
     token = browser.csrf
     browser.post_raw("/system/tokens?_csrf=#{token}", "name=ci", "application/x-www-form-urlencoded").status.should eq(403)
+  end
+end
+
+describe "first run setup" do
+  it "sends a brand new panel to account creation" do
+    RouteBrowser.new.get("/login").location.should eq("/login/setup")
+    RouteBrowser.new.get("/").location.should eq("/login")
+  end
+
+  it "creates the first account and goes straight to two factor setup" do
+    browser = RouteBrowser.new
+    csrf = browser.hidden_csrf("/login/setup")
+    reply = browser.post("/login/setup", {"_csrf" => csrf, "username" => "Josh", "password" => "correct horse battery", "password_confirmation" => "correct horse battery"})
+    reply.status.should eq(303)
+    reply.location.should eq("/account/totp/setup")
+    reply.cookie("hotdish_session").should_not be_nil
+    Hotdish::Auth.find_user("josh").should_not be_nil
+    browser.get("/").location.should eq("/account/totp/setup")
+  end
+
+  it "refuses mismatched passwords and short ones without creating anything" do
+    browser = RouteBrowser.new
+    csrf = browser.hidden_csrf("/login/setup")
+    browser.post("/login/setup", {"_csrf" => csrf, "username" => "josh", "password" => "correct horse battery", "password_confirmation" => "something else"}).status.should eq(422)
+    browser.post("/login/setup", {"_csrf" => csrf, "username" => "josh", "password" => "short", "password_confirmation" => "short"}).status.should eq(422)
+    Hotdish::Auth.user_count.should eq(0)
+  end
+
+  it "rejects a setup post without the form token" do
+    browser = RouteBrowser.new
+    browser.get("/login/setup")
+    browser.post("/login/setup", {"_csrf" => "forged", "username" => "josh", "password" => "correct horse battery", "password_confirmation" => "correct horse battery"}).status.should eq(400)
+    Hotdish::Auth.user_count.should eq(0)
+  end
+
+  it "closes once an account exists" do
+    Hotdish::Auth.create_user("admin", "correct horse battery")
+    browser = RouteBrowser.new
+    browser.get("/login/setup").location.should eq("/login")
+    csrf = browser.hidden_csrf("/login")
+    reply = browser.post("/login/setup", {"_csrf" => csrf, "username" => "intruder", "password" => "correct horse battery", "password_confirmation" => "correct horse battery"})
+    reply.location.should eq("/login")
+    Hotdish::Auth.find_user("intruder").should be_nil
+    Hotdish::Auth.user_count.should eq(1)
+  end
+
+  it "lets only one of two racing setups win" do
+    Hotdish::Auth.create_first_user("first", "correct horse battery")
+    expect_raises(Hotdish::Auth::SetupClosedError) { Hotdish::Auth.create_first_user("second", "correct horse battery") }
   end
 end

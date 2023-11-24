@@ -44,7 +44,6 @@ WORK_DIR=""
 ARCH=""
 BINARY_CHANGED=0
 UNIT_CHANGED=0
-ADMIN_PASSWORD=""
 REINSTALL=0
 
 log() {
@@ -707,25 +706,6 @@ import_state() {
   log "imported the panel state"
 }
 
-create_admin() {
-  [ "$ROLE" = all ] || return 0
-  [ -z "$IMPORT_FILE" ] && [ "$IMPORT_S3" -eq 0 ] || return 0
-  local output
-  ADMIN_PASSWORD=$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)
-  if output=$(printf '%s\n' "$ADMIN_PASSWORD" | run_as_hotdish "$BIN_PATH" admin create admin --password-stdin 2>&1); then
-    log "created the admin user"
-    log "admin username: admin"
-    log "admin password: $ADMIN_PASSWORD"
-    log "that password is shown once, two factor setup is forced on first login"
-  elif printf '%s' "$output" | grep -q 'already taken'; then
-    ADMIN_PASSWORD=""
-    log "the admin user already exists"
-  else
-    ADMIN_PASSWORD=""
-    die "couldn't create the admin user: $output"
-  fi
-}
-
 store_bridge() {
   [ "$ROLE" = all ] || return 0
   [ -n "$BRIDGE" ] || return 0
@@ -1125,6 +1105,9 @@ finish() {
   log "done, hotdish is installed and running"
   if [ "$ROLE" != agent ]; then
     log "the panel listens on $LISTEN:$PORT. reach it with tailscale serve or an ssh tunnel"
+    if [ -z "$IMPORT_FILE" ] && [ "$IMPORT_S3" -eq 0 ]; then
+      log "open that address in a browser and create your account. the first visit gets to claim the panel, so do it before anyone else can reach the port"
+    fi
   fi
   log "hotdish doctor will tell you if anything on this host looks off"
 }
@@ -1147,7 +1130,6 @@ main() {
   fetch_cloud_image
   join_tailscale
   import_state
-  create_admin
   store_bridge
   enroll_agent
   install_service

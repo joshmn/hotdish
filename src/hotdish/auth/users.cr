@@ -61,6 +61,21 @@ module Hotdish
       Hotdish.db.writer.exec("INSERT INTO users (username, password_hash) VALUES (?, ?)", name, hash_password(password)).last_insert_id
     end
 
+    def self.setup_needed? : Bool
+      user_count == 0
+    end
+
+    def self.create_first_user(username : String, password : String) : Int64
+      name = normalize_username(username)
+      raise ValidationError.new("usernames are 2 to 64 characters: letters, numbers, dots, dashes or underscores") unless name.matches?(USERNAME_PATTERN)
+      validate_password!(password)
+      digest = hash_password(password)
+      Hotdish.db.transaction do |conn|
+        raise SetupClosedError.new("this panel already has an account") if conn.query_one("SELECT COUNT(*) FROM users", as: Int64) > 0
+        conn.exec("INSERT INTO users (username, password_hash) VALUES (?, ?)", name, digest).last_insert_id
+      end
+    end
+
     def self.set_password(username : String, password : String, keep_session_id : Int64? = nil) : Nil
       user = find_user(username) || raise Error.new("no user with that username")
       validate_password!(password)
