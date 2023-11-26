@@ -686,7 +686,8 @@ describe Hotdish::Backups::LocalPipeline do
     Process.run("age-keygen", output: keys, error: Process::Redirect::Close)
     identity = keys.to_s.lines.find(&.starts_with?("AGE-SECRET-KEY")).not_nil!
     recipient = keys.to_s[/public key: (age1\w+)/, 1]
-    Hotdish::Backups::LocalPipeline.backup(Hotdish::HostTypes::BackupRequest.new("web01", "hotdish/web01/20261201T030405Z-7/", fake.target, recipient, {} of String => String), Hotdish::Jobs::MemoryReporter.new)
+    result = Hotdish::Backups::LocalPipeline.backup(Hotdish::HostTypes::BackupRequest.new("web01", "hotdish/web01/20261201T030405Z-7/", fake.target, recipient, {} of String => String), Hotdish::Jobs::MemoryReporter.new)
+    PanelRecord.record(result)
     runner.on("virsh", ["define"])
     runner.on("virsh", ["start"])
     runner.on("virsh", ["autostart"])
