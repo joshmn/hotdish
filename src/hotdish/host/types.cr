@@ -230,6 +230,15 @@ module Hotdish
       include JSON::Serializable
     end
 
+    record SnapshotInfo,
+      name : String,
+      description : String,
+      created_at : Int64,
+      domain_state : String,
+      disk_bytes : Int64 do
+      include JSON::Serializable
+    end
+
     record PendingUpdates, count : Int32, security_count : Int32, reboot_required : Bool, packages : Array(String) do
       include JSON::Serializable
     end

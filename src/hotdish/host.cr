@@ -39,6 +39,26 @@ module Hotdish
       set_ip_filter(name, mac, [address])
     end
 
+    def list_snapshots(name : String) : Array(SnapshotInfo)
+      raise Error.new("update #{@name} first, its agent is too old for snapshots")
+    end
+
+    def create_snapshot(name : String, snapshot : String, description : String) : SnapshotInfo
+      raise Error.new("update #{@name} first, its agent is too old for snapshots")
+    end
+
+    def revert_snapshot(name : String, snapshot : String, reporter : Jobs::Reporter) : Nil
+      raise Error.new("update #{@name} first, its agent is too old for snapshots")
+    end
+
+    def delete_snapshot(name : String, snapshot : String, reporter : Jobs::Reporter) : Nil
+      raise Error.new("update #{@name} first, its agent is too old for snapshots")
+    end
+
+    def delete_all_snapshots(name : String, reporter : Jobs::Reporter) : Nil
+      list_snapshots(name).reverse_each { |snapshot| delete_snapshot(name, snapshot.name, reporter) }
+    end
+
     def ensure_private_network(key : String) : Nil
       raise Error.new("update #{@name} first, its agent is too old for private networks")
     end
