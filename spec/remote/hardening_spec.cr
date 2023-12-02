@@ -460,3 +460,75 @@ describe "host export tar handling" do
     File.exists?(File.join(destination, "controller/keys", File.basename(Hotdish::Remote::PKI.ca_path))).should be_true
   end
 end
+
+describe "agent certificate renewal" do
+  it "is due only once 80 percent of the lifetime has passed" do
+    rig = MtlsRig.new
+    begin
+      path = Hotdish::Remote::Agent::Files.certificate
+      Hotdish::Remote::Agent::Renewer.due?(path).should be_false
+      Hotdish::Remote::Agent::Renewer.due?(path, Time.utc + 1300.days).should be_false
+      Hotdish::Remote::Agent::Renewer.due?(path, Time.utc + 1500.days).should be_true
+      Hotdish::Remote::Agent::Renewer.renew(->(_csr : String) { raise "must not ask" }).should be_false
+    ensure
+      rig.finish
+    end
+  end
+
+  it "renews over the control socket, swaps the certificate atomically and reconnects with it" do
+    rig = MtlsRig.new
+    begin
+      rig.start_agent
+      SpecSupport.eventually(10.seconds) { Hotdish::Remote::Controller.registry.get?(rig.host_id) != nil }
+      path = Hotdish::Remote::Agent::Files.certificate
+      before = Hotdish::Remote::PKI.fingerprint(File.read(path))
+      client = rig.client
+      renewed = Hotdish::Remote::Agent::Renewer.renew(->(csr : String) { client.ask("renew", {csr: csr})["certificate"].as_s }, force: true)
+      renewed.should be_true
+      after = Hotdish::Remote::PKI.fingerprint(File.read(path))
+      after.should_not eq(before)
+      File.exists?("#{path}.new").should be_false
+      row = Hotdish.db.reader.query_one("SELECT cert_fingerprint, cert_fingerprint_previous, cert_not_after FROM hosts WHERE id = ?", rig.host_id, as: {String, String?, Int64?})
+      row[0].should eq(after)
+      row[1].should eq(before)
+      row[2].not_nil!.should be > Time.utc.to_unix + 1000 * 86400
+      Hotdish.db.reader.query_one("SELECT COUNT(*) FROM audit_log WHERE action = 'host.renew'", as: Int64).should eq(1)
+      connector = Hotdish::Remote::Agent::TLSConnector.new(rig.panel_url)
+      second = connector.control
+      second.send(LProtocol::Hello.new(Hotdish::VERSION, rig.host_id, "rack", 0_i64))
+      SpecSupport.eventually(10.seconds) { Hotdish.db.reader.query_one("SELECT cert_fingerprint_previous FROM hosts WHERE id = ?", rig.host_id, as: String?).nil? }
+      second.close
+    ensure
+      rig.finish
+    end
+  end
+
+  it "keeps the old certificate when the panel answers with one that does not fit" do
+    rig = MtlsRig.new
+    begin
+      path = Hotdish::Remote::Agent::Files.certificate
+      before = File.read(path)
+      other_key = File.join(SpecSupport.tmpdir, "other.key")
+      other_csr = Hotdish::Remote::PKI.generate_csr(other_key, "other")
+      foreign = Hotdish::Remote::PKI.sign_agent_csr(other_csr)
+      expect_raises(Hotdish::Remote::Error, /key/) { Hotdish::Remote::Agent::Renewer.renew(->(_csr : String) { foreign }, force: true) }
+      File.read(path).should eq(before)
+      File.exists?("#{path}.new").should be_false
+      expect_raises(Hotdish::Remote::Error, /chain/) { Hotdish::Remote::Agent::Renewer.renew(->(_csr : String) { "not a certificate" }, force: true) }
+      File.read(path).should eq(before)
+    ensure
+      rig.finish
+    end
+  end
+
+  it "records the expiry when a host enrolls" do
+    rig = MtlsRig.new
+    begin
+      expires = Hotdish.db.reader.query_one("SELECT cert_not_after FROM hosts WHERE id = ?", rig.host_id, as: Int64?)
+      expires.not_nil!.should be > Time.utc.to_unix + 1000 * 86400
+      Hotdish::Web::Routes::Hosts.rows.find { |row| row.id == rig.host_id }.not_nil!.cert_not_after.should eq(expires)
+    ensure
+      rig.finish
+    end
+  end
+end

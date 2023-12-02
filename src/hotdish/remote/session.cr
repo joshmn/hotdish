@@ -232,7 +232,7 @@ module Hotdish
         csr = Protocol::Params::Renew.from_json(request.params.to_json)[:csr]
         certificate = PKI.sign_agent_csr(csr)
         fingerprint = PKI.fingerprint(certificate)
-        Hotdish.db.writer.exec("UPDATE hosts SET cert_fingerprint_previous = cert_fingerprint, cert_fingerprint = ? WHERE id = ?", fingerprint, @host_id)
+        Hotdish.db.writer.exec("UPDATE hosts SET cert_fingerprint_previous = cert_fingerprint, cert_fingerprint = ?, cert_not_after = ? WHERE id = ?", fingerprint, PKI.not_after(certificate), @host_id)
         Audit.record("host.renew", Audit::Actor.new("agent:#{@host_name}"), target: "host:#{@host_name}", details: {"fingerprint" => fingerprint})
         @transport.send(Protocol::Response.new(request.id, JSON.parse({certificate: certificate}.to_json)))
       end

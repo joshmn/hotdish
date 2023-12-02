@@ -6,6 +6,7 @@ require "./connector"
 require "./dispatcher"
 require "./watch"
 require "./stream_pump"
+require "./renewer"
 
 module Hotdish
   module Remote
@@ -45,6 +46,9 @@ module Hotdish
         @mutex = Mutex.new
         @replay_lock = Mutex.new
         @replay_runs = 0
+        @waiting = {} of String => Channel(Protocol::Frame)
+        @renew_checked_at = 0_i64
+        property? renew_enabled : Bool = true
 
         def initialize(@host : Host, @link : Link, @events : EventStore, @commands : CommandStore, @configs : ConfigStore, @watch : Watch, @connector : Connector, @version : String = Hotdish::VERSION)
           @dispatcher = Dispatcher.new(@host, ->(event : Protocol::JobEvent) { emit_live("job", event) }, ->(event : Protocol::JobEvent) { emit("job", event) })
@@ -104,6 +108,7 @@ module Hotdish
           end
           transport.send(Protocol::Hello.new(@version, @link.host_id, @link.host_name, @events.last_acked_seq, @host.arch, @events.pending_count, @events.epoch))
           @watch.connected!
+          check_renewal
           while (text = transport.receive(RECEIVE_TIMEOUT))
             frame = begin
               Protocol.parse(text)
@@ -129,15 +134,68 @@ module Hotdish
             spawn(name: "remote-request") { respond(frame) }
           when Protocol::Ack
             @events.acknowledge(frame.seq)
+          when Protocol::Response
+            deliver(frame)
           when Protocol::Ping
             @watch.connected!
+            check_renewal if Remote.now - @renew_checked_at >= Renewer::CHECK_EVERY
             transport.send(Protocol::Pong.new(frame.ts))
           when Protocol::ErrorFrame
-            if frame.code == "version_too_old"
+            if frame.id
+              deliver(frame)
+            elsif frame.code == "version_too_old"
               @outdated = true
               Log.warn { "the panel turned this agent away: #{frame.message}" }
             else
               Log.warn { "the panel sent an error frame: #{frame.message}" }
+            end
+          end
+        end
+
+        private def deliver(frame : Protocol::Response | Protocol::ErrorFrame) : Nil
+          id = frame.id || return
+          waiter = @mutex.synchronize { @waiting[id]? }
+          return unless waiter
+          select
+          when waiter.send(frame)
+          else
+          end
+        end
+
+        def ask(method : String, params, timeout : Time::Span = 30.seconds) : JSON::Any
+          request = Protocol.request(method, params)
+          waiter = Channel(Protocol::Frame).new(1)
+          transport = @mutex.synchronize do
+            @waiting[request.id] = waiter
+            @transport
+          end
+          raise Error.new("this agent isn't connected to the panel") unless transport
+          begin
+            transport.send(request)
+            select
+            when frame = waiter.receive
+              case frame
+              when Protocol::Response   then frame.result
+              when Protocol::ErrorFrame then raise Error.new(frame.message)
+              else                           raise Error.new("the panel sent something unexpected back for #{method}")
+              end
+            when timeout(timeout)
+              raise Error.new("the panel didn't answer #{method} in time")
+            end
+          ensure
+            @mutex.synchronize { @waiting.delete(request.id) }
+          end
+        end
+
+        def check_renewal : Nil
+          return unless renew_enabled?
+          @renew_checked_at = Remote.now
+          spawn(name: "remote-agent-renew") do
+            begin
+              renewed = Renewer.renew(->(csr : String) { ask("renew", {csr: csr})["certificate"].as_s })
+              @mutex.synchronize { @transport }.try(&.close) if renewed
+            rescue error
+              Log.warn { "couldn't renew the agent certificate: #{error.message}" }
             end
           end
         end

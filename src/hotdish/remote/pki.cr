@@ -154,6 +154,22 @@ module Hotdish
         {parse_openssl_time(starts), parse_openssl_time(ends)}
       end
 
+      def self.not_after(pem : String) : Int64
+        result = Shell.run!("openssl", ["x509", "-noout", "-enddate"], input: pem, timeout: 10.seconds)
+        text = result.stdout.match(/notAfter=(.+)/).try(&.[1].strip) || raise PKIError.new("couldn't find an end date in the certificate")
+        parse_openssl_time(text).to_unix
+      end
+
+      def self.public_key(args : Array(String), input : String? = nil) : String
+        Shell.run!("openssl", args, input: input, timeout: 10.seconds).stdout.strip
+      end
+
+      def self.key_matches?(cert_path : String, key_path : String) : Bool
+        from_cert = public_key(["x509", "-in", cert_path, "-noout", "-pubkey"])
+        from_key = public_key(["pkey", "-in", key_path, "-pubout"])
+        !from_cert.empty? && from_cert == from_key
+      end
+
       def self.parse_openssl_time(text : String) : Time
         Time.parse(text.gsub(/\s+/, " "), "%b %e %H:%M:%S %Y GMT", Time::Location::UTC)
       end

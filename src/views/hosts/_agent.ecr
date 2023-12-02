@@ -21,7 +21,14 @@
         <%= h(row.agent_version || "-") %> <span class="text-body-secondary">(panel is <%= h(Hotdish::VERSION) %>)</span>
         <% if row.outdated? %><span class="badge bg-warning-subtle text-warning-emphasis">Outdated, needs <%= h(min_version) %></span><% end %>
       </dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Certificate</dt><dd class="col-sm-8">The agent renews its own certificate</dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Certificate</dt><dd class="col-sm-8">
+        <% if expires = row.cert_not_after %>
+        Expires <%= h(Time.unix(expires).to_s("%Y-%m-%d")) %> <span class="text-body-secondary">(<%= h(Time.unix(expires) < Time.utc ? "expired" : "in #{((expires - Time.utc.to_unix) // 86400)} days") %>)</span>
+        <% else %>
+        Not reported yet
+        <% end %>
+        <div class="form-text">The agent renews its own certificate once 80% of its lifetime has passed.</div>
+      </dd>
     </dl>
   </div>
 </div>

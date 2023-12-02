@@ -56,10 +56,11 @@ module Hotdish
           raise EnrollmentError.new("couldn't sign the request: #{error.message}")
         end
         fingerprint = PKI.fingerprint(certificate)
+        not_after = PKI.not_after(certificate)
         host_id = Hotdish.db.transaction do |conn|
-          conn.query_one?(<<-SQL, name, fingerprint, as: Int64)
-            INSERT INTO hosts (name, kind, cert_fingerprint, status) VALUES (?, 'remote', ?, 'offline')
-            ON CONFLICT (name) DO UPDATE SET cert_fingerprint = excluded.cert_fingerprint, status = 'offline' WHERE hosts.kind = 'remote'
+          conn.query_one?(<<-SQL, name, fingerprint, not_after, as: Int64)
+            INSERT INTO hosts (name, kind, cert_fingerprint, cert_not_after, status) VALUES (?, 'remote', ?, ?, 'offline')
+            ON CONFLICT (name) DO UPDATE SET cert_fingerprint = excluded.cert_fingerprint, cert_not_after = excluded.cert_not_after, status = 'offline' WHERE hosts.kind = 'remote'
             RETURNING id
             SQL
         end
