@@ -95,6 +95,40 @@ module Hotdish
         Hotdish.db.writer.exec("UPDATE backups SET status = 'pruned' WHERE object_prefix = ? AND status = 'succeeded'", prefix)
       end
 
+      def self.backup_for_job(job_id : Int64) : Backup?
+        Hotdish.db.reader.query_one?("SELECT #{Backup::COLUMNS} FROM backups WHERE job_id = ? ORDER BY id LIMIT 1", job_id) { |rs| Backup.from_rs(rs) }
+      end
+
+      def self.backup_for_prefix(prefix : String) : Backup?
+        Hotdish.db.reader.query_one?("SELECT #{Backup::COLUMNS} FROM backups WHERE object_prefix = ? AND kind != 'database' LIMIT 1", prefix) { |rs| Backup.from_rs(rs) }
+      end
+
+      def self.apply_late_result(id : Int64, result : HostTypes::BackupResult) : Bool
+        Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = COALESCE(finished_at, CAST(strftime('%s', 'now') AS INTEGER)) WHERE id = ? AND status IN ('running', 'failed', 'cancelled')", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id).rows_affected == 1
+      end
+
+      def self.insert_agent_backup(host_id : Int64, vm_id : Int64, vm_name : String, job_id : Int64, status : String, prefix : String, result : HostTypes::BackupResult?, error : String?, started_at : Int64, finished_at : Int64) : Int64?
+        Hotdish.db.transaction do |conn|
+          next nil if conn.query_one("SELECT COUNT(*) FROM backups WHERE job_id = ?", job_id, as: Int64) > 0
+          next nil if !prefix.empty? && conn.query_one("SELECT COUNT(*) FROM backups WHERE object_prefix = ? AND kind != 'database'", prefix, as: Int64) > 0
+          conn.exec(<<-SQL, host_id, vm_id, vm_name, prefix, status, result.try(&.size_bytes), result.try(&.sha256), result.try(&.duration_ms) || (finished_at - started_at) * 1000, result.try(&.manifest), error, job_id, started_at, finished_at).last_insert_id.as(Int64?)
+            INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, size_bytes, sha256, duration_ms, manifest, error, job_id, started_at, finished_at)
+            VALUES (?, ?, ?, 'scheduled', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            SQL
+        end
+      end
+
+      def self.drill_for_job(job_id : Int64) : Drill?
+        Hotdish.db.reader.query_one?("SELECT #{Drill::COLUMNS} FROM drills WHERE job_id = ? LIMIT 1", job_id) { |rs| Drill.from_rs(rs) }
+      end
+
+      def self.insert_agent_drill(vm_id : Int64, backup_id : Int64?, job_id : Int64, status : String, error : String?, started_at : Int64, finished_at : Int64) : Int64?
+        Hotdish.db.transaction do |conn|
+          next nil if conn.query_one("SELECT COUNT(*) FROM drills WHERE job_id = ?", job_id, as: Int64) > 0
+          conn.exec("INSERT INTO drills (vm_id, backup_id, status, error, duration_ms, job_id, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", vm_id, backup_id, status, error, (finished_at - started_at) * 1000, job_id, started_at, finished_at).last_insert_id.as(Int64?)
+        end
+      end
+
       def self.running_backups : Array(Backup)
         Hotdish.db.reader.query_all("SELECT #{Backup::COLUMNS} FROM backups WHERE status = 'running' ORDER BY id") { |rs| Backup.from_rs(rs) }
       end

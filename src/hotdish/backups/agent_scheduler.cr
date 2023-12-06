@@ -1,0 +1,159 @@
+require "json"
+require "./backups"
+require "./due"
+require "./schedule"
+require "./naming"
+require "./gate"
+require "./hooks"
+require "./local_pipeline"
+require "../remote/agent_config"
+require "../remote/agent/event_store"
+require "../remote/agent/reporter"
+
+module Hotdish
+  module Backups
+    class AgentScheduler
+      Log = ::Log.for("backups.agent_scheduler")
+
+      RUNS_KEY     = "agent_backup_runs"
+      SEQUENCE_KEY = "agent_backup_seq"
+      KEEP_RUNS    = 12
+
+      record StoredRun, started_at : Int64, finished_at : Int64?, status : String do
+        include JSON::Serializable
+      end
+
+      alias Runner = Proc(HostTypes::BackupRequest, Jobs::Reporter, HostTypes::BackupResult)
+      alias Reporters = Proc(String, String?, Remote::Agent::JobReporter)
+
+      def self.start(database : Database, client) : Nil
+        Hooks.alert = ->(rule_key : String, subject : String, message : String) { client.emit("alert", Remote::Protocol::AlertEvent.new("fire", rule_key, subject, message)); nil }
+        scheduler = new(
+          database,
+          -> : Remote::AgentConfig? { client.configs.load },
+          ->{ client.watch.connected? },
+          ->{ client.watch.last_connected },
+          ->(kind : String, vm_name : String?) { Remote::Agent::JobReporter.new(nil, kind, vm_name, ->(_event : Remote::Protocol::JobEvent) {}, ->(event : Remote::Protocol::JobEvent) { client.emit("job", event); nil }) })
+        scheduler.recover
+        Runtime.every(1.minute, "backups-agent-scheduler") { scheduler.tick }
+      end
+
+      def self.period(schedule : Schedule) : Time::Span
+        (schedule.weekly? ? 7 : 1).days
+      end
+
+      def self.due?(schedule : Schedule, now : Time, unreachable_for : Time::Span, runs : Array(Due::Run)) : Bool
+        return false if schedule.off?
+        return false unless unreachable_for > period(schedule)
+        Due.due?(schedule, now, runs)
+      end
+
+      def self.to_schedule(entry : Remote::AgentSchedule) : Schedule
+        Schedule.new(0_i64, entry.frequency, entry.hour, entry.weekday, entry.keep_daily, entry.keep_weekly, entry.drill_interval_days)
+      end
+
+      property runner : Runner = ->(request : HostTypes::BackupRequest, reporter : Jobs::Reporter) { LocalPipeline.backup(request, reporter) }
+
+      def initialize(@db : Database, @config : Proc(Remote::AgentConfig?), @connected : Proc(Bool), @last_connected : Proc(Int64), @reporters : Reporters)
+        @running = false
+      end
+
+      def recover : Nil
+        runs = load_runs
+        changed = false
+        runs.each_value do |list|
+          list.map! do |run|
+            next run unless run.status == "running"
+            changed = true
+            StoredRun.new(run.started_at, run.finished_at || Remote.now, "failed")
+          end
+        end
+        save_runs(runs) if changed
+      end
+
+      def tick(now : Time = Time.local) : Int32
+        return 0 if @running
+        return 0 if @connected.call
+        config = @config.call || return 0
+        target = config.s3 || return 0
+        return 0 if config.age_recipient.empty?
+        unreachable = (now.to_unix - @last_connected.call).seconds
+        @running = true
+        started = 0
+        begin
+          config.schedules.each do |entry|
+            schedule = self.class.to_schedule(entry)
+            runs = due_runs(entry.vm_name)
+            next unless self.class.due?(schedule, now, unreachable, runs)
+            run_one(entry.vm_name, target, config.age_recipient, now)
+            started += 1
+          end
+        ensure
+          @running = false
+        end
+        started
+      end
+
+      private def run_one(vm_name : String, target : HostTypes::S3Target, recipient : String, now : Time) : Nil
+        prefix = Naming.object_prefix(target.prefix, vm_name, now, next_sequence)
+        request = HostTypes::BackupRequest.new(vm_name, prefix, target, recipient, {"scheduled_by" => "agent"})
+        reporter = @reporters.call("backup", vm_name)
+        started_at = now.to_unix
+        began = Time.monotonic
+        ended = ->{ started_at + (Time.monotonic - began).total_seconds.to_i64 }
+        add_run(vm_name, StoredRun.new(started_at, nil, "running"))
+        reporter.log("can't reach the panel, so the agent is backing up #{vm_name} on its own")
+        gate = Gate.for(0_i64)
+        acquired = false
+        begin
+          gate.acquire(reporter)
+          acquired = true
+          result = @runner.call(request, reporter)
+          add_run(vm_name, StoredRun.new(started_at, ended.call, "succeeded"))
+          reporter.finish("succeeded", nil, JSON.parse(result.to_json))
+        rescue ex : Jobs::Cancelled
+          add_run(vm_name, StoredRun.new(started_at, ended.call, "cancelled"))
+          reporter.finish("cancelled", "cancelled")
+        rescue ex
+          message = ex.message || ex.class.name
+          Log.warn { "the scheduled backup of #{vm_name} failed: #{message}" }
+          add_run(vm_name, StoredRun.new(started_at, ended.call, "failed"))
+          reporter.finish("failed", message)
+        ensure
+          gate.release if acquired
+        end
+      end
+
+      private def due_runs(vm_name : String) : Array(Due::Run)
+        load_runs[vm_name]?.try(&.map { |run| Due::Run.new(run.started_at, run.finished_at, run.status) }) || [] of Due::Run
+      end
+
+      private def next_sequence : Int64
+        value = (Remote::Agent::State.get_int(@db, SEQUENCE_KEY) || 0_i64) + 1
+        Remote::Agent::State.set(@db, SEQUENCE_KEY, value.to_s)
+        value
+      end
+
+      private def load_runs : Hash(String, Array(StoredRun))
+        text = Remote::Agent::State.get(@db, RUNS_KEY)
+        text ? Hash(String, Array(StoredRun)).from_json(text) : {} of String => Array(StoredRun)
+      rescue JSON::ParseException | JSON::SerializableError
+        {} of String => Array(StoredRun)
+      end
+
+      private def save_runs(runs : Hash(String, Array(StoredRun))) : Nil
+        Remote::Agent::State.set(@db, RUNS_KEY, runs.to_json)
+      end
+
+      private def add_run(vm_name : String, run : StoredRun) : Nil
+        runs = load_runs
+        list = (runs[vm_name] ||= [] of StoredRun)
+        list.reject! { |existing| existing.started_at == run.started_at }
+        list << run
+        list.sort_by!(&.started_at)
+        list.shift(list.size - KEEP_RUNS) if list.size > KEEP_RUNS
+        save_runs(runs)
+      end
+    end
+  end
+end

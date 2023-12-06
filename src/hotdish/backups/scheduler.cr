@@ -5,6 +5,7 @@ require "./service"
 require "./db_backup"
 require "./recovery"
 require "./local_pipeline"
+require "./agent_jobs"
 
 module Hotdish
   module Backups
@@ -13,6 +14,7 @@ module Hotdish
 
       def self.start : Nil
         Backups.recover_on_boot
+        AgentJobs.install
         Runtime.every(1.minute, "backups-scheduler") { tick(Time.local) }
       end
 

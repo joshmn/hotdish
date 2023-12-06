@@ -14,6 +14,7 @@ require "./agent/dispatcher"
 require "./agent/stream_pump"
 require "./agent/upgrade"
 require "./agent/client"
+require "../backups/agent_scheduler"
 
 module Hotdish
   module Remote
@@ -95,6 +96,7 @@ module Hotdish
         client.commands.interrupt_pending
         sampler = Sampler.new(host, ->(sample : Protocol::MetricLive) { client.emit_live("metric", sample) }, ->(minute : Protocol::MetricMinute) { client.emit("metric", minute); nil }, ->(stats : HostTypes::HostStats) { client.watch.evaluate(stats) })
         sampler.start
+        Backups::AgentScheduler.start(database, client)
         Runtime.every(5.seconds, "remote-agent-watch") { client.watch.tick }
         Runtime.every(1.hour, "remote-agent-retention") do
           client.events.purge

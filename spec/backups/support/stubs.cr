@@ -122,6 +122,13 @@ module Hotdish
     end
   end
 
+  module VMs
+    module Reconciler
+      def self.reconcile_host(host_id : Int64) : Nil
+      end
+    end
+  end
+
   module Tailscale
     class_property key : String? = nil
 
@@ -131,6 +138,11 @@ module Hotdish
   end
 
   module Monitoring
+    module Rollup
+      def self.write_hour(hour_start : Int64) : Nil
+      end
+    end
+
     module Alerts
       record Call, kind : String, rule : String, subject : String, message : String
 
