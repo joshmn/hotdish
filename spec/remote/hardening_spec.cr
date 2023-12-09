@@ -44,6 +44,8 @@ describe "events from agents are treated as untrusted" do
     client.emit("alert", LProtocol::AlertEvent.new("fire", "host_ram", "vm:theirs", "spoof"))
     client.emit("alert", LProtocol::AlertEvent.new("fire", "host_ram", "vm:mine", "ok"))
     client.emit("alert", LProtocol::AlertEvent.new("resolve", "host_disk", "host:someone-else"))
+    client.emit("alert", LProtocol::AlertEvent.new("fire", "backup_failed", "vm:mine", "thaw failed"))
+    client.emit("alert", LProtocol::AlertEvent.new("fire", "backup_failed", "vm:theirs", "spoof"))
     SpecSupport.eventually { client.events.pending_count == 0 }
     calls = Hotdish::Monitoring::Alerts.calls
     calls.map(&.rule_key).should_not contain("made_up_rule")
@@ -52,6 +54,8 @@ describe "events from agents are treated as untrusted" do
       {"fire", "host_ram", "host:rack", rig.host_id},
       {"fire", "host_ram", "vm:mine", rig.host_id},
       {"resolve", "host_disk", "host:rack", rig.host_id},
+      {"fire", "backup_failed", "vm:mine", rig.host_id},
+      {"fire", "backup_failed", "host:rack", rig.host_id},
     ])
   end
 

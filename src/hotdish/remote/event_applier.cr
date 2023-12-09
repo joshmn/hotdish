@@ -6,7 +6,7 @@ require "./hooks"
 module Hotdish
   module Remote
     class EventApplier
-      ALERT_RULES  = Set{"host_disk", "host_ram", "libvirtd_down", "mdraid_degraded"}
+      ALERT_RULES  = Set{"host_disk", "host_ram", "libvirtd_down", "mdraid_degraded", "backup_failed"}
       JOB_KINDS    = Set{"backup", "drill", "prune", "restore", "db_backup"}
       AUDIT_ACTION = /\A(backup|drill|upgrade|host)\.[a-z_]{1,40}\z/
       RETENTION    = 30 * 86400
