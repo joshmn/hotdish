@@ -1,4 +1,5 @@
 require "xml"
+require "uri"
 require "./backups"
 
 module Hotdish
@@ -39,6 +40,35 @@ module Hotdish
         end
       rescue ex : XML::Error
         raise Error.new("the domain XML isn't valid: #{ex.message}")
+      end
+
+      record Facts, vcpus : Int32?, memory_mb : Int64?, osinfo : String?
+
+      MEMORY_UNITS = {"b" => 1_i64, "bytes" => 1_i64, "k" => 1024_i64, "kib" => 1024_i64, "kb" => 1000_i64, "m" => 1024_i64**2, "mib" => 1024_i64**2, "mb" => 1000_i64**2, "g" => 1024_i64**3, "gib" => 1024_i64**3, "gb" => 1000_i64**3}
+      OSINFO_ID    = /\A[a-z][a-z0-9.\-]{0,40}\z/
+
+      def self.facts(xml : String) : Facts
+        document = parse(xml)
+        vcpus = document.xpath_node("/domain/vcpu").try(&.content.strip.to_i?).try { |count| count > 0 ? count : nil }
+        memory = document.xpath_node("/domain/memory").try do |node|
+          amount = node.content.strip.to_i64? || next nil
+          unit = MEMORY_UNITS[(node["unit"]? || "KiB").downcase]? || next nil
+          amount * unit // (1024_i64 * 1024)
+        end
+        memory = nil if memory && memory <= 0
+        osinfo = document.xpath_node("//*[local-name()='os'][@id]").try { |node| short_osinfo(node["id"]) }
+        Facts.new(vcpus, memory, osinfo)
+      rescue ex : XML::Error
+        raise Error.new("the domain XML isn't valid: #{ex.message}")
+      end
+
+      def self.short_osinfo(id : String) : String?
+        segments = URI.parse(id).path.split('/').reject(&.empty?)
+        return nil unless segments.size >= 2
+        short = "#{segments[-2]}#{segments[-1]}".downcase
+        OSINFO_ID.matches?(short) ? short : nil
+      rescue URI::Error
+        nil
       end
 
       def self.primary_disk(xml : String, preferred_path : String? = nil) : Disk

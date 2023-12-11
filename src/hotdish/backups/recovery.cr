@@ -3,6 +3,7 @@ require "./backups"
 require "./naming"
 require "./manifest"
 require "./store"
+require "./s3_targets"
 
 module Hotdish
   module Backups
@@ -14,9 +15,10 @@ module Hotdish
       def self.run : Nil
         step("aborting leftover libvirt backup jobs") { abort_libvirt_jobs }
         step("cleaning the scratch directory") { clean_scratch }
-        client = S3.target?.try { |target| S3::Client.new(target) }
-        step("aborting unfinished uploads") { abort_uploads(client) } if client
-        step("settling interrupted backups") { settle_backups(client) }
+        clients = {} of Int64 => S3::Client
+        step("looking up S3 targets") { S3Targets.all_hosts.each { |host_id, target| clients[host_id] = S3::Client.new(target) } }
+        step("aborting unfinished uploads") { abort_uploads(clients) }
+        step("settling interrupted backups") { settle_backups(clients) }
       end
 
       def self.abort_libvirt_jobs : Int32
@@ -51,13 +53,24 @@ module Hotdish
         removed
       end
 
-      def self.abort_uploads(client : S3::Client) : Int32
-        prefix = client.target.prefix.empty? ? "" : "#{client.target.prefix}/"
-        client.abort_incomplete(prefix)
+      def self.abort_uploads(clients : Hash(Int64, S3::Client)) : Int32
+        aborted = 0
+        seen = Set(HostTypes::S3Target).new
+        clients.each_value do |client|
+          next unless seen.add?(client.target)
+          prefix = client.target.prefix.empty? ? "" : "#{client.target.prefix}/"
+          begin
+            aborted += client.abort_incomplete(prefix)
+          rescue ex
+            Log.warn { "couldn't abort unfinished uploads in #{client.target.bucket}: #{ex.message}" }
+          end
+        end
+        aborted
       end
 
-      def self.settle_backups(client : S3::Client?) : Nil
+      def self.settle_backups(clients : Hash(Int64, S3::Client)) : Nil
         Store.running_backups.each do |backup|
+          client = clients[backup.host_id]?
           recovered = client && backup.kind != "database" && recover(client, backup)
           Store.fail_backup(backup.id, "failed", "the panel restarted while this backup was running") unless recovered
         end

@@ -1,6 +1,7 @@
 require "./backups"
 require "./store"
 require "./retention"
+require "./s3_targets"
 
 module Hotdish
   module Backups
@@ -10,15 +11,18 @@ module Hotdish
         entries = Store.succeeded(vm_id).map { |backup| Retention::Entry.new(backup.id, backup.started_time) }
         doomed = Retention.prune(entries, schedule.keep_daily, schedule.keep_weekly)
         return if doomed.empty?
-        target = S3.target?
-        return unless target
-        client = S3::Client.new(target)
+        clients = {} of Int64 => S3::Client?
         reporter.phase("prune")
         reporter.log("keeping #{entries.size - doomed.size} of #{entries.size} backups of #{vm_name}, pruning the rest")
         doomed.each_with_index do |id, index|
           reporter.check_cancelled!
           backup = Store.backup(id)
           next unless backup
+          client = clients.fetch(backup.host_id) { clients[backup.host_id] = S3Targets.for_host?(backup.host_id).try { |target| S3::Client.new(target) } }
+          unless client
+            reporter.log("not pruning #{backup.id}, S3 isn't configured for its host")
+            next
+          end
           delete(client, backup, reporter)
           reporter.progress("prune", percent: ((index + 1) * 100.0 / doomed.size).round(1))
         end

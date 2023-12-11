@@ -2,6 +2,7 @@ require "./backups"
 require "./store"
 require "./due"
 require "./service"
+require "./s3_targets"
 require "./db_backup"
 require "./recovery"
 require "./local_pipeline"
@@ -26,8 +27,8 @@ module Hotdish
       end
 
       def self.run_schedules(now : Time) : Nil
-        return unless S3.target?
         ready_vms.each do |vm|
+          next unless S3Targets.configured?(vm.host_id)
           schedule = Store.schedule(vm.id)
           next if schedule.off?
           slot = Due.latest_slot(schedule, now) || next
@@ -65,10 +66,10 @@ module Hotdish
       end
 
       def self.run_drills(now : Time) : Nil
-        return unless S3.target?
         return if Due.in_window?(now.hour, Settings.int("backup.window_start_hour"), Settings.int("backup.window_end_hour"))
         return if Store.running_drills?
         ready_vms.each do |vm|
+          next unless S3Targets.configured?(vm.host_id)
           schedule = Store.schedule(vm.id)
           next unless schedule.drills_enabled?
           last_run = Store.last_drill(vm.id, ["running", "passed", "failed"]).try(&.started_at)

@@ -2,6 +2,7 @@ require "./backups"
 require "./naming"
 require "./manifest"
 require "./store"
+require "./s3_targets"
 require "./due"
 require "./retention"
 require "./gate"
@@ -51,14 +52,14 @@ module Hotdish
         else
           raise ValidationError.new("mode must be in_place or new")
         end
-        target = S3.target? || raise Unavailable.new("s3 isn't configured, set the bucket and keys under integrations first")
+        target = S3Targets.for_host(backup.host_id)
         source = backup.vm_id.try { |id| VMs::Repo.find?(id) }
         mode == "in_place" ? restore_in_place(backup, source, target, actor) : restore_as_new(backup, source, target, new_name, actor)
       end
 
       def self.run_drill(vm : VMs::VM, actor : Audit::Actor = Audit::Actor.system) : Int64?
-        target = S3.target? || raise Unavailable.new("s3 isn't configured, set the bucket and keys under integrations first")
         backup = Store.latest_success(vm.id) || raise NotFound.new("#{vm.name} has no successful backup to run a drill on")
+        target = S3Targets.for_host(backup.host_id)
         raise Error.new("#{vm.name} already has a restore drill running") if Store.running_drill?(vm.id)
         host = online_host(vm.host_id)
         vcpus = {vm.vcpus.to_i, 2}.min
@@ -153,7 +154,7 @@ module Hotdish
       end
 
       private def self.preflight(vm : VMs::VM) : {HostTypes::S3Target, Host}
-        target = S3.target? || raise Unavailable.new("s3 isn't configured, set the bucket and keys under integrations first")
+        target = S3Targets.for_host(vm.host_id)
         host = online_host(vm.host_id)
         check_capacity(host, vm)
         {target, host}
@@ -183,6 +184,8 @@ module Hotdish
         end
         image = Hotdish.db.reader.query_one?("SELECT name FROM images WHERE id = ?", vm.image_id, as: String)
         extra["image"] = image if image
+        osinfo = Hotdish.db.reader.query_one?("SELECT osinfo FROM images WHERE id = ?", vm.image_id, as: String)
+        extra["osinfo"] = osinfo if osinfo
         scripts = [] of String
         scripts << "baseline" if vm.baseline
         if script_id = vm.script_id
@@ -209,6 +212,11 @@ module Hotdish
         source_bytes = parsed["source_disk_bytes"]?.try(&.as_i64?)
         raise Error.new("backup #{backup.id} has no recorded disk size, so it can't be restored") unless virtual_size && source_bytes
         {sha256, size, virtual_size, source_bytes}
+      end
+
+      private def self.restore_osinfo(source : VMs::VM?, manifest : Manifest, image_id : Int64) : String
+        return osinfo(image_id) if source
+        manifest.extra["osinfo"]?.try(&.presence) || osinfo(image_id)
       end
 
       private def self.osinfo(image_id : Int64) : String
@@ -329,7 +337,7 @@ module Hotdish
           raise ex
         end
         network = HostTypes::NetworkSpec.new(Settings.string("host.bridge"), mac, address.address, address.prefix.to_i, address.gateway, address.dns)
-        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, name, backup.object_prefix, target, Keys.age_identity, network, vcpus, ram_mb, osinfo(image_id), Settings.string("host.virt_type"), *expected(backup))
+        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, name, backup.object_prefix, target, Keys.age_identity, network, vcpus, ram_mb, restore_osinfo(source, manifest, image_id), Settings.string("host.virt_type"), *expected(backup))
         Audit.record("backup.restore", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name, "ip" => address.address})
         address_id = address.id
         Jobs.enqueue("restore", host_id: backup.host_id, actor: actor.name, vm_id: vm_id, vm_name: name, params: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name}) do |reporter|

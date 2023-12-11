@@ -27,8 +27,8 @@ module Hotdish
       def initialize(@version, @hotdish_version, @vm_name, @created_at, @ip, @image, @script, @disk_object, @size_bytes, @sha256, @source_disk_virtual_size, @source_disk_bytes, @compression, @encryption, @age_recipient, @extra)
       end
 
-      def self.build(request : HostTypes::BackupRequest, upload : S3::Upload, virtual_size : Int64, source_bytes : Int64, created_at : Time) : Manifest
-        extra = request.manifest_extra.dup
+      def self.build(request : HostTypes::BackupRequest, upload : S3::Upload, virtual_size : Int64, source_bytes : Int64, created_at : Time, inferred : Hash(String, String) = {} of String => String) : Manifest
+        extra = inferred.merge(request.manifest_extra)
         ip = extra.delete("ip")
         image = extra.delete("image")
         script = extra.delete("script")

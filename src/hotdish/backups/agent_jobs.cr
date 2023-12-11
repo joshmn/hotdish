@@ -4,6 +4,7 @@ require "./store"
 require "./naming"
 require "./manifest"
 require "./pruner"
+require "./s3_targets"
 require "../remote/hooks"
 require "../remote/agent_config"
 
@@ -56,12 +57,7 @@ module Hotdish
       end
 
       def self.base_prefix(host_id : Int64) : String
-        access, secret, custom = Remote::ConfigBuilder.host_s3(host_id)
-        if access && secret
-          custom.try(&.strip.presence) || Settings.string("s3.prefix")
-        else
-          Settings.string("s3.prefix")
-        end
+        S3Targets.for_host?(host_id).try(&.prefix) || S3.normalize_prefix(Settings.string("s3.prefix"))
       end
 
       private def self.record_backup(host_id : Int64, job : Jobs::Job, event : Remote::Protocol::JobEvent, now : Int64) : Nil

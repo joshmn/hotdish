@@ -22,6 +22,30 @@ describe Hotdish::Backups::DomainXml do
     end
   end
 
+  describe "facts" do
+    it "reads vcpus, memory and the short osinfo id from a domain" do
+      facts = Hotdish::Backups::DomainXml.facts(SpecSupport.fixture("backups/domain_live.xml"))
+      facts.vcpus.should eq(2)
+      facts.memory_mb.should eq(2048)
+      facts.osinfo.should eq("ubuntu22.04")
+    end
+
+    it "converts memory units and copes with a domain that has no osinfo" do
+      xml = "<domain type='kvm'><name>x</name><memory unit='GiB'>3</memory><vcpu>4</vcpu></domain>"
+      facts = Hotdish::Backups::DomainXml.facts(xml)
+      facts.memory_mb.should eq(3072)
+      facts.vcpus.should eq(4)
+      facts.osinfo.should be_nil
+      Hotdish::Backups::DomainXml.facts("<domain><name>x</name></domain>").vcpus.should be_nil
+    end
+
+    it "only trusts osinfo ids that look like short ids" do
+      Hotdish::Backups::DomainXml.short_osinfo("http://debian.org/debian/12").should eq("debian12")
+      Hotdish::Backups::DomainXml.short_osinfo("http://x.org/a b/../..").should be_nil
+      Hotdish::Backups::DomainXml.short_osinfo("nonsense").should be_nil
+    end
+  end
+
   describe "rewrite" do
     options = ->(interface : Hotdish::Backups::DomainXml::Interface) do
       Hotdish::Backups::DomainXml::Options.new(

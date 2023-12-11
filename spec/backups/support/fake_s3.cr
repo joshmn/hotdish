@@ -11,6 +11,7 @@ class FakeS3
   getter completed = [] of String
   getter requests = [] of String
   getter hosts = [] of String
+  getter credentials = [] of String
   property fail_part : Int32? = nil
   property fail_next : Int32 = 0
   property flaky_part : Int32? = nil
@@ -50,6 +51,7 @@ class FakeS3
     request = context.request
     response = context.response
     @hosts << (request.headers["Host"]? || "")
+    request.headers["Authorization"]?.try { |header| header[/Credential=([^\/]+)\//, 1]?.try { |key| @credentials << key } }
     @requests << "#{request.method} #{request.resource}"
     if @require_auth && !request.headers["Authorization"]?.try(&.starts_with?("AWS4-HMAC-SHA256"))
       return error(response, 403, "AccessDenied", "missing signature")

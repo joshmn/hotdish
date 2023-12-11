@@ -337,6 +337,15 @@ module BackupSpecSupport
       SQL
   end
 
+  def self.add_host(name : String = "rack") : Int64
+    Hotdish.db.writer.exec("INSERT INTO hosts (name, kind) VALUES (?, 'remote')", name).last_insert_id
+  end
+
+  def self.custom_s3(host_id : Int64, access : String = "RACKKEY", secret : String = "racksecret", prefix : String? = "rack-prefix") : Nil
+    box = Hotdish.secret_box
+    Hotdish.db.writer.exec("UPDATE hosts SET s3_access_key = ?, s3_secret_key = ?, s3_prefix = ? WHERE id = ?", box.encrypt(access), box.encrypt(secret), prefix, host_id)
+  end
+
   def self.wait_idle(timeout : Time::Span = 5.seconds) : Nil
     Hotdish::Jobs.wait_for_idle(timeout).should be_true
   end

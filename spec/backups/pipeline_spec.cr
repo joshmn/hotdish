@@ -121,6 +121,10 @@ describe Hotdish::Backups::LocalPipeline do
       manifest["sha256"].as_s.should eq(result.sha256)
       manifest["ip"].as_s.should eq("10.0.0.5")
       manifest["source_disk_virtual_size"].as_i64.should eq(2000384)
+      manifest["extra"]["vcpus"].as_s.should eq("2")
+      manifest["extra"]["ram_mb"].as_s.should eq("2048")
+      manifest["extra"]["disk_gb"].as_s.should eq("1")
+      manifest["extra"]["osinfo"].as_s.should eq("ubuntu22.04")
       String.new(fake.objects["hotdish/web01/20261201T030405Z-7/manifest.json"]).should eq(result.manifest)
       fake.objects["hotdish/web01/20261201T030405Z-7/domain.xml"].should eq(VM_XML.to_slice)
 
@@ -183,6 +187,19 @@ describe Hotdish::Backups::LocalPipeline do
       seen.first[1].should eq("vm:web01")
       seen.first[2].should contain("thaw")
       Hotdish::Monitoring::Alerts.fired("backup_failed").should be_empty
+      fake.close
+    end
+
+    it "keeps what the caller says about the vm over what it works out from the domain", tags: "pipeline" do
+      pending!("zstd and qemu-img are needed") unless HAVE_TOOLS
+      fake = FakeS3.new
+      prepare
+      asked = Hotdish::HostTypes::BackupRequest.new("web01", "hotdish/web01/20261201T030405Z-7/", fake.target, "age1recipient", {"vcpus" => "8", "disk_gb" => "40"})
+      manifest = JSON.parse(Hotdish::Backups::LocalPipeline.backup(asked, Hotdish::Jobs::MemoryReporter.new).manifest)
+      manifest["extra"]["vcpus"].as_s.should eq("8")
+      manifest["extra"]["disk_gb"].as_s.should eq("40")
+      manifest["extra"]["ram_mb"].as_s.should eq("2048")
+      manifest["extra"]["osinfo"].as_s.should eq("ubuntu22.04")
       fake.close
     end
 

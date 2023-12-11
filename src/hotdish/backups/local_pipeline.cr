@@ -59,7 +59,7 @@ module Hotdish
             raise Error.new("uploaded #{uploaded.upload.bytes} bytes but the bucket lists #{remote_size.inspect}")
           end
           reporter.log("the bucket lists #{remote_size} bytes, which matches what was uploaded")
-          manifest = Manifest.build(request, uploaded.upload, image.virtual_size, source_bytes, created_at)
+          manifest = Manifest.build(request, uploaded.upload, image.virtual_size, source_bytes, created_at, inferred_extra(domain_xml, image.virtual_size))
           text = manifest.to_text
           client.put(prefix + Naming::MANIFEST_OBJECT, text)
           reporter.log("backup uploaded to #{prefix}")
@@ -70,6 +70,19 @@ module Hotdish
         ensure
           Hotdish.delete_file?(scratch)
         end
+      end
+
+      def self.inferred_extra(domain_xml : String, virtual_size : Int64) : Hash(String, String)
+        extra = {} of String => String
+        facts = DomainXml.facts(domain_xml)
+        facts.vcpus.try { |count| extra["vcpus"] = count.to_s }
+        facts.memory_mb.try { |mb| extra["ram_mb"] = mb.to_s }
+        facts.osinfo.try { |id| extra["osinfo"] = id }
+        gib = 1024_i64 * 1024 * 1024
+        extra["disk_gb"] = {(virtual_size + gib - 1) // gib, 1_i64}.max.to_s
+        extra
+      rescue Error
+        {} of String => String
       end
 
       def self.restore(request : HostTypes::RestoreRequest, reporter : Jobs::Reporter) : Nil
