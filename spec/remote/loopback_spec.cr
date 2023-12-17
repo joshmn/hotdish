@@ -37,6 +37,19 @@ describe "controller and agent over an in-memory transport" do
     host.detach_private_nic("web01", "52:54:00:00:00:09")
     host.remove_private_network("hd-priv-1")
     rig.agent.host.calls.select(&.includes?("private")).should eq(["ensure_private_network hd-priv-1", "attach_private_nic web01 hd-priv-1 52:54:00:00:00:09", "detach_private_nic web01 52:54:00:00:00:09", "remove_private_network hd-priv-1"])
+    host.list_snapshots("web01").map(&.name).should eq(["hd-20261201T120000Z"])
+    expect_raises(Hotdish::Host::NotFound) { host.list_snapshots("ghost") }
+    host.create_snapshot("web01", "hd-20261201T130000Z", "after").description.should eq("after")
+    snapshot_reporter = Hotdish::Jobs::MemoryReporter.new
+    host.revert_snapshot("web01", "hd-20261201T120000Z", snapshot_reporter)
+    host.delete_snapshot("web01", "hd-20261201T130000Z", snapshot_reporter)
+    host.delete_all_snapshots("web01", snapshot_reporter)
+    SpecSupport.eventually { snapshot_reporter.lines.includes?("merging hd-20261201T130000Z") }
+    snapshot_reporter.lines.should eq(["rolling back web01", "merging hd-20261201T130000Z"])
+    rig.agent.host.calls.select(&.includes?("snapshot")).should eq([
+      "list_snapshots web01", "list_snapshots ghost", "create_snapshot web01 hd-20261201T130000Z after",
+      "revert_snapshot web01 hd-20261201T120000Z", "delete_snapshot web01 hd-20261201T130000Z", "delete_all_snapshots web01",
+    ])
     host.adopt_info("web01").name.should eq("web01")
     host.agent_ping("web01").should be_true
     host.exec("web01", ["uname", "-a"], nil, 5.seconds).stdout.should eq("ran uname -a")

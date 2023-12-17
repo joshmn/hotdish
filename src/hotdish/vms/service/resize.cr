@@ -41,6 +41,8 @@ module Hotdish
           raise CapacityError.new(reasons) unless reasons.empty?
         end
 
+        reject_snapshots!(host, current) if new_disk
+
         if new_vcpus || new_ram
           host.set_resources(current.name, new_vcpus, new_ram)
           Hotdish.db.writer.exec(
@@ -54,6 +56,15 @@ module Hotdish
         end
         Repo.publish_state(current.id)
         restart ? enqueue_restart(host, current, actor) : nil
+      end
+
+      private def self.reject_snapshots!(host : Host, vm : VM) : Nil
+        snapshots = begin
+          host.list_snapshots(vm.name)
+        rescue Host::Error
+          [] of HostTypes::SnapshotInfo
+        end
+        raise Error.new("delete #{vm.name}'s snapshots first, then grow the disk") unless snapshots.empty?
       end
 
       private def self.enqueue_restart(host : Host, vm : VM, actor : Audit::Actor) : Int64

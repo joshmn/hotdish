@@ -184,7 +184,7 @@
             <% if vm.protected %>
             <%= h(vm.name) %> is protected. Turn protection off first to restore over it.
             <% else %>
-            Stops <%= h(vm.name) %>, replaces its disk with this backup and starts it again. Anything written since is lost.
+            Stops <%= h(vm.name) %>, replaces its disk with this backup and starts it again. Anything written since is lost, and its snapshots are deleted.
             <% end %>
           </div>
         </div>

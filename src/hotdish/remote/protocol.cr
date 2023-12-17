@@ -98,34 +98,40 @@ module Hotdish
         "list_domains", "domain", "agent_ping", "guest_interfaces", "host_stats", "domain_stats",
         "capacity", "console_log", "console_read", "pending_updates", "smart", "hardening",
         "journal", "adopt_info", "cancel_job", "replay", "config_sync", "stream_open", "renew",
+        "list_snapshots",
       }
 
-      LONG = Set{"provision", "backup", "restore", "refresh_image", "apt_upgrade"}
+      LONG = Set{"provision", "backup", "restore", "refresh_image", "apt_upgrade", "revert_snapshot", "delete_snapshot", "delete_all_snapshots"}
 
       TIMEOUTS = {
-        "provision"       => 4.hours,
-        "backup"          => 24.hours,
-        "restore"         => 24.hours,
-        "refresh_image"   => 2.hours,
-        "apt_upgrade"     => 2.hours,
-        "exec"            => 10.minutes,
-        "write_file"      => 2.minutes,
-        "power"           => 3.minutes,
-        "remove_domain"   => 5.minutes,
-        "grow_disk"       => 10.minutes,
-        "set_resources"   => 2.minutes,
-        "journal"         => 1.minute,
-        "smart"           => 1.minute,
-        "hardening"       => 1.minute,
-        "pending_updates" => 1.minute,
-        "replay"          => 30.minutes,
-        "self_upgrade"    => 10.minutes,
-        "host_stats"      => 15.seconds,
-        "domain_stats"    => 15.seconds,
-        "agent_ping"      => 20.seconds,
-        "stream_open"     => 20.seconds,
-        "cancel_job"      => 10.seconds,
-        "config_sync"     => 30.seconds,
+        "provision"            => 4.hours,
+        "backup"               => 24.hours,
+        "restore"              => 24.hours,
+        "refresh_image"        => 2.hours,
+        "apt_upgrade"          => 2.hours,
+        "exec"                 => 10.minutes,
+        "write_file"           => 2.minutes,
+        "power"                => 3.minutes,
+        "remove_domain"        => 5.minutes,
+        "grow_disk"            => 10.minutes,
+        "list_snapshots"       => 1.minute,
+        "create_snapshot"      => 10.minutes,
+        "revert_snapshot"      => 2.hours,
+        "delete_snapshot"      => 8.hours,
+        "delete_all_snapshots" => 24.hours,
+        "set_resources"        => 2.minutes,
+        "journal"              => 1.minute,
+        "smart"                => 1.minute,
+        "hardening"            => 1.minute,
+        "pending_updates"      => 1.minute,
+        "replay"               => 30.minutes,
+        "self_upgrade"         => 10.minutes,
+        "host_stats"           => 15.seconds,
+        "domain_stats"         => 15.seconds,
+        "agent_ping"           => 20.seconds,
+        "stream_open"          => 20.seconds,
+        "cancel_job"           => 10.seconds,
+        "config_sync"          => 30.seconds,
       }
 
       DEFAULT_TIMEOUT = 30.seconds
@@ -166,6 +172,9 @@ module Hotdish
         alias PrivateNetwork = NamedTuple(key: String)
         alias AttachNic = NamedTuple(name: String, key: String, mac: String)
         alias DetachNic = NamedTuple(name: String, mac: String)
+        alias CreateSnapshot = NamedTuple(name: String, snapshot: String, description: String)
+        alias SnapshotJob = NamedTuple(job_id: Int64, name: String, snapshot: String)
+        alias SnapshotsJob = NamedTuple(job_id: Int64, name: String)
       end
 
       record JobEvent,

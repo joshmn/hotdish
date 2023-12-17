@@ -242,6 +242,26 @@ module Hotdish
         call("remove_domain", Protocol::Params::Name.new(name: name), Nil)
       end
 
+      def list_snapshots(name : String) : Array(SnapshotInfo)
+        call("list_snapshots", Protocol::Params::Name.new(name: name), Array(SnapshotInfo))
+      end
+
+      def create_snapshot(name : String, snapshot : String, description : String) : SnapshotInfo
+        call("create_snapshot", Protocol::Params::CreateSnapshot.new(name: name, snapshot: snapshot, description: description), SnapshotInfo)
+      end
+
+      def revert_snapshot(name : String, snapshot : String, reporter : Jobs::Reporter) : Nil
+        with_job(reporter) { |job_id| call("revert_snapshot", Protocol::Params::SnapshotJob.new(job_id: job_id, name: name, snapshot: snapshot), Nil) }
+      end
+
+      def delete_snapshot(name : String, snapshot : String, reporter : Jobs::Reporter) : Nil
+        with_job(reporter) { |job_id| call("delete_snapshot", Protocol::Params::SnapshotJob.new(job_id: job_id, name: name, snapshot: snapshot), Nil) }
+      end
+
+      def delete_all_snapshots(name : String, reporter : Jobs::Reporter) : Nil
+        with_job(reporter) { |job_id| call("delete_all_snapshots", Protocol::Params::SnapshotsJob.new(job_id: job_id, name: name), Nil) }
+      end
+
       def ensure_private_network(key : String) : Nil
         call("ensure_private_network", Protocol::Params::PrivateNetwork.new(key: key), Nil)
       end

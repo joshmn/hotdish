@@ -404,6 +404,7 @@ module Hotdish
 
       private def self.run_removal(vm : VM, host : Host, actor : Audit::Actor, done_action : String, reporter : Jobs::Reporter) : Nil
         begin
+          drop_snapshots(host, vm, reporter)
           reporter.phase("removing the domain and disk")
           begin
             host.remove_domain(vm.name)
@@ -424,6 +425,14 @@ module Hotdish
           Audit.record(done_action, actor, vm.name, {"error" => error.message.to_s}, Audit::Result::Failed)
           raise error
         end
+      end
+
+      private def self.drop_snapshots(host : Host, vm : VM, reporter : Jobs::Reporter) : Nil
+        host.delete_all_snapshots(vm.name, reporter)
+      rescue Host::NotFound
+      rescue error
+        Log.warn { "couldn't delete #{vm.name}'s snapshots before removing it: #{error.message}" }
+        reporter.log("couldn't delete #{vm.name}'s snapshots, carrying on: #{error.message}")
       end
 
       private def self.remove_tailscale_device(vm : VM, reporter : Jobs::Reporter) : Nil

@@ -29,6 +29,7 @@ module Hotdish
         Routes::Account.draw
         Routes::Dashboard.draw
         Routes::VMs.draw
+        Routes::Snapshots.draw
         Routes::Jobs.draw
         Routes::Scripts.draw
         Routes::Network.draw

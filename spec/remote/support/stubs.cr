@@ -125,6 +125,31 @@ module SpecSupport
     def set_ip_filter(name : String, mac : String, addresses : Array(String)) : Nil
     end
 
+    def list_snapshots(name : String) : Array(Hotdish::HostTypes::SnapshotInfo)
+      calls << "list_snapshots #{name}"
+      raise Hotdish::Host::NotFound.new("no such domain #{name}") if name == "ghost"
+      [Hotdish::HostTypes::SnapshotInfo.new("hd-20261201T120000Z", "before upgrade", 1796126400_i64, "running", 4096_i64)]
+    end
+
+    def create_snapshot(name : String, snapshot : String, description : String) : Hotdish::HostTypes::SnapshotInfo
+      calls << "create_snapshot #{name} #{snapshot} #{description}"
+      Hotdish::HostTypes::SnapshotInfo.new(snapshot, description, 1796126400_i64, "running", 0_i64)
+    end
+
+    def revert_snapshot(name : String, snapshot : String, reporter : Hotdish::Jobs::Reporter) : Nil
+      calls << "revert_snapshot #{name} #{snapshot}"
+      reporter.log("rolling back #{name}")
+    end
+
+    def delete_snapshot(name : String, snapshot : String, reporter : Hotdish::Jobs::Reporter) : Nil
+      calls << "delete_snapshot #{name} #{snapshot}"
+      reporter.log("merging #{snapshot}")
+    end
+
+    def delete_all_snapshots(name : String, reporter : Hotdish::Jobs::Reporter) : Nil
+      calls << "delete_all_snapshots #{name}"
+    end
+
     def ensure_private_network(key : String) : Nil
       calls << "ensure_private_network #{key}"
     end

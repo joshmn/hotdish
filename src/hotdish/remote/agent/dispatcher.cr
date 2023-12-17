@@ -76,6 +76,23 @@ module Hotdish
             p = params(request, Protocol::Params::DetachNic)
             @host.detach_private_nic(p[:name], p[:mac])
             "null"
+          when "list_snapshots"
+            @host.list_snapshots(params(request, Protocol::Params::Name)[:name]).to_json
+          when "create_snapshot"
+            p = params(request, Protocol::Params::CreateSnapshot)
+            @host.create_snapshot(p[:name], p[:snapshot], p[:description]).to_json
+          when "revert_snapshot"
+            p = params(request, Protocol::Params::SnapshotJob)
+            job(p[:job_id], "revert_snapshot", p[:name]) { |reporter| @host.revert_snapshot(p[:name], p[:snapshot], reporter) }
+            "null"
+          when "delete_snapshot"
+            p = params(request, Protocol::Params::SnapshotJob)
+            job(p[:job_id], "delete_snapshot", p[:name]) { |reporter| @host.delete_snapshot(p[:name], p[:snapshot], reporter) }
+            "null"
+          when "delete_all_snapshots"
+            p = params(request, Protocol::Params::SnapshotsJob)
+            job(p[:job_id], "delete_all_snapshots", p[:name]) { |reporter| @host.delete_all_snapshots(p[:name], reporter) }
+            "null"
           when "adopt_info" then @host.adopt_info(params(request, Protocol::Params::Name)[:name]).to_json
           when "agent_ping" then @host.agent_ping(params(request, Protocol::Params::Name)[:name]).to_json
           when "exec"

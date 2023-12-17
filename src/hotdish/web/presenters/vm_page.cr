@@ -29,6 +29,9 @@ module Hotdish
       property history : Array(HistoryRow) = [] of HistoryRow
       property addresses : Array(Hotdish::VMs::IpPool::Address) = [] of Hotdish::VMs::IpPool::Address
       property private_networks : Array(PrivateMembership) = [] of PrivateMembership
+      property snapshots : Array(HostTypes::SnapshotInfo) = [] of HostTypes::SnapshotInfo
+      property snapshot_error : String? = nil
+      property snapshots_frozen : Bool = false
 
       def initialize(@vm : Hotdish::VMs::VM, @tab : String = "overview", @range : String = "1h")
       end

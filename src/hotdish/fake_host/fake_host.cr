@@ -5,6 +5,7 @@ require "../host"
 require "../local_host/local_host"
 require "./fake_domain"
 require "./fake_serial"
+require "./fake_snapshots"
 
 module Hotdish
   class FakeHost < Host
@@ -133,6 +134,7 @@ module Hotdish
 
     def grow_disk(name : String, disk_gb : Int64) : Nil
       domain = fetch(name)
+      raise Error.new("#{name} has snapshots, so delete them before growing its disk") unless domain.snapshots.empty?
       raise Error.new("disks can only grow, #{name} is #{domain.disk_gb} GB and you asked for #{disk_gb} GB") if disk_gb < domain.disk_gb
       domain.disk_gb = disk_gb
     end
@@ -350,6 +352,7 @@ module Hotdish
       case request.mode
       in .in_place?
         domain = fetch(request.target_vm_name)
+        delete_all_snapshots(request.target_vm_name, reporter)
         domain.state = HostTypes::DomainState::ShutOff
         reporter.phase("starting #{request.target_vm_name}")
         nap(0.3)

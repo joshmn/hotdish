@@ -1,0 +1,253 @@
+require "../files"
+require "../host"
+require "../paths"
+require "../shell"
+require "../runtime"
+require "../jobs/reporter"
+require "./virsh"
+require "./parsers"
+
+module Hotdish
+  class LocalHost < Host
+    SNAPSHOT_NAME       = /\Ahd-\d{8}T\d{6}Z\z/
+    SNAPSHOT_TIMEOUT    = 5.minutes
+    IMAGE_TIMEOUT       = 2.minutes
+    COMMIT_TIMEOUT      = 6.hours
+    BLOCK_JOB_TIMEOUT   = 6.hours
+    OVERLAY_FORMAT      = "qcow2"
+    REVERT_SUFFIX       = ".revert"
+    PIVOT_RETRIES       = 20
+    PIVOT_RETRY_PATTERN = /not (ready|finished|complete)|still (running|active)/i
+
+    property block_poll_interval : Time::Span = 2.seconds
+
+    def list_snapshots(name : String) : Array(HostTypes::SnapshotInfo)
+      snapshot_entries(name).map { |entry| snapshot_info(entry) }
+    end
+
+    def create_snapshot(name : String, snapshot : String, description : String) : HostTypes::SnapshotInfo
+      check_snapshot_name!(snapshot)
+      entries = snapshot_entries(name)
+      raise Error.new("#{name} already has a snapshot called #{snapshot}") if entries.any? { |entry| entry.name == snapshot }
+      rows = Parsers::Domblklist.parse(Virsh.run!(["domblklist", name, "--details"], timeout: Virsh::QUICK).stdout)
+      primary = primary_row(rows, name)
+      base = snapshot_base(entries) || primary.source || raise Error.new("couldn't find the disk file of #{name}")
+      overlay = "#{base}.#{snapshot}"
+      raise Error.new("#{overlay} already exists, so the snapshot can't be taken. Delete that file first") if File.exists?(overlay)
+      up = domain_up?(name)
+      quiesce = up && agent.ping(name)
+      result = run_snapshot_create(name, snapshot, description, rows, primary.target, overlay, up, quiesce)
+      if !result.success? && quiesce && quiesce_failure?(result.stderr)
+        Log.warn { "couldn't freeze the filesystem of #{name}, taking the snapshot without it" }
+        Hotdish.delete_file?(overlay)
+        result = run_snapshot_create(name, snapshot, description, rows, primary.target, overlay, up, false)
+      end
+      raise Virsh.failure(result) unless result.success?
+      snapshot_info(Parsers::SnapshotXml.parse(Virsh.run!(["snapshot-dumpxml", name, snapshot], timeout: Virsh::QUICK).stdout))
+    end
+
+    def revert_snapshot(name : String, snapshot : String, reporter : Jobs::Reporter) : Nil
+      entries = snapshot_entries(name)
+      index = snapshot_index(entries, name, snapshot)
+      entry = entries[index]
+      overlay = entry.overlay || raise Error.new("#{snapshot} has no disk overlay to roll back to")
+      target = entry.target || raise Error.new("#{snapshot} has no disk to roll back")
+      base = snapshot_base(entries) || raise Error.new("couldn't work out the disk chain of #{name}")
+      backing = (index > 0 ? entries[index - 1].overlay : base) || raise Error.new("could not find the layer below #{snapshot}")
+      raise Error.new("#{backing} is missing, refusing to roll back") unless File.exists?(backing)
+      removable = entries[index..]
+      was_up = domain_up?(name)
+      fresh = "#{overlay}#{REVERT_SUFFIX}"
+      reporter.check_cancelled!
+      if was_up
+        reporter.phase("stopping #{name}")
+        ignoring_not_running(Virsh.run(["destroy", name]))
+      end
+      reporter.phase("putting the disk back")
+      begin
+        Hotdish.delete_file?(fresh)
+        create_overlay(backing, fresh)
+        repoint_disk(name, target, overlay)
+      rescue error
+        Hotdish.delete_file?(fresh)
+        restart_after_failure(name, was_up, reporter)
+        raise error
+      end
+      removable.each { |item| item.overlay.try { |path| remove_overlay(path, base) } }
+      File.rename(fresh, overlay)
+      entries[(index + 1)..].reverse_each { |item| drop_snapshot_metadata(name, item.name) }
+      if was_up
+        reporter.phase("starting #{name}")
+        Virsh.run!(["start", name])
+      end
+      reporter.log("#{name} is back to #{snapshot}")
+    end
+
+    def delete_snapshot(name : String, snapshot : String, reporter : Jobs::Reporter) : Nil
+      entries = snapshot_entries(name)
+      index = snapshot_index(entries, name, snapshot)
+      entry = entries[index]
+      overlay = entry.overlay || raise Error.new("#{snapshot} has no disk overlay to merge")
+      target = entry.target || raise Error.new("#{snapshot} has no disk to merge")
+      base = snapshot_base(entries) || raise Error.new("couldn't work out the disk chain of #{name}")
+      below = (index > 0 ? entries[index - 1].overlay : base) || raise Error.new("could not find the layer below #{snapshot}")
+      above = entries[index + 1]?.try(&.overlay)
+      if domain_up?(name)
+        merge_running(name, target, below, overlay, above, reporter)
+      else
+        merge_stopped(name, target, below, overlay, above, reporter)
+      end
+      drop_snapshot_metadata(name, snapshot)
+      remove_overlay(overlay, base)
+      reporter.log("deleted snapshot #{snapshot}")
+    end
+
+    private def snapshot_entries(name : String) : Array(Parsers::SnapshotXml::Entry)
+      raise Error.new("#{name} isn't a valid VM name") unless Virsh::NAME_PATTERN.matches?(name)
+      listed = Virsh.run(["snapshot-list", name, "--name", "--topological"], timeout: Virsh::QUICK)
+      raise Virsh.failure(listed) unless listed.success?
+      Parsers::SnapshotXml.names(listed.stdout).select { |snapshot| SNAPSHOT_NAME.matches?(snapshot) }.map do |snapshot|
+        Parsers::SnapshotXml.parse(Virsh.run!(["snapshot-dumpxml", name, snapshot], timeout: Virsh::QUICK).stdout)
+      end
+    end
+
+    private def snapshot_info(entry : Parsers::SnapshotXml::Entry) : HostTypes::SnapshotInfo
+      bytes = entry.overlay.try { |path| File.info?(path).try(&.size) } || 0_i64
+      HostTypes::SnapshotInfo.new(entry.name, entry.description, entry.created_at, Parsers::SnapshotXml.domain_state(entry.state), bytes.to_i64)
+    end
+
+    private def check_snapshot_name!(snapshot : String) : Nil
+      raise Error.new("#{snapshot} isn't a snapshot name Hot Dish makes") unless SNAPSHOT_NAME.matches?(snapshot)
+    end
+
+    private def snapshot_index(entries : Array(Parsers::SnapshotXml::Entry), name : String, snapshot : String) : Int32
+      check_snapshot_name!(snapshot)
+      entries.index { |entry| entry.name == snapshot } || raise NotFound.new("#{name} has no snapshot called #{snapshot}")
+    end
+
+    private def snapshot_base(entries : Array(Parsers::SnapshotXml::Entry)) : String?
+      first = entries.first? || return
+      overlay = first.overlay || return
+      suffix = ".#{first.name}"
+      raise Error.new("#{overlay} doesn't look like a Hot Dish snapshot file") unless overlay.ends_with?(suffix)
+      overlay.rchop(suffix)
+    end
+
+    private def primary_row(rows : Array(Parsers::Domblklist::Row), name : String) : Parsers::Domblklist::Row
+      disks = rows.select { |row| row.device == "disk" }
+      disks.find { |row| row.source == Paths.disk(name) } || disks.first? || raise Error.new("#{name} has no disk to snapshot")
+    end
+
+    private def run_snapshot_create(name : String, snapshot : String, description : String, rows : Array(Parsers::Domblklist::Row), target : String, overlay : String, up : Bool, quiesce : Bool) : Shell::Result
+      args = ["snapshot-create-as", name, "--name", snapshot]
+      args += ["--description", description] unless description.empty?
+      args << "--disk-only"
+      args << "--atomic" if up
+      args << "--quiesce" if quiesce
+      args += ["--diskspec", "#{target},file=#{overlay},snapshot=external,driver=#{OVERLAY_FORMAT}"]
+      rows.each { |row| args += ["--diskspec", "#{row.target},snapshot=no"] unless row.target == target }
+      Virsh.run(args, timeout: SNAPSHOT_TIMEOUT)
+    end
+
+    private def quiesce_failure?(text : String) : Bool
+      text.downcase.matches?(/quiesce|freeze|guest agent|agent/)
+    end
+
+    private def create_overlay(backing : String, path : String) : Nil
+      format = Parsers::ImageInfo.format(Shell.run!("qemu-img", ["info", "--force-share", "--output=json", backing], timeout: IMAGE_TIMEOUT).stdout)
+      Shell.run!("qemu-img", ["create", "-f", OVERLAY_FORMAT, "-b", backing, "-F", format, path], timeout: IMAGE_TIMEOUT)
+    end
+
+    private def repoint_disk(name : String, target : String, path : String) : Nil
+      xml = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
+      return if Parsers::DiskXml.source(xml, target) == path
+      updated = Parsers::DiskXml.with_source(xml, target, path) || raise Error.new("#{name} has no disk #{target} to point at #{path}")
+      Virsh.run!(["define", "/dev/stdin"], input: updated, timeout: Virsh::QUICK)
+    end
+
+    private def remove_overlay(path : String, base : String) : Nil
+      unless path.starts_with?("#{base}.")
+        Log.warn { "leaving #{path} alone, it isn't next to #{base}" }
+        return
+      end
+      Hotdish.delete_file?(path)
+      @disk_mutex.synchronize { @disk_sizes.delete(path) }
+    end
+
+    private def drop_snapshot_metadata(name : String, snapshot : String) : Nil
+      result = Virsh.run(["snapshot-delete", name, snapshot, "--metadata"], timeout: Virsh::QUICK)
+      return if result.success? || result.stderr.includes?("no domain snapshot") || result.stderr.includes?("not found")
+      raise Virsh.failure(result)
+    end
+
+    private def restart_after_failure(name : String, was_up : Bool, reporter : Jobs::Reporter) : Nil
+      return unless was_up
+      started = Virsh.run(["start", name])
+      reporter.log("couldn't start #{name} again: #{started.stderr.strip}") unless started.success?
+    end
+
+    private def merge_running(name : String, target : String, below : String, overlay : String, above : String?, reporter : Jobs::Reporter) : Nil
+      reporter.phase("merging #{File.basename(overlay)} into the disk")
+      if above
+        run_block_commit(name, target, below, overlay, false, reporter)
+        chain = Parsers::ImageInfo.chain(Shell.run!("qemu-img", ["info", "--force-share", "--backing-chain", "--output=json", above], timeout: IMAGE_TIMEOUT).stdout)
+        raise Error.new("the merge finished but #{File.basename(above)} still points at #{File.basename(overlay)}, so nothing was deleted") if chain.includes?(overlay)
+      else
+        run_block_commit(name, target, below, nil, true, reporter)
+        rows = Parsers::Domblklist.parse(Virsh.run!(["domblklist", name, "--details"], timeout: Virsh::QUICK).stdout)
+        active = rows.find { |row| row.target == target }.try(&.source)
+        raise Error.new("the merge finished but #{name} is still running from #{active || "an unknown file"}, so nothing was deleted") unless active == below
+        repoint_disk(name, target, below)
+      end
+    end
+
+    private def run_block_commit(name : String, target : String, base : String, top : String?, active : Bool, reporter : Jobs::Reporter) : Nil
+      args = ["blockcommit", name, target, "--base", base]
+      args += ["--top", top] if top
+      args << "--active" if active
+      Virsh.run!(args, timeout: Virsh::DEFAULT_TIMEOUT)
+      begin
+        wait_for_block_job(name, target, active, reporter)
+      rescue error
+        Virsh.run(["blockjob", name, target, "--abort"], timeout: Virsh::QUICK)
+        raise error
+      end
+    end
+
+    private def wait_for_block_job(name : String, target : String, active : Bool, reporter : Jobs::Reporter) : Nil
+      started = Time.monotonic
+      pivots = 0
+      loop do
+        reporter.check_cancelled!
+        raise Error.new("Hot Dish is shutting down") if Runtime.stopping?
+        raise Error.new("the merge on #{name} didn't finish in #{BLOCK_JOB_TIMEOUT.total_hours.to_i} hours") if Time.monotonic - started >= BLOCK_JOB_TIMEOUT
+        info = Virsh.run!(["blockjob", name, target, "--info"], timeout: Virsh::QUICK).stdout
+        if Parsers::BlockJob.none?(info)
+          raise Error.new("the merge on #{name} stopped before it finished") if active
+          reporter.progress("merging", 100.0)
+          return
+        end
+        percent = Parsers::BlockJob.percent(info)
+        percent.try { |value| reporter.progress("merging", value.to_f) }
+        if active && percent == 100
+          pivot = Virsh.run(["blockjob", name, target, "--pivot"], timeout: Virsh::DEFAULT_TIMEOUT)
+          return if pivot.success?
+          pivots += 1
+          raise Virsh.failure(pivot) unless PIVOT_RETRY_PATTERN.matches?(pivot.stderr) && pivots < PIVOT_RETRIES
+        end
+        sleep block_poll_interval
+      end
+    end
+
+    private def merge_stopped(name : String, target : String, below : String, overlay : String, above : String?, reporter : Jobs::Reporter) : Nil
+      reporter.phase("merging #{File.basename(overlay)} into the disk")
+      Shell.run!("qemu-img", ["commit", "-d", "-f", OVERLAY_FORMAT, "-b", below, overlay], timeout: COMMIT_TIMEOUT)
+      if above
+        format = Parsers::ImageInfo.format(Shell.run!("qemu-img", ["info", "--force-share", "--output=json", below], timeout: IMAGE_TIMEOUT).stdout)
+        Shell.run!("qemu-img", ["rebase", "-u", "-f", OVERLAY_FORMAT, "-F", format, "-b", below, above], timeout: IMAGE_TIMEOUT)
+      else
+        repoint_disk(name, target, below)
+      end
+    end
+  end
+end

@@ -1,0 +1,187 @@
+require "./support"
+
+private def service : Hotdish::Snapshots::Service.class
+  Hotdish::Snapshots::Service
+end
+
+private def actor : Hotdish::Audit::Actor
+  Hotdish::Audit::Actor.new("josh", "10.0.0.2")
+end
+
+describe Hotdish::Snapshots::Service do
+  describe "names and descriptions" do
+    it "generates utc names and steps past ones that are taken" do
+      now = Time.utc(2026, 12, 1, 12, 0, 0)
+      service.generated_name([] of String, now).should eq("hd-20261201T120000Z")
+      service.generated_name(["hd-20261201T120000Z", "hd-20261201T120001Z"], now).should eq("hd-20261201T120002Z")
+      service.generated_name([] of String).should match(Hotdish::Snapshots::Service::NAME_PATTERN)
+    end
+
+    it "flattens line breaks and refuses more than 200 characters" do
+      service.clean_description("  before\nthe\tupgrade  ").should eq("before the upgrade")
+      service.clean_description(nil).should eq("")
+      service.clean_description("a" * 200).size.should eq(200)
+      expect_raises(Hotdish::Snapshots::ValidationError, /at most 200 characters/) { service.clean_description("a" * 201) }
+    end
+  end
+
+  describe "create" do
+    it "takes the snapshot straight away when the host is quick" do
+      host = SnapshotSpec.setup
+      vm = WebHttp.vm("web01")
+      created = service.create(vm, "before the upgrade", actor)
+      snapshot = created.snapshot.not_nil!
+      snapshot.name.should match(/\Ahd-\d{8}T\d{6}Z\z/)
+      snapshot.description.should eq("before the upgrade")
+      host.snapshots("web01").map(&.name).should eq([snapshot.name])
+      Hotdish::Jobs.wait_for_idle(5.seconds).should be_true
+      SnapshotSpec.job_status(created.job_id).should eq("succeeded")
+      Hotdish::Jobs.find(created.job_id).not_nil!.kind.should eq("snapshot.create")
+      SnapshotSpec.audit("snapshot.create").should eq(1)
+      SnapshotSpec.audit("snapshot.created").should eq(1)
+    end
+
+    it "hands back a job when the host is slow and finishes in the background" do
+      host = SnapshotSpec.setup(1.0)
+      service.sync_wait = 1.millisecond
+      vm = WebHttp.vm("web01")
+      created = service.create(vm, "", actor)
+      created.snapshot.should be_nil
+      Hotdish::Jobs.wait_for_idle(10.seconds).should be_true
+      SnapshotSpec.job_status(created.job_id).should eq("succeeded")
+      host.snapshots("web01").size.should eq(1)
+    end
+
+    it "refuses a sixth snapshot with a plain message" do
+      host = SnapshotSpec.setup
+      vm = WebHttp.vm("web01")
+      5.times { |index| host.add_snapshot("web01", "hd-2026120112000#{index}Z") }
+      error = expect_raises(Hotdish::Snapshots::LimitError) { service.create(vm, "one too many", actor) }
+      error.message.should eq("web01 already has 5 snapshots. Delete one first.")
+      host.snapshots("web01").size.should eq(5)
+      SnapshotSpec.audit("snapshot.create", "failed").should eq(1)
+    end
+
+    it "raises the host's error when the snapshot fails inside the wait and audits it" do
+      host = SnapshotSpec.setup
+      host.snapshot_error = "no space left on the host"
+      vm = WebHttp.vm("web01")
+      expect_raises(Hotdish::Host::Error, /no space left/) { service.create(vm, "x", actor) }
+      Hotdish::Jobs.wait_for_idle(5.seconds).should be_true
+      Hotdish::Jobs.recent(1).first.status.should eq("failed")
+      SnapshotSpec.audit("snapshot.created", "failed").should eq(1)
+      host.snapshots("web01").should be_empty
+    end
+
+    it "refuses a description over the limit before touching the host" do
+      host = SnapshotSpec.setup
+      vm = WebHttp.vm("web01")
+      expect_raises(Hotdish::Snapshots::ValidationError) { service.create(vm, "a" * 201, actor) }
+      host.snapshot_calls.should be_empty
+      Hotdish::Jobs.recent(1).should be_empty
+    end
+
+    it "refuses a vm that is not ready, busy, or on a host that is not connected" do
+      SnapshotSpec.setup
+      provisioning = WebHttp.vm("web01", "provisioning")
+      expect_raises(Hotdish::VMs::Error, /still being created/) { service.create(provisioning, "", actor) }
+      busy = WebHttp.vm("web02")
+      Hotdish::VMs::Locks.claim(busy.host_id, busy.name)
+      expect_raises(Hotdish::VMs::BusyError) { service.create(busy, "", actor) }
+      Hotdish::VMs::Locks.release(busy.host_id, busy.name)
+      Hotdish::Hosts.clear
+      expect_raises(Hotdish::VMs::Error, /isn't connected/) { service.create(busy, "", actor) }
+    end
+  end
+
+  describe "revert" do
+    it "needs the vm's name typed" do
+      host = SnapshotSpec.setup
+      vm = WebHttp.vm("web01")
+      host.add_snapshot("web01", SnapshotSpec::FIRST)
+      expect_raises(Hotdish::Snapshots::ValidationError, /type web01/) { service.revert(vm, SnapshotSpec::FIRST, "web02", actor) }
+      expect_raises(Hotdish::Snapshots::ValidationError, /type web01/) { service.revert(vm, SnapshotSpec::FIRST, nil, actor) }
+      host.snapshot_calls.should be_empty
+      SnapshotSpec.audit("snapshot.revert", "failed").should eq(2)
+    end
+
+    it "refuses a protected vm" do
+      host = SnapshotSpec.setup
+      vm = WebHttp.vm("web01", locked: true)
+      host.add_snapshot("web01", SnapshotSpec::FIRST)
+      expect_raises(Hotdish::VMs::ProtectedError, /turn protection off/) { service.revert(vm, SnapshotSpec::FIRST, "web01", actor) }
+    end
+
+    it "answers not found for a snapshot that does not exist or has a made up name" do
+      SnapshotSpec.setup
+      vm = WebHttp.vm("web01")
+      expect_raises(Hotdish::Snapshots::NotFoundError) { service.revert(vm, SnapshotSpec::FIRST, "web01", actor) }
+      expect_raises(Hotdish::Snapshots::NotFoundError) { service.revert(vm, "../../etc", "web01", actor) }
+    end
+
+    it "rolls back in a job, drops newer snapshots and brings the vm back" do
+      host = SnapshotSpec.setup
+      vm = WebHttp.vm("web01")
+      host.add_snapshot("web01", SnapshotSpec::FIRST)
+      host.add_snapshot("web01", SnapshotSpec::SECOND)
+      job_id = service.revert(vm, SnapshotSpec::FIRST, "web01", actor)
+      Hotdish::Jobs.wait_for_idle(5.seconds).should be_true
+      SnapshotSpec.job_status(job_id).should eq("succeeded")
+      Hotdish::Jobs.find(job_id).not_nil!.kind.should eq("snapshot.revert")
+      host.snapshots("web01").map(&.name).should eq([SnapshotSpec::FIRST])
+      host.domain("web01").not_nil!.state.should eq(Hotdish::HostTypes::DomainState::Running)
+      SnapshotSpec.audit("snapshot.revert").should eq(1)
+      SnapshotSpec.audit("snapshot.reverted").should eq(1)
+    end
+
+    it "audits a failed rollback" do
+      host = SnapshotSpec.setup
+      vm = WebHttp.vm("web01")
+      host.add_snapshot("web01", SnapshotSpec::FIRST)
+      host.snapshot_error = "disk is busy"
+      job_id = service.revert(vm, SnapshotSpec::FIRST, "web01", actor)
+      Hotdish::Jobs.wait_for_idle(5.seconds).should be_true
+      SnapshotSpec.job_status(job_id).should eq("failed")
+      SnapshotSpec.audit("snapshot.reverted", "failed").should eq(1)
+    end
+  end
+
+  describe "delete" do
+    it "merges the snapshot away in a job" do
+      host = SnapshotSpec.setup
+      vm = WebHttp.vm("web01")
+      host.add_snapshot("web01", SnapshotSpec::FIRST)
+      host.add_snapshot("web01", SnapshotSpec::SECOND)
+      job_id = service.delete(vm, SnapshotSpec::FIRST, actor)
+      Hotdish::Jobs.wait_for_idle(5.seconds).should be_true
+      SnapshotSpec.job_status(job_id).should eq("succeeded")
+      host.snapshots("web01").map(&.name).should eq([SnapshotSpec::SECOND])
+      SnapshotSpec.audit("snapshot.delete").should eq(1)
+      SnapshotSpec.audit("snapshot.deleted").should eq(1)
+    end
+
+    it "is allowed on a protected vm and refuses a snapshot that is not there" do
+      host = SnapshotSpec.setup
+      vm = WebHttp.vm("web01", locked: true)
+      host.add_snapshot("web01", SnapshotSpec::FIRST)
+      expect_raises(Hotdish::Snapshots::NotFoundError) { service.delete(vm, SnapshotSpec::SECOND, actor) }
+      service.delete(vm, SnapshotSpec::FIRST, actor)
+      Hotdish::Jobs.wait_for_idle(5.seconds).should be_true
+      host.snapshots("web01").should be_empty
+    end
+  end
+
+  describe "list and frozen?" do
+    it "lists from the host and knows whether the guest agent will freeze the disk" do
+      host = SnapshotSpec.setup
+      vm = WebHttp.vm("web01")
+      host.add_snapshot("web01", SnapshotSpec::FIRST)
+      service.list(vm).map(&.name).should eq([SnapshotSpec::FIRST])
+      service.frozen?(vm).should be_true
+      host.power("web01", Hotdish::HostTypes::PowerAction::Shutdown)
+      service.frozen?(vm).should be_false
+      Hotdish::Hosts.clear
+      service.frozen?(vm).should be_false
+    end
+  end
+end

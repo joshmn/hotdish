@@ -1,0 +1,3 @@
+before-manual-test
+hd-20261201T120000Z
+

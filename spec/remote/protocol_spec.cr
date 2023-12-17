@@ -45,6 +45,11 @@ describe Hotdish::Remote::Protocol do
     Hotdish::Remote::Protocol.long?("power").should be_false
     Hotdish::Remote::Protocol.idempotent_store?("host_stats").should be_false
     Hotdish::Remote::Protocol.idempotent_store?("power").should be_true
+    Hotdish::Remote::Protocol.idempotent_store?("list_snapshots").should be_false
+    %w(create_snapshot revert_snapshot delete_snapshot delete_all_snapshots).each { |method| Hotdish::Remote::Protocol.idempotent_store?(method).should be_true }
+    %w(revert_snapshot delete_snapshot delete_all_snapshots).each { |method| Hotdish::Remote::Protocol.long?(method).should be_true }
+    Hotdish::Remote::Protocol.long?("create_snapshot").should be_false
+    Hotdish::Remote::Protocol.long?("list_snapshots").should be_false
   end
 
   it "compares versions" do

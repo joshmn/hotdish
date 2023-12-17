@@ -15,6 +15,7 @@ require "./serial_session"
 require "./streamer"
 require "./image_fetcher"
 require "./virt_install"
+require "./snapshots"
 require "../runtime"
 
 module Hotdish
@@ -242,11 +243,11 @@ module Hotdish
     def remove_domain(name : String) : Nil
       ignoring_missing(Virsh.run(["destroy", name]))
       sources = disk_sources(name)
-      result = Virsh.run(["undefine", name, "--nvram", "--managed-save"])
+      result = Virsh.run(["undefine", name, "--nvram", "--managed-save", "--snapshots-metadata"])
       unless result.success?
         if Virsh.not_found?(result.stderr)
         elsif result.stderr.includes?("nvram") || result.stderr.includes?("unsupported") || result.stderr.includes?("invalid argument")
-          fallback = Virsh.run(["undefine", name, "--managed-save"])
+          fallback = Virsh.run(["undefine", name, "--managed-save", "--snapshots-metadata"])
           raise Virsh.failure(fallback) unless fallback.success? || Virsh.not_found?(fallback.stderr)
         else
           raise Virsh.failure(result)
@@ -383,6 +384,7 @@ module Hotdish
     end
 
     def restore(request : HostTypes::RestoreRequest, reporter : Jobs::Reporter) : Nil
+      drop_snapshots_before_restore(request, reporter) if request.mode.in_place?
       Backups::LocalPipeline.restore(request, reporter)
     end
 
@@ -457,6 +459,11 @@ module Hotdish
     def journal(lines : Int32 = 500) : String
       count = lines.clamp(1, 10_000)
       Shell.run!("journalctl", ["-u", "hotdish", "-n", count.to_s, "--no-pager", "-o", "short-iso"], timeout: 30.seconds).stdout
+    end
+
+    private def drop_snapshots_before_restore(request : HostTypes::RestoreRequest, reporter : Jobs::Reporter) : Nil
+      delete_all_snapshots(request.target_vm_name, reporter)
+    rescue NotFound
     end
 
     private def private_bridge(key : String) : String

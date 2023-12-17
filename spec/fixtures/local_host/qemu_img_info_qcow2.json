@@ -1,0 +1,8 @@
+{
+    "virtual-size": 21474836480,
+    "filename": "@DISK@",
+    "cluster-size": 65536,
+    "format": "qcow2",
+    "actual-size": 1983057920,
+    "dirty-flag": false
+}

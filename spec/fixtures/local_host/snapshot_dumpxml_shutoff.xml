@@ -1,0 +1,14 @@
+<domainsnapshot>
+  <name>hd-20261201T120000Z</name>
+  <description>cold snapshot</description>
+  <state>shutoff</state>
+  <creationTime>1796126400</creationTime>
+  <memory snapshot='no'/>
+  <disks>
+    <disk name='vda' snapshot='external' type='file'>
+      <driver type='qcow2'/>
+      <source file='@DISK@.hd-20261201T120000Z'/>
+    </disk>
+  </disks>
+  <active>0</active>
+</domainsnapshot>

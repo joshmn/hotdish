@@ -5,13 +5,14 @@ require "./vm_page"
 require "./job_text"
 require "../../vms/service"
 require "../../hosts"
+require "../../snapshots"
 
 module Hotdish
   module Web
     module VMPresenter
       TABS = [
         {"overview", "Overview"}, {"charts", "Charts"}, {"console", "Console"}, {"run", "Run command"},
-        {"backups", "Backups"}, {"settings", "Settings"}, {"history", "History"},
+        {"backups", "Backups"}, {"snapshots", "Snapshots"}, {"settings", "Settings"}, {"history", "History"},
       ]
       RANGES         = ["1h", "24h", "7d", "90d"]
       ADDRESS_LIMIT  = 512
@@ -191,6 +192,13 @@ module Hotdish
         output.empty? ? head : "#{head} #{output}"
       end
 
+      def self.load_snapshots(page : VmPage, vm : Hotdish::VMs::VM) : Nil
+        page.snapshots = Hotdish::Snapshots::Service.list(vm)
+        page.snapshots_frozen = Hotdish::Snapshots::Service.frozen?(vm)
+      rescue error : Hotdish::Host::Error | Hotdish::VMs::Error
+        page.snapshot_error = sentence(error.message)
+      end
+
       def self.page(vm : Hotdish::VMs::VM, tab : String, range : String) : VmPage
         tab = "overview" unless tab_keys.includes?(tab)
         range = "1h" unless RANGES.includes?(range)
@@ -213,6 +221,8 @@ module Hotdish
         when "backups"
           page.backups = backup_rows(vm.id)
           page.last_backup, page.next_backup = Backups::Service.last_and_next_all([vm.id])[vm.id]? || {nil.as(Int64?), nil.as(Int64?)}
+        when "snapshots"
+          load_snapshots(page, vm)
         when "settings"
           page.free_addresses = free_addresses(vm.host_id)[0]
           page.ssh_keys = Hotdish::SSHKeys.all
