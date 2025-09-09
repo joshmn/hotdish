@@ -171,7 +171,7 @@ module Hotdish
           before_complete.try &.call
           put_checked(key, first[0, first_size])
           progress.call(first_size.to_i64)
-          return Upload.new(first_size.to_i64, digest.final.hexstring, 1)
+          return Upload.new(first_size.to_i64, digest.hexfinal, 1)
         end
         multipart(key, io, first, part_size, digest, cancel, before_complete, progress)
       end
@@ -232,7 +232,7 @@ module Hotdish
           cancel.try &.call
           before_complete.try &.call
           wrap { @client.complete_multipart_upload(bucket, key, upload_id, parts.sort_by(&.part_number)) }
-          Upload.new(total, digest.final.hexstring, number)
+          Upload.new(total, digest.hexfinal, number)
         rescue ex
           work.close unless work.closed?
           finished.receive unless joined

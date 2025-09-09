@@ -11,7 +11,7 @@ end
 private def page(vm : Hotdish::VMs::VM, tab : String, state : String = "running") : Hotdish::Web::VmPage
   page = Hotdish::Web::VmPage.new(vm, tab)
   page.host_name = "local"
-  page.image_name = "ubuntu-22.04"
+  page.image_name = "ubuntu-24.04"
   page.state = state
   page
 end
@@ -51,7 +51,7 @@ describe "new vm form" do
     html.should contain(%(name="_csrf" value="csrf-token-value"))
     html.should contain(%(action="/vms"))
     html.should contain(%(name="image_id"))
-    html.scan(/<option value="\d+"[^>]*>ubuntu-22\.04 /).size.should eq(1)
+    html.scan(/<option value="\d+"[^>]*>ubuntu-24\.04 /).size.should eq(1)
     html.should contain(%(name="vcpus"))
     html.should contain(%(name="ram"))
     html.should contain(%(name="disk"))

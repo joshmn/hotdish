@@ -126,7 +126,7 @@ describe Hotdish::Web::AuthHandler do
     result = HandlerSupport.auth(HandlerSupport.context("GET", "/vms", {"Cookie" => forged}))
     result.reached.should be_false
     result.status.should eq(302)
-    (result.context.response.close; result.context.response.headers.get?("Set-Cookie")).try(&.join(";")).to_s.should contain("hotdish_session=;")
+    result.context.response.headers.get?("Set-Cookie").try(&.join(";")).to_s.should contain("hotdish_session=;")
     unsigned = HandlerSupport.auth(HandlerSupport.context("GET", "/vms", {"Cookie" => "hotdish_session=#{token}"}))
     unsigned.reached.should be_false
   end

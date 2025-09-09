@@ -16,7 +16,7 @@ module Hotdish
     end
 
     def self.clock : Clock
-      ->{ Realtime.monotonic }
+      -> { Realtime.monotonic }
     end
   end
 end

@@ -77,9 +77,9 @@ module Hotdish
         FROM ips i JOIN subnets s ON s.id = i.subnet_id
         SQL
 
-      RELEASE_VM_SQL = "UPDATE ips SET state = 'free', vm_id = NULL, is_primary = 0, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE vm_id = ? AND state IN ('reserved', 'used')"
+      RELEASE_VM_SQL = "UPDATE ips SET state = 'free', vm_id = NULL, is_primary = 0, updated_at = unixepoch() WHERE vm_id = ? AND state IN ('reserved', 'used')"
 
-      RELEASE_ADDRESS_SQL = "UPDATE ips SET state = 'free', vm_id = NULL, is_primary = 0, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ? AND state IN ('reserved', 'used')"
+      RELEASE_ADDRESS_SQL = "UPDATE ips SET state = 'free', vm_id = NULL, is_primary = 0, updated_at = unixepoch() WHERE id = ? AND state IN ('reserved', 'used')"
 
       def self.add_subnet(host_id : Int64, cidr : String, gateway : String, dns : Array(String), excluded : Array(String), actor : Audit::Actor) : Int64
         parsed = IPv4::Cidr.parse(cidr)
@@ -292,7 +292,7 @@ module Hotdish
 
       def self.assign(conn : DB::Connection, row_id : Int64, vm_id : Int64, primary : Bool) : Address
         updated = conn.exec(
-          "UPDATE ips SET state = 'reserved', vm_id = ?, is_primary = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ? AND state = 'free'",
+          "UPDATE ips SET state = 'reserved', vm_id = ?, is_primary = ?, updated_at = unixepoch() WHERE id = ? AND state = 'free'",
           vm_id, primary ? 1 : 0, row_id
         ).rows_affected
         raise PoolEmptyError.new("that address was just taken. Try again") unless updated == 1
@@ -300,7 +300,7 @@ module Hotdish
       end
 
       def self.mark_used(address_id : Int64) : Nil
-        Hotdish.db.writer.exec("UPDATE ips SET state = 'used', updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ? AND vm_id IS NOT NULL", address_id)
+        Hotdish.db.writer.exec("UPDATE ips SET state = 'used', updated_at = unixepoch() WHERE id = ? AND vm_id IS NOT NULL", address_id)
       end
 
       def self.release(vm_id : Int64) : Nil
@@ -318,7 +318,7 @@ module Hotdish
       def self.complete_change(old_address_id : Int64, new_address_id : Int64, vm_id : Int64) : Nil
         Hotdish.db.transaction do |conn|
           conn.exec("#{RELEASE_ADDRESS_SQL} AND vm_id = ?", old_address_id, vm_id)
-          conn.exec("UPDATE ips SET state = 'used', is_primary = 1, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ? AND vm_id = ?", new_address_id, vm_id)
+          conn.exec("UPDATE ips SET state = 'used', is_primary = 1, updated_at = unixepoch() WHERE id = ? AND vm_id = ?", new_address_id, vm_id)
         end
       end
 

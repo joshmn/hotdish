@@ -31,7 +31,7 @@ module WebSpec
   end
 
   def row(vm : Hotdish::VMs::VM, state : String = "running", stats : Hotdish::HostTypes::DomainStats? = nil) : Hotdish::Web::VmRow
-    Hotdish::Web::VmRow.new(vm, "local", "ubuntu-22.04", state, stats, 1_699_990_000_i64, nil)
+    Hotdish::Web::VmRow.new(vm, "local", "ubuntu-24.04", state, stats, 1_699_990_000_i64, nil)
   end
 
   def host(name : String = "local", kind : String = "local", status : String = "online", stats : Hotdish::HostTypes::HostStats? = nil, id : Int64 = 1_i64) : Hotdish::Web::HostRow

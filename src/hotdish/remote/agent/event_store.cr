@@ -29,7 +29,7 @@ module Hotdish
         def acknowledge(seq : Int64) : Nil
           @db.writer.exec("DELETE FROM events WHERE seq = ?", seq)
           @db.writer.exec(<<-SQL, seq.to_s)
-            INSERT INTO state (key, value, updated_at) VALUES ('last_acked_seq', ?, CAST(strftime('%s', 'now') AS INTEGER))
+            INSERT INTO state (key, value, updated_at) VALUES ('last_acked_seq', ?, unixepoch())
             ON CONFLICT (key) DO UPDATE SET value = MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER)), updated_at = excluded.updated_at
             SQL
         end
@@ -139,7 +139,7 @@ module Hotdish
 
         def save(config : AgentConfig) : Nil
           @db.writer.exec(<<-SQL, @box.encrypt(config.to_json))
-            INSERT INTO state (key, value, updated_at) VALUES ('config', ?, CAST(strftime('%s', 'now') AS INTEGER))
+            INSERT INTO state (key, value, updated_at) VALUES ('config', ?, unixepoch())
             ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
             SQL
           @cached = config
@@ -166,7 +166,7 @@ module Hotdish
 
         def self.set(db : Database, key : String, value : String) : Nil
           db.writer.exec(<<-SQL, key, value)
-            INSERT INTO state (key, value, updated_at) VALUES (?, ?, CAST(strftime('%s', 'now') AS INTEGER))
+            INSERT INTO state (key, value, updated_at) VALUES (?, ?, unixepoch())
             ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
             SQL
         end

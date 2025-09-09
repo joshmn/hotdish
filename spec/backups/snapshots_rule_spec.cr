@@ -3,7 +3,7 @@ require "../../src/hotdish/fake_host/fake_host"
 
 private def request(mode : Hotdish::HostTypes::RestoreMode, target : String) : Hotdish::HostTypes::RestoreRequest
   s3 = Hotdish::HostTypes::S3Target.new("https://s3.example.com", "us-east-1", "bucket", "hotdish", "ak", "sk", false)
-  Hotdish::HostTypes::RestoreRequest.new(mode, "web01", target, "hotdish/web01/1/", s3, "AGE-SECRET-KEY-1", nil, 2, 2048_i64, "ubuntu22.04", "kvm", "0" * 64, 1_i64, 1_i64, 1_i64)
+  Hotdish::HostTypes::RestoreRequest.new(mode, "web01", target, "hotdish/web01/1/", s3, "AGE-SECRET-KEY-1", nil, 2, 2048_i64, "ubuntu24.04", "kvm", "0" * 64, 1_i64, 1_i64, 1_i64)
 end
 
 describe "backups and snapshots" do

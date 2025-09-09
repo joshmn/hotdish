@@ -61,9 +61,9 @@ describe Hotdish::Mailer do
   it "sets timeouts so a dead server can't hang the engine" do
     configure_smtp
     config = Hotdish::Mailer.build_config
-    config.connect_timeout.should eq 10
-    config.read_timeout.should eq 15
-    config.write_timeout.should eq 15
+    config.connect_timeout.should eq 10.seconds
+    config.read_timeout.should eq 15.seconds
+    config.write_timeout.should eq 15.seconds
   end
 
   it "falls back to a valid helo domain" do

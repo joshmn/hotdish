@@ -47,7 +47,7 @@ describe Hotdish::Realtime::Fallback do
     end
 
     it "does not fall back when the session produced real output" do
-      output = "Welcome to Ubuntu 22.04 LTS\r\nubuntu@web01:~$ exit 3\r\nlogout\r\n"
+      output = "Welcome to Ubuntu 24.04 LTS\r\nubuntu@web01:~$ exit 3\r\nlogout\r\n"
       Hotdish::Realtime::Fallback.decide(3, 5.seconds, output).should be_nil
     end
 

@@ -13,7 +13,7 @@ module Hotdish
         PERSIST_EVERY     = 300
 
         getter? connected : Bool = false
-        property emit_alert : Proc(Protocol::AlertEvent, Nil) = ->(_event : Protocol::AlertEvent) {}
+        property emit_alert : Proc(Protocol::AlertEvent, Nil) = ->(_event : Protocol::AlertEvent) { }
 
         @last_connected : Int64
         @persisted_at : Int64 = 0_i64

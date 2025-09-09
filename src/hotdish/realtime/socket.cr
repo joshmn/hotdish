@@ -1,4 +1,3 @@
-require "../atomic_flag"
 require "json"
 require "http/server"
 require "../web/current"
@@ -21,10 +20,10 @@ module Hotdish
       getter web_session_id : Int64?
       getter topics = Set(String).new
 
-      def initialize(@sink : Sink, @consoles : ConsoleTails, @hub : Events::Hub = Events.hub, @web_session_id : Int64? = nil, @ping_interval : Time::Span = 25.seconds, @alive : Proc(Bool) = ->{ true }, @check_interval : Time::Span = Liveness::INTERVAL)
+      def initialize(@sink : Sink, @consoles : ConsoleTails, @hub : Events::Hub = Events.hub, @web_session_id : Int64? = nil, @ping_interval : Time::Span = 25.seconds, @alive : Proc(Bool) = -> { true }, @check_interval : Time::Span = Liveness::INTERVAL)
         @subscription = @hub.subscribe
         @done = Channel(Nil).new
-        @closed = AtomicFlag.new(false)
+        @closed = Atomic(Bool).new(false)
         @mutex = Mutex.new
       end
 

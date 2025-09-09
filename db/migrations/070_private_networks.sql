@@ -3,7 +3,7 @@ CREATE TABLE private_networks (
   host_id INTEGER NOT NULL REFERENCES hosts(id),
   name TEXT NOT NULL,
   cidr TEXT NOT NULL,
-  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
   UNIQUE (host_id, name)
 );
 
@@ -12,7 +12,7 @@ CREATE TABLE private_network_members (
   vm_id INTEGER NOT NULL REFERENCES vms(id) ON DELETE CASCADE,
   address TEXT NOT NULL,
   mac TEXT NOT NULL,
-  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
   PRIMARY KEY (network_id, vm_id),
   UNIQUE (network_id, address)
 );

@@ -29,7 +29,7 @@ module Hotdish
       end
 
       def self.finish(id : Int64) : Nil
-        Hotdish.db.writer.exec("UPDATE terminal_sessions SET ended_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ? AND ended_at IS NULL", id)
+        Hotdish.db.writer.exec("UPDATE terminal_sessions SET ended_at = unixepoch() WHERE id = ? AND ended_at IS NULL", id)
       end
 
       def self.find(id : Int64) : Row?
@@ -95,7 +95,7 @@ module Hotdish
       end
 
       def self.close_orphans : Int32
-        Hotdish.db.writer.exec("UPDATE terminal_sessions SET ended_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE ended_at IS NULL").rows_affected.to_i32
+        Hotdish.db.writer.exec("UPDATE terminal_sessions SET ended_at = unixepoch() WHERE ended_at IS NULL").rows_affected.to_i32
       end
 
       def self.start_pruning : Nil

@@ -1,4 +1,3 @@
-require "../../files"
 require "http/client"
 require "json"
 require "../remote"
@@ -163,12 +162,12 @@ module Hotdish
         end
 
         def self.clear(dir : String) : Nil
-          Dir.each_child(dir) { |entry| Hotdish.delete_file?(File.join(dir, entry)) }
+          Dir.each_child(dir) { |entry| File.delete?(File.join(dir, entry)) }
         rescue File::Error
         end
 
         def self.discard(*paths : String) : Nil
-          paths.each { |path| Hotdish.delete_file?(path) }
+          paths.each { |path| File.delete?(path) }
         end
 
         def self.install(staged : Staged, sudo : Array(String) = ["sudo", "-n"]) : Nil

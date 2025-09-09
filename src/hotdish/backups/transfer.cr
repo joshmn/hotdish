@@ -47,8 +47,8 @@ module Hotdish
             key,
             age.process.output,
             size_hint: total,
-            cancel: ->{ reporter.check_cancelled! },
-            before_complete: ->{ check!(age, zstd) }
+            cancel: -> { reporter.check_cancelled! },
+            before_complete: -> { check!(age, zstd) }
           ) { |sent| uploaded.set(sent) }
           reporter.progress(phase, bytes_done: total, bytes_total: total, rate: nil)
           Uploaded.new(upload, total)
@@ -91,7 +91,7 @@ module Hotdish
         started = Time.monotonic
         last_report = Time.monotonic - 1.second
         begin
-          client.download_stream(key, writer, ->{ reporter.check_cancelled! }) do |done, total|
+          client.download_stream(key, writer, -> { reporter.check_cancelled! }) do |done, total|
             now = Time.monotonic
             if now - last_report >= 1.second
               last_report = now

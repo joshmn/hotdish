@@ -18,7 +18,7 @@ describe Hotdish::LocalHost::VirtInstall do
       "--import",
       "--disk", "path=/var/lib/hotdish/host/disks/web01.qcow2,format=qcow2,bus=virtio",
       "--disk", "path=/var/lib/hotdish/host/seeds/web01/seed.iso,device=cdrom",
-      "--osinfo", "ubuntu22.04",
+      "--osinfo", "ubuntu24.04",
       "--virt-type", "qemu",
       "--cpu", "max",
       "--boot", "uefi",

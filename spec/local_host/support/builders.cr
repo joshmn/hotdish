@@ -4,9 +4,9 @@ module SpecSupport
   module Builders
     def self.image(arch : String = "arm64", family : String = "ubuntu") : Hotdish::HostTypes::ImageSpec
       Hotdish::HostTypes::ImageSpec.new(
-        name: "ubuntu-22.04",
-        path: File.join(Hotdish::Paths.images, "ubuntu-22.04-server-cloudimg-#{arch}.img"),
-        osinfo: "ubuntu22.04",
+        name: "ubuntu-24.04",
+        path: File.join(Hotdish::Paths.images, "ubuntu-24.04-server-cloudimg-#{arch}.img"),
+        osinfo: "ubuntu24.04",
         family: family,
         arch: arch,
         username: "ubuntu",
@@ -33,7 +33,7 @@ module SpecSupport
       scripts : Array(Hotdish::HostTypes::StartupScript) = [] of Hotdish::HostTypes::StartupScript,
       tailscale_key : String? = nil,
       ssh_keys : Array(String) = ["ssh-ed25519 AAAAuser user@laptop"],
-      network : Hotdish::HostTypes::NetworkSpec = self.network
+      network : Hotdish::HostTypes::NetworkSpec = self.network,
     ) : Hotdish::HostTypes::ProvisionSpec
       Hotdish::HostTypes::ProvisionSpec.new(
         name: name,

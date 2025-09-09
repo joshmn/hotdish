@@ -46,7 +46,7 @@ module Hotdish
     end
 
     def migrate!(migrations : Array(Migration)) : Nil
-      writer.exec "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)))"
+      writer.exec "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL DEFAULT (unixepoch()))"
       applied = writer.query_all("SELECT version FROM schema_migrations", as: Int32).to_set
       migrations.sort_by(&.version).each do |migration|
         next if applied.includes?(migration.version)

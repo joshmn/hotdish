@@ -16,7 +16,7 @@ module Hotdish
       end
 
       def run : Nil
-        @output << "Ubuntu 22.04.1 LTS #{@name} ttyS0\r\n\r\n"
+        @output << "Ubuntu 24.04.1 LTS #{@name} ttyS0\r\n\r\n"
         prompt
         line = String::Builder.new
         buffer = Bytes.new(256)
@@ -56,7 +56,7 @@ module Hotdish
         return if text.empty?
         if text == "exit" || text == "logout"
           @output << "logout\r\n"
-          @output << "Ubuntu 22.04.1 LTS #{@name} ttyS0\r\n\r\n"
+          @output << "Ubuntu 24.04.1 LTS #{@name} ttyS0\r\n\r\n"
           return
         end
         result = @host.canned(@name, text)

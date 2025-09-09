@@ -1,4 +1,3 @@
-require "../files"
 require "./backups"
 require "./naming"
 require "./manifest"
@@ -42,12 +41,12 @@ module Hotdish
           next unless Dir.exists?(directory)
           Dir.each_child(directory) do |entry|
             next unless SCRATCH_PATTERNS.any? { |pattern| entry.matches?(pattern) }
-            removed += 1 if Hotdish.delete_file?(File.join(directory, entry))
+            removed += 1 if File.delete?(File.join(directory, entry))
           end
         end
         if Dir.exists?(Paths.disks)
           Dir.each_child(Paths.disks) do |entry|
-            removed += 1 if entry.ends_with?(LocalPipeline::RESTORING_SUFFIX) && Hotdish.delete_file?(File.join(Paths.disks, entry))
+            removed += 1 if entry.ends_with?(LocalPipeline::RESTORING_SUFFIX) && File.delete?(File.join(Paths.disks, entry))
           end
         end
         removed

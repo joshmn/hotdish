@@ -100,7 +100,7 @@ describe Hotdish::Realtime::Liveness do
     Hotdish.db.writer.exec("INSERT INTO api_tokens (id, name, token_hash, scope) VALUES (1, 'ci', 'th', 'full')")
     alive = Hotdish::Realtime::Liveness.for(nil, "ci")
     alive.call.should be_true
-    Hotdish.db.writer.exec("UPDATE api_tokens SET revoked_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = 1")
+    Hotdish.db.writer.exec("UPDATE api_tokens SET revoked_at = unixepoch() WHERE id = 1")
     alive.call.should be_false
   end
 

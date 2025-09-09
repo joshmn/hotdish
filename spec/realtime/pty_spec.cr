@@ -85,7 +85,7 @@ end
 
 describe "Hotdish::Realtime::Pty descriptors" do
   it "does not leak descriptors across spawn cycles" do
-    run = ->do
+    run = -> do
       pty = Hotdish::Realtime::Pty.spawn(["/bin/echo", "x"])
       pty.io.read_timeout = 3.seconds
       buffer = Bytes.new(64)

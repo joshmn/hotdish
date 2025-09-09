@@ -1,4 +1,3 @@
-require "./bytes"
 require "json"
 require "log"
 require "./version"

@@ -61,7 +61,7 @@ module Hotdish
       end
 
       private def exit_code(status : Process::Status) : Int32
-        status.normal_exit? ? status.exit_code : 128 + (status.signal_exit? ? status.exit_signal.value : 0)
+        status.normal_exit? ? status.exit_code : 128 + (status.exit_signal?.try(&.value) || 0)
       end
     end
 

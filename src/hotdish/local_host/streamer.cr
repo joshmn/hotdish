@@ -31,7 +31,7 @@ module Hotdish
         end
         status = process.wait
         raise Jobs::Cancelled.new if cancelled
-        status.normal_exit? ? status.exit_code : 128 + (status.signal_exit? ? status.exit_signal.value : 0)
+        status.normal_exit? ? status.exit_code : 128 + (status.exit_signal?.try(&.value) || 0)
       rescue error : File::NotFoundError | IO::Error
         raise Host::Error.new("couldn't run #{command}: #{error.message}")
       end

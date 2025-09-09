@@ -154,7 +154,7 @@ describe Hotdish::Realtime::SocketSession do
     sink = RealtimeSpec::FakeSink.new
     alive = true
     consoles = Hotdish::Realtime::ConsoleTails.new(->(name : String) { ->(offset : Int64) { host_unused(name, offset) } }, hub)
-    session = Hotdish::Realtime::SocketSession.new(sink, consoles, hub, 7_i64, 1.hour, ->{ alive }, 10.milliseconds)
+    session = Hotdish::Realtime::SocketSession.new(sink, consoles, hub, 7_i64, 1.hour, -> { alive }, 10.milliseconds)
     session.start
     sleep 40.milliseconds
     sink.closed?.should be_false

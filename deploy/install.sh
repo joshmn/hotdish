@@ -20,7 +20,7 @@ LOCKDOWN_DECISION=/run/hotdish-lockdown.decision
 TRIAL_DIR=/run/hotdish-trial
 ROLLBACK_DIR=/var/lib/hotdish/rollback
 TRIAL_SECONDS=110
-IMAGE_BASE="https://cloud-images.ubuntu.com/jammy/current"
+IMAGE_BASE="https://cloud-images.ubuntu.com/noble/current"
 
 ROLE=all
 HARDEN=1
@@ -184,8 +184,8 @@ preflight() {
   [ -r /etc/os-release ] || die "can't read /etc/os-release"
   # shellcheck disable=SC1091
   . /etc/os-release
-  [ "${ID:-}" = ubuntu ] || die "hotdish needs ubuntu 22.04 or newer, this is ${ID:-something unknown}"
-  dpkg --compare-versions "${VERSION_ID:-0}" ge 22.04 || die "hotdish needs ubuntu 22.04 or newer, this is ${VERSION_ID:-an unknown version}"
+  [ "${ID:-}" = ubuntu ] || die "hotdish needs ubuntu 24.04 or newer, this is ${ID:-something unknown}"
+  dpkg --compare-versions "${VERSION_ID:-0}" ge 24.04 || die "hotdish needs ubuntu 24.04 or newer, this is ${VERSION_ID:-an unknown version}"
   ARCH=$(dpkg --print-architecture)
   case "$ARCH" in
     amd64 | arm64) ;;
@@ -606,7 +606,7 @@ install_binary() {
 
 fetch_cloud_image() {
   runs_host || return 0
-  local name="jammy-server-cloudimg-$ARCH.img"
+  local name="noble-server-cloudimg-$ARCH.img"
   local target="$HOST_DIR/images/$name"
   refuse_symlink "$HOST_DIR/images"
   local sums="$WORK_DIR/image-SHA256SUMS" expected actual

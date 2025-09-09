@@ -40,7 +40,7 @@ private def build_runner(job_states : Array(String) = ["Unbounded", "None"]) : S
 end
 
 private def request(fake : FakeS3, prefix : String = "hotdish/web01/20261201T030405Z-7/") : Hotdish::HostTypes::BackupRequest
-  Hotdish::HostTypes::BackupRequest.new("web01", prefix, fake.target, "age1recipient", {"ip" => "10.0.0.5", "image" => "ubuntu-22.04"})
+  Hotdish::HostTypes::BackupRequest.new("web01", prefix, fake.target, "age1recipient", {"ip" => "10.0.0.5", "image" => "ubuntu-24.04"})
 end
 
 module PanelRecord
@@ -66,7 +66,7 @@ module PanelRecord
 end
 
 private def restore_request(fake : FakeS3, mode : Hotdish::HostTypes::RestoreMode, target : String, network : Hotdish::HostTypes::NetworkSpec? = nil, identity : String = "AGE-SECRET-KEY-STUB", sha256 : String = PanelRecord.sha256, size_bytes : Int64 = PanelRecord.size_bytes) : Hotdish::HostTypes::RestoreRequest
-  Hotdish::HostTypes::RestoreRequest.new(mode, "web01", target, "hotdish/web01/20261201T030405Z-7/", fake.target, identity, network, 2, 2048_i64, "ubuntu22.04", "kvm", sha256, size_bytes, PanelRecord.virtual_size, PanelRecord.source_bytes)
+  Hotdish::HostTypes::RestoreRequest.new(mode, "web01", target, "hotdish/web01/20261201T030405Z-7/", fake.target, identity, network, 2, 2048_i64, "ubuntu24.04", "kvm", sha256, size_bytes, PanelRecord.virtual_size, PanelRecord.source_bytes)
 end
 
 private def network : Hotdish::HostTypes::NetworkSpec
@@ -124,7 +124,7 @@ describe Hotdish::Backups::LocalPipeline do
       manifest["extra"]["vcpus"].as_s.should eq("2")
       manifest["extra"]["ram_mb"].as_s.should eq("2048")
       manifest["extra"]["disk_gb"].as_s.should eq("1")
-      manifest["extra"]["osinfo"].as_s.should eq("ubuntu22.04")
+      manifest["extra"]["osinfo"].as_s.should eq("ubuntu24.04")
       String.new(fake.objects["hotdish/web01/20261201T030405Z-7/manifest.json"]).should eq(result.manifest)
       fake.objects["hotdish/web01/20261201T030405Z-7/domain.xml"].should eq(VM_XML.to_slice)
 
@@ -199,7 +199,7 @@ describe Hotdish::Backups::LocalPipeline do
       manifest["extra"]["vcpus"].as_s.should eq("8")
       manifest["extra"]["disk_gb"].as_s.should eq("40")
       manifest["extra"]["ram_mb"].as_s.should eq("2048")
-      manifest["extra"]["osinfo"].as_s.should eq("ubuntu22.04")
+      manifest["extra"]["osinfo"].as_s.should eq("ubuntu24.04")
       fake.close
     end
 

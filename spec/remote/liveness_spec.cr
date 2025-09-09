@@ -3,7 +3,7 @@ require "./remote_helper"
 describe Hotdish::Remote::Liveness do
   it "goes offline at 45 seconds, alerts at 2 minutes and resolves on reconnect" do
     now = 1000_i64
-    liveness = Hotdish::Remote::Liveness.new(->{ now })
+    liveness = Hotdish::Remote::Liveness.new(-> { now })
     events = [] of String
     liveness.on_online = ->(id : Int64) { events << "online #{id}"; nil }
     liveness.on_offline = ->(id : Int64) { events << "offline #{id}"; nil }
@@ -35,7 +35,7 @@ describe Hotdish::Remote::Liveness do
 
   it "does not alert when the agent comes back before two minutes" do
     now = 0_i64
-    liveness = Hotdish::Remote::Liveness.new(->{ now })
+    liveness = Hotdish::Remote::Liveness.new(-> { now })
     events = [] of String
     liveness.on_offline = ->(id : Int64) { events << "offline"; nil }
     liveness.on_alert = ->(id : Int64) { events << "alert"; nil }
@@ -51,7 +51,7 @@ describe Hotdish::Remote::Liveness do
 
   it "tracks hosts that never connected" do
     now = 0_i64
-    liveness = Hotdish::Remote::Liveness.new(->{ now })
+    liveness = Hotdish::Remote::Liveness.new(-> { now })
     alerts = [] of Int64
     liveness.on_alert = ->(id : Int64) { alerts << id; nil }
     liveness.track(4_i64)
@@ -67,7 +67,7 @@ describe Hotdish::Remote::Liveness do
   it "wires offline, alert and resolve to hosts, the registry and monitoring alerts" do
     host_id = SpecSupport.add_remote_host("rack", nil, "online")
     now = 0_i64
-    liveness = Hotdish::Remote::Liveness.new(->{ now })
+    liveness = Hotdish::Remote::Liveness.new(-> { now })
     Hotdish::Remote::Controller.wire(liveness)
     Hotdish::Hosts.register(Hotdish::Remote::RemoteHost.new(host_id, "rack"))
     liveness.seen(host_id)

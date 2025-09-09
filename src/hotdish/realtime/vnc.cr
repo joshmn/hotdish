@@ -1,4 +1,3 @@
-require "../atomic_flag"
 require "../audit"
 require "../host"
 require "../runtime"
@@ -26,11 +25,11 @@ module Hotdish
         @upstream : IO? = nil
         @started : Time::Span
 
-        def initialize(@vm_name : String, @opener : Opener, @sink : Sink, @actor : Audit::Actor, @web_session_id : Int64?, idle_limit : Time::Span = 30.minutes, @clock : Clock = Realtime.clock, @check_interval : Time::Span = Liveness::INTERVAL, @alive : Proc(Bool) = ->{ true })
+        def initialize(@vm_name : String, @opener : Opener, @sink : Sink, @actor : Audit::Actor, @web_session_id : Int64?, idle_limit : Time::Span = 30.minutes, @clock : Clock = Realtime.clock, @check_interval : Time::Span = Liveness::INTERVAL, @alive : Proc(Bool) = -> { true })
           @guard = IdleGuard.new(idle_limit, @clock)
           @tracker = RfbClientTracker.new
           @done = Channel(Nil).new
-          @close_flag = AtomicFlag.new(false)
+          @close_flag = Atomic(Bool).new(false)
           @started = @clock.call
         end
 

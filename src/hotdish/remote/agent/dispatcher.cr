@@ -6,10 +6,10 @@ module Hotdish
   module Remote
     module Agent
       class Dispatcher
-        property replay : Proc(Int64, Nil) = ->(_from : Int64) {}
-        property config_sync : Proc(AgentConfig, Nil) = ->(_config : AgentConfig) {}
-        property upgrade : Proc(String, Nil) = ->(_version : String) {}
-        property open_stream : Proc(String, String, String, Nil) = ->(_kind : String, _vm : String, _token : String) {}
+        property replay : Proc(Int64, Nil) = ->(_from : Int64) { }
+        property config_sync : Proc(AgentConfig, Nil) = ->(_config : AgentConfig) { }
+        property upgrade : Proc(String, Nil) = ->(_version : String) { }
+        property open_stream : Proc(String, String, String, Nil) = ->(_kind : String, _vm : String, _token : String) { }
 
         @jobs = {} of Int64 => JobReporter
         @mutex = Mutex.new

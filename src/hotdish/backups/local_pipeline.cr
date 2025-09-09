@@ -1,4 +1,3 @@
-require "../files"
 require "./backups"
 require "./naming"
 require "./manifest"
@@ -68,7 +67,7 @@ module Hotdish
           discard_remote(client, prefix, reporter)
           raise ex
         ensure
-          Hotdish.delete_file?(scratch)
+          File.delete?(scratch)
         end
       end
 
@@ -101,7 +100,7 @@ module Hotdish
           in .drill?    then restore_drill(request, client, identity, reporter)
           end
         ensure
-          Hotdish.delete_file?(identity)
+          File.delete?(identity)
         end
       end
 
@@ -118,7 +117,7 @@ module Hotdish
           begun = true
         ensure
           thawed = Virsh.thaw(vm, reporter) if needs_thaw
-          Hotdish.delete_file?(xml_path)
+          File.delete?(xml_path)
           unless thawed
             message = "couldn't thaw #{vm} after three tries, its filesystems may still be frozen"
             reporter.log(message)
@@ -226,7 +225,7 @@ module Hotdish
       private def self.clean_stale_scratch(vm : String) : Nil
         pattern = /\A#{Regex.escape(vm)}-(\d{8}T\d{6}Z\.qcow2|backup\.xml)\z/
         Dir.each_child(Paths.scratch) do |entry|
-          Hotdish.delete_file?(File.join(Paths.scratch, entry)) if entry.matches?(pattern)
+          File.delete?(File.join(Paths.scratch, entry)) if entry.matches?(pattern)
         end
       end
 
@@ -251,7 +250,7 @@ module Hotdish
           raise CapacityError.new("#{directory} has #{Backups.human_bytes(free)} free but the restored disk needs #{Backups.human_bytes(needed)}")
         end
         restoring = destination + RESTORING_SUFFIX
-        Hotdish.delete_file?(restoring)
+        File.delete?(restoring)
         begin
           reporter.phase("download, decrypt and decompress")
           result = Transfer.download_file(client, request.object_prefix + Naming::DISK_OBJECT, restoring, identity, reporter)
@@ -266,7 +265,7 @@ module Hotdish
           QemuImg.verify_qcow2(restoring, request.expected_virtual_size)
           restoring
         rescue ex
-          Hotdish.delete_file?(restoring)
+          File.delete?(restoring)
           raise ex
         end
       end
@@ -293,18 +292,18 @@ module Hotdish
           Virsh.start(name)
           wait_for_agent(name, request.virt_type, reporter)
         rescue ex
-          Hotdish.delete_file?(restoring)
+          File.delete?(restoring)
           roll_back(name, path, previous, ex, reporter) if swapped
           raise ex
         end
-        Hotdish.delete_file?(previous)
+        File.delete?(previous)
         reporter.log("restored #{name} in place, the old disk is deleted")
       end
 
       private def self.roll_back(name : String, path : String, previous : String, cause : ::Exception, reporter : Jobs::Reporter) : Nil
         reporter.log("the restore of #{name} failed (#{cause.message}), putting the old disk back")
         Virsh.destroy(name)
-        Hotdish.delete_file?(path)
+        File.delete?(path)
         File.rename(previous, path)
         started = Virsh.run(["start", name], Virsh::SLOW)
         unless started.success?
@@ -375,7 +374,7 @@ module Hotdish
             "--chmod", "0600:/etc/netplan/50-hotdish.yaml",
           ], timeout: 10.minutes)
         ensure
-          Hotdish.delete_file?(netplan)
+          File.delete?(netplan)
         end
       end
 
@@ -398,7 +397,7 @@ module Hotdish
         begin
           Virsh.define(path)
         ensure
-          Hotdish.delete_file?(path)
+          File.delete?(path)
         end
         Virsh.autostart(name) if persistent
         reporter.phase("starting vm")
@@ -408,9 +407,9 @@ module Hotdish
       private def self.discard_domain(name : String, disk : String) : Nil
         Virsh.destroy(name)
         Virsh.undefine(name)
-        Hotdish.delete_file?(disk)
-        Hotdish.delete_file?(disk + RESTORING_SUFFIX)
-        Hotdish.delete_file?(Paths.console_log(name))
+        File.delete?(disk)
+        File.delete?(disk + RESTORING_SUFFIX)
+        File.delete?(Paths.console_log(name))
       rescue ex
         Log.warn { "couldn't remove everything left over from #{name}: #{ex.message}" }
       end
@@ -429,7 +428,7 @@ module Hotdish
           begin
             Virsh.run!(["net-define", path])
           ensure
-            Hotdish.delete_file?(path)
+            File.delete?(path)
           end
         end
         Virsh.run!(["net-start", DRILL_NETWORK]) unless Virsh.network_active?(DRILL_NETWORK)

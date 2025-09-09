@@ -1,8 +1,6 @@
-require "./atomic_flag"
-
 module Hotdish
   module Runtime
-    @@stopping = AtomicFlag.new(false)
+    @@stopping = Atomic(Bool).new(false)
 
     def self.stopping? : Bool
       @@stopping.get

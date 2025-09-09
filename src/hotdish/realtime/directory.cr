@@ -55,7 +55,7 @@ module Hotdish
       def self.vnc_opener(target : Target) : Vnc::Opener
         host = target.host
         vm_name = target.vm_name
-        ->{ host.open_vnc(vm_name) }
+        -> { host.open_vnc(vm_name) }
       end
     end
   end

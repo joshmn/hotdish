@@ -53,7 +53,7 @@ module Hotdish
           matched = id if Crypto::Bcrypt::Password.new(hash).verify(code)
         end
         return false unless matched
-        result = Hotdish.db.writer.exec("UPDATE recovery_codes SET used_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ? AND used_at IS NULL", matched)
+        result = Hotdish.db.writer.exec("UPDATE recovery_codes SET used_at = unixepoch() WHERE id = ? AND used_at IS NULL", matched)
         result.rows_affected == 1
       end
     end

@@ -1,4 +1,4 @@
-FROM crystallang/crystal:1.4.1-alpine AS build
+FROM crystallang/crystal:1.17.1-alpine AS build
 RUN apk add --no-cache sqlite-static openssl-dev openssl-libs-static zlib-static yaml-static
 WORKDIR /src
 COPY shard.yml shard.lock ./
@@ -6,7 +6,7 @@ RUN shards install --production
 COPY . .
 RUN shards build hotdish --production --release --static --no-debug
 
-FROM alpine:3.16 AS runtime-base
+FROM alpine:3.21 AS runtime-base
 RUN apk add --no-cache openssh-client openssh-keygen openssl tar zstd age ca-certificates tzdata \
   && adduser -S -D -H -u 99 -G users -h /var/lib/hotdish hotdish \
   && mkdir -p /var/lib/hotdish/controller \

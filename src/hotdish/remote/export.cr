@@ -1,4 +1,3 @@
-require "../files"
 require "file_utils"
 require "../kit"
 require "./remote"
@@ -27,7 +26,7 @@ module Hotdish
         copy(Paths.config_file, File.join(etc, "config.yml"))
         copy_tree(Paths.keys, File.join(controller, "keys"))
         copy_tree(Paths.recordings, File.join(controller, "recordings"))
-        Dir.glob(File.join(into, "**", "*"), match_hidden: true).select { |path| File.file?(path) }.map { |path| path.lchop(into).lchop('/') }.sort
+        Dir.glob(File.join(into, "**", "*"), match: :dot_files).select { |path| File.file?(path) }.map { |path| path.lchop(into).lchop('/') }.sort
       end
 
       def self.copy(source : String, destination : String) : Nil
@@ -102,13 +101,13 @@ module Hotdish
 
       def self.rotate_server(destination_root : String) : Nil
         keys = File.join(destination_root, "controller", "keys")
-        Hotdish.delete_file?(File.join(keys, File.basename(PKI.server_cert_path)))
-        Hotdish.delete_file?(File.join(keys, File.basename(PKI.server_key_path)))
+        File.delete?(File.join(keys, File.basename(PKI.server_cert_path)))
+        File.delete?(File.join(keys, File.basename(PKI.server_key_path)))
       end
 
       def self.verify_manifest(root : String, manifest : Manifest) : Nil
         listed = manifest.files.to_set
-        found = Dir.glob(File.join(root, "**", "*"), match_hidden: true).select { |path| File.file?(path) }.map { |path| path.lchop(root).lchop('/') }.reject { |path| path == "manifest.json" }.to_set
+        found = Dir.glob(File.join(root, "**", "*"), match: :dot_files).select { |path| File.file?(path) }.map { |path| path.lchop(root).lchop('/') }.reject { |path| path == "manifest.json" }.to_set
         missing = listed - found
         extra = found - listed
         raise Error.new("the manifest lists #{missing.first}, but it isn't in the export") unless missing.empty?
@@ -119,7 +118,7 @@ module Hotdish
       end
 
       def self.check_tree(root : String) : Nil
-        Dir.glob(File.join(root, "**", "*"), match_hidden: true).each do |entry|
+        Dir.glob(File.join(root, "**", "*"), match: :dot_files).each do |entry|
           info = File.info(entry, follow_symlinks: false)
           raise Error.new("the export holds a link or special file, so it wasn't unpacked") unless info.file? || info.directory?
         end

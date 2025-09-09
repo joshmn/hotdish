@@ -80,11 +80,11 @@ module Hotdish
       end
 
       def self.succeed_backup(id : Int64, result : HostTypes::BackupResult) : Nil
-        Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id)
+        Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = unixepoch() WHERE id = ?", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id)
       end
 
       def self.fail_backup(id : Int64, status : String, error : String?) : Nil
-        Hotdish.db.writer.exec("UPDATE backups SET status = ?, error = ?, finished_at = CAST(strftime('%s', 'now') AS INTEGER), duration_ms = (CAST(strftime('%s', 'now') AS INTEGER) - started_at) * 1000 WHERE id = ? AND status = 'running'", status, error, id)
+        Hotdish.db.writer.exec("UPDATE backups SET status = ?, error = ?, finished_at = unixepoch(), duration_ms = (unixepoch() - started_at) * 1000 WHERE id = ? AND status = 'running'", status, error, id)
       end
 
       def self.mark_pruned(id : Int64) : Nil
@@ -104,7 +104,7 @@ module Hotdish
       end
 
       def self.apply_late_result(id : Int64, result : HostTypes::BackupResult) : Bool
-        Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = COALESCE(finished_at, CAST(strftime('%s', 'now') AS INTEGER)) WHERE id = ? AND status IN ('running', 'failed', 'cancelled')", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id).rows_affected == 1
+        Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = COALESCE(finished_at, unixepoch()) WHERE id = ? AND status IN ('running', 'failed', 'cancelled')", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id).rows_affected == 1
       end
 
       def self.insert_agent_backup(host_id : Int64, vm_id : Int64, vm_name : String, job_id : Int64, status : String, prefix : String, result : HostTypes::BackupResult?, error : String?, started_at : Int64, finished_at : Int64) : Int64?
@@ -134,11 +134,11 @@ module Hotdish
       end
 
       def self.recover_backup(id : Int64, result : HostTypes::BackupResult) : Nil
-        Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ? AND status = 'running'", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id)
+        Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = unixepoch() WHERE id = ? AND status = 'running'", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id)
       end
 
       def self.interrupted_drills : Nil
-        Hotdish.db.writer.exec("UPDATE drills SET status = 'failed', error = 'interrupted by a panel restart', finished_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE status = 'running'")
+        Hotdish.db.writer.exec("UPDATE drills SET status = 'failed', error = 'interrupted by a panel restart', finished_at = unixepoch() WHERE status = 'running'")
       end
 
       def self.schedule(vm_id : Int64) : Schedule
@@ -153,7 +153,7 @@ module Hotdish
         Hotdish.db.writer.exec(<<-SQL, schedule.vm_id, schedule.frequency, schedule.hour, schedule.weekday, schedule.keep_daily, schedule.keep_weekly, schedule.drill_interval_days)
           INSERT INTO backup_schedules (vm_id, frequency, hour, weekday, keep_daily, keep_weekly, drill_interval_days) VALUES (?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT (vm_id) DO UPDATE SET frequency = excluded.frequency, hour = excluded.hour, weekday = excluded.weekday,
-            keep_daily = excluded.keep_daily, keep_weekly = excluded.keep_weekly, drill_interval_days = excluded.drill_interval_days, updated_at = CAST(strftime('%s', 'now') AS INTEGER)
+            keep_daily = excluded.keep_daily, keep_weekly = excluded.keep_weekly, drill_interval_days = excluded.drill_interval_days, updated_at = unixepoch()
           SQL
       end
 
@@ -167,7 +167,7 @@ module Hotdish
       end
 
       def self.finish_drill(id : Int64, status : String, error : String?) : Nil
-        Hotdish.db.writer.exec("UPDATE drills SET status = ?, error = ?, finished_at = CAST(strftime('%s', 'now') AS INTEGER), duration_ms = (CAST(strftime('%s', 'now') AS INTEGER) - started_at) * 1000 WHERE id = ?", status, error, id)
+        Hotdish.db.writer.exec("UPDATE drills SET status = ?, error = ?, finished_at = unixepoch(), duration_ms = (unixepoch() - started_at) * 1000 WHERE id = ?", status, error, id)
       end
 
       def self.drills(vm_id : Int64, limit : Int32 = 20) : Array(Drill)

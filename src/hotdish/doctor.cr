@@ -175,7 +175,7 @@ module Hotdish
       path = Paths.helper
       return [Result.new(Level::Fail, "root helper", "#{path} isn't installed, run the installer again")] unless File.exists?(path)
       info = File.info(path)
-      secure = info.owner_id == "0" && (info.permissions.value & 0o022) == 0 && File.executable?(path)
+      secure = info.owner_id == "0" && (info.permissions.value & 0o022) == 0 && File::Info.executable?(path)
       results = [secure ? Result.new(Level::Ok, "root helper", path) : Result.new(Level::Fail, "root helper", "#{path} must be owned by root, executable and not writable by others, run the installer again")]
       sudo = Shell.run("sudo", ["-n", "-l", path])
       results << (sudo.success? ? Result.new(Level::Ok, "sudoers line", "hotdish is allowed to run the helper") : Result.new(Level::Fail, "sudoers line", "sudo won't let hotdish run the helper, run the installer again to put /etc/sudoers.d/hotdish back"))
@@ -188,7 +188,7 @@ module Hotdish
         results << Result.new(Level::Fail, "guest disk tools", "virt-customize is missing, so restoring a backup as a new vm won't work. install it with: sudo apt install libguestfs-tools")
         return results
       end
-      unreadable = Dir.glob("/boot/vmlinuz-*").reject { |path| File.readable?(path) }
+      unreadable = Dir.glob("/boot/vmlinuz-*").reject { |path| File::Info.readable?(path) }
       if unreadable.empty?
         results << Result.new(Level::Ok, "guest disk tools", "virt-customize can read the kernel")
       else

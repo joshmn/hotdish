@@ -6,7 +6,7 @@ module Hotdish
       "vm.ram_mb"                         => "2048",
       "vm.disk_gb"                        => "20",
       "vm.dns"                            => "1.1.1.1,9.9.9.9",
-      "vm.image"                          => "ubuntu-22.04",
+      "vm.image"                          => "ubuntu-24.04",
       "vm.baseline_default"               => "true",
       "host.bridge"                       => "br0",
       "host.virt_type"                    => "auto",
@@ -126,7 +126,7 @@ module Hotdish
 
     private def self.upsert(key : String, value : String, encrypted : Bool) : Nil
       Hotdish.db.writer.exec(<<-SQL, key, value, encrypted ? 1 : 0)
-        INSERT INTO settings (key, value, encrypted, updated_at) VALUES (?, ?, ?, CAST(strftime('%s', 'now') AS INTEGER))
+        INSERT INTO settings (key, value, encrypted, updated_at) VALUES (?, ?, ?, unixepoch())
         ON CONFLICT (key) DO UPDATE SET value = excluded.value, encrypted = excluded.encrypted, updated_at = excluded.updated_at
         SQL
     end

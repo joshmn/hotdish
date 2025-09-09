@@ -1,4 +1,3 @@
-require "../atomic_flag"
 require "http/web_socket"
 require "./remote"
 require "./protocol"
@@ -79,7 +78,7 @@ module Hotdish
     class MemoryTransport < Transport
       @inbox = Channel(String).new(4096)
       @peer : MemoryTransport? = nil
-      @closed = AtomicFlag.new(false)
+      @closed = Atomic(Bool).new(false)
 
       def self.pair : {MemoryTransport, MemoryTransport}
         left = new
@@ -133,7 +132,7 @@ module Hotdish
     class WebSocketTransport < Transport
       @inbox = Channel(String).new(4096)
       @write_lock = Mutex.new
-      @closed = AtomicFlag.new(false)
+      @closed = Atomic(Bool).new(false)
 
       INBOX_TIMEOUT = 30.seconds
 
@@ -206,7 +205,7 @@ module Hotdish
       @inbox = Channel(Bytes).new(256)
       @buffer = Bytes.empty
       @write_lock = Mutex.new
-      @closed = AtomicFlag.new(false)
+      @closed = Atomic(Bool).new(false)
       @done = Channel(Nil).new
       @last_activity : Atomic(Int64) = Atomic(Int64).new(0_i64)
 

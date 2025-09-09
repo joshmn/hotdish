@@ -106,12 +106,12 @@ module Hotdish
       end
 
       def self.set_status(id : Int64, status : String) : Nil
-        Hotdish.db.writer.exec("UPDATE vms SET status = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", status, id)
+        Hotdish.db.writer.exec("UPDATE vms SET status = ?, updated_at = unixepoch() WHERE id = ?", status, id)
         publish_state(id)
       end
 
       def self.set_desired_state(id : Int64, desired_state : String) : Nil
-        Hotdish.db.writer.exec("UPDATE vms SET desired_state = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", desired_state, id)
+        Hotdish.db.writer.exec("UPDATE vms SET desired_state = ?, updated_at = unixepoch() WHERE id = ?", desired_state, id)
         publish_state(id)
       end
 

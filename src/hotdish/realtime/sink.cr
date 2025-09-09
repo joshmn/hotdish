@@ -1,4 +1,3 @@
-require "../atomic_flag"
 require "http/web_socket"
 require "./realtime"
 
@@ -28,7 +27,7 @@ module Hotdish
         io = @io
         io.write_timeout = write_timeout if io.responds_to?(:write_timeout=)
         @mutex = Mutex.new
-        @closed = AtomicFlag.new(false)
+        @closed = Atomic(Bool).new(false)
       end
 
       def text(message : String) : Nil

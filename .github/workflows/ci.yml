@@ -9,11 +9,11 @@ permissions: {}
 
 jobs:
   scripts:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: no placeholder signing key
@@ -35,12 +35,12 @@ jobs:
         run: sudo visudo -cf deploy/sudoers
 
   test:
-    runs-on: ubuntu-22.04
-    container: crystallang/crystal:1.4.1
+    runs-on: ubuntu-24.04
+    container: crystallang/crystal:1.17.1
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: system packages

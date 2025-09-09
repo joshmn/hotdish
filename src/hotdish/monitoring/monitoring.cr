@@ -19,7 +19,7 @@ module Hotdish
       "90d" => 90.days,
     }
 
-    class_property clock : Proc(Time) = ->{ Time.utc }
+    class_property clock : Proc(Time) = -> { Time.utc }
     class_getter store : Store = Store.new
 
     def self.now : Time
@@ -33,7 +33,7 @@ module Hotdish
     def self.reset! : Nil
       store.clear
       @@in_flight.clear
-      @@clock = ->{ Time.utc }
+      @@clock = -> { Time.utc }
     end
 
     def self.latest_host(host_id : Int64) : HostTypes::HostStats?

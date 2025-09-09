@@ -496,7 +496,7 @@ module Hotdish
       when "uptime"
         ok(" #{Time.utc.to_s("%H:%M:%S")} up 3 days,  4:12,  1 user,  load average: 0.08, 0.04, 0.01\n")
       when "cat /etc/os-release"
-        ok("PRETTY_NAME=\"Ubuntu 22.04.1 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"22.04\"\nVERSION=\"22.04.1 LTS (Noble Numbat)\"\nID=ubuntu\nID_LIKE=debian\n")
+        ok("PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nVERSION=\"24.04.1 LTS (Noble Numbat)\"\nID=ubuntu\nID_LIKE=debian\n")
       when "cloud-init status --wait"
         ok("status: done\n")
       when "true"

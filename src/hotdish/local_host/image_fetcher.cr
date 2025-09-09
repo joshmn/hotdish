@@ -1,4 +1,3 @@
-require "../files"
 require "digest/sha256"
 require "http/client"
 require "uri"
@@ -37,7 +36,7 @@ module Hotdish
           reporter.log("#{image.name} updated, sha256 #{actual}")
           actual
         ensure
-          Hotdish.delete_file?(partial)
+          File.delete?(partial)
         end
       rescue error : File::Error
         raise Host::Error.new("couldn't refresh the image: #{error.message}")
@@ -72,7 +71,7 @@ module Hotdish
             end
           end
         end
-        digest.final.hexstring
+        digest.hexfinal
       end
 
       private def check_scheme(url : String) : Nil

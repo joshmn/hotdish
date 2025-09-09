@@ -249,12 +249,12 @@ describe Hotdish::LocalHost::ImageFetcher do
       case context.request.path
       when "/images/latest.img"
         context.response.status = HTTP::Status::FOUND
-        context.response.headers["Location"] = "/files/jammy.img"
-      when "/files/jammy.img"
+        context.response.headers["Location"] = "/files/noble.img"
+      when "/files/noble.img"
         context.response.content_length = body.bytesize
         context.response.print(body)
       when "/images/SHA256SUMS"
-        context.response.print("deadbeef *other.img\n#{digest} *jammy.img\n")
+        context.response.print("deadbeef *other.img\n#{digest} *noble.img\n")
       else
         context.response.status = HTTP::Status::NOT_FOUND
       end
@@ -264,19 +264,19 @@ describe Hotdish::LocalHost::ImageFetcher do
     Fiber.yield
     root = SpecSupport.tmpdir
     Hotdish::Paths.root = root
-    path = File.join(Hotdish::Paths.images, "jammy.img")
+    path = File.join(Hotdish::Paths.images, "noble.img")
     Dir.mkdir_p(Hotdish::Paths.images)
     File.write(path, "old image")
     image = SpecSupport::Builders.image
     image = Hotdish::HostTypes::ImageSpec.new(image.name, path, image.osinfo, image.family, image.arch, image.username, image.guest_agent_package)
     reporter = Hotdish::Jobs::MemoryReporter.new
     base = "http://127.0.0.1:#{address.port}"
-    result = plain_fetcher.fetch(image, "#{base}/files/jammy.img", "#{base}/images/SHA256SUMS", reporter)
+    result = plain_fetcher.fetch(image, "#{base}/files/noble.img", "#{base}/images/SHA256SUMS", reporter)
     result.should eq(digest)
     File.read(path).should eq(body)
     File.exists?("#{path}.partial").should be_false
     reporter.updates.map(&.phase).should contain("fetching checksums")
-    reporter.updates.map(&.phase).should contain("swapping in jammy.img")
+    reporter.updates.map(&.phase).should contain("swapping in noble.img")
     server.close
   end
 

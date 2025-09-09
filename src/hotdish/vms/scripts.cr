@@ -50,7 +50,7 @@ module Hotdish
         body = validate_body(body)
         ensure_unique(name, id)
         begin
-          Hotdish.db.writer.exec("UPDATE scripts SET name = ?, body = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", name, body, id)
+          Hotdish.db.writer.exec("UPDATE scripts SET name = ?, body = ?, updated_at = unixepoch() WHERE id = ?", name, body, id)
         rescue error : SQLite3::Exception
           raise duplicate(error, name, "script.update", actor)
         end

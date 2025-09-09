@@ -37,8 +37,8 @@ end
 describe Hotdish::VMs::Images do
   it "lists the seeded images and picks a default per arch" do
     Hotdish::VMs::Images.all.size.should eq(2)
-    Hotdish::VMs::Images.default_for("amd64").not_nil!.name.should eq("ubuntu-22.04")
-    Hotdish::VMs::Images.default_for("arm64").not_nil!.name.should eq("ubuntu-22.04-arm64")
+    Hotdish::VMs::Images.default_for("amd64").not_nil!.name.should eq("ubuntu-24.04")
+    Hotdish::VMs::Images.default_for("arm64").not_nil!.name.should eq("ubuntu-24.04-arm64")
     Hotdish::VMs::Images.default_for("riscv").should be_nil
   end
 
@@ -52,8 +52,8 @@ describe Hotdish::VMs::Images do
     VMSpec.setup
     image = Hotdish::VMs::Images.default_for("amd64").not_nil!
     spec = Hotdish::VMs::Images.to_spec(image)
-    spec.path.should eq(File.join(Hotdish::Paths.images, "jammy-server-cloudimg-amd64.img"))
-    spec.osinfo.should eq("ubuntu22.04")
+    spec.path.should eq(File.join(Hotdish::Paths.images, "noble-server-cloudimg-amd64.img"))
+    spec.osinfo.should eq("ubuntu24.04")
     spec.username.should eq("ubuntu")
     spec.guest_agent_package.should eq("qemu-guest-agent")
     Hotdish::Settings.set("vm.username", "deploy")
@@ -79,19 +79,19 @@ describe Hotdish::VMs::ImageRefresher do
     ids = Hotdish::VMs::ImageRefresher.refresh_all(VMSpec.actor)
     ids.size.should eq(1)
     VMSpec.wait_idle
-    host.calls.should eq(["refresh_image ubuntu-22.04"])
-    image = Hotdish::VMs::Images.find_by_name?("ubuntu-22.04").not_nil!
-    image.sha256.should eq("sha-ubuntu-22.04")
+    host.calls.should eq(["refresh_image ubuntu-24.04"])
+    image = Hotdish::VMs::Images.find_by_name?("ubuntu-24.04").not_nil!
+    image.sha256.should eq("sha-ubuntu-24.04")
     image.refreshed_at.should_not be_nil
-    Hotdish::VMs::Images.find_by_name?("ubuntu-22.04-arm64").not_nil!.sha256.should be_nil
+    Hotdish::VMs::Images.find_by_name?("ubuntu-24.04-arm64").not_nil!.sha256.should be_nil
     Hotdish::Jobs.find(ids.first).not_nil!.kind.should eq("image.refresh")
   end
 
   it "skips disabled images and runs once per day through tick" do
     host = VMSpec.setup
-    Hotdish.db.writer.exec("UPDATE images SET enabled = 0 WHERE name = 'ubuntu-22.04'")
+    Hotdish.db.writer.exec("UPDATE images SET enabled = 0 WHERE name = 'ubuntu-24.04'")
     Hotdish::VMs::ImageRefresher.refresh_all(VMSpec.actor).should be_empty
-    Hotdish.db.writer.exec("UPDATE images SET enabled = 1 WHERE name = 'ubuntu-22.04'")
+    Hotdish.db.writer.exec("UPDATE images SET enabled = 1 WHERE name = 'ubuntu-24.04'")
     Hotdish::Settings.set("images.refresh_weekday", "3")
     Hotdish::Settings.set("images.refresh_hour", "4")
     time = Time.local(2026, 12, 2, 4, 10)

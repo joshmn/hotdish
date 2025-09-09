@@ -8,7 +8,7 @@ CREATE TABLE hosts (
   last_seen_at INTEGER,
   last_acked_seq INTEGER NOT NULL DEFAULT 0,
   bridge TEXT,
-  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER))
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
 CREATE TABLE enrollment_tokens (
@@ -17,7 +17,7 @@ CREATE TABLE enrollment_tokens (
   token_hash TEXT NOT NULL UNIQUE,
   expires_at INTEGER NOT NULL,
   used_at INTEGER,
-  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER))
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
 CREATE TABLE users (
@@ -26,8 +26,8 @@ CREATE TABLE users (
   password_hash TEXT NOT NULL,
   totp_secret TEXT,
   totp_enabled INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
-  updated_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER))
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
 CREATE TABLE recovery_codes (
@@ -45,8 +45,8 @@ CREATE TABLE sessions (
   totp_verified INTEGER NOT NULL DEFAULT 0,
   source_ip TEXT,
   user_agent TEXT,
-  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
-  last_seen_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  last_seen_at INTEGER NOT NULL DEFAULT (unixepoch()),
   expires_at INTEGER NOT NULL
 );
 
@@ -55,7 +55,7 @@ CREATE TABLE login_attempts (
   username TEXT NOT NULL,
   source_ip TEXT,
   success INTEGER NOT NULL,
-  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER))
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 CREATE INDEX login_attempts_recent ON login_attempts (username, created_at);
 
@@ -66,14 +66,14 @@ CREATE TABLE api_tokens (
   scope TEXT NOT NULL CHECK (scope IN ('read', 'full')),
   last_used_at INTEGER,
   revoked_at INTEGER,
-  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER))
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
 CREATE TABLE settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
   encrypted INTEGER NOT NULL DEFAULT 0,
-  updated_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER))
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
 CREATE TABLE ssh_keys (
@@ -81,7 +81,7 @@ CREATE TABLE ssh_keys (
   name TEXT NOT NULL,
   public_key TEXT NOT NULL,
   fingerprint TEXT NOT NULL UNIQUE,
-  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER))
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
 CREATE TABLE images (
@@ -99,7 +99,7 @@ CREATE TABLE images (
   guest_agent_package TEXT NOT NULL,
   enabled INTEGER NOT NULL DEFAULT 1,
   refreshed_at INTEGER,
-  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER))
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
 CREATE TABLE scripts (
@@ -107,8 +107,8 @@ CREATE TABLE scripts (
   name TEXT NOT NULL UNIQUE,
   body TEXT NOT NULL,
   builtin INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
-  updated_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER))
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
 CREATE TABLE subnets (
@@ -118,7 +118,7 @@ CREATE TABLE subnets (
   gateway TEXT NOT NULL,
   dns TEXT NOT NULL,
   excluded TEXT NOT NULL DEFAULT '[]',
-  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
   UNIQUE (host_id, cidr)
 );
 
@@ -140,8 +140,8 @@ CREATE TABLE vms (
   tailscale_ip TEXT,
   tailscale_device_id TEXT,
   notes TEXT NOT NULL DEFAULT '',
-  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
-  updated_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
   UNIQUE (host_id, name)
 );
 
@@ -152,7 +152,7 @@ CREATE TABLE ips (
   position INTEGER NOT NULL,
   state TEXT NOT NULL DEFAULT 'free' CHECK (state IN ('free', 'reserved', 'used', 'excluded')),
   vm_id INTEGER REFERENCES vms(id) ON DELETE SET NULL,
-  updated_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
   UNIQUE (subnet_id, address)
 );
 CREATE INDEX ips_free ON ips (subnet_id, state, position);
@@ -176,7 +176,7 @@ CREATE TABLE jobs (
   log TEXT NOT NULL DEFAULT '',
   command_id TEXT UNIQUE,
   actor TEXT NOT NULL,
-  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
   started_at INTEGER,
   finished_at INTEGER
 );
@@ -192,7 +192,7 @@ CREATE TABLE backup_schedules (
   keep_daily INTEGER NOT NULL DEFAULT 7,
   keep_weekly INTEGER NOT NULL DEFAULT 4,
   drill_interval_days INTEGER NOT NULL DEFAULT 30,
-  updated_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER))
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
 CREATE TABLE backups (
@@ -209,7 +209,7 @@ CREATE TABLE backups (
   manifest TEXT,
   error TEXT,
   job_id INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
-  started_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+  started_at INTEGER NOT NULL DEFAULT (unixepoch()),
   finished_at INTEGER
 );
 CREATE INDEX backups_vm ON backups (vm_id, started_at);
@@ -222,7 +222,7 @@ CREATE TABLE drills (
   error TEXT,
   duration_ms INTEGER,
   job_id INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
-  started_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+  started_at INTEGER NOT NULL DEFAULT (unixepoch()),
   finished_at INTEGER
 );
 
@@ -258,7 +258,7 @@ CREATE TABLE checks (
   last_error TEXT,
   last_checked_at INTEGER,
   consecutive_failures INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER))
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
 CREATE TABLE alert_rules (
@@ -268,7 +268,7 @@ CREATE TABLE alert_rules (
   threshold REAL,
   duration_seconds INTEGER NOT NULL DEFAULT 0,
   enabled INTEGER NOT NULL DEFAULT 1,
-  updated_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER))
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
 CREATE TABLE alert_channels (
@@ -278,7 +278,7 @@ CREATE TABLE alert_channels (
   format TEXT NOT NULL CHECK (format IN ('email', 'slack', 'discord', 'ntfy', 'generic')),
   target TEXT NOT NULL,
   enabled INTEGER NOT NULL DEFAULT 1,
-  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER))
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
 CREATE TABLE alerts (
@@ -291,7 +291,7 @@ CREATE TABLE alerts (
   message TEXT NOT NULL,
   acknowledged_at INTEGER,
   acknowledged_by TEXT,
-  started_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+  started_at INTEGER NOT NULL DEFAULT (unixepoch()),
   resolved_at INTEGER,
   last_notified_at INTEGER
 );
@@ -303,7 +303,7 @@ CREATE TABLE terminal_sessions (
   actor TEXT NOT NULL,
   mode TEXT NOT NULL CHECK (mode IN ('ssh', 'serial', 'vnc')),
   recording_path TEXT,
-  started_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+  started_at INTEGER NOT NULL DEFAULT (unixepoch()),
   ended_at INTEGER
 );
 
@@ -329,7 +329,7 @@ BEGIN
 END;
 
 CREATE TRIGGER audit_log_no_recent_delete BEFORE DELETE ON audit_log
-WHEN old.ts > CAST(strftime('%s', 'now') AS INTEGER) - 86400 * COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'audit.retention_days'), 365)
+WHEN old.ts > unixepoch() - 86400 * COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'audit.retention_days'), 365)
 BEGIN
   SELECT RAISE(ABORT, 'audit_log rows inside the retention window cannot be deleted');
 END;
@@ -338,14 +338,14 @@ INSERT INTO hosts (id, name, kind, status) VALUES (1, 'local', 'local', 'online'
 
 INSERT INTO images (name, arch, family, version, osinfo, source_url, checksum_url, local_path, default_username, guest_agent_package)
 VALUES
-  ('ubuntu-22.04', 'amd64', 'ubuntu', '22.04', 'ubuntu22.04',
-   'https://cloud-images.ubuntu.com/jammy/current/jammy-server-cloudimg-amd64.img',
-   'https://cloud-images.ubuntu.com/jammy/current/SHA256SUMS',
-   'images/jammy-server-cloudimg-amd64.img', 'ubuntu', 'qemu-guest-agent'),
-  ('ubuntu-22.04-arm64', 'arm64', 'ubuntu', '22.04', 'ubuntu22.04',
-   'https://cloud-images.ubuntu.com/jammy/current/jammy-server-cloudimg-arm64.img',
-   'https://cloud-images.ubuntu.com/jammy/current/SHA256SUMS',
-   'images/jammy-server-cloudimg-arm64.img', 'ubuntu', 'qemu-guest-agent');
+  ('ubuntu-24.04', 'amd64', 'ubuntu', '24.04', 'ubuntu24.04',
+   'https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img',
+   'https://cloud-images.ubuntu.com/noble/current/SHA256SUMS',
+   'images/noble-server-cloudimg-amd64.img', 'ubuntu', 'qemu-guest-agent'),
+  ('ubuntu-24.04-arm64', 'arm64', 'ubuntu', '24.04', 'ubuntu24.04',
+   'https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-arm64.img',
+   'https://cloud-images.ubuntu.com/noble/current/SHA256SUMS',
+   'images/noble-server-cloudimg-arm64.img', 'ubuntu', 'qemu-guest-agent');
 
 INSERT INTO alert_rules (key, name, threshold, duration_seconds) VALUES
   ('host_disk', 'Host disk filling up', 85, 0),

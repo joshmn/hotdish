@@ -27,7 +27,7 @@ describe Hotdish::Backups::DomainXml do
       facts = Hotdish::Backups::DomainXml.facts(SpecSupport.fixture("backups/domain_live.xml"))
       facts.vcpus.should eq(2)
       facts.memory_mb.should eq(2048)
-      facts.osinfo.should eq("ubuntu22.04")
+      facts.osinfo.should eq("ubuntu24.04")
     end
 
     it "converts memory units and copes with a domain that has no osinfo" do

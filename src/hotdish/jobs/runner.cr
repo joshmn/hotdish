@@ -127,13 +127,13 @@ module Hotdish
     end
 
     def self.finish(id : Int64, status : String, error : String? = nil) : Nil
-      Hotdish.db.writer.exec("UPDATE jobs SET status = ?, error = ?, finished_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", status, error, id)
+      Hotdish.db.writer.exec("UPDATE jobs SET status = ?, error = ?, finished_at = unixepoch() WHERE id = ?", status, error, id)
       Events.publish("job:#{id}", "status", {status: status, error: error})
     end
 
     private def self.execute(reporter : DatabaseReporter, host_id : Int64, vm_name : String?, & : DatabaseReporter -> Nil) : Nil
       id = reporter.job_id
-      Hotdish.db.writer.exec("UPDATE jobs SET status = 'running', started_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", id)
+      Hotdish.db.writer.exec("UPDATE jobs SET status = 'running', started_at = unixepoch() WHERE id = ?", id)
       Events.publish(reporter.topic, "status", {status: "running", error: nil})
       if vm_name
         with_vm_lock(host_id, vm_name) { yield reporter }

@@ -266,7 +266,7 @@ describe Hotdish::Realtime::Terminal do
       spawner = RealtimeSpec::FakeSpawner.new
       backend = RealtimeSpec::FakeBackend.new
       spawner.ssh_backend = backend
-      session = Hotdish::Realtime::Terminal::Session.new(target, Hotdish::Realtime::Terminal::Mode::Ssh, sink, Hotdish::Audit::Actor.new("josh"), 11_i64, spawner, 80, 24, 30.minutes, alive: ->{ alive })
+      session = Hotdish::Realtime::Terminal::Session.new(target, Hotdish::Realtime::Terminal::Mode::Ssh, sink, Hotdish::Audit::Actor.new("josh"), 11_i64, spawner, 80, 24, 30.minutes, alive: -> { alive })
       session.start
       session.tick
       session.closed?.should be_false
@@ -283,7 +283,7 @@ describe Hotdish::Realtime::Terminal do
       sink = RealtimeSpec::FakeSink.new
       spawner = RealtimeSpec::FakeSpawner.new
       spawner.ssh_backend = RealtimeSpec::FakeBackend.new
-      session = Hotdish::Realtime::Terminal::Session.new(target, Hotdish::Realtime::Terminal::Mode::Ssh, sink, Hotdish::Audit::Actor.new("josh"), 11_i64, spawner, 80, 24, 30.minutes, check_interval: 10.milliseconds, alive: ->{ alive })
+      session = Hotdish::Realtime::Terminal::Session.new(target, Hotdish::Realtime::Terminal::Mode::Ssh, sink, Hotdish::Audit::Actor.new("josh"), 11_i64, spawner, 80, 24, 30.minutes, check_interval: 10.milliseconds, alive: -> { alive })
       session.start
       alive = false
       RealtimeSpec.eventually { sink.closed? }.should be_true
@@ -430,7 +430,7 @@ describe Hotdish::Realtime::Vnc::Session do
   it "proxies bytes both ways and audits the session" do
     sink = RealtimeSpec::FakeSink.new
     upstream = Duplex.new
-    session = Hotdish::Realtime::Vnc::Session.new("web01", ->{ upstream.as(IO) }, sink, Hotdish::Audit::Actor.new("josh"), 5_i64)
+    session = Hotdish::Realtime::Vnc::Session.new("web01", -> { upstream.as(IO) }, sink, Hotdish::Audit::Actor.new("josh"), 5_i64)
     session.start
     upstream.push("RFB 003.008\n")
     RealtimeSpec.eventually { sink.binary_text == "RFB 003.008\n" }.should be_true
@@ -446,7 +446,7 @@ describe Hotdish::Realtime::Vnc::Session do
   it "closes the browser socket when the vnc server hangs up" do
     sink = RealtimeSpec::FakeSink.new
     upstream = Duplex.new
-    session = Hotdish::Realtime::Vnc::Session.new("web01", ->{ upstream.as(IO) }, sink, Hotdish::Audit::Actor.new("josh"), 5_i64)
+    session = Hotdish::Realtime::Vnc::Session.new("web01", -> { upstream.as(IO) }, sink, Hotdish::Audit::Actor.new("josh"), 5_i64)
     session.start
     upstream.close
     RealtimeSpec.eventually { sink.closed? }.should be_true
@@ -456,14 +456,14 @@ describe Hotdish::Realtime::Vnc::Session do
   it "closes on idle and on logout" do
     clock = RealtimeSpec::FakeClock.new
     sink = RealtimeSpec::FakeSink.new
-    session = Hotdish::Realtime::Vnc::Session.new("web01", ->{ Duplex.new.as(IO) }, sink, Hotdish::Audit::Actor.new("josh"), 5_i64, 10.minutes, clock.clock, 1.hour)
+    session = Hotdish::Realtime::Vnc::Session.new("web01", -> { Duplex.new.as(IO) }, sink, Hotdish::Audit::Actor.new("josh"), 5_i64, 10.minutes, clock.clock, 1.hour)
     session.start
     clock.advance(11.minutes)
     session.check_idle.should be_true
     sink.close_reason.should eq("idle too long")
 
     other_sink = RealtimeSpec::FakeSink.new
-    other = Hotdish::Realtime::Vnc::Session.new("web01", ->{ Duplex.new.as(IO) }, other_sink, Hotdish::Audit::Actor.new("josh"), 6_i64)
+    other = Hotdish::Realtime::Vnc::Session.new("web01", -> { Duplex.new.as(IO) }, other_sink, Hotdish::Audit::Actor.new("josh"), 6_i64)
     other.start
     Hotdish::Realtime::Terminal.close_for_session(6_i64).should eq(1)
     other_sink.close_code.should eq(1001)
@@ -473,7 +473,7 @@ describe Hotdish::Realtime::Vnc::Session do
     clock = RealtimeSpec::FakeClock.new
     sink = RealtimeSpec::FakeSink.new
     upstream = Duplex.new
-    session = Hotdish::Realtime::Vnc::Session.new("web01", ->{ upstream.as(IO) }, sink, Hotdish::Audit::Actor.new("josh"), 5_i64, 10.minutes, clock.clock, 1.hour)
+    session = Hotdish::Realtime::Vnc::Session.new("web01", -> { upstream.as(IO) }, sink, Hotdish::Audit::Actor.new("josh"), 5_i64, 10.minutes, clock.clock, 1.hour)
     session.start
     session.input("RFB 003.008\n".to_slice)
     session.input(Bytes[1_u8])
@@ -492,7 +492,7 @@ describe Hotdish::Realtime::Vnc::Session do
     clock = RealtimeSpec::FakeClock.new
     sink = RealtimeSpec::FakeSink.new
     upstream = Duplex.new
-    session = Hotdish::Realtime::Vnc::Session.new("web01", ->{ upstream.as(IO) }, sink, Hotdish::Audit::Actor.new("josh"), 5_i64, 10.minutes, clock.clock, 1.hour)
+    session = Hotdish::Realtime::Vnc::Session.new("web01", -> { upstream.as(IO) }, sink, Hotdish::Audit::Actor.new("josh"), 5_i64, 10.minutes, clock.clock, 1.hour)
     session.start
     session.input("RFB 003.008\n".to_slice)
     session.input(Bytes[1_u8])
@@ -507,7 +507,7 @@ describe Hotdish::Realtime::Vnc::Session do
     alive = true
     sink = RealtimeSpec::FakeSink.new
     upstream = Duplex.new
-    session = Hotdish::Realtime::Vnc::Session.new("web01", ->{ upstream.as(IO) }, sink, Hotdish::Audit::Actor.new("josh"), 5_i64, alive: ->{ alive })
+    session = Hotdish::Realtime::Vnc::Session.new("web01", -> { upstream.as(IO) }, sink, Hotdish::Audit::Actor.new("josh"), 5_i64, alive: -> { alive })
     session.start
     session.tick
     session.closed?.should be_false

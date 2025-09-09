@@ -1,4 +1,3 @@
-require "../files"
 require "file_utils"
 require "json"
 require "../paths"
@@ -28,9 +27,9 @@ module Hotdish
         Dir.mkdir_p(Paths.etc)
         Remote::Export.copy(File.join(staging, "etc", "secret.key"), Paths.secret_key)
         File.chmod(Paths.secret_key, 0o600) if File.exists?(Paths.secret_key)
-        Hotdish.delete_file?(Paths.database)
-        Hotdish.delete_file?("#{Paths.database}-wal")
-        Hotdish.delete_file?("#{Paths.database}-shm")
+        File.delete?(Paths.database)
+        File.delete?("#{Paths.database}-wal")
+        File.delete?("#{Paths.database}-shm")
         Remote::Export.copy(database, Paths.database)
         File.chmod(Paths.database, 0o600)
         Remote::Export.copy_tree(File.join(staging, "controller", "keys"), Paths.keys)
@@ -65,7 +64,7 @@ module Hotdish
           compressed = File.join(work, "db.zst")
           File.open(encrypted, "w", perm: 0o600) { |file| client.download_stream(latest, file) { |_done, _total| } }
           Shell.run!("age", ["-d", "-i", Keys.age_identity_path, "-o", compressed, encrypted])
-          Hotdish.delete_file?(Paths.database)
+          File.delete?(Paths.database)
           Shell.run!("zstd", ["-d", "-q", "-f", compressed, "-o", Paths.database])
           File.chmod(Paths.database, 0o600)
         ensure

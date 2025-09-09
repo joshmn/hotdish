@@ -286,7 +286,7 @@ module RealtimeSpec
     end
 
     def clock : Hotdish::Realtime::Clock
-      ->{ @now }
+      -> { @now }
     end
   end
 

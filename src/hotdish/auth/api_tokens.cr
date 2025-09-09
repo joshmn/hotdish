@@ -63,7 +63,7 @@ module Hotdish
         token = find(id)
         return false unless token
         return false if token.revoked?
-        Hotdish.db.writer.exec("UPDATE api_tokens SET revoked_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ? AND revoked_at IS NULL", id)
+        Hotdish.db.writer.exec("UPDATE api_tokens SET revoked_at = unixepoch() WHERE id = ? AND revoked_at IS NULL", id)
         Audit.record("token.revoke", actor, target: token.name, details: {token_id: id})
         true
       end

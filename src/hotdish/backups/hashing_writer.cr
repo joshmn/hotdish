@@ -22,7 +22,7 @@ module Hotdish
       end
 
       def hexdigest : String
-        @digest.final.hexstring
+        @digest.hexfinal
       end
     end
   end

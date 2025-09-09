@@ -392,11 +392,11 @@ describe Hotdish::LocalHost::Parsers do
 
   describe "Checksums" do
     it "finds the digest for a file and ignores the binary marker" do
-      Hotdish::LocalHost::Parsers::Checksums.find(fx("ubuntu_sha256sums.txt"), "ubuntu-22.04-server-cloudimg-arm64.img").should eq("50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e")
+      Hotdish::LocalHost::Parsers::Checksums.find(fx("ubuntu_sha256sums.txt"), "ubuntu-24.04-server-cloudimg-arm64.img").should eq("50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e")
     end
 
     it "does not match a prefix" do
-      Hotdish::LocalHost::Parsers::Checksums.find(fx("ubuntu_sha256sums.txt"), "ubuntu-22.04-server-cloudimg-arm64").should be_nil
+      Hotdish::LocalHost::Parsers::Checksums.find(fx("ubuntu_sha256sums.txt"), "ubuntu-24.04-server-cloudimg-arm64").should be_nil
     end
   end
 end

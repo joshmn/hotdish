@@ -1,4 +1,4 @@
-require "../fiber_group"
+require "wait_group"
 require "./monitoring"
 
 module Hotdish
@@ -113,7 +113,7 @@ module Hotdish
         running = names.select { |name| Monitoring.store.vm_up?(host.id, name) }
         (names - running).each { |name| Monitoring.store.clear_agent(host.id, name) }
         slots = Channel(Nil).new(AGENT_CONCURRENCY)
-        FiberGroup.wait do |group|
+        WaitGroup.wait do |group|
           running.each do |name|
             key = "ping:#{host.id}:#{name}"
             next if Monitoring.in_flight?(key)

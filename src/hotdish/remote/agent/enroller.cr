@@ -1,4 +1,3 @@
-require "../../files"
 require "../remote"
 require "../pki"
 require "../tls"
@@ -32,7 +31,7 @@ module Hotdish
           raise EnrollmentError.new("the controller certificate doesn't chain to the CA") unless PKI.verify(staged[3], staged[0], "sslserver")
           [Files.ca, Files.key, Files.certificate, Files.controller].each_with_index { |path, index| File.rename(staged[index], path) }
         ensure
-          staged.each { |path| Hotdish.delete_file?(path) }
+          staged.each { |path| File.delete?(path) }
         end
         Files.save_link(Link.new("https://#{host}:#{port}", result.host_id, result.host_name))
         EnrollResult.new(result.host_id, result.host_name, PKI.fingerprint(result.controller))

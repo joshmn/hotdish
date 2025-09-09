@@ -46,13 +46,13 @@ module Hotdish
         if new_vcpus || new_ram
           host.set_resources(current.name, new_vcpus, new_ram)
           Hotdish.db.writer.exec(
-            "UPDATE vms SET vcpus = ?, ram_mb = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?",
+            "UPDATE vms SET vcpus = ?, ram_mb = ?, updated_at = unixepoch() WHERE id = ?",
             new_vcpus || current.vcpus, new_ram || current.ram_mb, current.id
           )
         end
         if new_disk
           host.grow_disk(current.name, new_disk)
-          Hotdish.db.writer.exec("UPDATE vms SET disk_gb = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", new_disk, current.id)
+          Hotdish.db.writer.exec("UPDATE vms SET disk_gb = ?, updated_at = unixepoch() WHERE id = ?", new_disk, current.id)
         end
         Repo.publish_state(current.id)
         restart ? enqueue_restart(host, current, actor) : nil

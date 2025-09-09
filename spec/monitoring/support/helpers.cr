@@ -19,7 +19,7 @@ module MonitoringSpec
     end
 
     def to_proc : Proc(Time)
-      ->{ Time.unix(@now) }
+      -> { Time.unix(@now) }
     end
   end
 

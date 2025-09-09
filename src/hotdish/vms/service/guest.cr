@@ -148,7 +148,7 @@ module Hotdish
         return if interfaces.empty?
         address = tailscale_address(interfaces)
         if address != vm.tailscale_ip
-          Hotdish.db.writer.exec("UPDATE vms SET tailscale_ip = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", address, vm.id)
+          Hotdish.db.writer.exec("UPDATE vms SET tailscale_ip = ?, updated_at = unixepoch() WHERE id = ?", address, vm.id)
           Repo.publish_state(vm.id)
         end
         record_tailscale_device(vm, address)
@@ -163,7 +163,7 @@ module Hotdish
         device = client.devices.find { |candidate| candidate.addresses.includes?(address) }
         return unless device
         return if device.id == vm.tailscale_device_id
-        Hotdish.db.writer.exec("UPDATE vms SET tailscale_device_id = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", device.id, vm.id)
+        Hotdish.db.writer.exec("UPDATE vms SET tailscale_device_id = ?, updated_at = unixepoch() WHERE id = ?", device.id, vm.id)
       rescue error
         Log.warn { "couldn't look up #{vm.name}'s Tailscale device: #{error.message}" }
       end

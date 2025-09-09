@@ -16,7 +16,7 @@ private def actor : Hotdish::Audit::Actor
 end
 
 private def make_backup(vm_id : Int64, name : String = "web01") : Int64
-  manifest = %({"version":1,"hotdish_version":"x","vm_name":"#{name}","created_at":"2026-01-01T00:00:00Z","ip":"10.0.0.5","image":"ubuntu-22.04","script":null,"disk_object":"disk.qcow2.zst.age","size_bytes":10,"sha256":"#{"0" * 64}","source_disk_virtual_size":100,"source_disk_bytes":50,"compression":"zstd","encryption":"age","age_recipient":"age1","extra":{"vcpus":"4","ram_mb":"4096","disk_gb":"40"}})
+  manifest = %({"version":1,"hotdish_version":"x","vm_name":"#{name}","created_at":"2026-01-01T00:00:00Z","ip":"10.0.0.5","image":"ubuntu-24.04","script":null,"disk_object":"disk.qcow2.zst.age","size_bytes":10,"sha256":"#{"0" * 64}","source_disk_virtual_size":100,"source_disk_bytes":50,"compression":"zstd","encryption":"age","age_recipient":"age1","extra":{"vcpus":"4","ram_mb":"4096","disk_gb":"40"}})
   id = Hotdish::Backups::Store.insert_backup(1_i64, vm_id, name, "manual", "pending-#{Random::Secure.hex(4)}")
   Hotdish.db.writer.exec("UPDATE backups SET object_prefix = ?, status = 'succeeded', manifest = ?, sha256 = ?, size_bytes = 10 WHERE id = ?", "hotdish/#{name}/20260101T000000Z-#{id}/", manifest, "0" * 64, id)
   id
@@ -35,7 +35,7 @@ describe Hotdish::Backups::Service do
       request.vm_name.should eq("web01")
       request.age_recipient.should eq("age1stubrecipient")
       request.object_prefix.should match(/\Ahotdish\/web01\/\d{8}T\d{6}Z-\d+\/\z/)
-      request.manifest_extra["image"].should eq("ubuntu-22.04")
+      request.manifest_extra["image"].should eq("ubuntu-24.04")
       request.manifest_extra["script"].should eq("baseline")
       request.manifest_extra["vcpus"].should eq("2")
       backups = Hotdish::Backups::Service.list(vm_id)

@@ -100,7 +100,7 @@ describe Hotdish::Remote::RemoteHost do
   it "serves stats from the live cache while it is fresh" do
     host = Hotdish::Remote::RemoteHost.new(2_i64, "rack")
     now = 1000_i64
-    host.clock = ->{ now }
+    host.clock = -> { now }
     stats = SpecSupport::TestHost.new(1_i64, "x").host_stats
     host.update_live(RProtocol::MetricLive.new(stats, [] of Hotdish::HostTypes::DomainStats, now))
     host.host_stats.cpu_percent.should eq(12.5)

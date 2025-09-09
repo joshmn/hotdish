@@ -1,5 +1,3 @@
-require "../files"
-require "../ip_address"
 require "socket"
 require "file_utils"
 require "../host"
@@ -256,13 +254,13 @@ module Hotdish
       owned = ([Paths.disk(name)] + sources).uniq
       owned.each do |source|
         if inside_disks?(source)
-          Hotdish.delete_file?(source)
+          File.delete?(source)
           @disk_mutex.synchronize { @disk_sizes.delete(source) }
         else
           Log.warn { "not deleting #{source} for #{name}, it's outside #{Paths.disks}" }
         end
       end
-      Hotdish.delete_file?(Paths.console_log(name))
+      File.delete?(Paths.console_log(name))
       FileUtils.rm_rf(File.join(Paths.seeds, name))
       @growth_mutex.synchronize { @pending_growth.delete(name) }
     end
@@ -274,7 +272,7 @@ module Hotdish
       end
       xml = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
       raise Error.new("a traffic filter needs at least one IP address") if addresses.empty?
-      addresses.each { |address| raise Error.new("#{address} isn't a valid filter address") unless Hotdish.valid_ip?(address) }
+      addresses.each { |address| raise Error.new("#{address} isn't a valid filter address") unless Socket::IPAddress.valid?(address) }
       device = Parsers::DomainXml.with_filter(xml, mac, "clean-traffic", addresses) || raise Error.new("#{name} has no network interface with MAC #{mac}")
       flags = domain_up?(name) ? ["--config", "--live"] : ["--config"]
       Virsh.run!(["update-device", name, "/dev/stdin"] + flags, input: device)

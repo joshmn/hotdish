@@ -91,7 +91,7 @@ module Hotdish
       end
 
       def initialize(@pid : Int32, @io : IO::FileDescriptor, @keepalive : Array(String))
-        @reaped = Crystal::SignalChildHandler.wait(@pid)
+        @reaped = Crystal::System::SignalChildHandler.wait(@pid)
       end
 
       def resize(cols : Int32, rows : Int32) : Nil

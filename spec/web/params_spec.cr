@@ -149,10 +149,10 @@ describe Hotdish::Web::Params do
 
     it "looks up hosts, images and scripts by name" do
       script = Hotdish::VMs::Scripts.create("rails", "echo hi", Hotdish::Audit::Actor.system)
-      body = fields({"name" => "a", "host" => "local", "image" => "ubuntu-22.04", "script" => "rails"})
+      body = fields({"name" => "a", "host" => "local", "image" => "ubuntu-24.04", "script" => "rails"})
       params = Hotdish::Web::Params.create(body)
       params.host_id.should eq(1)
-      params.image_id.should eq(Hotdish::VMs::Images.find_by_name?("ubuntu-22.04").not_nil!.id)
+      params.image_id.should eq(Hotdish::VMs::Images.find_by_name?("ubuntu-24.04").not_nil!.id)
       params.script_id.should eq(script.id)
     end
 

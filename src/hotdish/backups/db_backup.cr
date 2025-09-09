@@ -1,4 +1,3 @@
-require "../files"
 require "file_utils"
 require "./backups"
 require "./naming"
@@ -54,7 +53,7 @@ module Hotdish
         begin
           reporter.phase("snapshot")
           File.chmod(Paths.database_backups, 0o700)
-          Hotdish.delete_file?(local)
+          File.delete?(local)
           snapshot(local)
           prune_local(Settings.int("db_backup.keep"))
           target = S3.target?
@@ -90,7 +89,7 @@ module Hotdish
       def self.prune_local(keep : Int32) : Nil
         files = local_snapshots
         return if files.size <= keep
-        files.first(files.size - keep).each { |path| Hotdish.delete_file?(path) }
+        files.first(files.size - keep).each { |path| File.delete?(path) }
       end
 
       def self.local_snapshots : Array(String)

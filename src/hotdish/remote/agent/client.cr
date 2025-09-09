@@ -15,7 +15,7 @@ module Hotdish
         MIN =  1.0
         MAX = 30.0
 
-        def initialize(@random : Proc(Float64) = ->{ Random.rand })
+        def initialize(@random : Proc(Float64) = -> { Random.rand })
           @attempt = 0
         end
 

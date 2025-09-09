@@ -60,7 +60,7 @@ module Hotdish
         limit = DURATION_MAX[key]?
         raise ValidationError.new("duration can't be more than #{limit} seconds, the in-memory history only keeps an hour") if limit && duration > limit
         Hotdish.db.writer.exec(<<-SQL, threshold, duration, enabled ? 1 : 0, key)
-          UPDATE alert_rules SET threshold = ?, duration_seconds = ?, enabled = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE key = ?
+          UPDATE alert_rules SET threshold = ?, duration_seconds = ?, enabled = ?, updated_at = unixepoch() WHERE key = ?
           SQL
         Audit.record("alert_rule.update", actor, target: "rule:#{key}", details: {
           "threshold"        => threshold.try { |value| Monitoring.number_text(value) } || "",

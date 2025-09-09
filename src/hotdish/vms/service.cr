@@ -1,4 +1,3 @@
-require "../files"
 require "./errors"
 require "./vm"
 require "./ip_pool"
@@ -72,7 +71,7 @@ module Hotdish
           if !on && typed_name != current.name
             raise ValidationError.new("type #{current.name} to turn protection off")
           end
-          Hotdish.db.writer.exec("UPDATE vms SET protected = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", on ? 1 : 0, current.id)
+          Hotdish.db.writer.exec("UPDATE vms SET protected = ?, updated_at = unixepoch() WHERE id = ?", on ? 1 : 0, current.id)
           Repo.publish_state(current.id)
         end
       end
@@ -98,7 +97,7 @@ module Hotdish
       def self.update_notes(vm : VM, notes : String, actor : Audit::Actor) : Nil
         raise ValidationError.new("notes can't be longer than #{MAX_NOTES} characters") if notes.size > MAX_NOTES
         guarded(vm, actor, "vm.notes", {"length" => notes.size.to_s}, ready: false) do |current|
-          Hotdish.db.writer.exec("UPDATE vms SET notes = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", notes, current.id)
+          Hotdish.db.writer.exec("UPDATE vms SET notes = ?, updated_at = unixepoch() WHERE id = ?", notes, current.id)
         end
       end
 
@@ -371,7 +370,7 @@ module Hotdish
           reporter.log("no Tailscale key is set, so #{spec.name} won't join the tailnet") unless key
           final_spec = spec.copy_with(tailscale_auth_key: key)
           uuid = host.provision(final_spec, reporter)
-          Hotdish.db.writer.exec("UPDATE vms SET uuid = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", uuid, vm_id)
+          Hotdish.db.writer.exec("UPDATE vms SET uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm_id)
           IpPool.mark_used(address.id)
           reporter.phase("reading the VM's network info")
           Repo.find?(vm_id).try { |created| refresh_guest_info(created) }
@@ -463,7 +462,7 @@ module Hotdish
         ([vm.tailscale_ip] + Repo.addresses(vm.id).map(&.address)).compact.uniq.each do |address|
           Shell.run("ssh-keygen", ["-R", address, "-f", path])
         end
-        Hotdish.delete_file?("#{path}.old")
+        File.delete?("#{path}.old")
       rescue error
         reporter.log("couldn't clean #{vm.name} out of known_hosts: #{error.message}")
       end

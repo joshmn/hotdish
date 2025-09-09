@@ -1,4 +1,3 @@
-require "../ip_address"
 require "ecr"
 require "json"
 require "socket"
@@ -83,7 +82,7 @@ module Hotdish
       end
 
       private def self.family(address : String) : Socket::Family?
-        return unless Hotdish.valid_ip?(address)
+        return unless Socket::IPAddress.valid?(address)
         Socket::IPAddress.new(address, 0).family
       rescue Socket::Error
         nil

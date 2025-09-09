@@ -16,8 +16,8 @@ module Hotdish
 
       getter agent_version : String = ""
       getter latest_at : Int64 = 0_i64
-      property clock : Proc(Int64) = ->{ Remote.now }
-      property given_up : Proc(Bool) = ->{ false }
+      property clock : Proc(Int64) = -> { Remote.now }
+      property given_up : Proc(Bool) = -> { false }
       getter? forgotten : Bool = false
 
       @transport : Transport? = nil

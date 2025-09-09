@@ -35,7 +35,7 @@ end
 describe Hotdish::CLI::ClientCommands do
   it "creates a vm with the fields the api expects" do
     with_panel do |seen|
-      run(["vm", "create", "web01", "--cpu", "2", "--ram", "4G", "--disk", "40G", "--ip", "10.0.0.5", "--image", "ubuntu-22.04", "--script", "rails", "--host", "pv1", "--no-baseline", "--unprotected"]).should eq(0)
+      run(["vm", "create", "web01", "--cpu", "2", "--ram", "4G", "--disk", "40G", "--ip", "10.0.0.5", "--image", "ubuntu-24.04", "--script", "rails", "--host", "pv1", "--no-baseline", "--unprotected"]).should eq(0)
       request = seen.last
       request.method.should eq("POST")
       request.path.should eq("/api/v1/vms")
@@ -45,7 +45,7 @@ describe Hotdish::CLI::ClientCommands do
       body["ram_mb"].as_i.should eq(4096)
       body["disk_gb"].as_i.should eq(40)
       body["address"].as_s.should eq("10.0.0.5")
-      body["image"].as_s.should eq("ubuntu-22.04")
+      body["image"].as_s.should eq("ubuntu-24.04")
       body["script"].as_s.should eq("rails")
       body["host"].as_s.should eq("pv1")
       body["baseline"].as_bool.should be_false

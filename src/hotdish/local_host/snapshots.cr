@@ -1,4 +1,3 @@
-require "../files"
 require "../host"
 require "../paths"
 require "../shell"
@@ -39,7 +38,7 @@ module Hotdish
       result = run_snapshot_create(name, snapshot, description, rows, primary.target, overlay, up, quiesce)
       if !result.success? && quiesce && quiesce_failure?(result.stderr)
         Log.warn { "couldn't freeze the filesystem of #{name}, taking the snapshot without it" }
-        Hotdish.delete_file?(overlay)
+        File.delete?(overlay)
         result = run_snapshot_create(name, snapshot, description, rows, primary.target, overlay, up, false)
       end
       raise Virsh.failure(result) unless result.success?
@@ -65,11 +64,11 @@ module Hotdish
       end
       reporter.phase("putting the disk back")
       begin
-        Hotdish.delete_file?(fresh)
+        File.delete?(fresh)
         create_overlay(backing, fresh)
         repoint_disk(name, target, overlay)
       rescue error
-        Hotdish.delete_file?(fresh)
+        File.delete?(fresh)
         restart_after_failure(name, was_up, reporter)
         raise error
       end
@@ -170,7 +169,7 @@ module Hotdish
         Log.warn { "leaving #{path} alone, it isn't next to #{base}" }
         return
       end
-      Hotdish.delete_file?(path)
+      File.delete?(path)
       @disk_mutex.synchronize { @disk_sizes.delete(path) }
     end
 

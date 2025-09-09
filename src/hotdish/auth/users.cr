@@ -79,7 +79,7 @@ module Hotdish
     def self.set_password(username : String, password : String, keep_session_id : Int64? = nil) : Nil
       user = find_user(username) || raise Error.new("no user with that username")
       validate_password!(password)
-      Hotdish.db.writer.exec("UPDATE users SET password_hash = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", hash_password(password), user.id)
+      Hotdish.db.writer.exec("UPDATE users SET password_hash = ?, updated_at = unixepoch() WHERE id = ?", hash_password(password), user.id)
       Sessions.destroy_for_user(user.id, except: keep_session_id)
     end
 

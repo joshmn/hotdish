@@ -7,7 +7,7 @@ module Hotdish
       INTERVAL = 5.seconds
 
       def self.session_alive?(session_id : Int64) : Bool
-        Hotdish.db.reader.query_one?("SELECT 1 FROM sessions WHERE id = ? AND expires_at > CAST(strftime('%s', 'now') AS INTEGER)", session_id, as: Int32) == 1
+        Hotdish.db.reader.query_one?("SELECT 1 FROM sessions WHERE id = ? AND expires_at > unixepoch()", session_id, as: Int32) == 1
       end
 
       def self.token_alive?(token_name : String) : Bool
@@ -15,7 +15,7 @@ module Hotdish
       end
 
       def self.for(session_id : Int64?, token_name : String?) : Proc(Bool)
-        ->do
+        -> do
           if session_id
             Liveness.session_alive?(session_id)
           elsif token_name

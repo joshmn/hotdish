@@ -1,5 +1,3 @@
-require "../files"
-require "../ip_address"
 require "base64"
 require "digest/sha256"
 require "file_utils"
@@ -95,7 +93,7 @@ module Hotdish
           csr = File.join(tmp, "server.csr")
           config = request_config(tmp, "hotdish controller", false)
           openssl(["req", "-new", "-key", server_key_path, "-config", config, "-sha256", "-out", csr])
-          sans = ["DNS:localhost", "IP:127.0.0.1"] + names.reject(&.empty?).map { |name| Hotdish.valid_ip?(name) ? "IP:#{name}" : "DNS:#{name}" }
+          sans = ["DNS:localhost", "IP:127.0.0.1"] + names.reject(&.empty?).map { |name| Socket::IPAddress.valid?(name) ? "IP:#{name}" : "DNS:#{name}" }
           extensions = "basicConstraints = CA:FALSE\nkeyUsage = critical,digitalSignature\nextendedKeyUsage = serverAuth\nsubjectAltName = #{sans.uniq.join(",")}\n"
           sign(csr, server_cert_path, extensions, SERVER_DAYS, tmp)
         end
@@ -180,8 +178,8 @@ module Hotdish
       end
 
       def self.rotate_server : Nil
-        Hotdish.delete_file?(server_cert_path)
-        Hotdish.delete_file?(server_key_path)
+        File.delete?(server_cert_path)
+        File.delete?(server_key_path)
       end
 
       def self.ca_pem : String

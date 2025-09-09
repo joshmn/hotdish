@@ -60,7 +60,7 @@ describe "controller and agent over an in-memory transport" do
     host.capacity.cpu_count.should eq(4)
     request = Hotdish::HostTypes::BackupRequest.new("web01", "hotdish/web01/1", Hotdish::HostTypes::S3Target.new("e", "r", "b", "p", "a", "s", false), "age1x", {} of String => String)
     host.backup(request, Hotdish::Jobs::MemoryReporter.new).object_prefix.should eq("hotdish/web01/1")
-    restore = Hotdish::HostTypes::RestoreRequest.new(Hotdish::HostTypes::RestoreMode::AsNew, "web01", "web02", "p", request.s3, "AGE-SECRET", nil, 1, 512_i64, "ubuntu22.04", "kvm", "abc123", 10_i64, 20_i64, 30_i64)
+    restore = Hotdish::HostTypes::RestoreRequest.new(Hotdish::HostTypes::RestoreMode::AsNew, "web01", "web02", "p", request.s3, "AGE-SECRET", nil, 1, 512_i64, "ubuntu24.04", "kvm", "abc123", 10_i64, 20_i64, 30_i64)
     host.restore(restore, Hotdish::Jobs::MemoryReporter.new)
     host.cancel_domain_job("web01")
     image = Hotdish::HostTypes::ImageSpec.new("ubuntu", "/p", "o", "ubuntu", "amd64", "u", "qemu-guest-agent")

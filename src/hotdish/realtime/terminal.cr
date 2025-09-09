@@ -1,5 +1,3 @@
-require "../atomic_flag"
-require "../ip_address"
 require "json"
 require "../audit"
 require "../host"
@@ -40,7 +38,7 @@ module Hotdish
         ip = target.tailscale_ip
         raise Error.new("vm has no tailscale address") unless ip
         raise Error.new("invalid ssh username") unless SSH_USERNAME.matches?(target.username)
-        raise Error.new("the Tailscale address for this VM isn't valid") unless ::Hotdish.valid_ip?(ip)
+        raise Error.new("the Tailscale address for this VM isn't valid") unless ::Socket::IPAddress.valid?(ip)
         [
           "ssh", "-tt",
           "-F", "/dev/null",
@@ -87,10 +85,10 @@ module Hotdish
         @cast : CastWriter? = nil
         @started : Time::Span
 
-        def initialize(@target : Target, @mode : Mode, @sink : Sink, @actor : Audit::Actor, @web_session_id : Int64?, @spawner : Spawner, @cols : Int32 = 80, @rows : Int32 = 24, idle_limit : Time::Span = 30.minutes, @clock : Clock = Realtime.clock, @check_interval : Time::Span = Liveness::INTERVAL, @alive : Proc(Bool) = ->{ true }, @recording_cap : Int64? = Recordings.max_bytes)
+        def initialize(@target : Target, @mode : Mode, @sink : Sink, @actor : Audit::Actor, @web_session_id : Int64?, @spawner : Spawner, @cols : Int32 = 80, @rows : Int32 = 24, idle_limit : Time::Span = 30.minutes, @clock : Clock = Realtime.clock, @check_interval : Time::Span = Liveness::INTERVAL, @alive : Proc(Bool) = -> { true }, @recording_cap : Int64? = Recordings.max_bytes)
           @guard = IdleGuard.new(idle_limit, @clock)
           @done = Channel(Nil).new
-          @close_flag = AtomicFlag.new(false)
+          @close_flag = Atomic(Bool).new(false)
           @started = @clock.call
         end
 

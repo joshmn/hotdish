@@ -42,7 +42,7 @@ end
 
 module SpecSupport
   def self.add_vm(host_id : Int64, name : String) : Int64
-    image = Hotdish.db.reader.query_one?("SELECT id FROM images LIMIT 1", as: Int64) || Hotdish.db.writer.exec("INSERT INTO images (name, arch, family, version, osinfo, source_url, checksum_url, local_path, default_username, guest_agent_package) VALUES ('img', 'amd64', 'ubuntu', '22.04', 'ubuntu22.04', 'https://x/i', 'https://x/s', '/p', 'u', 'qemu-guest-agent')").last_insert_id
+    image = Hotdish.db.reader.query_one?("SELECT id FROM images LIMIT 1", as: Int64) || Hotdish.db.writer.exec("INSERT INTO images (name, arch, family, version, osinfo, source_url, checksum_url, local_path, default_username, guest_agent_package) VALUES ('img', 'amd64', 'ubuntu', '24.04', 'ubuntu24.04', 'https://x/i', 'https://x/s', '/p', 'u', 'qemu-guest-agent')").last_insert_id
     mac = "52:54:00:%02x:%02x:%02x" % {Random.rand(256), Random.rand(256), Random.rand(256)}
     Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, mac, image_id, vcpus, ram_mb, disk_gb) VALUES (?, ?, ?, ?, 1, 512, 5)", host_id, name, mac, image).last_insert_id
   end

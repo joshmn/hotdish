@@ -27,7 +27,7 @@ describe Hotdish::Web::VMPresenter do
     Hotdish::Backups::Service.times[1_i64] = {100_i64.as(Int64?), 200_i64.as(Int64?)}
     row = Hotdish::Web::VMPresenter.rows(Hotdish::VMs::Repo.all).first
     row.host_name.should eq("local")
-    row.image_name.should eq("ubuntu-22.04")
+    row.image_name.should eq("ubuntu-24.04")
     row.state.should eq("running")
     row.last_backup.should eq(100)
     row.next_backup.should eq(200)

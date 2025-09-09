@@ -30,7 +30,7 @@ module Hotdish
         step = TOTP.verify(secret, code, now)
         return false unless step
         Hotdish.db.transaction do |conn|
-          result = conn.exec("UPDATE users SET totp_secret = ?, totp_enabled = 1, totp_last_step = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ? AND totp_enabled = 0", Hotdish.secret_box.encrypt(secret), step, user_id)
+          result = conn.exec("UPDATE users SET totp_secret = ?, totp_enabled = 1, totp_last_step = ?, updated_at = unixepoch() WHERE id = ? AND totp_enabled = 0", Hotdish.secret_box.encrypt(secret), step, user_id)
           if result.rows_affected == 1
             conn.exec("UPDATE sessions SET pending_totp_secret = NULL WHERE user_id = ?", user_id)
             true
@@ -47,7 +47,7 @@ module Hotdish
 
       def self.reset(user_id : Int64) : Nil
         Hotdish.db.transaction do |conn|
-          conn.exec("UPDATE users SET totp_secret = NULL, totp_enabled = 0, totp_last_step = 0, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", user_id)
+          conn.exec("UPDATE users SET totp_secret = NULL, totp_enabled = 0, totp_last_step = 0, updated_at = unixepoch() WHERE id = ?", user_id)
           conn.exec("DELETE FROM recovery_codes WHERE user_id = ?", user_id)
           conn.exec("DELETE FROM sessions WHERE user_id = ?", user_id)
         end

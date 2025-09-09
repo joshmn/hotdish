@@ -148,7 +148,7 @@ module MonitoringSpec
     disks : Array(Hotdish::HostTypes::DiskUsage) = [Hotdish::HostTypes::DiskUsage.new("/", "/dev/sda1", 100_i64, 40_i64)],
     raid : Array(Hotdish::HostTypes::RaidArray) = [] of Hotdish::HostTypes::RaidArray,
     libvirtd_up : Bool = true,
-    load1 : Float64 = 0.5
+    load1 : Float64 = 0.5,
   ) : Hotdish::HostTypes::HostStats
     Hotdish::HostTypes::HostStats.new(
       ts: Time.utc.to_unix,

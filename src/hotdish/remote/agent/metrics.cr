@@ -79,7 +79,7 @@ module Hotdish
 
         getter aggregator = Aggregator.new
 
-        def initialize(@host : Host, @emit_live : Proc(Protocol::MetricLive, Nil), @emit_minute : Proc(Protocol::MetricMinute, Nil), @inspect : Proc(HostTypes::HostStats, Nil) = ->(_stats : HostTypes::HostStats) {})
+        def initialize(@host : Host, @emit_live : Proc(Protocol::MetricLive, Nil), @emit_minute : Proc(Protocol::MetricMinute, Nil), @inspect : Proc(HostTypes::HostStats, Nil) = ->(_stats : HostTypes::HostStats) { })
         end
 
         def tick(now : Int64 = Remote.now) : Nil

@@ -202,7 +202,7 @@ describe Hotdish::S3::Client do
     client = Hotdish::S3::Client.new(fake.target, 64_i64 * 1024)
     data = Random::Secure.random_bytes(64 * 1024 * 5)
     calls = 0
-    cancel = ->{ calls += 1; raise Hotdish::S3::Cancelled.new if calls > 3 }
+    cancel = -> { calls += 1; raise Hotdish::S3::Cancelled.new if calls > 3 }
     expect_raises(Hotdish::S3::Cancelled) { client.upload_stream("k/cancel", IO::Memory.new(data), cancel: cancel) { |_| } }
     fake.aborted.size.should eq(1)
     fake.objects.has_key?("k/cancel").should be_false
@@ -213,7 +213,7 @@ describe Hotdish::S3::Client do
     fake = FakeS3.new
     client = Hotdish::S3::Client.new(fake.target, 64_i64 * 1024)
     data = Random::Secure.random_bytes(64 * 1024 * 3)
-    check = ->{ raise Hotdish::S3::Error.new("encryption process failed") }
+    check = -> { raise Hotdish::S3::Error.new("encryption process failed") }
     expect_raises(Hotdish::S3::Error, /encryption process failed/) { client.upload_stream("k/check", IO::Memory.new(data), before_complete: check) { |_| } }
     fake.aborted.size.should eq(1)
     fake.objects.has_key?("k/check").should be_false

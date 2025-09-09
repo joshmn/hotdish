@@ -84,7 +84,7 @@ describe "events from agents are treated as untrusted" do
     seen.last[0].should eq(rig.host_id)
     seen.last[2].result.not_nil!["object_prefix"].as_s.should eq("p/1")
   ensure
-    Hotdish::Remote::Hooks.agent_job = ->(_host_id : Int64, _job_row : Int64, _event : LProtocol::JobEvent) {}
+    Hotdish::Remote::Hooks.agent_job = ->(_host_id : Int64, _job_row : Int64, _event : LProtocol::JobEvent) { }
   end
 
   it "prefixes audit actions, allowlists them, limits targets to the host and dedupes by seq" do
@@ -180,7 +180,7 @@ describe "liveness and removal" do
     rig.start
     rig.settle
     remote = rig.remote
-    remote.given_up = ->{ true }
+    remote.given_up = -> { true }
     started = Time.monotonic
     expect_raises(Hotdish::Host::AgentUnavailable) { remote.call("agent_ping", LProtocol::Params::Name.new(name: "web01"), Bool) } rescue nil
     gone = LoopRig.new("gone")

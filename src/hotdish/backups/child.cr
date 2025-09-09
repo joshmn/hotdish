@@ -52,7 +52,7 @@ module Hotdish
         status = wait
         return nil if status.success?
         detail = tail.presence || "no output"
-        Error.new("#{@name} failed (#{(status.signal_exit? ? "signal" : "normal exit")}, exit code #{status.exit_code}): #{detail.lines.last(3).join(" ")}")
+        Error.new("#{@name} failed (#{status.exit_reason.to_s.downcase.tr("_", " ")}, exit code #{status.exit_code}): #{detail.lines.last(3).join(" ")}")
       end
 
       def genuine_failure : Error?

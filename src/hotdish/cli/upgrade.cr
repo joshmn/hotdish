@@ -62,7 +62,7 @@ module Hotdish
       def self.github_token(interactive : Bool = STDIN.tty?) : String
         value = ENV["GITHUB_TOKEN"]?.presence
         path = File.join(Paths.etc, "github-token")
-        value ||= File.read(path).strip.presence if File.readable?(path)
+        value ||= File.read(path).strip.presence if File::Info.readable?(path)
         value ||= Prompt.secret("github token that can read #{REPOSITORY}: ").strip.presence if interactive
         value || raise Failure.new("no github token found. set GITHUB_TOKEN, or run this with sudo so it can read #{path}")
       end

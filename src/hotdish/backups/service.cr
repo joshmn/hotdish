@@ -298,7 +298,7 @@ module Hotdish
             gate.acquire(reporter)
             acquired = true
             host.restore(request, reporter)
-            Hotdish.db.writer.exec("UPDATE vms SET desired_state = 'running', updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", vm.id)
+            Hotdish.db.writer.exec("UPDATE vms SET desired_state = 'running', updated_at = unixepoch() WHERE id = ?", vm.id)
             Audit.record("backup.restored", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup.id.to_s, "mode" => "in_place"})
           rescue ex : Jobs::Cancelled
             raise ex
@@ -353,12 +353,12 @@ module Hotdish
           acquired = true
           host.restore(request, reporter)
           uuid = host.domain(name).try(&.uuid)
-          Hotdish.db.writer.exec("UPDATE vms SET status = 'ready', uuid = ?, updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", uuid, vm_id)
+          Hotdish.db.writer.exec("UPDATE vms SET status = 'ready', uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm_id)
           VMs::IpPool.mark_used(address_id)
           join_tailscale(host, name, reporter)
           Audit.record("backup.restored", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new"})
         rescue ex
-          Hotdish.db.writer.exec("UPDATE vms SET status = 'failed', updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", vm_id)
+          Hotdish.db.writer.exec("UPDATE vms SET status = 'failed', updated_at = unixepoch() WHERE id = ?", vm_id)
           unless ex.is_a?(Jobs::Cancelled)
             Audit.record("backup.restored", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new", "error" => ex.message.to_s}, result: Audit::Result::Failed)
           end

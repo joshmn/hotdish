@@ -1,4 +1,3 @@
-require "../../files"
 require "../remote"
 require "../pki"
 require "./link"
@@ -25,7 +24,7 @@ module Hotdish
             raise Error.new("the renewed certificate doesn't match this agent's key") unless PKI.key_matches?(staged, Files.key)
             File.rename(staged, Files.certificate)
           ensure
-            Hotdish.delete_file?(staged)
+            File.delete?(staged)
           end
           Log.info { "renewed the agent certificate" }
           true

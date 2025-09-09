@@ -12,16 +12,16 @@ module Hotdish
         Alerted
       end
 
-      property on_online : Proc(Int64, Nil) = ->(_id : Int64) {}
-      property on_offline : Proc(Int64, Nil) = ->(_id : Int64) {}
-      property on_alert : Proc(Int64, Nil) = ->(_id : Int64) {}
-      property on_resolve : Proc(Int64, Nil) = ->(_id : Int64) {}
+      property on_online : Proc(Int64, Nil) = ->(_id : Int64) { }
+      property on_offline : Proc(Int64, Nil) = ->(_id : Int64) { }
+      property on_alert : Proc(Int64, Nil) = ->(_id : Int64) { }
+      property on_resolve : Proc(Int64, Nil) = ->(_id : Int64) { }
 
       @seen = {} of Int64 => Int64
       @states = {} of Int64 => State
       @mutex = Mutex.new
 
-      def initialize(@clock : Proc(Int64) = ->{ Remote.now })
+      def initialize(@clock : Proc(Int64) = -> { Remote.now })
       end
 
       def track(host_id : Int64, last_seen : Int64? = nil) : Nil

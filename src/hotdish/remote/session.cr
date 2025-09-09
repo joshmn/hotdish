@@ -113,7 +113,7 @@ module Hotdish
         @registry.claim(self)
         @outdated = true
         @remote.attach(@transport, hello.version)
-        Hotdish.db.writer.exec("UPDATE hosts SET agent_version = ?, arch = ?, status = 'offline', outdated = 1, last_seen_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", hello.version, hello.arch, @host_id)
+        Hotdish.db.writer.exec("UPDATE hosts SET agent_version = ?, arch = ?, status = 'offline', outdated = 1, last_seen_at = unixepoch() WHERE id = ?", hello.version, hello.arch, @host_id)
         @liveness.seen(@host_id)
         @transport.send(Protocol::ErrorFrame.new("version_too_old", "agent #{hello.version} is older than #{MIN_AGENT_VERSION}, update it"))
         Log.warn { "#{@host_name} runs #{hello.version}, older than the #{MIN_AGENT_VERSION} the panel needs" }
@@ -122,12 +122,12 @@ module Hotdish
       private def admit(hello : Protocol::Hello) : Nil
         @registry.claim(self)
         @remote.attach(@transport, hello.version)
-        @remote.given_up = ->{ @liveness.state(@host_id) == Liveness::State::Alerted }
+        @remote.given_up = -> { @liveness.state(@host_id) == Liveness::State::Alerted }
         restart_dedupe(hello)
         Hotdish.db.writer.exec("UPDATE hosts SET outdated = 0, cert_fingerprint_previous = CASE WHEN cert_fingerprint = ? THEN NULL ELSE cert_fingerprint_previous END WHERE id = ?", @fingerprint, @host_id)
         Hosts.register(@remote)
         @liveness.seen(@host_id)
-        Hotdish.db.writer.exec("UPDATE hosts SET agent_version = ?, arch = ?, status = 'catching_up', last_seen_at = CAST(strftime('%s', 'now') AS INTEGER), behind_events = ? WHERE id = ?", hello.version, hello.arch, hello.pending_events, @host_id)
+        Hotdish.db.writer.exec("UPDATE hosts SET agent_version = ?, arch = ?, status = 'catching_up', last_seen_at = unixepoch(), behind_events = ? WHERE id = ?", hello.version, hello.arch, hello.pending_events, @host_id)
         Events.publish("host:#{@host_id}", "status", {status: "catching_up"})
         spawn(name: "remote-replay-#{@host_id}") { replay }
       end
@@ -212,7 +212,7 @@ module Hotdish
         when Protocol::Ping
           @transport.send(Protocol::Pong.new(frame.ts))
         when Protocol::Pong
-          Hotdish.db.writer.exec("UPDATE hosts SET last_seen_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?", @host_id)
+          Hotdish.db.writer.exec("UPDATE hosts SET last_seen_at = unixepoch() WHERE id = ?", @host_id)
         end
       end
 

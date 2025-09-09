@@ -73,13 +73,13 @@ describe Hotdish::CLI::Args do
   end
 
   it "parses vm create with every flag" do
-    options = A.vm_create(["web01", "--cpu", "2", "--ram", "4G", "--disk", "40G", "--ip", "10.0.0.5", "--image", "ubuntu-22.04", "--script", "rails", "--host", "pv1", "--no-baseline", "--unprotected", "--wait", "--json"])
+    options = A.vm_create(["web01", "--cpu", "2", "--ram", "4G", "--disk", "40G", "--ip", "10.0.0.5", "--image", "ubuntu-24.04", "--script", "rails", "--host", "pv1", "--no-baseline", "--unprotected", "--wait", "--json"])
     options.name.should eq("web01")
     options.vcpus.should eq(2)
     options.ram_mb.should eq(4096)
     options.disk_gb.should eq(40)
     options.address.should eq("10.0.0.5")
-    options.image.should eq("ubuntu-22.04")
+    options.image.should eq("ubuntu-24.04")
     options.script.should eq("rails")
     options.host.should eq("pv1")
     options.baseline.should be_false

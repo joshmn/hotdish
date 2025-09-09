@@ -11,7 +11,7 @@ class LoopRig
   getter session : Hotdish::Remote::Session? = nil
 
   def initialize(name : String = "rack", @version : String? = nil)
-    @liveness = Hotdish::Remote::Liveness.new(->{ Hotdish::Remote.now + @offset })
+    @liveness = Hotdish::Remote::Liveness.new(-> { Hotdish::Remote.now + @offset })
     @host_id = SpecSupport.add_remote_host(name)
     @agent = SpecSupport::AgentRig.new(@host_id, name)
     Hotdish::Monitoring::Alerts.reset!

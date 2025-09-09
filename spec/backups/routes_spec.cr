@@ -181,7 +181,7 @@ describe "backup pages" do
     a = BackupSpecSupport.add_vm("web01")
     BackupSpecSupport.add_vm("web02")
     RouteSupport.good_backup(a)
-    counts = ->{ {"backups", "backup_schedules", "drills", "audit_log", "settings"}.map { |table| Hotdish.db.reader.query_one("SELECT COUNT(*) FROM #{table}", as: Int64) } }
+    counts = -> { {"backups", "backup_schedules", "drills", "audit_log", "settings"}.map { |table| Hotdish.db.reader.query_one("SELECT COUNT(*) FROM #{table}", as: Int64) } }
     before = counts.call
     changes = Hotdish.db.reader.query_one("SELECT total_changes()", as: Int64)
     ["/backups", "/backups/vms/web01", "/backups/vms/web02", "/backups/key"].each do |path|

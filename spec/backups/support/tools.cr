@@ -25,7 +25,7 @@ module BackupSpecSupport
   def self.which(name : String) : String?
     ENV["PATH"].split(':').each do |dir|
       path = File.join(dir, name)
-      return path if File.file?(path) && File.executable?(path)
+      return path if File.file?(path) && File::Info.executable?(path)
     end
     nil
   end

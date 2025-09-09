@@ -1,4 +1,3 @@
-require "./files"
 require "json"
 require "base64"
 require "./kit"
@@ -75,8 +74,8 @@ module Hotdish
     end
 
     private def self.generate_ssh_key : Nil
-      Hotdish.delete_file?(ssh_private_key_path)
-      Hotdish.delete_file?(ssh_public_key_path)
+      File.delete?(ssh_private_key_path)
+      File.delete?(ssh_public_key_path)
       Shell.run!("ssh-keygen", ["-t", "ed25519", "-N", "", "-C", "hotdish", "-f", ssh_private_key_path])
       raise Error.new("ssh-keygen didn't write #{ssh_private_key_path}") unless File.exists?(ssh_private_key_path) && File.exists?(ssh_public_key_path)
     end

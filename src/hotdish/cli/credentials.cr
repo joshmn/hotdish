@@ -1,4 +1,3 @@
-require "../files"
 require "yaml"
 require "./errors"
 
@@ -46,7 +45,7 @@ module Hotdish
 
       def save(path : String = Credentials.path) : Nil
         Dir.mkdir_p(File.dirname(path), 0o700)
-        Hotdish.delete_file?(path)
+        File.delete?(path)
         File.write(path, to_yaml, perm: 0o600)
         File.chmod(path, 0o600)
       end

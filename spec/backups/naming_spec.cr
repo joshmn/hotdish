@@ -54,7 +54,7 @@ describe Hotdish::Backups::Manifest do
     request = Hotdish::HostTypes::BackupRequest.new(
       "web01", "hotdish/web01/20261201T030405Z/",
       Hotdish::HostTypes::S3Target.new("", "us-east-1", "b", "hotdish", "a", "s", false),
-      "age1abc", {"ip" => "192.168.10.21", "image" => "ubuntu-22.04", "script" => "baseline", "vcpus" => "2", "ram_mb" => "2048"}
+      "age1abc", {"ip" => "192.168.10.21", "image" => "ubuntu-24.04", "script" => "baseline", "vcpus" => "2", "ram_mb" => "2048"}
     )
     upload = Hotdish::S3::Upload.new(12345_i64, "ab" * 32, 3)
     manifest = Hotdish::Backups::Manifest.build(request, upload, 21474836480_i64, 987654_i64, Time.utc(2026, 12, 1, 3, 4, 5))
@@ -64,7 +64,7 @@ describe Hotdish::Backups::Manifest do
     json["vm_name"].as_s.should eq("web01")
     json["created_at"].as_s.should eq("2026-12-01T03:04:05Z")
     json["ip"].as_s.should eq("192.168.10.21")
-    json["image"].as_s.should eq("ubuntu-22.04")
+    json["image"].as_s.should eq("ubuntu-24.04")
     json["script"].as_s.should eq("baseline")
     json["disk_object"].as_s.should eq("disk.qcow2.zst.age")
     json["size_bytes"].as_i64.should eq(12345)

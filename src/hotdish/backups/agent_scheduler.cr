@@ -31,9 +31,9 @@ module Hotdish
         scheduler = new(
           database,
           -> : Remote::AgentConfig? { client.configs.load },
-          ->{ client.watch.connected? },
-          ->{ client.watch.last_connected },
-          ->(kind : String, vm_name : String?) { Remote::Agent::JobReporter.new(nil, kind, vm_name, ->(_event : Remote::Protocol::JobEvent) {}, ->(event : Remote::Protocol::JobEvent) { client.emit("job", event); nil }) })
+          -> { client.watch.connected? },
+          -> { client.watch.last_connected },
+          ->(kind : String, vm_name : String?) { Remote::Agent::JobReporter.new(nil, kind, vm_name, ->(_event : Remote::Protocol::JobEvent) { }, ->(event : Remote::Protocol::JobEvent) { client.emit("job", event); nil }) })
         scheduler.recover
         Runtime.every(1.minute, "backups-agent-scheduler") { scheduler.tick }
       end
@@ -100,7 +100,7 @@ module Hotdish
         reporter = @reporters.call("backup", vm_name)
         started_at = now.to_unix
         began = Time.monotonic
-        ended = ->{ started_at + (Time.monotonic - began).total_seconds.to_i64 }
+        ended = -> { started_at + (Time.monotonic - began).total_seconds.to_i64 }
         add_run(vm_name, StoredRun.new(started_at, nil, "running"))
         reporter.log("can't reach the panel, so the agent is backing up #{vm_name} on its own")
         gate = Gate.for(0_i64)
