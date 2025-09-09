@@ -268,6 +268,7 @@ describe "dashboard" do
     stats = WebSpec.domain_stats
     alerts = [Hotdish::Web::AlertRow.new(1_i64, "host_disk", "host:1", "Disk is at 91%", 1_700_000_000_i64, false)]
     html = WebSpec.render_dashboard([WebSpec.host(stats: WebSpec.host_stats)], alerts, [WebSpec.row(vm, stats: stats)])
+    html.should contain("v#{Hotdish::VERSION}")
     html.should contain(%(data-live="host:1|cpu_percent|percent"))
     html.should contain(%(data-live="host:1|load1|number"))
     html.should contain(%(data-host-metric="ram"))
