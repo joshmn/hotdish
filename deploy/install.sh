@@ -93,6 +93,7 @@ TEXT
 }
 
 have_tty() {
+  [ "${HOTDISH_NONINTERACTIVE:-0}" = 1 ] && return 1
   (exec </dev/tty) 2>/dev/null
 }
 

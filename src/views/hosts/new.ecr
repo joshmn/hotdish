@@ -1,0 +1,60 @@
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb mb-2">
+    <li class="breadcrumb-item"><a href="/hosts">Hosts</a></li>
+    <li class="breadcrumb-item active" aria-current="page">Add server</li>
+  </ol>
+</nav>
+<h1 class="mb-3">Add server</h1>
+<p class="text-body-secondary">Hotdish connects to your server over SSH once, installs what it needs, and then the server talks to this panel on its own. Your password is only used for this install and is never saved.</p>
+
+<% if error %>
+<div class="alert alert-danger" role="alert"><%= h(error) %></div>
+<% end %>
+
+<div class="row">
+  <div class="col-lg-7">
+    <form method="post" action="/hosts/install" autocomplete="off">
+      <%= csrf_field(env) %>
+      <div class="row g-3 mb-3">
+        <div class="col-sm-8">
+          <label class="form-label" for="server_address">IP address or name</label>
+          <input class="form-control" id="server_address" name="address" type="text" value="<%= h(address) %>" autocomplete="off" spellcheck="false" required>
+        </div>
+        <div class="col-sm-4">
+          <label class="form-label" for="server_port">SSH port</label>
+          <input class="form-control" id="server_port" name="port" type="number" min="1" max="65535" step="1" value="<%= h(port) %>" required>
+        </div>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="server_username">Username</label>
+        <input class="form-control" id="server_username" name="username" type="text" value="<%= h(username) %>" autocomplete="off" spellcheck="false" required>
+        <div class="form-text">Use root, or a user that can run sudo without being asked for a password.</div>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="server_password">Password</label>
+        <input class="form-control" id="server_password" name="password" type="password" autocomplete="new-password">
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="server_private_key">Or a private key</label>
+        <textarea class="form-control font-monospace" id="server_private_key" name="private_key" rows="4" autocomplete="off" spellcheck="false" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+        <div class="form-text">Fill in the password or the key, not both. The key can't have a passphrase.</div>
+      </div>
+      <div class="row g-3 mb-3">
+        <div class="col-sm-6">
+          <label class="form-label" for="server_name">Name in the panel</label>
+          <input class="form-control" id="server_name" name="name" type="text" value="<%= h(name) %>" autocomplete="off" spellcheck="false">
+          <div class="form-text">Leave blank to use the server's own name.</div>
+        </div>
+        <div class="col-sm-6">
+          <label class="form-label" for="server_bridge">Bridge</label>
+          <input class="form-control" id="server_bridge" name="bridge" type="text" value="<%= h(bridge) %>" autocomplete="off" spellcheck="false" placeholder="br0">
+          <div class="form-text">Leave blank to use the first bridge on the server. The server needs one already.</div>
+        </div>
+      </div>
+      <button class="btn btn-primary" type="submit">Install</button>
+      <a class="btn btn-outline-secondary" href="/hosts">Cancel</a>
+    </form>
+  </div>
+</div>
+
+<p class="mt-4"><a href="/hosts#add-host">Install it yourself instead</a></p>

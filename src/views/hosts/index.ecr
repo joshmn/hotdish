@@ -1,6 +1,6 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <h1 class="mb-0">Hosts</h1>
-  <a class="btn btn-primary ms-auto" href="#add-host">Add host</a>
+  <a class="btn btn-primary ms-auto" href="/hosts/new">Add server</a>
 </div>
 <p class="text-body-secondary">The panel and every hypervisor it manages. Agents dial the panel, so a host behind NAT works as long as it can reach this one.</p>
 
@@ -60,7 +60,8 @@
 </div>
 
 <section class="border-top border-dark pt-3 mt-5" id="add-host">
-  <h2 class="h4">Add host</h2>
+  <h2 class="h4">Install it yourself instead</h2>
+  <p class="text-body-secondary">Make a token here, then run the command it gives you on the server.</p>
   <% if error %>
   <div class="alert alert-danger" role="alert"><%= h(error) %></div>
   <% end %>

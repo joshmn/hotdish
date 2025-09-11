@@ -3,6 +3,7 @@ require "json"
 require "../helpers"
 require "../../remote/enrollment"
 require "../../remote/controller"
+require "../../remote/installer"
 require "../presenters/params"
 require "../presenters/vm_presenter"
 require "../presenters/api"
@@ -65,6 +66,14 @@ module Hotdish
 
           post "/hosts" do |env|
             add(env)
+          end
+
+          get "/hosts/new" do |env|
+            new_server(env)
+          end
+
+          post "/hosts/install" do |env|
+            install_server(env)
           end
 
           get "/hosts/:id" do |env|
@@ -231,6 +240,43 @@ module Hotdish
           s3_global = !Settings.string("s3.bucket").empty?
           env.set "scripts", "js/system.js"
           render "src/views/hosts/index.ecr", "src/views/layout.ecr"
+        end
+
+        def self.new_server(env : HTTP::Server::Context, error : String? = nil, fields : Params::Fields = Params::Fields.new) : String
+          title = "Add server"
+          nav = "hosts"
+          address = Remote::Installer::Request.field(fields, "address")
+          port = Remote::Installer::Request.field(fields, "port").presence || "22"
+          username = Remote::Installer::Request.field(fields, "username")
+          name = Remote::Installer::Request.field(fields, "name")
+          bridge = Remote::Installer::Request.field(fields, "bridge")
+          render "src/views/hosts/new.ecr", "src/views/layout.ecr"
+        end
+
+        def self.install_panel_url(env : HTTP::Server::Context) : String?
+          header = env.request.headers["Host"]? || ""
+          host = Remote.url_host(header)
+          fallback = nil
+          unless host.empty? || host.in?("localhost", "127.0.0.1", "[::1]") || host.matches?(/\A(?:127|10)\.|\A192\.168\./)
+            _, port = Remote.split_address(Remote.listen_address) rescue {"", Remote::DEFAULT_PORT}
+            fallback = "https://#{host}:#{port}"
+          end
+          Remote::Installer.panel_url(fallback)
+        end
+
+        def self.install_server(env : HTTP::Server::Context) : String?
+          fields = Params.from_form(env.params.body)
+          begin
+            request = Remote::Installer::Request.from_fields(fields)
+            url = install_panel_url(env) || raise Remote::Installer::ValidationError.new("this panel doesn't know its own address for servers to call back. set agent.public_url in settings, like https://tower.your-tailnet.ts.net:8041")
+            job_id = Remote::Installer.start(request, actor(env), url)
+            redirect_with(env, "/jobs/#{job_id}", "success", "Started installing on #{request.address}. Follow along below.")
+          rescue error : Remote::Installer::ValidationError
+            env.response.status_code = 422
+            fields.delete("password")
+            fields.delete("private_key")
+            new_server(env, error.message, fields)
+          end
         end
 
         def self.add(env : HTTP::Server::Context) : String?

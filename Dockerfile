@@ -7,7 +7,7 @@ COPY . .
 RUN shards build hotdish --production --release --static --no-debug
 
 FROM alpine:3.21 AS runtime-base
-RUN apk add --no-cache openssh-client openssh-keygen openssl tar zstd age ca-certificates tzdata \
+RUN apk add --no-cache openssh-client openssh-keygen sshpass openssl tar zstd age ca-certificates tzdata \
   && adduser -S -D -H -u 99 -G users -h /var/lib/hotdish hotdish \
   && mkdir -p /var/lib/hotdish/controller \
   && chown -R 99:100 /var/lib/hotdish
