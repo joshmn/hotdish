@@ -5,6 +5,7 @@ require "./controller"
 require "../tailscale/tailscale"
 require "./installer/request"
 require "./installer/files"
+require "./installer/network"
 require "./installer/probe"
 require "./installer/ssh"
 
@@ -21,6 +22,12 @@ module Hotdish
       getter actor : Audit::Actor
       getter panel_url : String
       getter reporter : Jobs::Reporter
+
+      UNDO_MESSAGE = "the server didn't come back after moving its network onto a bridge. it will undo the change by itself within 3 minutes; wait, then try again or use your provider's console"
+
+      property reconnect_interval : Time::Span = 5.seconds
+      property reconnect_settle : Time::Span = (Network::APPLY_DELAY + 3).seconds
+      property reconnect_limit : Time::Span = 150.seconds
 
       @token_hash : String? = nil
       @stage : String? = nil
@@ -44,6 +51,10 @@ module Hotdish
       end
 
       def initialize(@request : Request, @actor : Audit::Actor, @panel_url : String, @reporter : Jobs::Reporter)
+      end
+
+      def stage_dir=(path : String) : String
+        @stage = path
       end
 
       def run : Nil
@@ -74,6 +85,11 @@ module Hotdish
         reporter.check_cancelled!
         stage(ssh)
         reporter.check_cancelled!
+        if probe.usable_bridges.empty? && request.create_bridge
+          create_bridge(ssh)
+          bridge = Network::BRIDGE_NAME
+          reporter.check_cancelled!
+        end
         reporter.phase("making a one-time enrollment token")
         token = Enrollment.create_token(name, actor)
         @token_hash = Enrollment.hash(token)
@@ -141,6 +157,77 @@ module Hotdish
         ssh.copy([local], stage, recursive: true)
         reporter.log("sending the panel's own program (#{size // 1_000_000} MB), this takes a minute")
         ssh.copy([binary], "#{stage}/hotdish")
+      end
+
+      def self.as_root(username : String, argv : Array(String)) : String
+        command = argv.map { |part| Process.quote_posix(part) }.join(" ")
+        username == "root" ? command : "sudo -n #{command}"
+      end
+
+      def put_file(ssh : Ssh, path : String, content : String) : Nil
+        ssh.exec!("umask 077 && cat > #{Process.quote_posix(path)}", input: content)
+      end
+
+      def create_bridge(ssh : Ssh) : Network::State
+        stage = @stage || raise Failure.new("nothing was copied to the host yet")
+        reporter.phase("moving the host's network onto a bridge")
+        reporter.log("this server has no bridge yet, so Hotdish is making #{Network::BRIDGE_NAME}. the server's connection drops for a few seconds while that happens")
+        nic = Network.default_nic(ssh.exec!(Network::ROUTE_COMMAND).stdout)
+        reporter.log("the network card carrying the host's internet connection is #{nic}")
+        state = Network.read(nic, ssh.exec!(Network.read_command(nic)).stdout)
+        reporter.log("#{state.describe}, its hardware address is #{state.mac}")
+        reporter.log("old network files that set up #{nic}: #{state.files.join(", ")}")
+        reporter.log("DNS servers to keep: #{state.nameservers.join(", ")}") if state.static?
+        timestamp = Time.utc.to_unix
+        yaml = Network.netplan_yaml(state)
+        put_file(ssh, "#{stage}/bridge.yaml", yaml)
+        put_file(ssh, "#{stage}/rollback.sh", Network.rollback_script(state, timestamp))
+        put_file(ssh, "#{stage}/apply.sh", Network.apply_script(state, timestamp, stage))
+        put_file(ssh, "#{stage}/cloud-init.cfg", Network::CLOUD_INIT_CONTENT)
+        reporter.log("the new network file, #{Network::NETPLAN_FILE}:")
+        yaml.each_line { |line| reporter.log(line.chomp) }
+        reporter.log("backing up the old files to #{Network.backup_dir(timestamp)} and setting a timer that puts everything back in #{Network::ROLLBACK_SECONDS} seconds unless the host comes back")
+        reporter.check_cancelled!
+        result = ssh.exec(Installer.as_root(request.username, ["sh", "#{stage}/apply.sh"]), timeout: 60.seconds)
+        unless result.success? || result.stdout.includes?(Network::SCHEDULED_MARKER)
+          detail = result.stderr.strip.lines.last(3).join(" ").presence || "exit code #{result.exit_code}"
+          raise Failure.new("couldn't get the network change ready, so nothing was changed: #{detail}")
+        end
+        reporter.log("the network change is scheduled, so the connection drops in a few seconds")
+        wait_for_bridge(ssh, state)
+        reporter.log("the host is back on #{Network::BRIDGE_NAME} with its old address and route, cancelling the automatic undo")
+        stopped = ssh.exec(Installer.as_root(request.username, ["sh", "-c", Network.stop_rollback_command]), timeout: 30.seconds)
+        unless stopped.success?
+          raise Failure.new("the bridge works, but Hotdish couldn't cancel the automatic undo, which will put the old network back within 3 minutes. use your provider's console to check, then try again")
+        end
+        reporter.log("the network now runs on #{Network::BRIDGE_NAME}, and the old files are in #{Network.backup_dir(timestamp)}")
+        state
+      end
+
+      def wait_for_bridge(ssh : Ssh, state : Network::State) : Nil
+        reporter.log("waiting for the host to come back, trying every #{reconnect_interval.total_seconds.to_i} seconds for up to #{reconnect_limit.total_seconds.to_i} seconds")
+        sleep reconnect_settle
+        deadline = Time.monotonic + reconnect_limit
+        attempts = 0
+        problem = nil
+        loop do
+          attempts += 1
+          reporter.check_cancelled!
+          result = ssh.exec(Network.verify_command, timeout: 25.seconds)
+          if result.success?
+            problem = Network.verify(state, result.stdout)
+            if problem.nil?
+              reporter.log("the host is reachable again (try #{attempts})")
+              return
+            end
+            reporter.log("the host answered but #{problem}, checking again") if attempts % 3 == 1
+          elsif attempts % 3 == 1
+            reporter.log("no answer yet, still waiting")
+          end
+          break if Time.monotonic >= deadline
+          sleep reconnect_interval
+        end
+        raise Failure.new(problem ? "#{UNDO_MESSAGE} (the host answered, but #{problem})" : UNDO_MESSAGE)
       end
 
       def write_env(ssh : Ssh, token : String, tailscale_key : String?, secrets : Array(String)) : Nil

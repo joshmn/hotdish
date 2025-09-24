@@ -194,7 +194,7 @@ describe Hotdish::Remote::Installer::Probe do
     problems.join("\n").should contain("/dev/kvm")
     problems.join("\n").should contain("bob can't run sudo")
     problems.join("\n").should contain("this server is arm64 but this panel is amd64")
-    problems.join("\n").should contain("no network bridge yet. create one (br0) and try again")
+    problems.join("\n").should contain("has no network bridge yet. tick the box")
     probe.tailscale_ip.should be_nil
   end
 
@@ -293,5 +293,292 @@ describe "add server route" do
     html = Hotdish::Web::Routes::Hosts.page(installer_context)
     html.should contain("/hosts/new")
     html.should contain("Install it yourself instead")
+  end
+end
+
+Network = Hotdish::Remote::Installer::Network
+
+def network_fixture(name : String) : String
+  File.read(File.join(__DIR__, "../fixtures/remote/network", name))
+end
+
+class SequenceRunner < SpecSupport::FakeRunner
+  alias Handler = Proc(String, String?, {String, Int32}?)
+
+  property handler : Handler? = nil
+
+  def run(command : String, args : Array(String), input : String?, env : Hash(String, String)?) : Hotdish::Shell::Result
+    if (script = handler) && command == "sshpass"
+      if reply = script.call(args.last, input)
+        @calls << Call.new(command, args, input)
+        return Hotdish::Shell::Result.new(command, args, reply[0], reply[1] == 0 ? "" : "ssh: connect to host x port 22: Connection refused", reply[1], 0.seconds)
+      end
+    end
+    super
+  end
+end
+
+describe Hotdish::Remote::Installer::Network do
+  it "picks the card with the best default route" do
+    Network.default_nic(network_fixture("default_route.json")).should eq("eth0")
+    Network.default_nic(network_fixture("default_route_two.json")).should eq("ens3")
+    expect_raises(Hotdish::Remote::Installer::Failure, /no default network route/) { Network.default_nic("[]") }
+  end
+
+  it "refuses odd card names" do
+    expect_raises(Hotdish::Remote::Installer::Failure) { Network.read_command("eth0; reboot") }
+  end
+
+  it "reads a static address with a gateway outside its prefix" do
+    state = Network.read("eth0", network_fixture("static_onlink.txt"))
+    state.dhcp4.should be_false
+    state.mac.should eq("52:54:00:ab:cd:ef")
+    state.addresses.should eq(["104.218.100.19/32"])
+    state.routes.map { |route| {route.to, route.via, route.on_link} }.should eq([{"0.0.0.0/0", "104.218.100.1", true}])
+    state.nameservers.should eq(["1.1.1.1", "8.8.8.8"])
+    state.search.should be_empty
+    state.files.should eq(["50-cloud-init.yaml"])
+  end
+
+  it "generates the static on-link netplan file" do
+    state = Network.read("eth0", network_fixture("static_onlink.txt"))
+    Network.netplan_yaml(state).should eq(<<-YAML + "\n")
+      network:
+        version: 2
+        renderer: networkd
+        ethernets:
+          eth0:
+            dhcp4: false
+            dhcp6: false
+            accept-ra: false
+        bridges:
+          br0:
+            interfaces: [eth0]
+            macaddress: "52:54:00:ab:cd:ef"
+            dhcp4: false
+            dhcp6: false
+            addresses:
+              - "104.218.100.19/32"
+            routes:
+              - to: "0.0.0.0/0"
+                via: "104.218.100.1"
+                on-link: true
+            nameservers:
+              addresses: [1.1.1.1, 8.8.8.8]
+            parameters:
+              stp: false
+              forward-delay: 0
+      YAML
+  end
+
+  it "generates a normal static file with v6, extra routes and search domains" do
+    state = Network.read("ens3", network_fixture("static_normal.txt"))
+    state.files.should eq(["00-installer-config.yaml"])
+    state.routes.map(&.on_link).should eq([false, false, false])
+    yaml = Network.netplan_yaml(state)
+    YAML.parse(yaml)["network"]["bridges"]["br0"]["addresses"].as_a.map(&.as_s).should eq(["192.0.2.10/24", "2001:db8:1::10/64"])
+    yaml.should contain("        - to: \"0.0.0.0/0\"\n          via: \"192.0.2.1\"\n        - to: \"172.16.0.0/16\"")
+    yaml.should contain("        - to: \"::/0\"\n          via: \"2001:db8:1::1\"\n          metric: 1024")
+    yaml.should contain("addresses: [192.0.2.53, 192.0.2.54]")
+    yaml.should contain("search: [example.net]")
+    yaml.should_not contain("on-link")
+    yaml.should contain("macaddress: \"52:54:00:12:34:56\"")
+  end
+
+  it "generates the dhcp file and leaves other cards' files alone" do
+    state = Network.read("eth0", network_fixture("dhcp.txt"))
+    state.dhcp4.should be_true
+    state.original_ip.should eq("198.51.100.23")
+    Network.netplan_yaml(state).should eq(<<-YAML + "\n")
+      network:
+        version: 2
+        renderer: networkd
+        ethernets:
+          eth0:
+            dhcp4: false
+            dhcp6: false
+            accept-ra: false
+        bridges:
+          br0:
+            interfaces: [eth0]
+            macaddress: "bc:24:11:aa:bb:cc"
+            dhcp4: true
+            dhcp6: false
+            parameters:
+              stp: false
+              forward-delay: 0
+      YAML
+    static = Network.read("ens3", network_fixture("static_normal.txt"))
+    static.files.should_not contain("90-extra.yaml")
+  end
+
+  it "refuses files it can't split or networks it doesn't understand" do
+    shared = network_fixture("static_normal.txt").sub("    ens3:", "    ens9:\n      dhcp4: true\n    ens3:")
+    expect_raises(Hotdish::Remote::Installer::Failure, /other network cards too/) { Network.read("ens3", shared) }
+    bridged = network_fixture("static_normal.txt").sub("@@file /etc/netplan/90-extra.yaml\nnetwork:\n  version: 2\n  ethernets:\n    ens9:\n      dhcp4: true\n", "@@file /etc/netplan/90-extra.yaml\nnetwork:\n  version: 2\n  bridges:\n    br5:\n      interfaces: [ens3]\n")
+    expect_raises(Hotdish::Remote::Installer::Failure, /already part of br5/) { Network.read("ens3", bridged) }
+    nothing = network_fixture("dhcp.txt").sub(/@@file .*\z/m, "")
+    expect_raises(Hotdish::Remote::Installer::Failure, /couldn't find a netplan file/) { Network.read("eth0", nothing) }
+    vlan = network_fixture("dhcp.txt").sub("\"link_type\":\"ether\"", "\"link_type\":\"ether\",\"linkinfo\":{\"info_kind\":\"bond\"}")
+    expect_raises(Hotdish::Remote::Installer::Failure, /bond device/) { Network.read("eth0", vlan) }
+  end
+
+  it "decides on-link from the prefix" do
+    Network.in_subnet?("192.0.2.1", "192.0.2.10/24").should be_true
+    Network.in_subnet?("192.0.3.1", "192.0.2.10/24").should be_false
+    Network.in_subnet?("104.218.100.1", "104.218.100.19/32").should be_false
+    Network.in_subnet?("10.0.0.1", "10.0.1.5/23").should be_true
+    Network.in_subnet?("2001:db8:1::1", "2001:db8:1::10/64").should be_true
+    Network.in_subnet?("2001:db8:2::1", "2001:db8:1::10/64").should be_false
+    Network.in_subnet?("192.0.2.1", "2001:db8::1/64").should be_false
+  end
+
+  it "writes a rollback script that puts everything back" do
+    state = Network.read("eth0", network_fixture("static_onlink.txt"))
+    script = Network.rollback_script(state, 1_764_600_000_i64)
+    script.should start_with("#!/bin/sh\nexport PATH=")
+    script.should contain("B=/etc/netplan/hotdish-backup-1764600000\n")
+    script.should contain("[ -e \"$B/50-cloud-init.yaml\" ] && mv -f \"$B/50-cloud-init.yaml\" \"/etc/netplan/50-cloud-init.yaml\"")
+    script.should contain("rm -f /etc/netplan/60-hotdish-bridge.yaml")
+    script.should contain("cp -a \"$B/cloud-init-disable.bak\" /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg")
+    script.should contain("rm -f /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg")
+    script.should contain("[ \"${HOTDISH_NO_APPLY:-0}\" = 1 ] && exit 0")
+    script.index("HOTDISH_NO_APPLY").not_nil!.should be < script.index("netplan apply").not_nil!
+    script.should contain("ip link del br0")
+    script.should end_with("netplan apply\nexit 0\n")
+  end
+
+  it "writes an apply script that validates and arms the undo before applying" do
+    state = Network.read("eth0", network_fixture("static_onlink.txt"))
+    script = Network.apply_script(state, 1_764_600_000_i64, "/tmp/hotdish-install.aB3dE9")
+    script.should contain("must mv \"/etc/netplan/50-cloud-init.yaml\" \"$B/50-cloud-init.yaml\"")
+    script.should contain("must install -m 0600 \"$STAGE/bridge.yaml\" /etc/netplan/60-hotdish-bridge.yaml")
+    script.should contain("must netplan generate")
+    generate = script.index("must netplan generate").not_nil!
+    arm = script.index("--unit=hotdish-bridge-rollback --on-active=180 /bin/sh /root/hotdish-bridge-rollback.sh").not_nil!
+    apply = script.index("--unit=hotdish-bridge-apply --on-active=5").not_nil!
+    generate.should be < arm
+    arm.should be < apply
+    script.should contain("install -m 0700 \"$STAGE/rollback.sh\" /root/hotdish-bridge-rollback.sh")
+    script.should contain("hotdish-bridge-scheduled")
+  end
+
+  it "generates scripts that parse as shell" do
+    state = Network.read("eth0", network_fixture("static_onlink.txt"))
+    [Network.rollback_script(state, 1_i64), Network.apply_script(state, 1_i64, "/tmp/hotdish-install.aB3dE9")].each do |script|
+      output = IO::Memory.new
+      status = Process.run("sh", ["-n"], input: IO::Memory.new(script), output: output, error: output)
+      status.success?.should be_true
+    end
+  end
+
+  it "checks the bridge after the move" do
+    state = Network.read("eth0", network_fixture("static_onlink.txt"))
+    Network.verify(state, network_fixture("verify_ok.txt")).should be_nil
+    Network.verify(state, network_fixture("verify_early.txt")).should eq("br0 doesn't have the address 104.218.100.19")
+  end
+end
+
+def bridge_job(runner : SequenceRunner, verify_replies : Array({String, Int32}), username : String = "root") : {Hotdish::Remote::Installer, Hotdish::Jobs::MemoryReporter}
+  fields = installer_fields(username: username, create_bridge: "1")
+  request = Hotdish::Remote::Installer::Request.from_fields(fields)
+  reporter = Hotdish::Jobs::MemoryReporter.new
+  installer = Hotdish::Remote::Installer.new(request, Hotdish::Audit::Actor.system, "https://p:8041", reporter)
+  installer.stage_dir = "/tmp/hotdish-install.aB3dE9"
+  installer.reconnect_settle = 0.seconds
+  installer.reconnect_interval = 2.milliseconds
+  installer.reconnect_limit = 60.milliseconds
+  queue = verify_replies.dup
+  runner.handler = ->(remote : String, input : String?) do
+    if remote == Hotdish::Remote::Installer::Network::ROUTE_COMMAND
+      {network_fixture("default_route.json"), 0}
+    elsif remote.includes?("@@netplan")
+      {network_fixture("static_onlink.txt"), 0}
+    elsif remote.includes?("apply.sh")
+      {"hotdish-bridge-scheduled\n", 0}
+    elsif remote.includes?("ip -j addr show dev br0")
+      queue.size > 1 ? queue.shift : (queue.first? || {"", 255})
+    elsif remote.includes?("systemctl stop hotdish-bridge-rollback.timer")
+      {"", 0}
+    elsif remote.includes?("cat > ")
+      {"", 0}
+    end
+  end
+  {installer, reporter}
+end
+
+describe "bridge creation job" do
+  it "moves the network, reconnects, and cancels the undo" do
+    runner = SequenceRunner.new
+    Hotdish::Shell.runner = runner
+    installer, reporter = bridge_job(runner, [{"", 255}, {network_fixture("verify_early.txt"), 0}, {network_fixture("verify_ok.txt"), 0}])
+    state = Hotdish::Remote::Installer::Ssh.open(installer.request) { |ssh| installer.create_bridge(ssh) }
+    state.nic.should eq("eth0")
+    remotes = runner.calls.select { |call| call.command == "sshpass" }.map(&.args.last)
+    remotes.index! { |remote| remote.includes?("sh /tmp/hotdish-install.aB3dE9/apply.sh") }.should be < remotes.index! { |remote| remote.includes?("systemctl stop") }
+    remotes.count { |remote| remote.includes?("ip -j addr show dev br0") }.should eq(3)
+    remotes.last.should contain("systemctl stop hotdish-bridge-rollback.timer hotdish-bridge-rollback.service")
+    written = runner.calls.select(&.input).map(&.input.not_nil!)
+    written.any?(&.includes?("macaddress: \"52:54:00:ab:cd:ef\"")).should be_true
+    written.any?(&.includes?("netplan apply")).should be_true
+    runner.calls.each { |call| call.args.join(" ").should_not contain("hunter2") }
+    log = reporter.lines.join("\n")
+    log.should contain("the network card carrying the host's internet connection is eth0")
+    log.should contain("cancelling the automatic undo")
+    log.should contain("the host is reachable again (try 3)")
+  end
+
+  it "fails with the undo message when the host never comes back and leaves the timer alone" do
+    runner = SequenceRunner.new
+    Hotdish::Shell.runner = runner
+    installer, _ = bridge_job(runner, [{"", 255}])
+    error = expect_raises(Hotdish::Remote::Installer::Failure) do
+      Hotdish::Remote::Installer::Ssh.open(installer.request) { |ssh| installer.create_bridge(ssh) }
+    end
+    error.message.should eq("the server didn't come back after moving its network onto a bridge. it will undo the change by itself within 3 minutes; wait, then try again or use your provider's console")
+    runner.calls.none? { |call| call.args.last.includes?("systemctl stop") }.should be_true
+  end
+
+  it "wraps privileged commands in sudo for non-root users" do
+    Hotdish::Remote::Installer.as_root("ubuntu", ["sh", "/tmp/x/apply.sh"]).should eq("sudo -n sh /tmp/x/apply.sh")
+    Hotdish::Remote::Installer.as_root("root", ["sh", "/tmp/x/apply.sh"]).should eq("sh /tmp/x/apply.sh")
+  end
+
+  it "fails before changing anything when the apply script can't prepare" do
+    runner = SequenceRunner.new
+    Hotdish::Shell.runner = runner
+    installer, _ = bridge_job(runner, [{"", 255}])
+    previous = runner.handler.not_nil!
+    runner.handler = ->(remote : String, input : String?) do
+      remote.includes?("sh /tmp/hotdish-install.aB3dE9/apply.sh") ? {"", 1} : previous.call(remote, input)
+    end
+    error = expect_raises(Hotdish::Remote::Installer::Failure, /nothing was changed/) do
+      Hotdish::Remote::Installer::Ssh.open(installer.request) { |ssh| installer.create_bridge(ssh) }
+    end
+    runner.calls.none? { |call| call.args.last.includes?("ip -j addr show dev br0") }.should be_true
+  end
+end
+
+describe "bridge option" do
+  it "reads the checkbox and keeps it out of nothing secret" do
+    on = Hotdish::Remote::Installer::Request.from_fields(installer_fields(create_bridge: "1"))
+    on.create_bridge.should be_true
+    Hotdish::Remote::Installer::Request.from_fields(installer_fields).create_bridge.should be_false
+    on.to_params["create_bridge"].should eq("true")
+  end
+
+  it "needs no bridge problem when creating one" do
+    probe = Hotdish::Remote::Installer::Probe.parse(PROBE_OUTPUT.sub("bridge=br0\n", ""))
+    on = Hotdish::Remote::Installer::Request.from_fields(installer_fields(create_bridge: "1"))
+    probe.problems(on, "amd64").should be_empty
+    probe.chosen_bridge(on).should eq("br0")
+    named = Hotdish::Remote::Installer::Request.from_fields(installer_fields(create_bridge: "1", bridge: "vmbr0"))
+    probe.problems(named, "amd64").join.should contain("leave the bridge blank")
+  end
+
+  it "shows the checkbox ticked on the form" do
+    html = Hotdish::Web::Routes::Hosts.new_server(installer_context)
+    html.should contain("Create a network bridge if the server doesn't have one")
+    html.should match(/name="create_bridge" type="checkbox" value="1" checked/)
   end
 end

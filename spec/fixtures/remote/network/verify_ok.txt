@@ -1,0 +1,6 @@
+@@addr
+[{"ifindex":3,"ifname":"br0","link_type":"ether","address":"52:54:00:ab:cd:ef","addr_info":[{"family":"inet","local":"104.218.100.19","prefixlen":32,"scope":"global","label":"br0"}]}]
+@@route4
+[{"dst":"default","gateway":"104.218.100.1","dev":"br0","protocol":"static","flags":["onlink"]}]
+@@route6
+[]

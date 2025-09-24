@@ -1,4 +1,5 @@
 require "./request"
+require "./network"
 
 module Hotdish
   module Remote
@@ -112,16 +113,21 @@ module Hotdish
           unless normalized_arch == panel_arch
             list << "this server is #{normalized_arch} but this panel is #{panel_arch}, and the panel can only send its own build. install it yourself with the command below instead"
           end
+          wanted = request.bridge
           if usable_bridges.empty?
-            list << "this server has no network bridge yet. create one (br0) and try again"
-          elsif (wanted = request.bridge) && !usable_bridges.includes?(wanted)
+            if !request.create_bridge
+              list << "this server has no network bridge yet. tick the box to have Hotdish create one, or create one (br0) yourself and try again"
+            elsif wanted && wanted != Network::BRIDGE_NAME
+              list << "this server has no bridge called #{wanted}. leave the bridge blank and Hotdish will create #{Network::BRIDGE_NAME}"
+            end
+          elsif wanted && !usable_bridges.includes?(wanted)
             list << "this server has no bridge called #{wanted}. it has: #{usable_bridges.join(", ")}"
           end
           list
         end
 
         def chosen_bridge(request : Request) : String
-          request.bridge || usable_bridges.first
+          request.bridge || usable_bridges.first? || Network::BRIDGE_NAME
         end
 
         def summary : String

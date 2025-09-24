@@ -48,8 +48,13 @@
         <div class="col-sm-6">
           <label class="form-label" for="server_bridge">Bridge</label>
           <input class="form-control" id="server_bridge" name="bridge" type="text" value="<%= h(bridge) %>" autocomplete="off" spellcheck="false" placeholder="br0">
-          <div class="form-text">Leave blank to use the first bridge on the server. The server needs one already.</div>
+          <div class="form-text">Leave blank to use the first bridge on the server.</div>
         </div>
+      </div>
+      <div class="form-check mb-3">
+        <input class="form-check-input" id="server_create_bridge" name="create_bridge" type="checkbox" value="1"<%= create_bridge ? " checked" : "" %>>
+        <label class="form-check-label" for="server_create_bridge">Create a network bridge if the server doesn't have one</label>
+        <div class="form-text">Virtual machines need a bridge to get their own addresses on your network. Hotdish moves the server's current network settings onto a new one called br0, and undoes the change by itself after 3 minutes if the server doesn't come back.</div>
       </div>
       <button class="btn btn-primary" type="submit">Install</button>
       <a class="btn btn-outline-secondary" href="/hosts">Cancel</a>

@@ -1,0 +1,6 @@
+@@addr
+[{"ifindex":2,"ifname":"br0","link_type":"ether","address":"52:54:00:ab:cd:ef","addr_info":[{"family":"inet6","local":"fe80::1","prefixlen":64,"scope":"link"}]}]
+@@route4
+[]
+@@route6
+[]

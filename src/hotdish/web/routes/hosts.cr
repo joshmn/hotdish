@@ -250,6 +250,7 @@ module Hotdish
           username = Remote::Installer::Request.field(fields, "username")
           name = Remote::Installer::Request.field(fields, "name")
           bridge = Remote::Installer::Request.field(fields, "bridge")
+          create_bridge = fields.empty? || Remote::Installer::Request.flag(fields, "create_bridge")
           render "src/views/hosts/new.ecr", "src/views/layout.ecr"
         end
 

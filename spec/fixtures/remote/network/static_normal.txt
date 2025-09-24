@@ -1,0 +1,37 @@
+@@addr
+[{"ifindex":2,"ifname":"ens3","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"fq_codel","operstate":"UP","group":"default","txqlen":1000,"link_type":"ether","address":"52:54:00:12:34:56","broadcast":"ff:ff:ff:ff:ff:ff","addr_info":[{"family":"inet","local":"192.0.2.10","prefixlen":24,"scope":"global","label":"ens3","valid_life_time":4294967295,"preferred_life_time":4294967295},{"family":"inet6","local":"2001:db8:1::10","prefixlen":64,"scope":"global","valid_life_time":4294967295,"preferred_life_time":4294967295},{"family":"inet6","local":"fe80::5054:ff:fe12:3456","prefixlen":64,"scope":"link","valid_life_time":4294967295,"preferred_life_time":4294967295}]}]
+@@route4
+[{"dst":"default","gateway":"192.0.2.1","dev":"ens3","protocol":"static","flags":[]},{"dst":"192.0.2.0/24","dev":"ens3","protocol":"kernel","scope":"link","prefsrc":"192.0.2.10","flags":[]},{"dst":"172.16.0.0/16","gateway":"192.0.2.254","dev":"ens3","protocol":"static","flags":[]}]
+@@route6
+[{"dst":"2001:db8:1::/64","dev":"ens3","protocol":"kernel","metric":256,"flags":[],"pref":"medium"},{"dst":"default","gateway":"2001:db8:1::1","dev":"ens3","protocol":"static","metric":1024,"flags":[],"pref":"medium"}]
+@@dns
+Link 2 (ens3): 192.0.2.53 192.0.2.54
+@@resolv
+nameserver 192.0.2.53
+nameserver 192.0.2.54
+search example.net
+@@netplan
+@@file /etc/netplan/00-installer-config.yaml
+network:
+  version: 2
+  ethernets:
+    ens3:
+      addresses:
+        - 192.0.2.10/24
+        - 2001:db8:1::10/64
+      routes:
+        - to: default
+          via: 192.0.2.1
+        - to: default
+          via: 2001:db8:1::1
+        - to: 172.16.0.0/16
+          via: 192.0.2.254
+      nameservers:
+        addresses: [192.0.2.53, 192.0.2.54]
+        search: [example.net]
+@@file /etc/netplan/90-extra.yaml
+network:
+  version: 2
+  ethernets:
+    ens9:
+      dhcp4: true

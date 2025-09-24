@@ -1,0 +1,21 @@
+@@addr
+[{"ifindex":2,"ifname":"eth0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"fq_codel","operstate":"UP","group":"default","txqlen":1000,"link_type":"ether","address":"bc:24:11:aa:bb:cc","broadcast":"ff:ff:ff:ff:ff:ff","addr_info":[{"family":"inet","local":"198.51.100.23","prefixlen":24,"metric":100,"broadcast":"198.51.100.255","scope":"global","dynamic":true,"label":"eth0","valid_life_time":85123,"preferred_life_time":85123},{"family":"inet6","local":"fe80::be24:11ff:feaa:bbcc","prefixlen":64,"scope":"link","valid_life_time":4294967295,"preferred_life_time":4294967295}]}]
+@@route4
+[{"dst":"default","gateway":"198.51.100.1","dev":"eth0","protocol":"dhcp","prefsrc":"198.51.100.23","metric":100,"flags":[]},{"dst":"198.51.100.0/24","dev":"eth0","protocol":"kernel","scope":"link","prefsrc":"198.51.100.23","metric":100,"flags":[]}]
+@@route6
+[]
+@@dns
+Link 2 (eth0): 198.51.100.2
+@@resolv
+nameserver 198.51.100.2
+search lan
+@@netplan
+@@file /etc/netplan/50-cloud-init.yaml
+network:
+    version: 2
+    ethernets:
+        eth0:
+            dhcp4: true
+            match:
+                macaddress: bc:24:11:aa:bb:cc
+            set-name: eth0
