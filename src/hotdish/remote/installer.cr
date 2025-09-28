@@ -155,7 +155,7 @@ module Hotdish
         size = File.size(binary)
         reporter.log("copying the install scripts over")
         ssh.copy([local], stage, recursive: true)
-        reporter.log("sending the panel's own program (#{size // 1_000_000} MB), this takes a minute")
+        reporter.log("copying the hotdish binary to the host (#{size // 1_000_000} MB), which can take a few minutes on a slow link")
         ssh.copy([binary], "#{stage}/hotdish")
       end
 
