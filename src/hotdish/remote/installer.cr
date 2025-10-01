@@ -194,6 +194,7 @@ module Hotdish
           raise Failure.new("couldn't get the network change ready, so nothing was changed: #{detail}")
         end
         reporter.log("the network change is scheduled, so the connection drops in a few seconds")
+        ssh.close_master
         wait_for_bridge(ssh, state)
         reporter.log("the host is back on #{Network::BRIDGE_NAME} with its old address and route, cancelling the automatic undo")
         stopped = ssh.exec(Installer.as_root(request.username, ["sh", "-c", Network.stop_rollback_command]), timeout: 30.seconds)
@@ -221,8 +222,9 @@ module Hotdish
               return
             end
             reporter.log("the host answered but #{problem}, checking again") if attempts % 3 == 1
-          elsif attempts % 3 == 1
-            reporter.log("no answer yet, still waiting")
+          else
+            ssh.close_master
+            reporter.log("no answer yet, still waiting") if attempts % 3 == 1
           end
           break if Time.monotonic >= deadline
           sleep reconnect_interval

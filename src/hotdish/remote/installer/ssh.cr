@@ -40,7 +40,18 @@ module Hotdish
         end
 
         def cleanup : Nil
+          close_master
           FileUtils.rm_rf(dir)
+        end
+
+        def control_path : String
+          File.join(dir, "cm-%C")
+        end
+
+        def close_master : Nil
+          Shell.run("ssh", ["-F", "/dev/null", "-p", request.port.to_s, "-o", "ControlPath=#{control_path}", "-O", "exit", target], timeout: 10.seconds)
+        rescue
+          nil
         end
 
         def env : Hash(String, String)?
@@ -63,6 +74,9 @@ module Hotdish
             "-o", "ForwardAgent=no",
             "-o", "ForwardX11=no",
             "-o", "LogLevel=ERROR",
+            "-o", "ControlMaster=auto",
+            "-o", "ControlPath=#{control_path}",
+            "-o", "ControlPersist=120",
           ]
           if path = key_path
             list.concat(["-i", path, "-o", "IdentitiesOnly=yes", "-o", "PasswordAuthentication=no", "-o", "BatchMode=yes"])
