@@ -89,6 +89,8 @@ module Hotdish
           create_bridge(ssh)
           bridge = Network::BRIDGE_NAME
           reporter.check_cancelled!
+        else
+          cancel_leftover_undo(ssh)
         end
         reporter.phase("making a one-time enrollment token")
         token = Enrollment.create_token(name, actor)
@@ -166,6 +168,14 @@ module Hotdish
 
       def put_file(ssh : Ssh, path : String, content : String) : Nil
         ssh.exec!("umask 077 && cat > #{Process.quote_posix(path)}", input: content)
+      end
+
+      def cancel_leftover_undo(ssh : Ssh) : Nil
+        pending = ssh.exec("systemctl is-active --quiet #{Network::ROLLBACK_UNIT}.timer", timeout: 20.seconds)
+        return unless pending.success?
+        reporter.log("an automatic network undo from an earlier try is still waiting. the bridge is already working, so cancelling the undo")
+        stopped = ssh.exec(Installer.as_root(request.username, ["sh", "-c", Network.stop_rollback_command]), timeout: 30.seconds)
+        raise Failure.new("an automatic network undo from an earlier try is still waiting and Hotdish couldn't cancel it. wait 3 minutes and try again") unless stopped.success?
       end
 
       def create_bridge(ssh : Ssh) : Network::State

@@ -401,7 +401,7 @@ module Hotdish
         end
 
         def self.stop_rollback_command : String
-          "systemctl stop #{ROLLBACK_UNIT}.timer #{ROLLBACK_UNIT}.service && rm -f #{ROLLBACK_PATH} && ! systemctl is-active --quiet #{ROLLBACK_UNIT}.timer"
+          "systemctl stop #{ROLLBACK_UNIT}.timer 2>/dev/null; systemctl stop #{ROLLBACK_UNIT}.service 2>/dev/null; rm -f #{ROLLBACK_PATH} && ! systemctl is-active --quiet #{ROLLBACK_UNIT}.timer"
         end
 
         def self.verify_command(bridge : String = BRIDGE_NAME) : String

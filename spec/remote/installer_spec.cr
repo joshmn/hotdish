@@ -517,7 +517,7 @@ describe "bridge creation job" do
     remotes = runner.calls.select { |call| call.command == "sshpass" }.map(&.args.last)
     remotes.index! { |remote| remote.includes?("sh /tmp/hotdish-install.aB3dE9/apply.sh") }.should be < remotes.index! { |remote| remote.includes?("systemctl stop") }
     remotes.count { |remote| remote.includes?("ip -j addr show dev br0") }.should eq(3)
-    remotes.last.should contain("systemctl stop hotdish-bridge-rollback.timer hotdish-bridge-rollback.service")
+    remotes.last.should contain("systemctl stop hotdish-bridge-rollback.timer 2>/dev/null; systemctl stop hotdish-bridge-rollback.service 2>/dev/null")
     written = runner.calls.select(&.input).map(&.input.not_nil!)
     written.any?(&.includes?("macaddress: \"52:54:00:ab:cd:ef\"")).should be_true
     written.any?(&.includes?("netplan apply")).should be_true
