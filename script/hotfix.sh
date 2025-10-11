@@ -7,7 +7,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 remote_dir=/tmp/hotdish-hotfix-src
 
 echo "sending source to $host"
-tar -C "$root" --exclude .git --exclude lib --exclude bin --exclude tmp --exclude spec --exclude docs --exclude design -czf - . \
+COPYFILE_DISABLE=1 tar -C "$root" --no-xattrs --exclude .git --exclude lib --exclude bin --exclude tmp --exclude spec --exclude docs --exclude design -czf - . \
   | ssh "$host" "rm -rf $remote_dir && mkdir -p $remote_dir && tar -xzf - -C $remote_dir"
 
 echo "building on $host with -O1"

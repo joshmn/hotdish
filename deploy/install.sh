@@ -1113,8 +1113,19 @@ finish() {
   log "hotdish doctor will tell you if anything on this host looks off"
 }
 
+absolute_paths() {
+  local name value
+  for name in BINARY_OVERRIDE DEPLOY_DIR_OVERRIDE IMPORT_FILE RECOVERY_KIT; do
+    value=${!name}
+    [ -n "$value" ] || continue
+    printf -v "$name" '%s' "$(realpath -m -- "$value")"
+  done
+}
+
 main() {
   parse_args "$@"
+  absolute_paths
+  cd /
   trap cleanup EXIT
   preflight
   install_packages
