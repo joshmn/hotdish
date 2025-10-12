@@ -76,6 +76,19 @@ module Hotdish
             install_server(env)
           end
 
+          post "/hosts/installs/:id/retry" do |env|
+            retry_install(env)
+          end
+
+          post "/hosts/installs/:id/remove" do |env|
+            id = env.params.url["id"].to_i64?
+            pending = id ? Remote::Installer::Pending.find(id) : nil
+            next redirect_with(env, "/hosts", "error", "That install is already gone.") unless pending
+            Remote::Installer::Pending.delete(pending.id)
+            Hotdish::Audit.record("host.install.remove", actor(env), target: pending.address)
+            redirect_with(env, "/hosts", "success", "Removed the pending install for #{pending.label}.")
+          end
+
           get "/hosts/:id" do |env|
             show(env)
           end
@@ -235,6 +248,7 @@ module Hotdish
           title = "Hosts"
           nav = "hosts"
           hosts = rows
+          installs = Remote::Installer::Pending.all
           command = new_token ? "hotdish agent enroll #{new_token} --panel #{panel_url(env)}" : nil
           min_version = Remote::MIN_AGENT_VERSION
           s3_global = !Settings.string("s3.bucket").empty?
@@ -270,14 +284,26 @@ module Hotdish
           begin
             request = Remote::Installer::Request.from_fields(fields)
             url = install_panel_url(env) || raise Remote::Installer::ValidationError.new("this panel doesn't know its own address for servers to call back. set agent.public_url in settings, like https://tower.your-tailnet.ts.net:8041")
-            job_id = Remote::Installer.start(request, actor(env), url)
-            redirect_with(env, "/jobs/#{job_id}", "success", "Started installing on #{request.address}. Follow along below.")
+            pending_id = Remote::Installer::Pending.save(request)
+            job_id = Remote::Installer.start(request, actor(env), url, pending_id)
+            redirect_with(env, "/jobs/#{job_id}", "success", "Installing on #{request.address}. The log is below. If it fails, retry it from the Hosts page.")
           rescue error : Remote::Installer::ValidationError
             env.response.status_code = 422
             fields.delete("password")
             fields.delete("private_key")
             new_server(env, error.message, fields)
           end
+        end
+
+        def self.retry_install(env : HTTP::Server::Context) : String?
+          id = env.params.url["id"].to_i64?
+          pending = id ? Remote::Installer::Pending.find(id) : nil
+          return redirect_with(env, "/hosts", "error", "That install is already gone.") unless pending
+          return redirect_with(env, "/jobs/#{pending.job_id}", "info", "#{pending.label} is already being installed.") if !pending.failed? && pending.job_id
+          request = Remote::Installer::Pending.request_for(pending.id) || return redirect_with(env, "/hosts", "error", "That install is already gone.")
+          url = install_panel_url(env) || return redirect_with(env, "/hosts", "error", "This panel doesn't know its own address for servers to call back. Set agent.public_url in settings.")
+          job_id = Remote::Installer.start(request, actor(env), url, pending.id)
+          redirect_with(env, "/jobs/#{job_id}", "success", "Retrying the install on #{pending.label}.")
         end
 
         def self.add(env : HTTP::Server::Context) : String?

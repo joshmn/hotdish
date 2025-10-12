@@ -8,6 +8,7 @@ require "./installer/files"
 require "./installer/network"
 require "./installer/probe"
 require "./installer/ssh"
+require "./installer/pending"
 
 module Hotdish
   module Remote
@@ -32,11 +33,19 @@ module Hotdish
       @token_hash : String? = nil
       @stage : String? = nil
 
-      def self.start(request : Request, actor : Audit::Actor, panel_url : String) : Int64
+      def self.start(request : Request, actor : Audit::Actor, panel_url : String, pending_id : Int64? = nil) : Int64
         local_id = Hotdish.db.reader.query_one("SELECT id FROM hosts WHERE kind = 'local' LIMIT 1", as: Int64)
-        Jobs.enqueue(KIND, host_id: local_id, actor: actor.name, params: request.to_params) do |reporter|
-          new(request, actor, panel_url, reporter).run
+        job_id = Jobs.enqueue(KIND, host_id: local_id, actor: actor.name, params: request.to_params) do |reporter|
+          begin
+            new(request, actor, panel_url, reporter).run
+            pending_id.try { |id| Pending.delete(id) }
+          rescue error
+            pending_id.try { |id| Pending.failed(id, error.message || error.class.name) }
+            raise error
+          end
         end
+        pending_id.try { |id| Pending.started(id, job_id) }
+        job_id
       end
 
       def self.panel_url(fallback : String? = nil) : String?

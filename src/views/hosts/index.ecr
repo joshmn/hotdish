@@ -4,6 +4,55 @@
 </div>
 <p class="text-body-secondary">The panel and every hypervisor it manages. Agents dial the panel, so a host behind NAT works as long as it can reach this one.</p>
 
+<% unless installs.empty? %>
+<div class="table-responsive mb-4">
+  <table class="table table-hover align-middle">
+    <thead class="small">
+      <tr>
+        <th class="ps-0 text-body-secondary">Being added</th>
+        <th class="text-body-secondary">Status</th>
+        <th class="text-body-secondary d-none d-md-table-cell">Updated</th>
+        <th class="pe-0"></th>
+      </tr>
+    </thead>
+    <tbody>
+      <% installs.each do |install| %>
+      <tr>
+        <td class="ps-0">
+          <span class="fw-medium"><%= h(install.label) %></span>
+          <div class="small text-body-secondary"><%= h(install.username) %>@<%= h(install.address) %>:<%= install.port %></div>
+        </td>
+        <td>
+          <% if install.failed? %>
+          <span class="badge text-bg-danger">Install failed</span>
+          <div class="small text-body-secondary"><%= h(install.error.to_s) %></div>
+          <% else %>
+          <span class="badge text-bg-warning">Installing</span>
+          <% end %>
+        </td>
+        <td class="text-body-secondary d-none d-md-table-cell"><%= h(time_ago(install.updated_at)) %></td>
+        <td class="pe-0 text-end text-nowrap">
+          <% if job_id = install.job_id %>
+          <a class="btn btn-sm btn-outline-secondary" href="/jobs/<%= job_id %>">Log</a>
+          <% end %>
+          <% if install.failed? %>
+          <form class="d-inline" method="post" action="/hosts/installs/<%= install.id %>/retry">
+            <%= csrf_field(env) %>
+            <button class="btn btn-sm btn-primary" type="submit">Retry install</button>
+          </form>
+          <form class="d-inline" method="post" action="/hosts/installs/<%= install.id %>/remove">
+            <%= csrf_field(env) %>
+            <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
+          </form>
+          <% end %>
+        </td>
+      </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
+<% end %>
+
 <div class="table-responsive">
   <table class="table table-hover align-middle">
     <thead class="small">

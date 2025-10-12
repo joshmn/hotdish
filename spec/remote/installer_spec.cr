@@ -582,3 +582,22 @@ describe "bridge option" do
     html.should match(/name="create_bridge" type="checkbox" value="1" checked/)
   end
 end
+
+describe Hotdish::Remote::Installer::Pending do
+  it "keeps a failed install with its secret so it can be retried, and forgets it once removed" do
+    request = Hotdish::Remote::Installer::Request.new("203.0.113.7", 22, "root", "hunter22pass", nil, "pv1", nil, true)
+    id = Hotdish::Remote::Installer::Pending.save(request)
+    Hotdish.db.reader.query_one("SELECT secret FROM host_installs WHERE id = ?", id, as: String).should_not contain("hunter22pass")
+    Hotdish::Remote::Installer::Pending.failed(id, "no bridge")
+    pending = Hotdish::Remote::Installer::Pending.find(id).not_nil!
+    pending.failed?.should be_true
+    pending.error.should eq("no bridge")
+    again = Hotdish::Remote::Installer::Pending.request_for(id).not_nil!
+    again.password.should eq("hunter22pass")
+    again.create_bridge.should be_true
+    Hotdish::Remote::Installer::Pending.save(request).should eq(id)
+    Hotdish::Remote::Installer::Pending.find(id).not_nil!.failed?.should be_false
+    Hotdish::Remote::Installer::Pending.delete(id)
+    Hotdish::Remote::Installer::Pending.all.should be_empty
+  end
+end
