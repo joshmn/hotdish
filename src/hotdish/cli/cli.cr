@@ -5,6 +5,9 @@ require "./client"
 require "./privilege"
 require "./client_commands"
 require "./server_commands"
+require "file_utils"
+require "random/secure"
+require "../remote/installer/files"
 
 module Hotdish
   module CLI
@@ -20,6 +23,7 @@ module Hotdish
         setting set <key> <value>
         doctor
         upgrade [--check] [--version vX.Y.Z] [--allow-downgrade]
+        uninstall [--keep-bridge] [--delete-vms] [--yes]
         version
 
       against a panel's api
@@ -65,6 +69,8 @@ module Hotdish
       when "version", "-v", "--version"
         puts VERSION
         0
+      when "uninstall"
+        uninstall(rest)
       when "serve", "admin", "export", "import", "setting", "doctor", "upgrade", "agent"
         local_command(command, rest)
       when "login", "provision", "vm", "backup", "ip", "host", "audit"
@@ -72,6 +78,16 @@ module Hotdish
       else
         raise UsageError.new("there's no command called #{command}, run hotdish help")
       end
+    end
+
+    def self.uninstall(rest : Array(String)) : Int32
+      dir = File.join(Dir.tempdir, "hotdish-uninstall-#{Random::Secure.hex(6)}")
+      Dir.mkdir(dir, 0o700)
+      script = File.join(dir, "uninstall.sh")
+      File.write(script, Remote::Installer::Files.read("uninstall.sh"))
+      status = Process.run("bash", [script] + rest, input: Process::Redirect::Inherit, output: Process::Redirect::Inherit, error: Process::Redirect::Inherit)
+      FileUtils.rm_rf(dir)
+      status.exit_code
     end
 
     def self.local_command(command : String, rest : Array(String)) : Int32

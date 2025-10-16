@@ -16,6 +16,7 @@ module Hotdish
           "hotdish.service" => 0o644,
           "libvirt-guests"  => 0o644,
           "config.yml"      => 0o644,
+          "uninstall.sh"    => 0o755,
         }
 
         def self.names : Array(String)

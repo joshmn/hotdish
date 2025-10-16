@@ -129,6 +129,9 @@ module Hotdish
         })
         reporter.phase("checking the host")
         probe = Probe.parse(result.stdout)
+        if probe.sudo == "no" && (password = request.password)
+          probe = borrow_sudo(ssh, password)
+        end
         reporter.log("found #{probe.summary}")
         problems = probe.problems(request)
         raise Failure.new(problems.join(". ")) unless problems.empty?
@@ -314,11 +317,34 @@ module Hotdish
         Log.warn(exception: error) { "couldn't discard the enrollment token" }
       end
 
+      TEMP_SUDOERS = "/etc/sudoers.d/hotdish-install-temporary"
+
+      @borrowed_sudo = false
+
+      def borrow_sudo(ssh : Ssh, password : String) : Probe
+        reporter.log("#{request.username} needs a password for sudo, so Hot Dish is using the one you typed and setting up temporary passwordless sudo for this install")
+        line = "#{request.username} ALL=(ALL) NOPASSWD:ALL"
+        script = "umask 0337; printf '%s\\n' #{Process.quote_posix(line)} > #{TEMP_SUDOERS}.new && visudo -cqf #{TEMP_SUDOERS}.new && mv #{TEMP_SUDOERS}.new #{TEMP_SUDOERS}"
+        granted = ssh.exec("sudo -S -p '' sh -c #{Process.quote_posix(script)}", input: "#{password}\n", timeout: 30.seconds)
+        unless granted.success?
+          raise Failure.new("#{request.username} couldn't use sudo with that password. check it's in the sudo group, or log in as root")
+        end
+        @borrowed_sudo = true
+        again = ssh.exec(Probe.command)
+        raise Failure.new(Ssh.explain(again.stderr, request, again.exit_code)) unless again.success?
+        Probe.parse(again.stdout)
+      end
+
       def clean_remote(ssh : Ssh) : Nil
-        stage = @stage || return
-        ssh.exec("rm -rf #{Process.quote_posix(stage)}", timeout: 30.seconds)
+        if stage = @stage
+          ssh.exec("rm -rf #{Process.quote_posix(stage)}", timeout: 30.seconds)
+        end
+        if @borrowed_sudo
+          ssh.exec("sudo -n rm -f #{TEMP_SUDOERS}", timeout: 30.seconds)
+          reporter.log("removed the temporary sudo access")
+        end
       rescue error
-        Log.warn(exception: error) { "couldn't clean up the staging folder on the server" }
+        Log.warn(exception: error) { "couldn't clean up on the host" }
       end
     end
   end
