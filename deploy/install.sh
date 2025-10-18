@@ -230,8 +230,11 @@ install_packages() {
   fi
   log "installing ${missing[*]}"
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq
-  apt-get install -y -qq "${missing[@]}"
+  if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; then
+    log "ubuntu is busy installing updates in the background, waiting up to 15 minutes for it to finish"
+  fi
+  apt-get -o DPkg::Lock::Timeout=900 update -qq
+  apt-get -o DPkg::Lock::Timeout=900 install -y -qq "${missing[@]}"
 }
 
 gh_curl() {
