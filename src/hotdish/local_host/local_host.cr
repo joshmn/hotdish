@@ -260,7 +260,11 @@ module Hotdish
           Log.warn { "not deleting #{source} for #{name}, it's outside #{Paths.disks}" }
         end
       end
-      File.delete?(Paths.console_log(name))
+      begin
+        File.delete?(Paths.console_log(name))
+      rescue error : File::Error
+        Log.info { "couldn't delete the console log for #{name}, libvirt owns it: #{error.message}" }
+      end
       FileUtils.rm_rf(File.join(Paths.seeds, name))
       @growth_mutex.synchronize { @pending_growth.delete(name) }
     end
@@ -524,7 +528,10 @@ module Hotdish
         return if agent.ping(name)
         now = Time.monotonic
         elapsed = now - started
-        raise AgentUnavailable.new("guest agent on #{name} did not answer within #{timeout.total_seconds.to_i} seconds") if elapsed >= timeout
+        if elapsed >= timeout
+          log_console_tail(name, reporter)
+          raise AgentUnavailable.new("guest agent on #{name} did not answer within #{timeout.total_seconds.to_i} seconds")
+        end
         if !domain_up?(name) && restarts < MAX_DOMAIN_RESTARTS
           restarts += 1
           reporter.log("#{name} is off, starting it again (#{restarts} of #{MAX_DOMAIN_RESTARTS})")
@@ -536,6 +543,19 @@ module Hotdish
         end
         sleep poll_interval
       end
+    end
+
+    private def log_console_tail(name : String, reporter : Jobs::Reporter) : Nil
+      text = console_log(name, 16384)
+      lines = text.gsub(/\e\[[0-9;?]*[A-Za-z]/, "").lines.map(&.strip).reject(&.empty?).last(30)
+      return if lines.empty?
+      reporter.log("the last lines from #{name}'s console, which usually say what went wrong:")
+      lines.each { |line| reporter.log("  #{line[0, 300]}") }
+      if lines.any? { |line| line.includes?("Temporary failure resolving") || line.includes?("Ign:") || line.includes?("Could not connect") || line.includes?("Network is unreachable") }
+        reporter.log("it looks like #{name} can't reach the internet. check the gateway on the host's Network tab, and ask your provider whether those IPs are live on this host's port and whether they allow extra MAC addresses")
+      end
+    rescue error
+      reporter.log("couldn't read #{name}'s console: #{error.message}")
     end
 
     private def wait_for_cloud_init(name : String, reporter : Jobs::Reporter) : Nil
