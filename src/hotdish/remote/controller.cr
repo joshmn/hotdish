@@ -175,6 +175,8 @@ module Hotdish
         transport = WebSocketTransport.new(socket)
         transport.peer_fingerprint = fingerprint
         transport.run
+        peer = tcp.remote_address.address rescue nil
+        Hotdish.db.writer.exec("UPDATE hosts SET connected_from = ? WHERE id = ?", peer, host[0]) if peer
         remote = @registry.remote_for(host[0], host[1])
         Session.new(host[0], host[1], transport, remote, @liveness, @registry).run
       end

@@ -31,7 +31,9 @@ module Hotdish
           flagged_outdated : Bool,
           s3_custom : Bool,
           s3_prefix : String,
-          cert_not_after : Int64? = nil do
+          cert_not_after : Int64? = nil,
+          address : String? = nil,
+          connected_from : String? = nil do
           def local? : Bool
             kind == "local"
           end
@@ -141,7 +143,7 @@ module Hotdish
           Hotdish.db.reader.query_all(<<-SQL) do |rs|
             SELECT h.id, h.name, h.kind, h.status, h.agent_version, h.arch, h.last_seen_at, h.behind_events,
               (SELECT COUNT(*) FROM vms WHERE vms.host_id = h.id), h.outdated,
-              (h.s3_access_key IS NOT NULL AND h.s3_secret_key IS NOT NULL), COALESCE(h.s3_prefix, ''), h.cert_not_after
+              (h.s3_access_key IS NOT NULL AND h.s3_secret_key IS NOT NULL), COALESCE(h.s3_prefix, ''), h.cert_not_after, h.address, h.connected_from
             FROM hosts h ORDER BY h.id
             SQL
             id = rs.read(Int64)
@@ -157,7 +159,9 @@ module Hotdish
             custom = rs.read(Int64) == 1
             prefix = rs.read(String)
             expires = rs.read(Int64?)
-            Row.new(id, name, kind, status, version, arch, seen, behind, vms, Remote::Controller.registry.remote?(id).try(&.online?) || false, flagged, custom, prefix, expires)
+            address = rs.read(String?)
+            connected_from = rs.read(String?)
+            Row.new(id, name, kind, status, version, arch, seen, behind, vms, Remote::Controller.registry.remote?(id).try(&.online?) || false, flagged, custom, prefix, expires, address, connected_from)
           end
         end
 

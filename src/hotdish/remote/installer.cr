@@ -302,7 +302,10 @@ module Hotdish
         loop do
           reporter.check_cancelled!
           id = Hotdish.db.reader.query_one?("SELECT id FROM hosts WHERE name = ? AND kind = 'remote'", name, as: Int64)
-          return if id && Remote::Controller.registry.remote?(id).try(&.online?)
+          if id && Remote::Controller.registry.remote?(id).try(&.online?)
+            Hotdish.db.writer.exec("UPDATE hosts SET address = ? WHERE id = ?", request.address, id)
+            return
+          end
           break if Time.monotonic > deadline
           sleep 2.seconds
         end

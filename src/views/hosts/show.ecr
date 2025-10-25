@@ -14,6 +14,8 @@
   <% if row.local? %>
   <span>Runs inside the panel</span>
   <% else %>
+  <% if address = row.address %><span>IP <span class="font-monospace user-select-all"><%= h(address) %></span></span><% end %>
+  <% if from = row.connected_from %><% if from != row.address %><span>Connects from <span class="font-monospace user-select-all"><%= h(from) %></span></span><% end %><% end %>
   <span>Version <%= h(row.agent_version || "-") %></span>
   <span>Last seen <%= h(time_ago(row.last_seen_at)) %></span>
   <% end %>
