@@ -642,9 +642,18 @@ tailscale_running() {
   command -v tailscale >/dev/null 2>&1 && [ "$(tailscale status --json 2>/dev/null | jq -r '.BackendState // empty')" = "Running" ]
 }
 
+enable_tailscale_ssh() {
+  if tailscale set --ssh --accept-risk=lose-ssh >/dev/null 2>&1 || tailscale set --ssh >/dev/null 2>&1; then
+    log "turned on tailscale ssh, so you can ssh root@$(tailscale ip -4 2>/dev/null | head -n 1) from your tailnet without a password"
+  else
+    log "couldn't turn on tailscale ssh, regular ssh still works"
+  fi
+}
+
 join_tailscale() {
   if tailscale_running; then
     log "tailscale is up, ip $(tailscale ip -4 2>/dev/null | head -n 1)"
+    enable_tailscale_ssh
     return
   fi
   if ! command -v tailscale >/dev/null 2>&1; then
@@ -667,6 +676,7 @@ join_tailscale() {
   fi
   tailscale_running || die "tailscale didn't come up"
   log "joined tailscale, ip $(tailscale ip -4 2>/dev/null | head -n 1)"
+  enable_tailscale_ssh
 }
 
 run_as_hotdish() {
