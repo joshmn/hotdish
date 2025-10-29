@@ -1,4 +1,5 @@
 require "./termination"
+require "./converge"
 require "./core"
 require "./doctor"
 
@@ -94,6 +95,7 @@ module Hotdish
     def self.start_agent(config : Config) : Nil
       Hotdish.agent_db = Database.new(Paths.agent_database)
       Hotdish.agent_db.migrate!(AGENT_MIGRATIONS)
+      spawn(name: "converge") { Converge.run_once }
       begin
         Remote::Agent.run(config)
       rescue error : Remote::Error

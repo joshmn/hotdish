@@ -29,7 +29,7 @@ need_tool() {
 }
 
 usage() {
-  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version>"
+  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge"
 }
 
 apt_upgrade() {
@@ -505,6 +505,20 @@ install_release() {
   systemctl restart --no-block hotdish.service
 }
 
+converge() {
+  [ "$#" -eq 0 ] || usage
+  if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then
+    if [ "$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' 2>/dev/null)" != "true" ]; then
+      if tailscale set --ssh --accept-risk=lose-ssh >/dev/null 2>&1 || tailscale set --ssh >/dev/null 2>&1; then
+        echo "turned on tailscale ssh"
+      else
+        echo "couldn't turn on tailscale ssh"
+      fi
+    fi
+  fi
+  echo "converged"
+}
+
 main() {
   need_root
   [ "$#" -ge 1 ] || usage
@@ -518,6 +532,7 @@ main() {
     harden-check) harden_check "$@" ;;
     console-read) console_read "$@" ;;
     install-release) install_release "$@" ;;
+    converge) converge "$@" ;;
     *) usage ;;
   esac
 }
