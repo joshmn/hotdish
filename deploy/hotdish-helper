@@ -505,17 +505,33 @@ install_release() {
   systemctl restart --no-block hotdish.service
 }
 
+CONVERGE_STATE=/var/lib/hotdish/converge-done
+CONVERGE_STEPS=(
+  001-tailscale-ssh
+)
+
+step_001-tailscale-ssh() {
+  command -v tailscale >/dev/null 2>&1 || return 0
+  tailscale status >/dev/null 2>&1 || return 0
+  [ "$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' 2>/dev/null)" = "true" ] && return 0
+  tailscale set --ssh --accept-risk=lose-ssh >/dev/null 2>&1 || tailscale set --ssh >/dev/null 2>&1
+}
+
 converge() {
   [ "$#" -eq 0 ] || usage
-  if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then
-    if [ "$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' 2>/dev/null)" != "true" ]; then
-      if tailscale set --ssh --accept-risk=lose-ssh >/dev/null 2>&1 || tailscale set --ssh >/dev/null 2>&1; then
-        echo "turned on tailscale ssh"
-      else
-        echo "couldn't turn on tailscale ssh"
-      fi
+  local step
+  touch "$CONVERGE_STATE"
+  chmod 0644 "$CONVERGE_STATE"
+  for step in "${CONVERGE_STEPS[@]}"; do
+    grep -qxF "$step" "$CONVERGE_STATE" && continue
+    if "step_$step"; then
+      printf '%s\n' "$step" >>"$CONVERGE_STATE"
+      echo "ran update step $step"
+    else
+      echo "update step $step failed, it runs again next time the agent starts"
+      exit 1
     fi
-  fi
+  done
   echo "converged"
 }
 
