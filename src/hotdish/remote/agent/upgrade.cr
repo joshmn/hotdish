@@ -1,6 +1,7 @@
 require "http/client"
 require "json"
 require "../remote"
+require "../tls"
 
 module Hotdish
   module Remote
@@ -103,6 +104,45 @@ module Hotdish
             headers["X-GitHub-Api-Version"] = "2022-11-28"
             headers
           end
+        end
+
+        class PanelSource < Source
+          def initialize(@panel_url : String, @context : OpenSSL::SSL::Context::Client)
+          end
+
+          def find(tag : String, names : Array(String)) : Hash(String, Asset)
+            @tag = tag
+            names.to_h { |name| {name, Asset.new(0_i64, name)} }
+          end
+
+          def download(asset : Asset, io : IO, limit : Int64, deadline : Time::Span) : Nil
+            tag = @tag || raise Error.new("no release tag was picked before the download")
+            host, port = TLS.parse_url(@panel_url)
+            client = HTTP::Client.new(host, port, tls: @context)
+            client.connect_timeout = 15.seconds
+            client.read_timeout = 5.minutes
+            begin
+              client.get("/agent/release/#{tag}/#{asset.name}") do |response|
+                unless response.success?
+                  raise Error.new("the panel couldn't hand over #{asset.name}: #{response.body_io.gets_to_end[0, 300]}")
+                end
+                total = 0_i64
+                buffer = Bytes.new(65536)
+                while (count = response.body_io.read(buffer)) > 0
+                  total += count
+                  raise Error.new("#{asset.name} is bigger than the #{limit} byte cap") if total > limit
+                  raise Error.new("downloading #{asset.name} took too long") if Time.monotonic > deadline
+                  io.write(buffer[0, count])
+                end
+              end
+            rescue error : IO::Error | Socket::Error | OpenSSL::SSL::Error
+              raise Error.new("couldn't reach the panel for #{asset.name}: #{error.message}")
+            ensure
+              client.close
+            end
+          end
+
+          @tag : String? = nil
         end
 
         DEPLOY_NAME = "hotdish-deploy.tar.gz"

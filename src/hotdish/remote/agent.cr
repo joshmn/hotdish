@@ -69,8 +69,25 @@ module Hotdish
         client
       end
 
+      @@connector : TLSConnector? = nil
+      @@panel_url : String? = nil
+
+      def self.release_source : Upgrade::Source
+        if (connector = @@connector) && (url = @@panel_url)
+          Upgrade::PanelSource.new(url, connector.context)
+        else
+          Upgrade::GitHubSource.from_etc
+        end
+      end
+
       def self.schedule_upgrade(version : String, source : Upgrade::Source? = nil) : Nil
-        staged = Upgrade.stage(version, source || Upgrade::GitHubSource.from_etc)
+        staged = begin
+          Upgrade.stage(version, source || release_source)
+        rescue error : Error
+          raise error if source || !File.exists?(File.join(Paths.etc, "github-token"))
+          Log.warn { "couldn't get #{version} from the panel (#{error.message}), trying github" }
+          Upgrade.stage(version, Upgrade::GitHubSource.from_etc)
+        end
         spawn(name: "remote-agent-upgrade") do
           sleep 1.second
           begin
@@ -91,6 +108,8 @@ module Hotdish
         database = open_database
         host = Hotdish::LocalHost.new(link.host_id, link.host_name)
         connector = TLSConnector.new(config.panel_url || link.panel_url)
+        @@connector = connector
+        @@panel_url = config.panel_url || link.panel_url
         client = build(host, link, database, box, connector)
         @@client = client
         client.commands.interrupt_pending

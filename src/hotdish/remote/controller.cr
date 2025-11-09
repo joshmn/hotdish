@@ -12,6 +12,7 @@ require "./liveness"
 require "./remote_host"
 require "./session"
 require "./stream_broker"
+require "./releases"
 
 module Hotdish
   module Remote
@@ -135,6 +136,8 @@ module Hotdish
           control(ssl, tcp, request, fingerprint)
         when path.starts_with?("/agent/stream/")
           stream(ssl, tcp, request, fingerprint, path.lchop("/agent/stream/"))
+        when path.starts_with?("/agent/release/") && request.method == "GET"
+          release(ssl, tcp, path.lchop("/agent/release/"), fingerprint)
         else
           Listener.respond(ssl, 404, "not found")
         end
@@ -165,6 +168,24 @@ module Hotdish
       rescue error : JSON::ParseException | KeyError | TypeCastError
         sleep 1.second
         Listener.respond(ssl, 400, {error: "couldn't read that enrollment request"}.to_json, "application/json")
+      end
+
+      private def release(ssl : OpenSSL::SSL::Socket::Server, tcp : TCPSocket, rest : String, fingerprint : String?) : Nil
+        return Listener.respond(ssl, 401, "that certificate doesn't belong to a host") unless Remote.host_for_fingerprint(fingerprint)
+        tag, _, name = rest.partition("/")
+        return Listener.respond(ssl, 404, "not found") unless Releases.valid?(tag, name)
+        tcp.read_timeout = nil
+        tcp.write_timeout = 5.minutes
+        path = begin
+          Releases.fetch(tag, name)
+        rescue error
+          return Listener.respond(ssl, 502, error.message || "couldn't fetch #{name}")
+        end
+        File.open(path) do |file|
+          ssl << "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: #{file.size}\r\nConnection: close\r\n\r\n"
+          IO.copy(file, ssl)
+        end
+        ssl.flush
       end
 
       private def control(ssl : OpenSSL::SSL::Socket::Server, tcp : TCPSocket, request : HTTP::Request, fingerprint : String?) : Nil

@@ -53,6 +53,7 @@ module Hotdish
       "tailscale.api_token",
       "tailscale.oauth_client_secret",
       "auth.cookie_key",
+      "github.token",
     }
 
     def self.secret?(key : String) : Bool
