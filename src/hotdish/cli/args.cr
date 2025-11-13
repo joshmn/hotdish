@@ -15,7 +15,7 @@ module Hotdish
       record Enroll, token : String?, panel : String, token_stdin : Bool
       record Export, path : String, passphrase_stdin : Bool
       record Import, path : String?, from_s3 : Bool, recovery_kit : String?, passphrase_stdin : Bool, force : Bool
-      record Setting, key : String, value : String
+      record Setting, key : String, value : String?
       record Login, url : String, token_stdin : Bool
       record Upgrade, check : Bool, version : String?, force : Bool, allow_downgrade : Bool
       record VMList, json : Bool
@@ -143,10 +143,10 @@ module Hotdish
       end
 
       def self.setting(argv : Array(String)) : Setting
-        banner = "setting set <key> <value>"
+        banner = "setting set <key> [value]"
         parsed = scan(argv, banner) { |_parser| }
-        raise UsageError.new("usage: hotdish #{banner}") unless parsed.positional.size == 3 && parsed.positional.first == "set" && parsed.after.empty?
-        Setting.new(parsed.positional[1], parsed.positional[2])
+        raise UsageError.new("usage: hotdish #{banner}") unless parsed.positional.size.in?(2, 3) && parsed.positional.first == "set" && parsed.after.empty?
+        Setting.new(parsed.positional[1], parsed.positional[2]?)
       end
 
       def self.doctor(argv : Array(String)) : Nil

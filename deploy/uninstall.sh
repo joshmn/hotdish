@@ -109,8 +109,12 @@ for file in /etc/ssh/sshd_config.d/10-hotdish.conf /etc/systemd/system/ssh.socke
   fi
 done
 
+journal_changed=0
+[ -e /etc/systemd/journald.conf.d/90-hotdish.conf ] && journal_changed=1
 rm -f /etc/systemd/journald.conf.d/90-hotdish.conf /etc/modules-load.d/hotdish.conf /etc/kernel/postinst.d/zz-hotdish-vmlinuz
+sysctl_changed=0
 if [ -e /etc/sysctl.d/90-hotdish.conf ]; then
+  sysctl_changed=1
   rm -f /etc/sysctl.d/90-hotdish.conf
   sysctl --system >/dev/null 2>&1 || true
   log "removed hotdish's sysctl files"
@@ -125,13 +129,13 @@ for kernel in /boot/vmlinuz-*; do
 done
 
 systemctl daemon-reload
-systemctl restart systemd-journald >/dev/null 2>&1 || true
+[ "$journal_changed" -eq 1 ] && { systemctl restart systemd-journald >/dev/null 2>&1 || true; }
 if [ "$ssh_changed" -eq 1 ]; then
   systemctl restart ssh.socket >/dev/null 2>&1 || true
   systemctl restart ssh.service >/dev/null 2>&1 || true
   log "removed hotdish's ssh lockdown and restarted ssh"
 fi
-if systemctl is-active --quiet docker.service; then
+if [ "$sysctl_changed" -eq 1 ] && systemctl is-active --quiet docker.service; then
   systemctl restart docker.service >/dev/null 2>&1 && log "restarted docker so its networking comes back"
 fi
 

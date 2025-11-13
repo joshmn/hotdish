@@ -20,7 +20,7 @@ module Hotdish
         agent enroll --token-stdin --panel <url>
         export --out hotdish.tar.age
         import <file> | import --from-s3 --recovery-kit <file>
-        setting set <key> <value>
+        setting set <key> [value]
         doctor
         upgrade [--check] [--version vX.Y.Z] [--allow-downgrade]
         uninstall [--keep-bridge] [--delete-vms] [--yes]
