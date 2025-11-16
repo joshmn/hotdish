@@ -454,6 +454,21 @@ module Hotdish
       Parsers::Helper.smart(helper("smart").stdout)
     end
 
+    def tailscale_ssh : String
+      tailscale_ssh_helper("status")
+    end
+
+    def set_tailscale_ssh(on : Bool) : String
+      tailscale_ssh_helper(on ? "on" : "off")
+    end
+
+    private def tailscale_ssh_helper(action : String) : String
+      command, args = privileged(["tailscale-ssh", action])
+      result = Shell.run(command, args, timeout: HELPER_TIMEOUT)
+      raise Error.new(result.stderr.strip.lchop("hotdish-helper: ").presence || "Tailscale SSH couldn't be changed") unless result.success?
+      result.stdout.strip
+    end
+
     def hardening : Array(HostTypes::HardeningCheck)
       Parsers::Helper.hardening(helper("harden-check").stdout)
     end

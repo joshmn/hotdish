@@ -382,6 +382,22 @@ module Hotdish
         call("smart", nil, Array(SmartReport))
       end
 
+      def tailscale_ssh : String
+        call("tailscale_ssh", nil, String)
+      rescue error : Host::Error
+        raise Host::Error.new(old_agent?(error) ? "update #{@name} first, its agent is too old to manage Tailscale SSH" : error.message)
+      end
+
+      def set_tailscale_ssh(on : Bool) : String
+        call("set_tailscale_ssh", Protocol::Params::TailscaleSsh.new(on: on), String)
+      rescue error : Host::Error
+        raise Host::Error.new(old_agent?(error) ? "update #{@name} first, its agent is too old to manage Tailscale SSH" : error.message)
+      end
+
+      private def old_agent?(error : Exception) : Bool
+        error.message.to_s.includes?("unknown method")
+      end
+
       def hardening : Array(HardeningCheck)
         call("hardening", nil, Array(HardeningCheck))
       end

@@ -150,3 +150,11 @@ describe "host page" do
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM ips WHERE id = ?", id, as: Int64).should eq(0)
   end
 end
+
+describe "tailscale ssh switch" do
+  it "shows the switch on the security tab" do
+    row = Hotdish::Web::Routes::Hosts.rows.first
+    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("security"), row)
+    html.should contain("Tailscale SSH")
+  end
+end

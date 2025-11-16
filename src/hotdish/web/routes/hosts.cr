@@ -115,6 +115,10 @@ module Hotdish
             upgrade(env)
           end
 
+          post "/hosts/:id/tailscale-ssh" do |env|
+            tailscale_ssh(env)
+          end
+
           get "/api/v1/hosts" do |env|
             env.response.content_type = "application/json"
             {hosts: rows.map(&.to_json_hash)}.to_json
@@ -389,6 +393,21 @@ module Hotdish
           Remote::Controller.registry.forget(id)
           Remote::Controller.liveness.forget(id)
           Hotdish::Hosts.unregister(id)
+        end
+
+        def self.tailscale_ssh(env : HTTP::Server::Context) : String?
+          row = find(env)
+          return redirect_with(env, "/hosts", "error", "That host doesn't exist.") unless row
+          path = HostPresenter.path(row.id, "security")
+          live = Hotdish::Hosts.get?(row.id)
+          return redirect_with(env, path, "error", "#{row.name} isn't connected right now.") unless live
+          turn_on = env.params.body["on"]? == "1"
+          state = live.set_tailscale_ssh(turn_on)
+          Hotdish::Audit.record("host.tailscale_ssh", actor(env), target: row.name, details: {"on" => turn_on.to_s})
+          message = state == "on" ? "Tailscale SSH is on for #{row.name}. From your tailnet: ssh root@#{row.connected_from || row.name}" : "Tailscale SSH is off for #{row.name}."
+          redirect_with(env, path, "success", message)
+        rescue error : Host::Error | Remote::Error
+          redirect_with(env, row ? HostPresenter.path(row.id, "security") : "/hosts", "error", VMPresenter.sentence(error.message || "couldn't change Tailscale SSH"))
         end
 
         def self.upgrade(env : HTTP::Server::Context) : String?

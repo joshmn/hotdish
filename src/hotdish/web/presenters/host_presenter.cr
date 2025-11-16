@@ -22,6 +22,8 @@ module Hotdish
       property smart_error : String? = nil
       property hardening : Array(HostTypes::HardeningCheck) = [] of HostTypes::HardeningCheck
       property hardening_error : String? = nil
+      property tailscale_ssh : String? = nil
+      property tailscale_ssh_error : String? = nil
       property updates : HostTypes::PendingUpdates? = nil
       property updates_error : String? = nil
       property restarting : Array(String) = [] of String
@@ -108,6 +110,7 @@ module Hotdish
           load_smart(page, live)
         when "security"
           load_hardening(page, live)
+          load_tailscale_ssh(page, live)
         when "updates"
           load_updates(page, live, machines)
         when "ips"
@@ -129,6 +132,13 @@ module Hotdish
         page.hardening = live.hardening
       rescue error : Hotdish::Host::Error
         page.hardening_error = error.message || "Couldn't run the checks."
+      end
+
+      def self.load_tailscale_ssh(page : HostPage, live : Hotdish::Host?) : Nil
+        return page.tailscale_ssh_error = "This host isn't connected right now." unless live
+        page.tailscale_ssh = live.tailscale_ssh
+      rescue error : Hotdish::Host::Error
+        page.tailscale_ssh_error = VMPresenter.sentence(error.message || "Couldn't read the Tailscale SSH state.")
       end
 
       def self.load_updates(page : HostPage, live : Hotdish::Host?, machines : Array(Hotdish::VMs::VM)) : Nil

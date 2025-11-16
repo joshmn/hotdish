@@ -98,7 +98,7 @@ module Hotdish
         "list_domains", "domain", "agent_ping", "guest_interfaces", "host_stats", "domain_stats",
         "capacity", "console_log", "console_read", "pending_updates", "smart", "hardening",
         "journal", "adopt_info", "cancel_job", "replay", "config_sync", "stream_open", "renew",
-        "list_snapshots",
+        "list_snapshots", "tailscale_ssh", "set_tailscale_ssh",
       }
 
       LONG = Set{"provision", "backup", "restore", "refresh_image", "apt_upgrade", "revert_snapshot", "delete_snapshot", "delete_all_snapshots"}
@@ -123,6 +123,8 @@ module Hotdish
         "journal"              => 1.minute,
         "smart"                => 1.minute,
         "hardening"            => 1.minute,
+        "tailscale_ssh"        => 1.minute,
+        "set_tailscale_ssh"    => 1.minute,
         "pending_updates"      => 1.minute,
         "replay"               => 30.minutes,
         "self_upgrade"         => 10.minutes,
@@ -166,6 +168,7 @@ module Hotdish
         alias AptUpgrade = NamedTuple(job_id: Int64)
         alias CancelJob = NamedTuple(job_id: Int64)
         alias Journal = NamedTuple(lines: Int32)
+        alias TailscaleSsh = NamedTuple(on: Bool)
         alias Replay = NamedTuple(from_seq: Int64)
         alias SelfUpgrade = NamedTuple(version: String)
         alias Renew = NamedTuple(csr: String)

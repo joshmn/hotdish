@@ -29,7 +29,7 @@ need_tool() {
 }
 
 usage() {
-  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge"
+  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status|on|off"
 }
 
 apt_upgrade() {
@@ -517,6 +517,19 @@ step_001-tailscale-ssh() {
   tailscale set --ssh --accept-risk=lose-ssh >/dev/null 2>&1 || tailscale set --ssh >/dev/null 2>&1
 }
 
+tailscale_ssh() {
+  [ "$#" -eq 1 ] || usage
+  command -v tailscale >/dev/null 2>&1 || { echo missing; return 0; }
+  tailscale status >/dev/null 2>&1 || { echo down; return 0; }
+  case "$1" in
+    status) ;;
+    on) tailscale set --ssh --accept-risk=lose-ssh >/dev/null 2>&1 || tailscale set --ssh >/dev/null 2>&1 || die "tailscale refused to turn ssh on" ;;
+    off) tailscale set --ssh=false --accept-risk=lose-ssh >/dev/null 2>&1 || tailscale set --ssh=false >/dev/null 2>&1 || die "tailscale refused to turn ssh off" ;;
+    *) usage ;;
+  esac
+  if [ "$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' 2>/dev/null)" = "true" ]; then echo on; else echo off; fi
+}
+
 converge() {
   [ "$#" -eq 0 ] || usage
   local step
@@ -549,6 +562,7 @@ main() {
     console-read) console_read "$@" ;;
     install-release) install_release "$@" ;;
     converge) converge "$@" ;;
+    tailscale-ssh) tailscale_ssh "$@" ;;
     *) usage ;;
   esac
 }

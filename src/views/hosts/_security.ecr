@@ -1,3 +1,30 @@
+<div class="card mb-4">
+  <div class="card-body d-flex flex-wrap align-items-center gap-3">
+    <div class="me-auto">
+      <div class="fw-medium">Tailscale SSH</div>
+      <div class="small text-body-secondary">Lets you <span class="font-monospace">ssh root@<%= h(row.connected_from || row.name) %></span> from your tailnet without a password. Your Tailscale account does the login.</div>
+    </div>
+    <% if message = page.tailscale_ssh_error %>
+    <span class="small text-body-secondary"><%= h(message) %></span>
+    <% elsif state = page.tailscale_ssh %>
+    <% if state == "on" %>
+    <span class="badge text-bg-success">On</span>
+    <% elsif state == "off" %>
+    <span class="badge text-bg-secondary">Off</span>
+    <% else %>
+    <span class="badge text-bg-warning">Tailscale isn't running</span>
+    <% end %>
+    <% if state.in?("on", "off") %>
+    <form method="post" action="/hosts/<%= row.id %>/tailscale-ssh">
+      <%= csrf_field(env) %>
+      <input type="hidden" name="on" value="<%= state == "on" ? "0" : "1" %>">
+      <button class="btn btn-sm <%= state == "on" ? "btn-outline-secondary" : "btn-primary" %>" type="submit"><%= state == "on" ? "Turn off" : "Turn on" %></button>
+    </form>
+    <% end %>
+    <% end %>
+  </div>
+</div>
+
 <p class="text-body-secondary">Hotdish checks these every hour and raises an alert when one drifts.</p>
 <% if message = page.hardening_error %>
 <div class="alert alert-warning" role="alert"><%= h(message) %></div>

@@ -137,9 +137,12 @@ module Hotdish
           when "reboot_host"
             @host.reboot_host
             "null"
-          when "smart"     then @host.smart.to_json
-          when "hardening" then @host.hardening.to_json
-          when "journal"   then @host.journal(params(request, Protocol::Params::Journal)[:lines]).to_json
+          when "smart"         then @host.smart.to_json
+          when "hardening"     then @host.hardening.to_json
+          when "tailscale_ssh" then @host.tailscale_ssh.to_json
+          when "set_tailscale_ssh"
+            @host.set_tailscale_ssh(params(request, Protocol::Params::TailscaleSsh)[:on]).to_json
+          when "journal" then @host.journal(params(request, Protocol::Params::Journal)[:lines]).to_json
           when "cancel_job"
             cancel(params(request, Protocol::Params::CancelJob)[:job_id]).to_json
           when "replay"

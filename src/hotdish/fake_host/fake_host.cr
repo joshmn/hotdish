@@ -451,6 +451,16 @@ module Hotdish
       ]
     end
 
+    @tailscale_ssh = "off"
+
+    def tailscale_ssh : String
+      @tailscale_ssh
+    end
+
+    def set_tailscale_ssh(on : Bool) : String
+      @tailscale_ssh = on ? "on" : "off"
+    end
+
     def hardening : Array(HostTypes::HardeningCheck)
       [
         HostTypes::HardeningCheck.new("ssh_key_only", "SSH is key-only", true, "PasswordAuthentication no"),

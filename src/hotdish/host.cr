@@ -39,6 +39,14 @@ module Hotdish
       set_ip_filter(name, mac, [address])
     end
 
+    def tailscale_ssh : String
+      raise Error.new("#{@name} can't change Tailscale SSH")
+    end
+
+    def set_tailscale_ssh(on : Bool) : String
+      raise Error.new("#{@name} can't change Tailscale SSH")
+    end
+
     def list_snapshots(name : String) : Array(SnapshotInfo)
       raise Error.new("update #{@name} first, its agent is too old for snapshots")
     end
