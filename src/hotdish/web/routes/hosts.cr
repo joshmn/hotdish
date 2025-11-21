@@ -414,8 +414,8 @@ module Hotdish
           row = find(env)
           return redirect_with(env, "/hosts", "error", "That host doesn't exist.") unless row
           return redirect_with(env, "/hosts", "error", "The local host runs the panel's own binary, so it upgrades when the panel does.") if row.local?
-          Remote::Controller.upgrade_agent(row.id, actor(env))
-          redirect_with(env, back_path(env, row), "success", "Asked #{row.name} to upgrade. It restarts and reconnects on its own.")
+          job_id = Remote::Controller.upgrade_agent(row.id, actor(env))
+          redirect_with(env, "/jobs/#{job_id}", "success", "Updating the agent on #{row.name}. Follow along below.")
         rescue error : Host::Error | Remote::Error
           redirect_with(env, "/hosts", "error", error.message || "Couldn't start the agent upgrade.")
         end

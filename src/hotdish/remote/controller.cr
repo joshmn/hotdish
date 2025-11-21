@@ -336,12 +336,49 @@ module Hotdish
         @@registry.get?(host_id).try(&.push_config)
       end
 
-      def self.upgrade_agent(host_id : Int64, actor : Audit::Actor) : Nil
+      UPGRADE_WAIT = 5.minutes
+
+      def self.upgrade_agent(host_id : Int64, actor : Audit::Actor) : Int64
         remote = @@registry.remote?(host_id)
         raise Host::AgentUnavailable.new("that host isn't connected") unless remote && remote.online?
         version = Hotdish::VERSION
+        name = remote.name
+        Audit.record("host.upgrade_agent", actor, target: "host:#{name}", details: {"version" => version})
+        Jobs.enqueue("host.agent_upgrade", host_id: host_id, actor: actor.name, params: {"version" => version}) do |reporter|
+          run_agent_upgrade(host_id, name, version, reporter)
+        end
+      end
+
+      def self.run_agent_upgrade(host_id : Int64, name : String, version : String, reporter : Jobs::Reporter) : Nil
+        started = Remote.now
+        before = Hotdish.db.reader.query_one?("SELECT agent_version FROM hosts WHERE id = ?", host_id, as: String?)
+        reporter.phase("downloading #{version} on #{name}")
+        reporter.log("#{name} is on #{before || "an unknown version"}, updating it to #{version}")
+        reporter.log("#{name} pulls the files from the panel and checks their signatures before it installs anything")
+        remote = @@registry.remote?(host_id)
+        raise Host::AgentUnavailable.new("#{name} isn't connected") unless remote && remote.online?
         remote.self_upgrade(version)
-        Audit.record("host.upgrade_agent", actor, target: "host:#{remote.name}", details: {"version" => version})
+        reporter.log("downloaded and checked. installing now, #{name} restarts the agent and reconnects on its own")
+        reporter.phase("waiting for #{name} to come back on #{version}")
+        deadline = Time.monotonic + UPGRADE_WAIT
+        loop do
+          reporter.check_cancelled!
+          current = Hotdish.db.reader.query_one?("SELECT agent_version FROM hosts WHERE id = ?", host_id, as: String?)
+          if current == version && @@registry.remote?(host_id).try(&.online?)
+            reporter.log("#{name} is back on #{version} and connected")
+            return
+          end
+          failure = Hotdish.db.reader.query_one?(<<-SQL, "agent:#{name}/%", started, as: String)
+            SELECT details FROM audit_log WHERE action = 'agent.upgrade.failed' AND actor LIKE ? AND ts >= ? ORDER BY id DESC LIMIT 1
+            SQL
+          if failure
+            reason = (JSON.parse(failure)["error"]?.try(&.as_s?) rescue nil) || "no reason given"
+            raise Host::Error.new("the update failed on #{name}: #{reason}")
+          end
+          break if Time.monotonic > deadline
+          sleep 3.seconds
+        end
+        raise Host::Error.new("#{name} hasn't come back on #{version} after #{UPGRADE_WAIT.total_minutes.to_i} minutes. on the server, run: journalctl -u hotdish -n 50")
       end
 
       def self.reset! : Nil
