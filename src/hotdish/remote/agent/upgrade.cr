@@ -211,7 +211,7 @@ module Hotdish
         end
 
         def self.install(staged : Staged, sudo : Array(String) = ["sudo", "-n"]) : Nil
-          command = sudo + [Paths.helper, "install-release", staged.binary, staged.signature, staged.deploy, staged.deploy_signature, staged.version]
+          command = sudo + [Paths.helper, "install-release", staged.binary, staged.signature, staged.deploy, staged.deploy_signature, "v#{staged.version.lchop("v")}"]
           result = Shell.run(command.first, command[1..], timeout: 2.minutes)
           unless result.success?
             discard(staged.binary, staged.signature, staged.deploy, staged.deploy_signature)

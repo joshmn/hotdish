@@ -352,7 +352,7 @@ describe "agent self upgrade" do
     Hotdish::Remote::Agent::Upgrade.install(staged)
     call = runner.calls.last
     call.command.should eq("sudo")
-    call.args.should eq(["-n", Hotdish::Paths.helper, "install-release", staged.binary, staged.signature, staged.deploy, staged.deploy_signature, "1.2.3"])
+    call.args.should eq(["-n", Hotdish::Paths.helper, "install-release", staged.binary, staged.signature, staged.deploy, staged.deploy_signature, "v1.2.3"])
   end
 
   it "refuses odd versions and cleans up after a failed download or helper" do
