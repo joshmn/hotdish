@@ -19,4 +19,4 @@ write_files:
   - path: /etc/cloud/cloud.cfg.d/99-hotdish.cfg
     content: "network: {config: disabled}\n"
 runcmd:
-  - systemctl enable --now <%= guest_agent_service %>
+  - systemctl start <%= guest_agent_service %>

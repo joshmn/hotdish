@@ -27,7 +27,7 @@ describe Hotdish::LocalHost::CloudInit do
     files.size.should eq(1)
     files.first["path"].as_s.should eq("/etc/cloud/cloud.cfg.d/99-hotdish.cfg")
     files.first["content"].as_s.should eq("network: {config: disabled}\n")
-    data["runcmd"].as_a.map(&.as_s).should eq(["systemctl enable --now qemu-guest-agent"])
+    data["runcmd"].as_a.map(&.as_s).should eq(["systemctl start qemu-guest-agent"])
   end
 
   it "keeps secrets and scripts out of user-data" do
