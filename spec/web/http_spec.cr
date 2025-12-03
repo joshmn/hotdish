@@ -108,6 +108,44 @@ describe "vm web over HTTP" do
     reply.location.should eq("/vms/web01?tab=run")
   end
 
+  it "starts a job for saved scripts and sends the browser to it" do
+    WebHttp.vm("web01")
+    stub = Hotdish::Hosts.get?(1_i64).as(VMSpec::StubHost)
+    stub.add_domain("web01")
+    rails = Hotdish::VMs::Scripts.create("rails", "echo hi", VMSpec.actor)
+    browser = WebBrowser.session
+    reply = browser.post("/vms/web01/run-scripts", {"script_ids[]" => rails.id.to_s, "tab" => "run"})
+    reply.status.should eq(302)
+    reply.location.not_nil!.should match(/\A\/jobs\/\d+\z/)
+    VMSpec.wait_idle
+    job = Hotdish::Jobs.recent(1).first
+    job.kind.should eq("vm.run_scripts")
+    job.status.should eq("succeeded")
+    browser.get("/jobs/#{job.id}").status.should eq(200)
+    browser.get("/vms/web01?tab=run").body.should contain("rails")
+  end
+
+  it "sends the browser back to the run tab when no script is picked" do
+    WebHttp.vm("web01")
+    reply = WebBrowser.session.post("/vms/web01/run-scripts", {"tab" => "run"})
+    reply.status.should eq(302)
+    reply.location.should eq("/vms/web01?tab=run")
+    Hotdish::Jobs.recent(1).should be_empty
+  end
+
+  it "runs saved scripts over the API" do
+    WebHttp.vm("web01")
+    stub = Hotdish::Hosts.get?(1_i64).as(VMSpec::StubHost)
+    stub.add_domain("web01")
+    Hotdish::VMs::Scripts.create("rails", "echo hi", VMSpec.actor)
+    reply = WebBrowser.token.post_json("/api/v1/vms/web01/run-scripts", %({"script_ids": ["rails"]}))
+    reply.status.should eq(202)
+    reply.json["job_id"].as_i64.should be > 0
+    VMSpec.wait_idle
+    stub.add_domain("web01", Hotdish::HostTypes::DomainState::ShutOff)
+    WebBrowser.token.post_json("/api/v1/vms/web01/run-scripts", %({"script_ids": ["rails"]})).status.should eq(409)
+  end
+
   it "does not write to the database on GET" do
     WebHttp.vm("web01")
     browser = WebBrowser.session

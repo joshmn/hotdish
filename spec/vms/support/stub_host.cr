@@ -234,7 +234,8 @@ module VMSpec
     host
   end
 
-  def self.params(name : String = "web01", host_id : Int64? = nil, image_id : Int64? = nil, vcpus : Int32 = 2, ram_mb : Int64 = 2048_i64, disk_gb : Int64 = 20_i64, address : String? = nil, ssh_key_ids : Array(Int64)? = nil, script_id : Int64? = nil, baseline : Bool = true, protect : Bool = true) : Hotdish::VMs::Service::CreateParams
-    Hotdish::VMs::Service::CreateParams.new(name, host_id, image_id, vcpus, ram_mb, disk_gb, address, ssh_key_ids, script_id, baseline, protect)
+  def self.params(name : String = "web01", host_id : Int64? = nil, image_id : Int64? = nil, vcpus : Int32 = 2, ram_mb : Int64 = 2048_i64, disk_gb : Int64 = 20_i64, address : String? = nil, ssh_key_ids : Array(Int64)? = nil, script_id : Int64? = nil, baseline : Bool = true, protect : Bool = true, script_ids : Array(Int64) = [] of Int64) : Hotdish::VMs::Service::CreateParams
+    ids = script_id ? [script_id] + script_ids : script_ids
+    Hotdish::VMs::Service::CreateParams.new(name, host_id, image_id, vcpus, ram_mb, disk_gb, address, ssh_key_ids, ids, baseline, protect)
   end
 end

@@ -26,7 +26,7 @@ module Hotdish
         disk_gb : Int64,
         address : String? = nil,
         ssh_key_ids : Array(Int64)? = nil,
-        script_id : Int64? = nil,
+        script_ids : Array(Int64) = [] of Int64,
         baseline : Bool = true,
         protected : Bool = true
 
@@ -175,19 +175,19 @@ module Hotdish
         raise ValidationError.new("names start with a lowercase letter and use only lowercase letters, numbers and hyphens, up to 63 characters") unless name.matches?(NAME_PATTERN)
         raise ValidationError.new("there's already a VM named #{name}") if Repo.find_by_name?(name)
         validate_sizes(params)
-        script = params.script_id.try { |id| Scripts.find?(id) || raise ValidationError.new("that startup script doesn't exist") }
+        scripts = startup_scripts(params)
         keys = resolve_keys(params.ssh_key_ids)
 
         host, image, vm_id, address, mac = @@create_lock.synchronize do
           chosen = select_host(params)
           raise ValidationError.new("a libvirt domain named #{name} already exists on #{chosen.name}. adopt it from the drift page instead") if chosen.domain(name)
           chosen_image = resolve_image(params.image_id, chosen)
-          new_id, reserved, new_mac = insert_vm(name, params, chosen, chosen_image, script)
+          new_id, reserved, new_mac = insert_vm(name, params, chosen, chosen_image, scripts)
           {chosen, chosen_image, new_id, reserved, new_mac}
         end
 
         begin
-          spec = build_spec(name, params, host, image, address, mac, keys, script)
+          spec = build_spec(name, params, host, image, address, mac, keys, scripts)
           job_id = enqueue_create(host, vm_id, spec, address, actor)
         rescue error
           abort_create(vm_id)
@@ -203,21 +203,27 @@ module Hotdish
           "disk_gb"   => params.disk_gb.to_s,
           "protected" => params.protected.to_s,
           "baseline"  => params.baseline.to_s,
-          "script"    => script.try(&.name) || "",
+          "scripts"   => scripts.map(&.name).join(", "),
           "job_id"    => job_id.to_s,
         })
         {Repo.find!(vm_id), job_id}
       end
 
-      private def self.insert_vm(name : String, params : CreateParams, host : Host, image : Image, script : Script?) : {Int64, IpPool::Address, String}
+      private def self.startup_scripts(params : CreateParams) : Array(Script)
+        scripts = Scripts.ordered(params.script_ids)
+        params.baseline ? scripts.reject(&.builtin?) : scripts
+      end
+
+      private def self.insert_vm(name : String, params : CreateParams, host : Host, image : Image, scripts : Array(Script)) : {Int64, IpPool::Address, String}
         Hotdish.db.transaction do |conn|
           raise ValidationError.new("there's already a VM named #{name}") if conn.query_one?("SELECT 1 FROM vms WHERE name = ?", name, as: Int32)
           row_id, provider_mac = IpPool.pick(conn, host.id, params.address)
           new_mac = provider_mac || unique_mac(conn)
-          id = conn.exec(<<-SQL, host.id, name, new_mac, image.id, script.try(&.id), params.baseline ? 1 : 0, params.protected ? 1 : 0, params.vcpus, params.ram_mb, params.disk_gb, Images.username_for(image)).last_insert_id
+          id = conn.exec(<<-SQL, host.id, name, new_mac, image.id, scripts.first?.try(&.id), params.baseline ? 1 : 0, params.protected ? 1 : 0, params.vcpus, params.ram_mb, params.disk_gb, Images.username_for(image)).last_insert_id
             INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, username)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 'provisioning', ?)
             SQL
+          Scripts.assign(conn, id, scripts)
           reserved = IpPool.assign(conn, row_id, id, true)
           conn.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", id)
           {id, reserved, new_mac}
@@ -310,13 +316,13 @@ module Hotdish
         stored.try(&.presence) || Settings.string("host.bridge")
       end
 
-      private def self.build_spec(name : String, params : CreateParams, host : Host, image : Image, address : IpPool::Address, mac : String, keys : Array(SSHKeys::Key), script : Script?) : HostTypes::ProvisionSpec
+      private def self.build_spec(name : String, params : CreateParams, host : Host, image : Image, address : IpPool::Address, mac : String, keys : Array(SSHKeys::Key), chosen : Array(Script)) : HostTypes::ProvisionSpec
         scripts = [] of HostTypes::StartupScript
         if params.baseline
           baseline = Scripts.baseline
           scripts << HostTypes::StartupScript.new(baseline.name, baseline.body)
         end
-        script.try { |chosen| scripts << HostTypes::StartupScript.new(chosen.name, chosen.body) }
+        chosen.each { |script| scripts << HostTypes::StartupScript.new(script.name, script.body) }
         image_spec = Images.to_spec(image)
         HostTypes::ProvisionSpec.new(
           name: name,

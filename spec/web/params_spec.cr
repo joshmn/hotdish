@@ -97,7 +97,7 @@ describe Hotdish::Web::Params do
       params.ssh_key_ids.should be_nil
       params.baseline.should eq(Hotdish::Settings.bool("vm.baseline_default"))
       params.protected.should be_true
-      params.script_id.should be_nil
+      params.script_ids.should eq([] of Int64)
       params.host_id.should be_nil
     end
 
@@ -114,7 +114,7 @@ describe Hotdish::Web::Params do
       params.ssh_key_ids.should eq([3_i64])
       params.baseline.should be_true
       params.protected.should be_false
-      params.script_id.should be_nil
+      params.script_ids.should eq([] of Int64)
     end
 
     it "refuses pick mode without an address" do
@@ -153,7 +153,18 @@ describe Hotdish::Web::Params do
       params = Hotdish::Web::Params.create(body)
       params.host_id.should eq(1)
       params.image_id.should eq(Hotdish::VMs::Images.find_by_name?("ubuntu-24.04").not_nil!.id)
-      params.script_id.should eq(script.id)
+      params.script_ids.should eq([script.id])
+    end
+
+    it "reads several scripts from a form, a JSON list or the old single field" do
+      rails = Hotdish::VMs::Scripts.create("rails", "echo hi", Hotdish::Audit::Actor.system)
+      redis = Hotdish::VMs::Scripts.create("redis", "echo hi", Hotdish::Audit::Actor.system)
+      Hotdish::Web::Params.create(form("name=a&script_ids%5B%5D=#{redis.id}&script_ids%5B%5D=#{rails.id}")).script_ids.should eq([redis.id, rails.id])
+      json = Hotdish::Web::Params.from_json(JSON.parse(%({"name": "a", "script_ids": [#{rails.id}, "redis"]})).as_h)
+      Hotdish::Web::Params.create(json).script_ids.should eq([rails.id, redis.id])
+      Hotdish::Web::Params.create(form("name=a&script_id=#{rails.id}")).script_ids.should eq([rails.id])
+      Hotdish::Web::Params.create(fields({"name" => "a", "script" => "none"})).script_ids.should eq([] of Int64)
+      expect_raises(Hotdish::VMs::ValidationError, /no startup script named nope/) { Hotdish::Web::Params.script_ids(fields({"script_ids" => ["nope"]})) }
     end
 
     it "raises validation errors for unknown names and bad values" do

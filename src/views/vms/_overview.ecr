@@ -11,7 +11,7 @@
       <dt class="col-sm-4 fw-normal text-body-secondary">Size</dt><dd class="col-sm-8"><%= vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(vm.ram_mb)) %> RAM, <%= vm.disk_gb %> GB disk</dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Startup</dt>
       <dd class="col-sm-8">
-        <%= vm.baseline? ? "Guest baseline" : "No baseline" %><% if name = page.script_name %>, <%= h(name) %><% end %>
+        <%= h(([vm.baseline? ? "Guest baseline" : "No baseline"] + page.script_names).join(", ")) %>
       </dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Created</dt><dd class="col-sm-8"><%= h(timestamp(vm.created_at)) %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Protection</dt>

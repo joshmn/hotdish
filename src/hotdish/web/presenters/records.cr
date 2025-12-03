@@ -73,14 +73,14 @@ module Hotdish
       disk : String,
       address : String?,
       ssh_key_ids : Array(Int64)?,
-      script_id : Int64?,
+      script_ids : Array(Int64),
       baseline : Bool,
       protected : Bool do
       def self.defaults : CreateForm
         image = Hotdish::VMs::Images.find_by_name?(Hotdish::Settings.string("vm.image")) || Hotdish::VMs::Images.enabled.first?
         new("", nil, image.try(&.id), Hotdish::Settings.int("vm.vcpus").to_s,
           Params.mb_label(Hotdish::Settings.int("vm.ram_mb").to_i64), Params.gb_label(Hotdish::Settings.int("vm.disk_gb").to_i64),
-          nil, nil, nil, Hotdish::Settings.bool("vm.baseline_default"), true)
+          nil, nil, [] of Int64, Hotdish::Settings.bool("vm.baseline_default"), true)
       end
 
       def self.from_fields(fields : Params::Fields) : CreateForm
@@ -97,7 +97,7 @@ module Hotdish
           Params.text(fields, "disk") || base.disk,
           address,
           ids,
-          Params.text(fields, "script_id").try(&.to_i64?),
+          (Params.list(fields, "script_ids") || [Params.text(fields, "script_id")].compact).compact_map(&.to_i64?),
           (Params.bool(Params.text(fields, "baseline"), base.baseline) rescue base.baseline),
           (Params.bool(Params.text(fields, "protected"), true) rescue true)
         )

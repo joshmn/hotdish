@@ -31,9 +31,9 @@
         <dt class="col-sm-4 fw-normal text-body-secondary">IP address</dt><dd class="col-sm-8 font-monospace"><%= h(vm.ip_address || "-") %></dd>
         <dt class="col-sm-4 fw-normal text-body-secondary">Image</dt><dd class="col-sm-8"><%= h(page.image_name) %></dd>
         <dt class="col-sm-4 fw-normal text-body-secondary">Size</dt><dd class="col-sm-8"><%= vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(vm.ram_mb)) %> RAM, <%= vm.disk_gb %> GB disk</dd>
-        <dt class="col-sm-4 fw-normal text-body-secondary">Startup script</dt>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Startup scripts</dt>
         <dd class="col-sm-8">
-          <% if name = page.script_name %><%= h(name) %><%= vm.baseline? ? ", after the guest baseline" : "" %><% elsif vm.baseline? %>Guest baseline<% else %><span class="text-body-tertiary">None</span><% end %>
+          <% if !page.script_names.empty? %><%= h(page.script_names.join(", ")) %><%= vm.baseline? ? ", after the guest baseline" : "" %><% elsif vm.baseline? %>Guest baseline<% else %><span class="text-body-tertiary">None</span><% end %>
         </dd>
       </dl>
     </div>

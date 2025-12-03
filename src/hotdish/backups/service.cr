@@ -188,10 +188,9 @@ module Hotdish
         extra["osinfo"] = osinfo if osinfo
         scripts = [] of String
         scripts << "baseline" if vm.baseline
-        if script_id = vm.script_id
-          name = Hotdish.db.reader.query_one?("SELECT name FROM scripts WHERE id = ?", script_id, as: String)
-          scripts << name if name
-        end
+        scripts.concat(Hotdish.db.reader.query_all(<<-SQL, vm.id, as: String))
+          SELECT s.name FROM vm_scripts vs JOIN scripts s ON s.id = vs.script_id WHERE vs.vm_id = ? ORDER BY vs.position
+          SQL
         extra["script"] = scripts.join(", ") unless scripts.empty?
         extra["vcpus"] = vm.vcpus.to_s
         extra["ram_mb"] = vm.ram_mb.to_s
@@ -330,6 +329,9 @@ module Hotdish
           INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, notes)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 'provisioning', ?)
           SQL
+        if source
+          Hotdish.db.writer.exec("INSERT INTO vm_scripts (vm_id, script_id, position) SELECT ?, script_id, position FROM vm_scripts WHERE vm_id = ?", vm_id, source.id)
+        end
         address = begin
           VMs::IpPool.reserve(backup.host_id, vm_id)
         rescue ex

@@ -12,6 +12,7 @@ require "../presenters/pages"
 require "../../vms/service"
 require "../../vms/service/guest"
 require "../../vms/service/resize"
+require "../../vms/service/run_scripts"
 
 module Hotdish
   module Web
@@ -80,6 +81,10 @@ module Hotdish
 
           post "/vms/:name/run" do |env|
             run(env)
+          end
+
+          post "/vms/:name/run-scripts" do |env|
+            run_scripts(env)
           end
 
           post "/vms/:name/ssh-keys/:key_id/push" do |env|
@@ -168,6 +173,14 @@ module Hotdish
               command = Params.command(Params.from_request(env))
               result = Hotdish::VMs::Service.run_command(vm, command, actor(env))
               {exit_code: result.exit_code, stdout: result.stdout, stderr: result.stderr, timed_out: result.timed_out}.to_json
+            end
+          end
+
+          post "/api/v1/vms/:name/run-scripts" do |env|
+            Api.vm(env) do |vm|
+              job_id = Hotdish::VMs::Service.run_scripts(vm, Params.script_ids(Params.from_request(env)), actor(env))
+              env.response.status_code = 202
+              {job_id: job_id}.to_json
             end
           end
 
@@ -395,6 +408,13 @@ module Hotdish
             command = Params.command(Params.from_form(env.params.body))
             result = Hotdish::VMs::Service.run_command(vm, command, actor(env))
             redirect_with(env, VMPresenter.path(vm.name, "?tab=run"), result.success? ? "success" : "warning", VMPresenter.run_summary(result))
+          end
+        end
+
+        def self.run_scripts(env : HTTP::Server::Context) : String
+          with_vm(env) do |vm|
+            job_id = Hotdish::VMs::Service.run_scripts(vm, Params.script_ids(Params.from_form(env.params.body)), actor(env))
+            redirect_with(env, "/jobs/#{job_id}", "success", "Running scripts on #{vm.name}.")
           end
         end
 

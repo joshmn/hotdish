@@ -70,6 +70,7 @@ module Hotdish
           image_id:        vm.image_id,
           image:           row.image_name,
           script_id:       vm.script_id,
+          script_ids:      Hotdish::VMs::Scripts.for_vm(vm.id).map(&.id),
           baseline:        vm.baseline?,
           protected:       vm.protected?,
           status:          vm.status,
@@ -205,7 +206,7 @@ module Hotdish
         page = VmPage.new(vm, tab, range)
         page.host_name = host_rows.find { |host| host.id == vm.host_id }.try(&.name) || "unknown"
         page.image_name = Hotdish::VMs::Images.find?(vm.image_id).try(&.name) || "unknown"
-        page.script_name = vm.script_id.try { |id| Hotdish::VMs::Scripts.find?(id).try(&.name) }
+        page.script_names = Hotdish::VMs::Scripts.for_vm(vm.id).map(&.name)
         page.stats = Monitoring.latest_vm(vm.name)
         page.state = state(vm, page.stats)
         jobs = Hotdish::Jobs.recent(20, vm.id)
@@ -230,6 +231,8 @@ module Hotdish
           page.private_networks = Hotdish::PrivateNetworks::Repo.memberships(vm.id).map do |member|
             PrivateMembership.new(member.network_id, Hotdish::PrivateNetworks::Repo.find?(member.network_id).try(&.name) || "Private network #{member.network_id}", member.address)
           end
+        when "run"
+          page.saved_scripts = Hotdish::VMs::Scripts.all
         when "history"
           page.history = history(vm.name, vm.created_at)
         end

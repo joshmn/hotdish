@@ -172,11 +172,15 @@ module Hotdish
         Hotdish::VMs::Images.find_by_name?(raw).try(&.id) || raise Hotdish::VMs::ValidationError.new("no image named #{raw}")
       end
 
-      def self.script_id(fields : Fields) : Int64?
-        raw = text(fields, "script_id", "script")
-        return if raw.nil? || raw.downcase == "none"
-        return raw.to_i64 if raw.to_i64?
-        Hotdish::VMs::Scripts.all.find { |script| script.name == raw }.try(&.id) || raise Hotdish::VMs::ValidationError.new("no startup script named #{raw}")
+      def self.script_ids(fields : Fields) : Array(Int64)
+        items = list(fields, "script_ids") || [text(fields, "script_id", "script")].compact
+        items = items.reject { |item| item.downcase == "none" }
+        return [] of Int64 if items.empty?
+        scripts = Hotdish::VMs::Scripts.all
+        items.map do |raw|
+          next raw.to_i64 if raw.to_i64?
+          scripts.find { |script| script.name == raw }.try(&.id) || raise Hotdish::VMs::ValidationError.new("no startup script named #{raw}")
+        end.uniq
       end
 
       def self.address(fields : Fields) : String?
@@ -206,7 +210,7 @@ module Hotdish
           disk_gb: disk_gb(text(fields, "disk_gb", "disk")) || Hotdish::Settings.int("vm.disk_gb").to_i64,
           address: address(fields),
           ssh_key_ids: ssh_key_ids(fields),
-          script_id: script_id(fields),
+          script_ids: script_ids(fields),
           baseline: bool(text(fields, "baseline"), Hotdish::Settings.bool("vm.baseline_default")),
           protected: bool(text(fields, "protected"), true)
         )

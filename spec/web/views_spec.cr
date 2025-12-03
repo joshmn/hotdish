@@ -62,6 +62,21 @@ describe "new vm form" do
     html.should_not contain("vm_host")
   end
 
+  it "offers startup scripts as checkboxes and keeps the picked ones" do
+    scripts = [
+      Hotdish::VMs::Script.new(3_i64, "10-rails", "echo", false, 0_i64, 0_i64),
+      Hotdish::VMs::Script.new(4_i64, "20-redis", "echo", false, 0_i64, 0_i64),
+    ]
+    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, saved_scripts: scripts)
+    html.should contain(%(name="script_ids[]" value="3"))
+    html.should contain("in name order. Prefix names with 10-, 20- and so on to control the order.")
+    html.should_not match(/name="script_ids\[\]" value="\d" checked/)
+    picked = Hotdish::Web::CreateForm.from_fields(Hotdish::Web::Params.from_form(HTTP::Params.parse("name=a&script_ids%5B%5D=4")))
+    picked_html = WebSpec.render_vms_new(picked, saved_scripts: scripts)
+    picked_html.should match(/name="script_ids\[\]" value="4" checked/)
+    picked_html.should_not match(/name="script_ids\[\]" value="3" checked/)
+  end
+
   it "checks every SSH key by default and honors a narrowed list" do
     WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults).should match(/name="ssh_key_ids\[\]" value="1" checked/)
     narrowed = Hotdish::Web::CreateForm.from_fields(Hotdish::Web::Params.from_form(HTTP::Params.parse("name=a&ssh_keys_sent=1")))
@@ -181,6 +196,21 @@ describe "vm page" do
     html.should contain("audit log")
     html.should contain("16 KB")
     html.should contain("data-run-stdout")
+  end
+
+  it "lists saved scripts with checkboxes on the run tab" do
+    pg = page(WebSpec.vm, "run")
+    pg.saved_scripts = [
+      Hotdish::VMs::Script.new(1_i64, "Guest baseline", "echo", true, 0_i64, 0_i64),
+      Hotdish::VMs::Script.new(2_i64, XSS, "echo", false, 0_i64, 0_i64),
+    ]
+    html = WebSpec.render_vm_show(pg)
+    html.should contain(%(action="/vms/web01/run-scripts"))
+    html.should contain(%(name="script_ids[]" value="1"))
+    html.should contain(%(name="script_ids[]" value="2"))
+    html.should contain("Run saved scripts")
+    html.should contain("in the order listed here")
+    clean(html)
   end
 
   it "hides the run result until there is one" do

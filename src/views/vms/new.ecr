@@ -99,16 +99,20 @@
           <label class="form-check-label" for="vm_baseline">Guest baseline</label>
           <div class="form-text">Automatic security updates, plus a firewall that only lets in web traffic and Tailscale SSH.</div>
         </div>
-        <div class="mb-3">
-          <label class="form-label" for="vm_script">Startup script</label>
-          <select class="form-select" id="vm_script" name="script_id">
-            <option value="">None</option>
-            <% saved_scripts.each do |script| %>
-            <option value="<%= script.id %>"<%= selected(script.id == form.script_id) %>><%= h(script.name) %></option>
-            <% end %>
-          </select>
-          <div class="form-text">Runs once after the first boot, after the baseline. Manage them on the <a href="/scripts">Startup scripts</a> page.</div>
-        </div>
+        <fieldset class="mb-3">
+          <legend class="form-label fs-6">Startup scripts</legend>
+          <% if saved_scripts.empty? %>
+          <p class="text-body-secondary mb-0">No saved scripts yet. Add one on the <a href="/scripts">Startup scripts</a> page.</p>
+          <% else %>
+          <% saved_scripts.each do |script| %>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="vm_script_<%= script.id %>" name="script_ids[]" value="<%= script.id %>"<%= checked(form.script_ids.includes?(script.id)) %>>
+            <label class="form-check-label" for="vm_script_<%= script.id %>"><%= h(script.name) %></label>
+          </div>
+          <% end %>
+          <% end %>
+          <div class="form-text">Each script runs once, after the first boot and after the baseline, in name order. Prefix names with 10-, 20- and so on to control the order. Edit them on the <a href="/scripts">Startup scripts</a> page.</div>
+        </fieldset>
         <div class="form-check form-switch">
           <input type="hidden" name="protected" value="false">
           <input class="form-check-input" type="checkbox" role="switch" id="vm_protected" name="protected" value="true"<%= checked(form.protected) %>>

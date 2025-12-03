@@ -23,4 +23,28 @@
     <pre class="bg-body-tertiary border rounded p-3 small font-monospace mb-0 overflow-auto" data-run-stderr></pre>
   </div>
   <div class="alert alert-danger d-none" role="alert" data-run-error></div>
+
+  <section class="border-top border-dark pt-3 mt-5">
+    <h2 class="h4 mb-3">Run saved scripts</h2>
+    <p class="text-body-secondary">Scripts run in the order listed here, as root, and stop at the first one that fails. Each gets <%= Hotdish::VMs::Service.script_seconds // 60 %> minutes at most. The VM has to be running.</p>
+    <% if page.saved_scripts.empty? %>
+    <p class="text-body-secondary mb-0">No saved scripts yet. Add one on the <a href="/scripts">Startup scripts</a> page.</p>
+    <% else %>
+    <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/run-scripts">
+      <%= csrf_field(env) %>
+      <input type="hidden" name="tab" value="run">
+      <fieldset class="mb-3">
+        <legend class="visually-hidden">Scripts to run</legend>
+        <% page.saved_scripts.each do |script| %>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="run_script_<%= script.id %>" name="script_ids[]" value="<%= script.id %>">
+          <label class="form-check-label" for="run_script_<%= script.id %>"><%= h(script.name) %></label>
+        </div>
+        <% end %>
+        <div class="form-text">They run top to bottom as root, and stop at the first one that fails. Each one gets up to <%= Hotdish::VMs::Service.script_seconds // 60 %> minutes. The VM has to be running.</div>
+      </fieldset>
+      <button class="btn btn-primary" type="submit">Run</button>
+    </form>
+    <% end %>
+  </section>
 </div>

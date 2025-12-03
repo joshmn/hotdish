@@ -11,7 +11,8 @@ module Hotdish
       property range : String
       property host_name : String = ""
       property image_name : String = ""
-      property script_name : String? = nil
+      property script_names : Array(String) = [] of String
+      property saved_scripts : Array(Hotdish::VMs::Script) = [] of Hotdish::VMs::Script
       property stats : HostTypes::DomainStats? = nil
       property state : String = "unknown"
       property active_job : Hotdish::Jobs::Job? = nil

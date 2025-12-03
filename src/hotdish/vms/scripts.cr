@@ -18,8 +18,35 @@ module Hotdish
     module Scripts
       COLUMNS = "id, name, body, builtin, created_at, updated_at"
 
+      ORDER = "builtin DESC, name COLLATE NOCASE, name, id"
+
       def self.all : Array(Script)
-        Hotdish.db.reader.query_all("SELECT #{COLUMNS} FROM scripts ORDER BY builtin DESC, name") { |rs| Script.from_rs(rs) }
+        Hotdish.db.reader.query_all("SELECT #{COLUMNS} FROM scripts ORDER BY #{ORDER}") { |rs| Script.from_rs(rs) }
+      end
+
+      def self.ordered(ids : Array(Int64)) : Array(Script)
+        wanted = ids.uniq
+        scripts = all
+        wanted.each do |id|
+          raise ValidationError.new("that script doesn't exist") unless scripts.any? { |script| script.id == id }
+        end
+        scripts.select { |script| wanted.includes?(script.id) }
+      end
+
+      def self.for_vm(vm_id : Int64) : Array(Script)
+        Hotdish.db.reader.query_all(<<-SQL, vm_id) { |rs| Script.from_rs(rs) }
+          SELECT s.id, s.name, s.body, s.builtin, s.created_at, s.updated_at
+          FROM vm_scripts vs JOIN scripts s ON s.id = vs.script_id
+          WHERE vs.vm_id = ?
+          ORDER BY vs.position
+          SQL
+      end
+
+      def self.assign(conn : DB::Connection, vm_id : Int64, scripts : Array(Script)) : Nil
+        conn.exec("DELETE FROM vm_scripts WHERE vm_id = ?", vm_id)
+        scripts.each_with_index do |script, index|
+          conn.exec("INSERT INTO vm_scripts (vm_id, script_id, position) VALUES (?, ?, ?)", vm_id, script.id, index)
+        end
       end
 
       def self.find?(id : Int64) : Script?
