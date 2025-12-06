@@ -45,6 +45,7 @@ module Hotdish
         Routes::Audit.draw
         Routes::Backups.draw
         Routes::Monitoring.draw
+        Routes::Search.draw
         Routes::Socket.draw
         Routes::Terminal.draw
         Routes::Agent.draw

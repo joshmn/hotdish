@@ -17,6 +17,7 @@
 <nav class="navbar bg-body border-bottom d-lg-none">
   <div class="container-fluid">
     <a class="navbar-brand fw-semibold" href="/">Hotdish</a>
+    <button class="btn btn-sm btn-outline-secondary ms-auto me-2" type="button" data-palette-open>Search</button>
     <button class="navbar-toggler" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-controls="sidebar" aria-label="Toggle navigation"><span class="navbar-toggler-icon"></span></button>
   </div>
 </nav>
@@ -44,6 +45,7 @@
               </li>
             </ul>
           </div>
+          <button class="btn btn-outline-secondary w-100 d-none d-lg-flex align-items-center justify-content-between mb-3" type="button" data-palette-open><span>Search</span><kbd data-palette-shortcut>Ctrl K</kbd></button>
           <ul class="nav nav-pills flex-column">
             <%= nav_link("Dashboard", "/", nav, "dashboard") %>
             <%= nav_link("VMs", "/vms", nav, "vms") %>
@@ -94,8 +96,10 @@
     </main>
   </div>
 </div>
+<%= render "src/views/_palette.ecr" %>
 <script src="/assets/vendor/bootstrap.bundle.min.js"></script>
 <script src="/assets/app.js"></script>
+<script src="/assets/js/palette.js"></script>
 <% (env.get?("scripts").as?(String) || "").split.each do |script| %>
 <script src="/assets/<%= h(script) %>"<%= script.ends_with?(".mjs") ? %( type="module") : "" %>></script>
 <% end %>
