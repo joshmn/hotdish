@@ -336,7 +336,8 @@ module Hotdish
         @@registry.get?(host_id).try(&.push_config)
       end
 
-      UPGRADE_WAIT = 5.minutes
+      UPGRADE_WAIT      = 5.minutes
+      UPGRADE_BUSY_WAIT = 2.hours
 
       def self.upgrade_agent(host_id : Int64, actor : Audit::Actor) : Int64
         remote = @@registry.remote?(host_id)
@@ -355,9 +356,25 @@ module Hotdish
         reporter.phase("downloading #{version} on #{name}")
         reporter.log("#{name} is on #{before || "an unknown version"}, updating it to #{version}")
         reporter.log("#{name} pulls the files from the panel and checks their signatures before it installs anything")
-        remote = @@registry.remote?(host_id)
-        raise Host::AgentUnavailable.new("#{name} isn't connected") unless remote && remote.online?
-        remote.self_upgrade(version)
+        busy_deadline = Time.monotonic + UPGRADE_BUSY_WAIT
+        said_busy = false
+        loop do
+          reporter.check_cancelled!
+          remote = @@registry.remote?(host_id)
+          raise Host::AgentUnavailable.new("#{name} isn't connected") unless remote && remote.online?
+          begin
+            remote.self_upgrade(version)
+            break
+          rescue error : Host::Error
+            raise error unless error.message.to_s.includes?("still running")
+            raise Host::Error.new("#{name} was still busy with other jobs after #{UPGRADE_BUSY_WAIT.total_minutes.to_i} minutes, try again later") if Time.monotonic > busy_deadline
+            unless said_busy
+              reporter.log("#{name} is busy with other jobs, waiting for them to finish before updating")
+              said_busy = true
+            end
+            sleep 10.seconds
+          end
+        end
         reporter.log("downloaded and checked. installing now, #{name} restarts the agent and reconnects on its own")
         reporter.phase("waiting for #{name} to come back on #{version}")
         deadline = Time.monotonic + UPGRADE_WAIT
