@@ -16,7 +16,7 @@
   <% if vm.protected? %>
   <span class="badge bg-body-secondary text-body-secondary">Protected</span>
   <% end %>
-  <% if page.state == "running" %>
+  <% if page.state == "running" && vm.status == "ready" %>
   <div class="ms-auto d-flex flex-wrap gap-2">
     <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/terminal">Terminal</a>
     <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/vnc">VNC console</a>
