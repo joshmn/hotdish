@@ -36,6 +36,13 @@ describe Hotdish::LocalHost::GuestAgent do
       Hotdish::LocalHost::GuestAgent.new.ping("web01").should be_false
     end
 
+    it "is true when virsh only complains it can't write its history cache" do
+      runner = SpecSupport::ScriptedRunner.new
+      runner.on("virsh", "-q", stdout: "virsh # x\n{\"return\":{}}\nvirsh # quit\n\n", stderr: "error: Failed to create '/var/lib/hotdish/.cache/libvirt/virsh': Permission denied\n")
+      Hotdish::Shell.runner = runner
+      Hotdish::LocalHost::GuestAgent.new.ping("web01").should be_true
+    end
+
     it "is false when the reply is an error" do
       runner = SpecSupport::ScriptedRunner.new
       runner.on("virsh", "-q", stdout: "virsh # x\n{\"error\":{\"class\":\"GenericError\",\"desc\":\"nope\"}}\nvirsh # quit\n\n")

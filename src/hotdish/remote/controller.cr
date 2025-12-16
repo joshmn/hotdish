@@ -353,6 +353,10 @@ module Hotdish
       def self.run_agent_upgrade(host_id : Int64, name : String, version : String, reporter : Jobs::Reporter) : Nil
         started = Remote.now
         before = Hotdish.db.reader.query_one?("SELECT agent_version FROM hosts WHERE id = ?", host_id, as: String?)
+        if before == version
+          reporter.log("#{name} is already on #{version}, nothing to update")
+          return
+        end
         reporter.phase("downloading #{version} on #{name}")
         reporter.log("#{name} is on #{before || "an unknown version"}, updating it to #{version}")
         reporter.log("#{name} pulls the files from the panel and checks their signatures before it installs anything")

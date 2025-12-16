@@ -5,7 +5,7 @@ module Hotdish
   class LocalHost < Host
     module Virsh
       CONNECT_URI     = "qemu:///system"
-      ENVIRONMENT     = {"LC_ALL" => "C", "LANG" => "C"}
+      ENVIRONMENT     = {"LC_ALL" => "C", "LANG" => "C", "XDG_CACHE_HOME" => "/tmp", "VIRSH_HISTSIZE" => "0"}
       QUICK           = 10.seconds
       DEFAULT_TIMEOUT = 30.seconds
       PROMPT          = "virsh # "
@@ -28,11 +28,11 @@ module Hotdish
         input = "qemu-agent-command #{name} --timeout #{wait} '#{safe}'\nquit\n"
         result = Shell.run("virsh", ["-q", "-c", CONNECT_URI], input: input, env: ENVIRONMENT, redact: redact, timeout: timeout)
         return result unless result.success?
-        error_text = result.stderr.strip
-        if error_text.includes?("error:")
+        error_text = result.stderr.lines.reject { |line| line.includes?(".cache/libvirt") || line.strip.empty? }.join("\n").strip
+        body = result.stdout.partition("#{PROMPT}quit")[0].partition("\n")[2].strip
+        if body.empty? && error_text.includes?("error:")
           return Shell::Result.new(result.command, result.args, "", error_text, 1, result.duration)
         end
-        body = result.stdout.partition("#{PROMPT}quit")[0].partition("\n")[2].strip
         Shell::Result.new(result.command, result.args, body, error_text, 0, result.duration)
       end
 
