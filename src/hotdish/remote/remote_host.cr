@@ -3,6 +3,9 @@ require "./remote"
 require "./protocol"
 require "./transport"
 require "./stream_broker"
+require "./shell_stream"
+require "../settings"
+require "../realtime/root_shell"
 
 module Hotdish
   module Remote
@@ -349,10 +352,24 @@ module Hotdish
         open_stream("vnc", name)
       end
 
-      def open_stream(kind : String, vm : String) : IO
+      def open_root_shell(cols : Int32, rows : Int32) : Realtime::Backend
+        io = open_stream(Realtime::RootShell::KIND, "", cols, rows)
+        stream = io.as?(WebSocketIO) || raise Host::Error.new("#{@name} answered the shell request with a stream the panel can't use")
+        stream.idle_timeout = {Settings.int("terminal.idle_minutes").minutes + 1.minute, WebSocketIO::IDLE_TIMEOUT}.max
+        ShellStream.new(stream)
+      rescue error : Host::Error | Remote::Error
+        raise Host::Error.new(old_stream?(error) ? "update #{@name} first, its agent is too old to open a shell on the host" : error.message)
+      end
+
+      private def old_stream?(error : Exception) : Bool
+        message = error.message.to_s
+        message.includes?("unknown stream kind") || message.includes?("unknown method")
+      end
+
+      def open_stream(kind : String, vm : String, cols : Int32? = nil, rows : Int32? = nil) : IO
         token, entry = StreamBroker.expect(id)
         begin
-          call("stream_open", Protocol::Params::StreamOpen.new(kind: kind, vm: vm, token: token), Nil)
+          call("stream_open", Protocol::Params::StreamOpen.new(kind: kind, vm: vm, token: token, cols: cols, rows: rows), Nil)
           select
           when io = entry.channel.receive
             io

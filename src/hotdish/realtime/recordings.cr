@@ -9,14 +9,20 @@ module Hotdish
     module Recordings
       @@pruning = false
 
-      record Row, id : Int64, vm_name : String, actor : String, mode : String, recording_path : String?, started_at : Int64, ended_at : Int64?
+      COLUMNS = "id, vm_name, actor, mode, recording_path, started_at, ended_at, host_id"
+
+      record Row, id : Int64, vm_name : String, actor : String, mode : String, recording_path : String?, started_at : Int64, ended_at : Int64?, host_id : Int64? = nil do
+        def host? : Bool
+          mode == "host"
+        end
+      end
 
       def self.path_for(id : Int64) : String
         File.join(Paths.recordings, "#{id}.cast")
       end
 
-      def self.begin_session(vm_name : String, actor : String, mode : String, record : Bool) : Row
-        id = Hotdish.db.writer.exec("INSERT INTO terminal_sessions (vm_name, actor, mode) VALUES (?, ?, ?)", vm_name, actor, mode).last_insert_id
+      def self.begin_session(vm_name : String, actor : String, mode : String, record : Bool, host_id : Int64? = nil) : Row
+        id = Hotdish.db.writer.exec("INSERT INTO terminal_sessions (vm_name, actor, mode, host_id) VALUES (?, ?, ?, ?)", vm_name, actor, mode, host_id).last_insert_id
         if record
           Dir.mkdir_p(Paths.recordings)
           Hotdish.db.writer.exec("UPDATE terminal_sessions SET recording_path = ? WHERE id = ?", path_for(id), id)
@@ -33,7 +39,7 @@ module Hotdish
       end
 
       def self.find(id : Int64) : Row?
-        Hotdish.db.reader.query_one?("SELECT id, vm_name, actor, mode, recording_path, started_at, ended_at FROM terminal_sessions WHERE id = ?", id) do |rs|
+        Hotdish.db.reader.query_one?("SELECT #{COLUMNS} FROM terminal_sessions WHERE id = ?", id) do |rs|
           read_row(rs)
         end
       end
@@ -44,7 +50,15 @@ module Hotdish
 
       def self.for_vm(vm_name : String, limit : Int32 = 50) : Array(Row)
         rows = [] of Row
-        Hotdish.db.reader.query_each("SELECT id, vm_name, actor, mode, recording_path, started_at, ended_at FROM terminal_sessions WHERE vm_name = ? ORDER BY id DESC LIMIT ?", vm_name, limit) do |rs|
+        Hotdish.db.reader.query_each("SELECT #{COLUMNS} FROM terminal_sessions WHERE vm_name = ? AND mode <> 'host' ORDER BY id DESC LIMIT ?", vm_name, limit) do |rs|
+          rows << read_row(rs)
+        end
+        rows
+      end
+
+      def self.for_host(host_id : Int64, limit : Int32 = 20) : Array(Row)
+        rows = [] of Row
+        Hotdish.db.reader.query_each("SELECT #{COLUMNS} FROM terminal_sessions WHERE host_id = ? AND mode = 'host' ORDER BY id DESC LIMIT ?", host_id, limit) do |rs|
           rows << read_row(rs)
         end
         rows
@@ -108,7 +122,7 @@ module Hotdish
       end
 
       private def self.read_row(rs : DB::ResultSet) : Row
-        Row.new(rs.read(Int64), rs.read(String), rs.read(String), rs.read(String), rs.read(String?), rs.read(Int64), rs.read(Int64?))
+        Row.new(rs.read(Int64), rs.read(String), rs.read(String), rs.read(String), rs.read(String?), rs.read(Int64), rs.read(Int64?), rs.read(Int64?))
       end
     end
   end

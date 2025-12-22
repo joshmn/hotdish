@@ -8,7 +8,12 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
   <h1 class="mb-0"><%= h(row.name) %></h1>
   <%= state_badge(row.status) %>
+  <% if shell_offered %>
+  <a class="btn btn-outline-secondary ms-auto" href="/hosts/<%= row.id %>/terminal">Terminal</a>
+  <a class="btn btn-outline-secondary" href="/monitoring">Alerts</a>
+  <% else %>
   <a class="btn btn-outline-secondary ms-auto" href="/monitoring">Alerts</a>
+  <% end %>
 </div>
 <div class="d-flex flex-wrap gap-3 small text-body-secondary mb-3">
   <% if row.local? %>

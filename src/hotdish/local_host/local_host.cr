@@ -15,6 +15,8 @@ require "./image_fetcher"
 require "./virt_install"
 require "./snapshots"
 require "../runtime"
+require "../realtime/backend"
+require "../realtime/root_shell"
 
 module Hotdish
   class LocalHost < Host
@@ -467,6 +469,12 @@ module Hotdish
       result = Shell.run(command, args, timeout: HELPER_TIMEOUT)
       raise Error.new(result.stderr.strip.lchop("hotdish-helper: ").presence || "Tailscale SSH couldn't be changed") unless result.success?
       result.stdout.strip
+    end
+
+    def open_root_shell(cols : Int32, rows : Int32) : Realtime::Backend
+      Realtime::PtyBackend.new(Realtime::RootShell.spawn(cols, rows, Realtime::RootShell.argv(sudo)))
+    rescue error : Realtime::Pty::SpawnError
+      raise Error.new("couldn't start a root shell: #{error.message}")
     end
 
     def hardening : Array(HostTypes::HardeningCheck)

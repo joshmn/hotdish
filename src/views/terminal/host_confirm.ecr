@@ -1,0 +1,69 @@
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb mb-2">
+    <li class="breadcrumb-item"><a href="/hosts">Hosts</a></li>
+    <li class="breadcrumb-item"><a href="/hosts/<%= target.id %>"><%= h(target.name) %></a></li>
+    <li class="breadcrumb-item active" aria-current="page">Terminal</li>
+  </ol>
+</nav>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="mb-0">Terminal</h1>
+</div>
+
+<% if error %>
+<div class="alert alert-danger" role="alert"><%= h(error) %></div>
+<% end %>
+<% unless online %>
+<div class="alert alert-warning" role="alert"><%= h(target.name) %> isn't connected right now. You can open a terminal once it's back online.</div>
+<% end %>
+
+<div class="row">
+  <div class="col-lg-8 col-xl-6">
+    <p>This opens a root shell on <span class="fw-medium"><%= h(target.name) %></span>. Everything you type runs as root, with full control of the server and every VM on it. A wrong command can take the whole server down.</p>
+    <ul class="text-body-secondary">
+      <li>The session is recorded and kept for <%= retention_days %> days.</li>
+      <li>It closes after <%= idle_minutes %> minutes with no typing.</li>
+      <li>Opening and closing it go in the audit log.</li>
+    </ul>
+    <form method="post" action="/hosts/<%= target.id %>/terminal" data-confirm-name="<%= h(target.name) %>">
+      <%= csrf_field(env) %>
+      <div class="mb-3">
+        <label class="form-label" for="host_terminal_confirm">Type <span class="fw-medium"><%= h(target.name) %></span> to confirm</label>
+        <input class="form-control" id="host_terminal_confirm" name="confirm_name" type="text" value="<%= h(typed) %>" autocomplete="off" spellcheck="false" autofocus>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-danger" type="submit" disabled>Open terminal</button>
+        <a class="btn btn-outline-secondary" href="/hosts/<%= target.id %>">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4">Recent sessions</h2>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small">
+        <tr><th class="ps-0 text-body-secondary">Started</th><th class="text-body-secondary">Who</th><th class="text-body-secondary">Length</th><th class="pe-0 text-body-secondary"><span class="visually-hidden">Recording</span></th></tr>
+      </thead>
+      <tbody>
+        <% if sessions.empty? %>
+        <tr><td class="ps-0 text-body-secondary" colspan="4">No sessions yet.</td></tr>
+        <% end %>
+        <% sessions.each do |session| %>
+        <tr>
+          <td class="ps-0 text-nowrap"><%= h(timestamp(session.started_at)) %></td>
+          <td><%= h(session.actor) %></td>
+          <td><%= h(session.ended_at.try { |ended| duration(ended - session.started_at) } || "In progress") %></td>
+          <td class="pe-0 text-end">
+            <% if session.recording_path %>
+            <a class="btn btn-sm btn-outline-secondary" href="/recordings/<%= session.id %>">Play</a>
+            <% else %>
+            <span class="small text-body-secondary">Recording removed</span>
+            <% end %>
+          </td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+</section>

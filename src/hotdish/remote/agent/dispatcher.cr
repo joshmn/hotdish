@@ -9,7 +9,7 @@ module Hotdish
         property replay : Proc(Int64, Nil) = ->(_from : Int64) { }
         property config_sync : Proc(AgentConfig, Nil) = ->(_config : AgentConfig) { }
         property upgrade : Proc(String, Nil) = ->(_version : String) { }
-        property open_stream : Proc(String, String, String, Nil) = ->(_kind : String, _vm : String, _token : String) { }
+        property open_stream : Proc(Protocol::Params::StreamOpen, Nil) = ->(_params : Protocol::Params::StreamOpen) { }
 
         @jobs = {} of Int64 => JobReporter
         @mutex = Mutex.new
@@ -126,8 +126,7 @@ module Hotdish
             p = params(request, Protocol::Params::ConsoleRead)
             @host.console_read(p[:name], p[:offset]).to_json
           when "stream_open"
-            p = params(request, Protocol::Params::StreamOpen)
-            @open_stream.call(p[:kind], p[:vm], p[:token])
+            @open_stream.call(params(request, Protocol::Params::StreamOpen))
             "null"
           when "pending_updates" then @host.pending_updates.to_json
           when "apt_upgrade"

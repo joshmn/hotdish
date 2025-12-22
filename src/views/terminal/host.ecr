@@ -1,0 +1,24 @@
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb mb-2">
+    <li class="breadcrumb-item"><a href="/hosts">Hosts</a></li>
+    <li class="breadcrumb-item"><a href="/hosts/<%= target.id %>"><%= h(target.name) %></a></li>
+    <li class="breadcrumb-item active" aria-current="page">Terminal</li>
+  </ol>
+</nav>
+<div data-terminal data-socket-path="<%= h(socket) %>" data-mode="root">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <h1 class="mb-0">Terminal</h1>
+    <span class="badge bg-danger-subtle text-danger-emphasis">Root shell</span>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2 small text-body-secondary mb-3">
+    <span class="badge bg-warning-subtle text-warning-emphasis" role="status" data-terminal-status>Connecting</span>
+    <span class="text-body-tertiary">Closes after <%= idle_minutes %> minutes idle</span>
+    <span class="text-body-tertiary">Recording</span>
+    <a class="btn btn-sm btn-outline-secondary d-none" href="/hosts/<%= target.id %>/terminal" data-terminal-again>Open a new session</a>
+    <a class="btn btn-sm btn-outline-secondary ms-auto" href="/hosts/<%= target.id %>">End session</a>
+  </div>
+  <div class="ratio ratio-4x3 border rounded bg-body" data-bs-theme="dark">
+    <div class="p-2" data-terminal-screen></div>
+  </div>
+  <p class="form-text mt-2">Type exit or press End session when you're done.</p>
+</div>

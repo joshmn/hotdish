@@ -29,7 +29,7 @@ need_tool() {
 }
 
 usage() {
-  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status|on|off"
+  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status|on|off | host-shell"
 }
 
 apt_upgrade() {
@@ -365,6 +365,36 @@ console_read() {
   echo "$size" >&2
 }
 
+host_shell() {
+  [ "$#" -eq 0 ] || usage
+  local entry shell home lang
+  entry=$(getent passwd root || true)
+  shell=$(printf '%s' "$entry" | cut -d: -f7)
+  home=$(printf '%s' "$entry" | cut -d: -f6)
+  case "$shell" in
+    /*) [ -x "$shell" ] || shell=/bin/bash ;;
+    *) shell=/bin/bash ;;
+  esac
+  [ -x "$shell" ] || shell=/bin/sh
+  case "$home" in
+    /*) [ -d "$home" ] || home=/ ;;
+    *) home=/ ;;
+  esac
+  lang=$(sed -n 's/^LANG=//p' /etc/default/locale 2>/dev/null | tr -d '"' | tail -n 1 || true)
+  [[ "$lang" =~ ^[A-Za-z0-9_.@-]+$ ]] || lang=C.UTF-8
+  if [ -z "${HOTDISH_HELPER_OUTSIDE:-}" ] && [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1; then
+    exec systemd-run --quiet --pty --wait --collect --service-type=exec \
+      --description="Hot Dish root shell" \
+      -p WorkingDirectory="$home" -p SendSIGHUP=yes -p TimeoutStopSec=10s \
+      --setenv=TERM=xterm-256color --setenv=LANG="$lang" \
+      --setenv=HOME="$home" --setenv=USER=root --setenv=LOGNAME=root --setenv=SHELL="$shell" \
+      --setenv=PATH="$PATH" \
+      "$shell" -l
+  fi
+  cd "$home"
+  exec env -i TERM=xterm-256color LANG="$lang" HOME="$home" USER=root LOGNAME=root SHELL="$shell" PATH="$PATH" "$shell" -l
+}
+
 stage_copy() {
   local source=$1 target=$2 limit=$3 fd real info size
   [[ "$source" = /* ]] || die "$source isn't an absolute path"
@@ -572,6 +602,7 @@ main() {
     install-release) install_release "$@" ;;
     converge) converge "$@" ;;
     tailscale-ssh) tailscale_ssh "$@" ;;
+    host-shell) host_shell "$@" ;;
     *) usage ;;
   esac
 }

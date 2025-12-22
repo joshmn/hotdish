@@ -62,7 +62,7 @@ module Hotdish
               length = row.ended_at.try { |ended| duration(ended - row.started_at) } || "in progress"
               limit = Realtime::Recordings.player_limit
               title = "Recording #{row.id}"
-              nav = "vms"
+              nav = row.host? ? "hosts" : "vms"
               env.set "styles", "vendor/xterm/xterm.css"
               env.set "scripts", "vendor/xterm/xterm.js js/terminal.js"
               render "src/views/terminal/recording.ecr", "src/views/layout.ecr"

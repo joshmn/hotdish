@@ -39,6 +39,7 @@ module Hotdish
         getter configs : ConfigStore
         getter watch : Watch
         getter dispatcher : Dispatcher
+        getter pump : StreamPump
         getter? outdated : Bool = false
 
         @transport : Transport? = nil
@@ -55,7 +56,7 @@ module Hotdish
           @pump = StreamPump.new(@host, @connector)
           @dispatcher.replay = ->(from_seq : Int64) { replay(from_seq) }
           @dispatcher.config_sync = ->(config : AgentConfig) { @configs.save(config) }
-          @dispatcher.open_stream = ->(kind : String, vm : String, token : String) { @pump.open(kind, vm, token) }
+          @dispatcher.open_stream = ->(stream : Protocol::Params::StreamOpen) { @pump.open(stream[:kind], stream[:vm], stream[:token], stream[:cols], stream[:rows]) }
         end
 
         def connected? : Bool

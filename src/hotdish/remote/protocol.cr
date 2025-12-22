@@ -164,7 +164,7 @@ module Hotdish
         alias RefreshImage = NamedTuple(job_id: Int64, image: HostTypes::ImageSpec, source_url: String, checksum_url: String)
         alias ConsoleLog = NamedTuple(name: String, bytes: Int32)
         alias ConsoleRead = NamedTuple(name: String, offset: Int64)
-        alias StreamOpen = NamedTuple(kind: String, vm: String, token: String)
+        alias StreamOpen = NamedTuple(kind: String, vm: String, token: String, cols: Int32?, rows: Int32?)
         alias AptUpgrade = NamedTuple(job_id: Int64)
         alias CancelJob = NamedTuple(job_id: Int64)
         alias Journal = NamedTuple(lines: Int32)

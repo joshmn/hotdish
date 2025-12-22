@@ -35,6 +35,7 @@ module Hotdish
         Routes::Network.draw
         Routes::PrivateNetworks.draw
         Routes::Hosts.draw
+        Routes::HostTerminal.draw
         Routes::SSHKeys.draw
         Routes::Integrations.draw
         Routes::Defaults.draw

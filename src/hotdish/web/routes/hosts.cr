@@ -10,6 +10,7 @@ require "../presenters/api"
 require "../presenters/pages"
 require "../presenters/host_presenter"
 require "../../vms/ip_pool"
+require "../../realtime/host_shell"
 
 module Hotdish
   module Web
@@ -195,6 +196,7 @@ module Hotdish
           nav = "hosts"
           panel_s3 = !Settings.string("s3.bucket").empty?
           min_version = Remote::MIN_AGENT_VERSION
+          shell_offered = !row.local? || Realtime::HostShell.supported?(Hotdish::Hosts.get?(row.id))
           case page.tab
           when "overview"
             env.set "scripts", "js/dashboard.js"

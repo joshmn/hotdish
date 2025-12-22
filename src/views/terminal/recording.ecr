@@ -11,9 +11,13 @@
 <div class="row mb-4">
   <div class="col-lg-8 col-xl-6">
     <dl class="row mb-0">
+      <% if row.host? %>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Host</dt><dd class="col-sm-8"><% if host_id = row.host_id %><a href="/hosts/<%= host_id %>"><%= h(row.vm_name) %></a><% else %><%= h(row.vm_name) %><% end %></dd>
+      <% else %>
       <dt class="col-sm-4 fw-normal text-body-secondary">VM</dt><dd class="col-sm-8"><a href="/vms/<%= h(row.vm_name) %>"><%= h(row.vm_name) %></a></dd>
+      <% end %>
       <dt class="col-sm-4 fw-normal text-body-secondary">Actor</dt><dd class="col-sm-8"><%= h(row.actor) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Mode</dt><dd class="col-sm-8"><%= row.mode == "ssh" ? "SSH" : "Serial" %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Mode</dt><dd class="col-sm-8"><%= row.host? ? "Root shell" : (row.mode == "ssh" ? "SSH" : "Serial") %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Started</dt><dd class="col-sm-8"><%= h(timestamp(row.started_at)) %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Length</dt><dd class="col-sm-8"><%= h(length) %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Kept until</dt><dd class="col-sm-8"><%= h(timestamp(row.started_at + Hotdish::Settings.int("terminal.recording_retention_days").to_i64 * 86400)) %></dd>

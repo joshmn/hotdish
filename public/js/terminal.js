@@ -12,6 +12,9 @@
 
   const startTerminal = (root) => {
     const name = root.dataset.vmName;
+    const socketPath = root.dataset.socketPath || "";
+    const oneShot = socketPath !== "";
+    const again = root.querySelector("[data-terminal-again]");
     const screen = root.querySelector("[data-terminal-screen]");
     const status = root.querySelector("[data-terminal-status]");
     const reconnect = root.querySelector("[data-terminal-reconnect]");
@@ -80,18 +83,24 @@
       }
     };
 
+    const socketUrl = () => {
+      const size = new URLSearchParams({ cols: String(term.cols), rows: String(term.rows) });
+      if (oneShot) return wsUrl(`${socketPath}${socketPath.includes("?") ? "&" : "?"}${size}`);
+      const query = new URLSearchParams({ mode, cols: String(term.cols), rows: String(term.rows) });
+      return wsUrl(`/ws/terminal/${encodeURIComponent(name)}?${query}`);
+    };
+
     const connect = () => {
       if (socket) {
         closing = true;
         socket.close();
         socket = null;
       }
-      reconnect.classList.add("d-none");
+      if (reconnect) reconnect.classList.add("d-none");
       lastError = "";
       refit();
       setStatus(`Connecting (${mode})`);
-      const query = new URLSearchParams({ mode, cols: String(term.cols), rows: String(term.rows) });
-      const ws = new WebSocket(wsUrl(`/ws/terminal/${encodeURIComponent(name)}?${query}`));
+      const ws = new WebSocket(socketUrl());
       ws.binaryType = "arraybuffer";
       socket = ws;
       closing = false;
@@ -113,7 +122,11 @@
         const reason = event.reason || lastError;
         if (event.code === 1000 || event.code === 1001) setStatus(reason ? `Session closed: ${reason}` : "Session closed");
         else setStatus(reason ? `Disconnected: ${reason}` : "Disconnected");
-        reconnect.classList.remove("d-none");
+        if (oneShot) {
+          if (again) again.classList.remove("d-none");
+        } else if (reconnect) {
+          reconnect.classList.remove("d-none");
+        }
       });
     };
 
@@ -141,10 +154,12 @@
       });
     });
 
-    reconnect.addEventListener("click", () => {
-      term.reset();
-      connect();
-    });
+    if (reconnect) {
+      reconnect.addEventListener("click", () => {
+        term.reset();
+        connect();
+      });
+    }
 
     window.addEventListener("beforeunload", () => {
       closing = true;

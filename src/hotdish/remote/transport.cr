@@ -273,6 +273,15 @@ module Hotdish
         raise IO::Error.new(error.message)
       end
 
+      def send_text(message : String) : Nil
+        raise IO::Error.new("the stream is closed") if closed?
+        touch
+        @write_lock.synchronize { @socket.send(message) }
+      rescue error : OpenSSL::SSL::Error
+        finish
+        raise IO::Error.new(error.message)
+      end
+
       def close : Nil
         return if closed?
         finish
