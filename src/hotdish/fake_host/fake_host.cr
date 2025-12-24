@@ -453,6 +453,11 @@ module Hotdish
 
     @tailscale_ssh = "off"
 
+    def harden(action : String) : String
+      raise Host::Error.new("unknown hardening step #{action}") unless action.in?("apply", "confirm", "undo")
+      "#{action} done"
+    end
+
     def tailscale_ssh : String
       @tailscale_ssh
     end

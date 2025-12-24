@@ -29,7 +29,7 @@ need_tool() {
 }
 
 usage() {
-  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status|on|off | host-shell"
+  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status|on|off | harden apply|confirm|undo | host-shell"
 }
 
 apt_upgrade() {
@@ -578,6 +578,183 @@ converge() {
   echo "converged"
 }
 
+HARDEN_DIR=/var/lib/hotdish/hardening
+HARDEN_UNIT=hotdish-harden-rollback
+HARDEN_SECONDS=150
+SSH_DROPIN=/etc/ssh/sshd_config.d/10-hotdish.conf
+SSH_SOCKET_CONF=/etc/systemd/system/ssh.socket.d/hotdish.conf
+NFT_FILE=/etc/hotdish/hotdish.nft
+SYSCTL_FILE=/etc/sysctl.d/90-hotdish.conf
+SYSCTL_SSH_FILE=/etc/sysctl.d/91-hotdish-ssh.conf
+JOURNAL_FILE=/etc/systemd/journald.conf.d/90-hotdish.conf
+MODULES_FILE=/etc/modules-load.d/hotdish.conf
+
+harden_rules() {
+  cat <<'NFT'
+table inet hotdish
+delete table inet hotdish
+table inet hotdish {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    iif "lo" accept
+    ct state established,related accept
+    ct state invalid drop
+    iifname "tailscale0" accept
+    udp dport 41641 accept
+    icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept
+    icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, echo-request, nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
+    udp sport 67 udp dport 68 accept
+    udp sport 547 udp dport 546 accept
+  }
+}
+NFT
+}
+
+ssh_restart() {
+  systemctl daemon-reload || true
+  systemctl restart ssh.socket 2>/dev/null || true
+  systemctl restart ssh.service 2>/dev/null || systemctl restart sshd.service 2>/dev/null || true
+}
+
+harden_keys_or_tailscale_ssh() {
+  [ "$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' 2>/dev/null)" = "true" ] && return 0
+  local home
+  while IFS=: read -r _ _ uid _ _ home _; do
+    [ "$uid" -eq 0 ] || [ "$uid" -ge 1000 ] || continue
+    [ -s "$home/.ssh/authorized_keys" ] && return 0
+  done </etc/passwd
+  return 1
+}
+
+harden_apply() {
+  local tsip socket_mode=0
+  need_tool nft
+  need_tool tailscale
+  need_tool jq
+  tsip=$(tailscale ip -4 2>/dev/null | head -n 1 || true)
+  [ -n "$tsip" ] || die "tailscale has no address on this server, hardening needs it"
+  harden_keys_or_tailscale_ssh || die "turn on tailscale ssh on the security tab first, or add an ssh key for a user. hardening turns off ssh passwords and you'd be locked out"
+  [ -e "$HARDEN_DIR/applied" ] && [ ! -e "$HARDEN_DIR/trial" ] && { echo "already hardened"; return 0; }
+
+  mkdir -p /etc/sysctl.d /etc/systemd/journald.conf.d /etc/modules-load.d /var/log/journal "$(dirname "$NFT_FILE")"
+  modprobe br_netfilter 2>/dev/null || true
+  printf '%s\n' br_netfilter >"$MODULES_FILE"
+  cat >"$SYSCTL_FILE" <<'SYSCTL'
+net.ipv4.ip_forward = 0
+net.ipv4.conf.all.rp_filter = 1
+net.ipv4.conf.default.rp_filter = 1
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.default.accept_redirects = 0
+net.ipv4.conf.all.send_redirects = 0
+net.ipv6.conf.all.accept_redirects = 0
+net.ipv6.conf.default.accept_redirects = 0
+kernel.kptr_restrict = 2
+kernel.dmesg_restrict = 1
+kernel.unprivileged_bpf_disabled = 1
+net.bridge.bridge-nf-call-iptables = 0
+net.bridge.bridge-nf-call-ip6tables = 0
+net.bridge.bridge-nf-call-arptables = 0
+SYSCTL
+  sysctl -q -p "$SYSCTL_FILE" >/dev/null 2>&1 || true
+  printf '[Journal]\nStorage=persistent\nSystemMaxUse=2G\n' >"$JOURNAL_FILE"
+  systemctl restart systemd-journald || true
+  echo "kernel settings and logs are set"
+
+  rm -rf "$HARDEN_DIR"
+  install -d -m 0700 "$HARDEN_DIR/previous"
+  [ -e "$SSH_DROPIN" ] && cp -p "$SSH_DROPIN" "$HARDEN_DIR/previous/sshd.conf"
+  [ -e "$SSH_SOCKET_CONF" ] && cp -p "$SSH_SOCKET_CONF" "$HARDEN_DIR/previous/socket.conf"
+  cat >"$HARDEN_DIR/rollback.sh" <<ROLLBACK
+#!/bin/sh
+nft delete table inet hotdish 2>/dev/null
+if [ -e $HARDEN_DIR/previous/sshd.conf ]; then cp -p $HARDEN_DIR/previous/sshd.conf $SSH_DROPIN; else rm -f $SSH_DROPIN; fi
+if [ -e $HARDEN_DIR/previous/socket.conf ]; then cp -p $HARDEN_DIR/previous/socket.conf $SSH_SOCKET_CONF; else rm -f $SSH_SOCKET_CONF; fi
+rm -f $SYSCTL_SSH_FILE $HARDEN_DIR/applied $HARDEN_DIR/trial
+systemctl daemon-reload
+systemctl restart ssh.socket 2>/dev/null
+systemctl restart ssh.service 2>/dev/null || systemctl restart sshd.service 2>/dev/null
+echo rolled-back >$HARDEN_DIR/result
+ROLLBACK
+  chmod 0700 "$HARDEN_DIR/rollback.sh"
+
+  local ssh_content="PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password"
+  if systemctl is-enabled ssh.socket >/dev/null 2>&1; then
+    socket_mode=1
+  else
+    ssh_content="$ssh_content
+ListenAddress $tsip"
+    printf 'net.ipv4.ip_nonlocal_bind = 1\n' >"$SYSCTL_SSH_FILE"
+    sysctl -q -w net.ipv4.ip_nonlocal_bind=1 >/dev/null || true
+  fi
+  harden_rules >"$HARDEN_DIR/hotdish.nft"
+  nft -c -f "$HARDEN_DIR/hotdish.nft" || die "the firewall rules don't validate, nothing changed"
+
+  systemctl stop "$HARDEN_UNIT.timer" "$HARDEN_UNIT.service" >/dev/null 2>&1 || true
+  systemd-run --quiet --unit="$HARDEN_UNIT" --on-active="$HARDEN_SECONDS" /bin/sh "$HARDEN_DIR/rollback.sh" || die "couldn't set the automatic undo, nothing changed"
+  touch "$HARDEN_DIR/trial"
+
+  mkdir -p "$(dirname "$SSH_DROPIN")" /run/sshd
+  printf '%s\n' "$ssh_content" >"$SSH_DROPIN"
+  if [ "$socket_mode" -eq 1 ]; then
+    mkdir -p "$(dirname "$SSH_SOCKET_CONF")"
+    printf '[Socket]\nListenStream=\nListenStream=%s:22\nFreeBind=yes\n' "$tsip" >"$SSH_SOCKET_CONF"
+  fi
+  if ! sshd -t; then
+    sh "$HARDEN_DIR/rollback.sh"
+    systemctl stop "$HARDEN_UNIT.timer" >/dev/null 2>&1 || true
+    die "ssh rejected the new settings, put everything back"
+  fi
+  if ! nft -f "$HARDEN_DIR/hotdish.nft"; then
+    sh "$HARDEN_DIR/rollback.sh"
+    systemctl stop "$HARDEN_UNIT.timer" >/dev/null 2>&1 || true
+    die "the firewall wouldn't load, put everything back"
+  fi
+  ssh_restart
+  echo "ssh now only answers on $tsip and only takes keys. the firewall only lets tailscale in"
+  echo "trial: this undoes itself in $HARDEN_SECONDS seconds unless the panel confirms it can still reach this host"
+}
+
+harden_confirm() {
+  [ -e "$HARDEN_DIR/trial" ] || die "there's no hardening trial running"
+  systemctl stop "$HARDEN_UNIT.timer" >/dev/null 2>&1 || true
+  if [ "$(cat "$HARDEN_DIR/result" 2>/dev/null || true)" = rolled-back ]; then
+    die "the trial already undid itself"
+  fi
+  install -m 0644 -o root -g root -T "$HARDEN_DIR/hotdish.nft" "$NFT_FILE"
+  touch /etc/nftables.conf
+  grep -qF "include \"$NFT_FILE\"" /etc/nftables.conf || printf '\ninclude "%s"\n' "$NFT_FILE" >>/etc/nftables.conf
+  systemctl enable nftables.service >/dev/null 2>&1 || true
+  rm -f "$HARDEN_DIR/trial"
+  touch "$HARDEN_DIR/applied"
+  echo "kept, the hardening survives reboots"
+}
+
+harden_undo() {
+  systemctl stop "$HARDEN_UNIT.timer" "$HARDEN_UNIT.service" >/dev/null 2>&1 || true
+  nft delete table inet hotdish 2>/dev/null || true
+  if [ -f /etc/nftables.conf ]; then
+    sed -i "\|include \"$NFT_FILE\"|d" /etc/nftables.conf
+  fi
+  rm -f "$NFT_FILE" "$SSH_DROPIN" "$SSH_SOCKET_CONF" "$SYSCTL_FILE" "$SYSCTL_SSH_FILE" "$JOURNAL_FILE" "$MODULES_FILE"
+  rm -rf "$HARDEN_DIR"
+  sysctl --system >/dev/null 2>&1 || true
+  systemctl restart systemd-journald >/dev/null 2>&1 || true
+  ssh_restart
+  echo "undone. ssh takes passwords on every address again and the hotdish firewall is gone"
+}
+
+harden() {
+  [ "$#" -eq 1 ] || usage
+  case "$1" in
+    apply) harden_apply ;;
+    confirm) harden_confirm ;;
+    undo) harden_undo ;;
+    *) usage ;;
+  esac
+}
+
 outside_sandbox() {
   [ -n "${HOTDISH_HELPER_OUTSIDE:-}" ] && return 0
   command -v systemd-run >/dev/null 2>&1 || return 0
@@ -588,7 +765,7 @@ main() {
   need_root
   [ "$#" -ge 1 ] || usage
   case "$1" in
-    install-release | converge | tailscale-ssh | apt-upgrade) outside_sandbox "$@" ;;
+    install-release | converge | tailscale-ssh | apt-upgrade | harden) outside_sandbox "$@" ;;
   esac
   local sub=$1
   shift
@@ -602,6 +779,7 @@ main() {
     install-release) install_release "$@" ;;
     converge) converge "$@" ;;
     tailscale-ssh) tailscale_ssh "$@" ;;
+    harden) harden "$@" ;;
     host-shell) host_shell "$@" ;;
     *) usage ;;
   esac

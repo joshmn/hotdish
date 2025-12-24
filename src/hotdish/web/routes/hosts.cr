@@ -3,6 +3,7 @@ require "json"
 require "../helpers"
 require "../../remote/enrollment"
 require "../../remote/controller"
+require "../../host_hardening"
 require "../../remote/installer"
 require "../presenters/params"
 require "../presenters/vm_presenter"
@@ -118,6 +119,14 @@ module Hotdish
 
           post "/hosts/:id/tailscale-ssh" do |env|
             tailscale_ssh(env)
+          end
+
+          post "/hosts/:id/harden" do |env|
+            harden(env, undo: false)
+          end
+
+          post "/hosts/:id/harden/undo" do |env|
+            harden(env, undo: true)
           end
 
           get "/api/v1/hosts" do |env|
@@ -395,6 +404,17 @@ module Hotdish
           Remote::Controller.registry.forget(id)
           Remote::Controller.liveness.forget(id)
           Hotdish::Hosts.unregister(id)
+        end
+
+        def self.harden(env : HTTP::Server::Context, undo : Bool) : String?
+          row = find(env)
+          return redirect_with(env, "/hosts", "error", "That host doesn't exist.") unless row
+          path = HostPresenter.path(row.id, "security")
+          typed = (env.params.body["confirm_name"]? || "").strip
+          return redirect_with(env, path, "error", "Type #{row.name} to confirm undoing the hardening.") unless typed == row.name
+          return redirect_with(env, path, "error", "#{row.name} isn't connected right now.") unless Hotdish::Hosts.get?(row.id)
+          job_id = undo ? Hotdish::HostHardening.undo(row.id, row.name, actor(env)) : Hotdish::HostHardening.harden(row.id, row.name, actor(env))
+          redirect_with(env, "/jobs/#{job_id}", "success", undo ? "Undoing the hardening on #{row.name}." : "Hardening #{row.name}. Follow along below.")
         end
 
         def self.tailscale_ssh(env : HTTP::Server::Context) : String?

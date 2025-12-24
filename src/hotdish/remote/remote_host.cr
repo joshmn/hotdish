@@ -399,6 +399,12 @@ module Hotdish
         call("smart", nil, Array(SmartReport))
       end
 
+      def harden(action : String) : String
+        call("harden", Protocol::Params::Harden.new(action: action), String)
+      rescue error : Host::Error
+        raise Host::Error.new(old_agent?(error) ? "update #{@name} first, its agent is too old to harden the host from the panel" : error.message)
+      end
+
       def tailscale_ssh : String
         call("tailscale_ssh", nil, String)
       rescue error : Host::Error

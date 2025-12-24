@@ -39,6 +39,10 @@ module Hotdish
       set_ip_filter(name, mac, [address])
     end
 
+    def harden(action : String) : String
+      raise Error.new("#{@name} can't be hardened from the panel")
+    end
+
     def tailscale_ssh : String
       raise Error.new("#{@name} can't change Tailscale SSH")
     end
