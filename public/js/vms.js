@@ -136,7 +136,7 @@
       } catch (_error) {
         points = [];
       }
-      handles[element.dataset.spark] = lib.sparkline(element, points.slice(-SPARK_POINTS), { max: SPARK_POINTS });
+      handles[element.dataset.spark] = lib.sparkline(element, points.slice(-SPARK_POINTS), { max: SPARK_POINTS, unit: element.dataset.unit });
     });
     if (!name) return;
     const formatters = {
@@ -173,6 +173,7 @@
       const handle = lib.timeseries(element, {
         series,
         unit: element.dataset.unit,
+        legend: element.parentElement.querySelector("[data-chart-legend]"),
         windowSeconds: range === "1h" ? 3600 : null
       });
       if (range === "1h" && api) {

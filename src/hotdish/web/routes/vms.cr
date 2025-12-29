@@ -332,6 +332,7 @@ module Hotdish
           title = vm.name
           nav = "vms"
           env.set "scripts", "vendor/uplot/uPlot.iife.min.js js/charts.js js/vms.js"
+          env.set "styles", "vendor/uplot/uPlot.min.css"
           render "src/views/vms/show.ecr", "src/views/layout.ecr"
         end
 

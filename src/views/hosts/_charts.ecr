@@ -8,9 +8,12 @@
 </div>
 <div class="row g-4" data-monitoring="host" data-host-id="<%= row.id %>" data-range="<%= h(page.range) %>">
   <% page.charts.each do |chart| %>
-  <div class="col-xl-6">
-    <h2 class="h6 text-body-secondary mb-2"><%= h(chart.title) %></h2>
-    <div data-chart data-unit="<%= h(chart.unit) %>" data-series="<%= h(chart.series_json) %>"></div>
+  <div class="col-12 col-xl-6">
+    <div class="d-flex flex-wrap align-items-baseline justify-content-between column-gap-3 row-gap-1 mb-2">
+      <h2 class="h6 mb-0"><%= h(chart.title) %></h2>
+      <div class="d-flex flex-wrap column-gap-3 small text-body-secondary" data-chart-legend></div>
+    </div>
+    <div class="chart" data-chart data-unit="<%= h(chart.unit) %>" data-series="<%= h(chart.series_json) %>"></div>
   </div>
   <% end %>
 </div>

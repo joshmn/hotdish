@@ -75,10 +75,10 @@
     <% page.sparks.each do |spark| %>
     <% last = spark.points.last? %>
     <div class="col">
-      <div class="card h-100"><div class="card-body">
+      <div class="card h-100 overflow-hidden"><div class="card-body">
         <div class="small text-body-secondary"><%= h(spark.label) %></div>
         <div class="h3 mb-2" data-spark-value="<%= h(spark.key) %>"><%= h(spark.unit == "percent" ? percent(last) : rate(last)) %></div>
-        <div data-spark="<%= h(spark.key) %>" data-vm="<%= h(vm.name) %>" data-points="<%= h(spark.points.to_json) %>"></div>
+        <div class="spark" data-spark="<%= h(spark.key) %>" data-unit="<%= h(spark.unit) %>" data-vm="<%= h(vm.name) %>" data-points="<%= h(spark.points.to_json) %>"></div>
       </div></div>
     </div>
     <% end %>

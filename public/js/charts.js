@@ -1,24 +1,43 @@
 (function () {
   "use strict";
 
-  var DEFAULT_HEIGHT = 180;
+  var DEFAULT_HEIGHT = 200;
+  var GAP_STEPS = 3;
+  var DAY = 86400;
   var registry = [];
+  var probe = null;
 
   function cssVar(name, fallback) {
     var value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
     return value || fallback;
   }
 
+  function hexColor(value) {
+    if (!probe) probe = document.createElement("canvas").getContext("2d");
+    probe.fillStyle = "#000000";
+    probe.fillStyle = value;
+    return probe.fillStyle;
+  }
+
+  function withAlpha(value, alpha) {
+    var hex = hexColor(value);
+    var match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+    if (!match) return hex;
+    return "rgba(" + parseInt(match[1], 16) + ", " + parseInt(match[2], 16) + ", " + parseInt(match[3], 16) + ", " + alpha + ")";
+  }
+
   function theme() {
+    var body = getComputedStyle(document.body);
     return {
       body: cssVar("--bs-body-color", "#212529"),
       muted: cssVar("--bs-secondary-color", "#6c757d"),
       grid: cssVar("--bs-border-color", "#dee2e6"),
+      font: "12px " + (body.fontFamily || "system-ui, sans-serif"),
       series: [
         cssVar("--bs-primary", "#0d6efd"),
-        cssVar("--bs-success", "#198754"),
-        cssVar("--bs-warning", "#ffc107"),
-        cssVar("--bs-info", "#0dcaf0")
+        cssVar("--bs-info-text-emphasis", "#055160"),
+        cssVar("--bs-warning-text-emphasis", "#664d03"),
+        cssVar("--bs-success-text-emphasis", "#0a3622")
       ]
     };
   }
@@ -40,41 +59,90 @@
     return (value < 0 ? "-" : "") + text + " " + units[index];
   }
 
+  function niceStep(raw, base) {
+    var mults = base === 1024 ? [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024] : [1, 2, 2.5, 5, 10];
+    var power = base === 1024 ? Math.max(0, Math.floor(Math.log(raw) / Math.log(1024))) : Math.floor(Math.log10(raw));
+    var magnitude = Math.pow(base === 1024 ? 1024 : 10, power);
+    var scaled = raw / magnitude;
+    for (var i = 0; i < mults.length; i++) {
+      if (mults[i] >= scaled - 1e-9) return mults[i] * magnitude;
+    }
+    return mults[mults.length - 1] * magnitude;
+  }
+
+  function niceScale(max, base, fallback) {
+    if (!(max > 0)) return { top: fallback, step: fallback / 4 };
+    var step = niceStep(max / 4, base);
+    return { top: Math.ceil(max / step - 1e-9) * step, step: step };
+  }
+
   var UNITS = {
     percent: {
       format: function (value) { return round(value, 1) + "%"; },
-      range: function (min, max) { return [0, Math.max(100, max)]; }
+      tick: function (value) { return round(value, 1) + "%"; },
+      scale: function (max) {
+        if (!(max > 100)) return { top: 100, step: 25 };
+        return niceScale(max, 10, 100);
+      }
     },
     bytes_per_second: {
       format: function (value) { return formatBytes(value) + "/s"; },
-      range: function (min, max) { return [0, max > 0 ? max * 1.1 : 1]; }
+      tick: function (value) { return formatBytes(value) + "/s"; },
+      scale: function (max) { return niceScale(max, 1024, 1024); }
+    },
+    bytes: {
+      format: function (value) { return formatBytes(value); },
+      tick: function (value) { return formatBytes(value); },
+      scale: function (max) { return niceScale(max, 1024, 1024); }
     },
     number: {
       format: function (value) { return String(round(value, 2)); },
-      range: function (min, max) { return [0, max > 0 ? max * 1.1 : 1]; }
+      tick: function (value) { return String(round(value, 2)); },
+      scale: function (max) { return niceScale(max, 10, 1); }
     }
   };
 
-  var ALIASES = { "%": "percent", "bytes/s": "bytes_per_second", "bps": "bytes_per_second", "": "number" };
+  var ALIASES = { "%": "percent", "bytes/s": "bytes_per_second", "bps": "bytes_per_second", "rate": "bytes_per_second", "": "number" };
 
   function unitFor(name) {
     var key = ALIASES.hasOwnProperty(name || "") ? ALIASES[name || ""] : name;
     return UNITS[key] || UNITS.number;
   }
 
-  function sparkSeries(points) {
-    var xs = [];
-    var ys = [];
-    points.forEach(function (point, index) {
-      if (Array.isArray(point)) {
-        xs.push(point[0]);
-        ys.push(point[1]);
-      } else {
-        xs.push(index);
-        ys.push(point);
-      }
+  var formatTime = null;
+  var formatHour = null;
+  var formatDay = null;
+
+  function timeLabels(u, splits, axisIdx, space, incr) {
+    if (!formatTime) {
+      formatTime = uPlot.fmtDate("{h}:{mm}{aa}");
+      formatHour = uPlot.fmtDate("{h}{aa}");
+      formatDay = uPlot.fmtDate("{MMM} {D}");
+    }
+    var span = u.scales.x.max - u.scales.x.min;
+    return splits.map(function (value) {
+      var date = new Date(value * 1000);
+      var midnight = date.getHours() === 0 && date.getMinutes() === 0;
+      if (incr >= DAY || (span > 1.5 * DAY && midnight)) return formatDay(date);
+      if (date.getMinutes() === 0) return formatHour(date);
+      return formatTime(date);
     });
-    return [xs, ys];
+  }
+
+  function withGaps(points, step) {
+    var out = [];
+    var limit = step * GAP_STEPS;
+    var previous = null;
+    points.slice().sort(function (a, b) { return a[0] - b[0]; }).forEach(function (point) {
+      var ts = point[0];
+      var value = point[1];
+      if (typeof ts !== "number" || !isFinite(ts)) return;
+      if (previous !== null && ts <= previous) return;
+      if (previous !== null && ts - previous > limit) out.push([previous + step, null]);
+      out.push([ts, typeof value === "number" && isFinite(value) ? Math.max(value, 0) : null]);
+      previous = ts;
+    });
+    return out;
   }
 
   function align(all) {
@@ -86,7 +154,7 @@
     var columns = all.map(function (points) {
       var lookup = {};
       points.forEach(function (point) { lookup[point[0]] = point[1]; });
-      return xs.map(function (x) { return lookup.hasOwnProperty(x) ? lookup[x] : null; });
+      return xs.map(function (x) { return lookup.hasOwnProperty(x) ? lookup[x] : undefined; });
     });
     return [xs].concat(columns);
   }
@@ -94,25 +162,46 @@
   function message(el, text) {
     el.textContent = "";
     var note = document.createElement("p");
-    note.className = "text-body-secondary small mb-0";
+    note.className = "chart__empty text-body-secondary small mb-0";
     note.textContent = text;
     el.appendChild(note);
   }
 
   function observeResize(el, callback) {
-    if (typeof ResizeObserver === "undefined") return;
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", callback);
+      return;
+    }
     var frame = null;
+    var lastWidth = el.clientWidth;
     new ResizeObserver(function () {
+      if (el.clientWidth === lastWidth) return;
+      lastWidth = el.clientWidth;
       if (frame) cancelAnimationFrame(frame);
       frame = requestAnimationFrame(callback);
     }).observe(el);
+  }
+
+  function lastValue(column) {
+    for (var i = column.length - 1; i >= 0; i--) {
+      if (typeof column[i] === "number") return column[i];
+    }
+    return null;
+  }
+
+  function measure(font, texts) {
+    if (!probe) probe = document.createElement("canvas").getContext("2d");
+    probe.font = font;
+    return texts.reduce(function (widest, text) { return Math.max(widest, probe.measureText(String(text)).width); }, 0);
   }
 
   function timeseries(el, options) {
     var series = options.series || [{ url: options.url, label: options.label || "" }];
     var unit = unitFor(options.unit);
     var height = options.height || DEFAULT_HEIGHT;
-    var state = { data: null, plot: null, windowSeconds: options.windowSeconds || null };
+    var legend = options.legend || null;
+    var fill = !!options.fill;
+    var state = { data: null, plot: null, windowSeconds: options.windowSeconds || null, step: 60, scale: unit.scale(0), cursor: null };
 
     function destroy() {
       if (state.plot) {
@@ -121,33 +210,123 @@
       }
     }
 
+    function width() {
+      return Math.max(el.clientWidth, 120);
+    }
+
+    function legendItems() {
+      if (!legend) return [];
+      if (legend.childElementCount !== series.length) {
+        legend.textContent = "";
+        var colors = theme().series;
+        series.forEach(function (entry, index) {
+          var item = document.createElement("span");
+          item.className = "chart__legend-item d-inline-flex align-items-center gap-1";
+          if (series.length > 1) {
+            var swatch = document.createElement("span");
+            swatch.className = "chart__swatch";
+            swatch.style.backgroundColor = colors[index % colors.length];
+            item.appendChild(swatch);
+            var label = document.createElement("span");
+            label.textContent = entry.label || "";
+            item.appendChild(label);
+          }
+          var value = document.createElement("span");
+          value.className = "chart__value fw-medium text-body";
+          item.appendChild(value);
+          legend.appendChild(item);
+        });
+      }
+      return Array.prototype.map.call(legend.children, function (item) { return item.querySelector(".chart__value"); });
+    }
+
+    function paintLegend() {
+      var cells = legendItems();
+      if (!cells.length) return;
+      var colors = theme().series;
+      Array.prototype.forEach.call(legend.querySelectorAll(".chart__swatch"), function (swatch, index) {
+        swatch.style.backgroundColor = colors[index % colors.length];
+      });
+      cells.forEach(function (cell, index) {
+        var column = state.data ? state.data[index + 1] : [];
+        var value = state.cursor === null ? lastValue(column) : column[state.cursor];
+        cell.textContent = typeof value === "number" ? unit.format(value) : "-";
+      });
+    }
+
+    function seriesMax() {
+      var max = 0;
+      if (!state.data) return max;
+      for (var s = 1; s < state.data.length; s++) {
+        var column = state.data[s];
+        for (var i = 0; i < column.length; i++) {
+          if (typeof column[i] === "number" && column[i] > max) max = column[i];
+        }
+      }
+      return max;
+    }
+
     function plotOptions() {
       var colors = theme();
       var axis = {
         stroke: colors.muted,
-        grid: { stroke: colors.grid, width: 1 },
-        ticks: { stroke: colors.grid, width: 1 }
+        font: colors.font,
+        ticks: { show: false },
+        gap: 6
       };
       return {
-        width: Math.max(el.clientWidth, 200),
+        width: width(),
         height: height,
-        cursor: { drag: { x: false, y: false } },
-        legend: { show: true },
-        scales: { x: { time: true }, y: { range: function (u, min, max) { return unit.range(min, max); } } },
+        padding: [8, 8, 0, 0],
+        legend: { show: false },
+        cursor: {
+          drag: { x: false, y: false, setScale: false },
+          points: { size: 6 }
+        },
+        hooks: {
+          setCursor: [function (u) {
+            state.cursor = u.cursor.idx === null || u.cursor.idx === undefined ? null : u.cursor.idx;
+            paintLegend();
+          }]
+        },
+        scales: {
+          x: { time: true },
+          y: {
+            range: function () {
+              state.scale = unit.scale(seriesMax());
+              return [0, state.scale.top];
+            }
+          }
+        },
         axes: [
-          axis,
           Object.assign({}, axis, {
-            size: 70,
-            values: function (u, ticks) { return ticks.map(unit.format); }
+            space: 90,
+            grid: { show: false },
+            values: timeLabels
+          }),
+          Object.assign({}, axis, {
+            grid: { stroke: colors.grid, width: 1, dash: [4, 4] },
+            splits: function () {
+              var out = [];
+              for (var value = 0; value <= state.scale.top + 1e-9; value += state.scale.step) out.push(value);
+              return out;
+            },
+            values: function (u, ticks) { return ticks.map(unit.tick); },
+            size: function (u, values) {
+              if (!values) return 48;
+              return Math.ceil(measure(colors.font, values)) + 16;
+            }
           })
         ],
         series: [{}].concat(series.map(function (entry, index) {
+          var color = colors.series[index % colors.series.length];
           return {
             label: entry.label || "",
-            stroke: colors.series[index % colors.series.length],
+            stroke: color,
+            fill: fill ? withAlpha(color, 0.12) : undefined,
             width: 1.5,
-            points: { show: false },
-            value: function (u, value) { return value === null || value === undefined ? "-" : unit.format(value); }
+            spanGaps: false,
+            points: { show: false }
           };
         }))
       };
@@ -156,6 +335,7 @@
     function draw() {
       destroy();
       el.textContent = "";
+      paintLegend();
       if (!state.data || state.data[0].length === 0) {
         message(el, "No data in this range.");
         return;
@@ -163,19 +343,21 @@
       state.plot = new uPlot(plotOptions(), state.data, el);
     }
 
-    function fetchPoints(entry) {
+    function fetchSeries(entry) {
       return fetch(entry.url, { credentials: "same-origin", headers: { Accept: "application/json" } })
         .then(function (response) {
           if (!response.ok) throw new Error("request failed with " + response.status);
           return response.json();
         })
-        .then(function (body) { return body.points || []; });
+        .then(function (body) { return { points: body.points || [], step: body.step || 60 }; });
     }
 
     function update() {
-      return Promise.all(series.map(fetchPoints))
+      return Promise.all(series.map(fetchSeries))
         .then(function (all) {
-          state.data = align(all);
+          state.step = all.reduce(function (step, entry) { return Math.max(step, entry.step); }, 1);
+          state.data = align(all.map(function (entry) { return withGaps(entry.points, state.step); }));
+          state.cursor = null;
           draw();
         })
         .catch(function () { message(el, "Couldn't load this chart."); });
@@ -184,11 +366,16 @@
     function append(ts, values) {
       if (!state.data) state.data = [[]].concat(series.map(function () { return []; }));
       var xs = state.data[0];
-      if (xs.length && ts <= xs[xs.length - 1]) return;
+      var last = xs.length ? xs[xs.length - 1] : null;
+      if (last !== null && ts <= last) return;
+      if (last !== null && ts - last > state.step * GAP_STEPS) {
+        xs.push(last + state.step);
+        series.forEach(function (entry, index) { state.data[index + 1].push(null); });
+      }
       xs.push(ts);
       series.forEach(function (entry, index) {
         var value = values[index];
-        state.data[index + 1].push(value === undefined ? null : value);
+        state.data[index + 1].push(typeof value === "number" && isFinite(value) ? Math.max(value, 0) : null);
       });
       if (state.windowSeconds) {
         var cutoff = ts - state.windowSeconds;
@@ -198,6 +385,7 @@
       }
       if (state.plot) {
         state.plot.setData(state.data);
+        paintLegend();
       } else {
         draw();
       }
@@ -206,7 +394,7 @@
     var handle = { update: update, append: append, redraw: draw, destroy: destroy, el: el };
     registry.push(handle);
     observeResize(el, function () {
-      if (state.plot) state.plot.setSize({ width: Math.max(el.clientWidth, 200), height: height });
+      if (state.plot) state.plot.setSize({ width: width(), height: height });
     });
     update();
     return handle;
@@ -214,8 +402,16 @@
 
   function sparkline(el, points, options) {
     options = options || {};
-    var height = options.height || 32;
-    var state = { data: sparkSeries(points || []), plot: null };
+    var height = options.height || 40;
+    var state = { values: (points || []).map(function (point) { return Array.isArray(point) ? point[1] : point; }), plot: null };
+
+    function data() {
+      return [state.values.map(function (value, index) { return index; }), state.values];
+    }
+
+    function width() {
+      return Math.max(el.clientWidth, 40);
+    }
 
     function draw() {
       if (state.plot) {
@@ -223,41 +419,44 @@
         state.plot = null;
       }
       el.textContent = "";
-      if (state.data[0].length < 2) return;
+      if (state.values.length < 2) return;
+      var color = theme().series[0];
       state.plot = new uPlot({
-        width: Math.max(el.clientWidth, 60),
+        width: width(),
         height: height,
         pxAlign: false,
         cursor: { show: false },
         select: { show: false },
         legend: { show: false },
         padding: [2, 0, 2, 0],
-        scales: { x: { time: false } },
+        scales: {
+          x: { time: false },
+          y: { range: function (u, min, max) { return options.unit === "percent" ? [0, Math.max(100, max)] : [0, max > 0 ? max * 1.1 : 1]; } }
+        },
         axes: [{ show: false }, { show: false }],
-        series: [{}, { stroke: theme().series[0], width: 1.5, points: { show: false } }]
-      }, state.data, el);
+        series: [{}, { stroke: color, fill: withAlpha(color, 0.12), width: 1.5, points: { show: false } }]
+      }, data(), el);
     }
 
     function setPoints(next) {
-      state.data = sparkSeries(next || []);
+      state.values = (next || []).map(function (point) { return Array.isArray(point) ? point[1] : point; });
       draw();
     }
 
     function appendValue(value) {
-      var xs = state.data[0];
-      xs.push(xs.length ? xs[xs.length - 1] + 1 : 0);
-      state.data[1].push(value);
-      if (options.max && xs.length > options.max) {
-        xs.shift();
-        state.data[1].shift();
+      state.values.push(value);
+      if (options.max && state.values.length > options.max) state.values.shift();
+      if (state.plot) {
+        state.plot.setData(data());
+      } else {
+        draw();
       }
-      draw();
     }
 
     var handle = { update: setPoints, append: appendValue, redraw: draw, destroy: function () { if (state.plot) state.plot.destroy(); }, el: el };
     registry.push(handle);
     observeResize(el, function () {
-      if (state.plot) state.plot.setSize({ width: Math.max(el.clientWidth, 60), height: height });
+      if (state.plot) state.plot.setSize({ width: width(), height: height });
     });
     draw();
     return handle;

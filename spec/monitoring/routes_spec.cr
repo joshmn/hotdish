@@ -39,6 +39,7 @@ describe Hotdish::Web::Routes::Monitoring do
       response = call_route("GET", "/api/v1/metrics?host_id=1&subject=host&metric=cpu&range=24h")
       response.status.should eq 200
       JSON.parse(response.body)["points"].as_a.size.should eq 1
+      JSON.parse(response.body)["step"].as_i.should eq 144
     end
 
     it "validates its parameters" do

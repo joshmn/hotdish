@@ -17,6 +17,12 @@ module Hotdish
       downsample(raw, from, to, max_points)
     end
 
+    def self.step(range : Time::Span, max_points : Int32 = MAX_POINTS) : Int64
+      seconds = range.total_seconds.to_i64
+      base = range <= 7.days ? 60_i64 : 3600_i64
+      {base, (seconds / max_points.to_f).ceil.to_i64}.max
+    end
+
     def self.recent_points(host_id : Int64, subject : String, metric : String, from : Int64, to : Int64) : Array({Int64, Float64})
       live = store.window(host_id, subject, metric, from, to)
       first_live = live.first?.try(&.[0]) || to + 1

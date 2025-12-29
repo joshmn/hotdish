@@ -42,6 +42,24 @@ describe "Hotdish::Monitoring.history" do
     points.should eq [{now - 1800, 5.0}, {now, 10.0}]
   end
 
+  it "returns minute rows and live points in ascending time order" do
+    host = MonitoringSpec::StubHost.new
+    Hotdish.db.writer.exec("INSERT INTO metrics_1m VALUES (1, 'host', 'cpu', ?, 6.0, 9.0)", now - 600)
+    Hotdish.db.writer.exec("INSERT INTO metrics_1m VALUES (1, 'host', 'cpu', ?, 5.0, 9.0)", now - 1800)
+    Hotdish::Monitoring::Sampler.sample(host, now - 2)
+    Hotdish::Monitoring::Sampler.sample(host, now)
+    times = Hotdish::Monitoring.history(1_i64, "host", "cpu", 1.hour).map(&.[0])
+    times.should eq times.sort
+    times.size.should eq 4
+  end
+
+  it "reports the spacing a chart should expect between points" do
+    Hotdish::Monitoring.step(1.hour).should eq 60
+    Hotdish::Monitoring.step(24.hours).should eq 144
+    Hotdish::Monitoring.step(7.days).should eq 1008
+    Hotdish::Monitoring.step(90.days).should eq 12960
+  end
+
   it "reads minute rows for ranges between an hour and seven days" do
     [{now - 3 * 3600, 1.0}, {now - 2 * 3600, 2.0}, {now - 30, 3.0}, {now - 25 * 3600, 99.0}].each do |(ts, avg)|
       Hotdish.db.writer.exec("INSERT INTO metrics_1m VALUES (1, 'host', 'cpu', ?, ?, 50.0)", ts, avg)

@@ -46,6 +46,7 @@
       var handle = window.HotdishCharts.timeseries(el, {
         series: series,
         unit: el.getAttribute("data-unit"),
+        legend: el.parentElement.querySelector("[data-chart-legend]"),
         windowSeconds: range === "1h" ? 3600 : null
       });
       handles.push(handle);

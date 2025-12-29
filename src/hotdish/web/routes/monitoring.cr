@@ -155,7 +155,7 @@ module Hotdish
             end
             next json_error(env, 400, "host_id is required") unless host_id
             env.response.content_type = "application/json"
-            {points: Hotdish::Monitoring.history(host_id, subject, metric, range)}.to_json
+            {points: Hotdish::Monitoring.history(host_id, subject, metric, range), step: Hotdish::Monitoring.step(range)}.to_json
           end
 
           get "/api/v1/alerts" do |env|
