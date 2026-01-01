@@ -198,7 +198,7 @@ module Hotdish
         end
 
         def self.host_page(env : HTTP::Server::Context, row : Row, error : String? = nil, form : HostIpForm? = nil) : String
-          page = HostPresenter.page(row, env.params.query["tab"]? || "overview", env.params.query["range"]? || "1h")
+          page = HostPresenter.page(row, env.params.query["tab"]? || "overview", env.params.query["range"]? || "1h", env.params.query["month"]?)
           page.error = error
           page.form = form if form
           title = row.name
@@ -209,7 +209,7 @@ module Hotdish
           case page.tab
           when "overview"
             env.set "scripts", "js/dashboard.js"
-          when "charts"
+          when "charts", "bandwidth"
             env.set "scripts", "vendor/uplot/uPlot.iife.min.js js/charts.js js/monitoring.js"
             env.set "styles", "vendor/uplot/uPlot.min.css"
           when "updates", "agent"

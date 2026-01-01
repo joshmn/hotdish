@@ -326,7 +326,7 @@ module Hotdish
           name = env.params.url["name"]
           vm = Hotdish::VMs::Repo.find_by_name?(name)
           return vm_not_found(env, name) unless vm
-          page = VMPresenter.page(vm, forced_tab || env.params.query["tab"]? || "overview", env.params.query["range"]? || "1h")
+          page = VMPresenter.page(vm, forced_tab || env.params.query["tab"]? || "overview", env.params.query["range"]? || "1h", env.params.query["month"]?)
           page.error = error
           page.agent_dead = agent_dead
           title = vm.name

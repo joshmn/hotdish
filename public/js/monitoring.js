@@ -1,6 +1,27 @@
 (function () {
   "use strict";
 
+  function bandwidthPage() {
+    document.addEventListener("change", function (event) {
+      var target = event.target;
+      if (!target.matches || !target.matches("[data-submit-on-change]")) return;
+      var form = target.closest("form");
+      if (form) form.requestSubmit();
+    });
+    if (!window.HotdishCharts || typeof window.uPlot === "undefined") return;
+    document.querySelectorAll("[data-bandwidth-chart]").forEach(function (el) {
+      var rows = [];
+      try {
+        rows = JSON.parse(el.getAttribute("data-days") || "[]");
+      } catch (error) {
+        rows = [];
+      }
+      window.HotdishCharts.bars(el, rows, { legend: el.parentElement.querySelector("[data-bandwidth-legend]") });
+    });
+  }
+
+  bandwidthPage();
+
   var page = document.querySelector("[data-monitoring]");
   if (!page) return;
   var kind = page.getAttribute("data-monitoring");
@@ -38,33 +59,7 @@
 
   function hostPage() {
     if (!window.HotdishCharts || typeof window.uPlot === "undefined") return;
-    var hostId = page.getAttribute("data-host-id");
-    var range = page.getAttribute("data-range");
-    var handles = [];
-    page.querySelectorAll("[data-chart]").forEach(function (el) {
-      var series = JSON.parse(el.getAttribute("data-series") || "[]");
-      var handle = window.HotdishCharts.timeseries(el, {
-        series: series,
-        unit: el.getAttribute("data-unit"),
-        legend: el.parentElement.querySelector("[data-chart-legend]"),
-        windowSeconds: range === "1h" ? 3600 : null
-      });
-      handles.push(handle);
-      if (range === "1h") {
-        window.HotdishCharts.live(handle, "host:" + hostId, function (stats) {
-          return series.map(function (entry) {
-            var read = LIVE[entry.metric];
-            return read ? read(stats) : null;
-          });
-        });
-      }
-    });
-    if (range !== "1h") {
-      setInterval(function () { handles.forEach(function (handle) { handle.update(); }); }, 60000);
-    }
-    if (window.Hotdish && typeof window.Hotdish.onReconnect === "function") {
-      window.Hotdish.onReconnect(function () { handles.forEach(function (handle) { handle.update(); }); });
-    }
+    window.HotdishCharts.panel(page, { topic: "host:" + page.getAttribute("data-host-id"), read: LIVE });
   }
 
   if (kind === "alerts") alertsPage();

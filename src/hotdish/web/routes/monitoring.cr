@@ -147,7 +147,7 @@ module Hotdish
               next json_error(env, 400, "subject must be host or vm:<name>")
             end
             next json_error(env, 400, "unknown metric") unless valid_metrics.includes?(metric)
-            next json_error(env, 400, "range must be 1h, 24h, 7d or 90d") unless range
+            next json_error(env, 400, "range must be 5m, 1h, 24h, 7d, 30d or 90d") unless range
             if subject != "host"
               vm_host = Hotdish.db.reader.query_one?("SELECT host_id FROM vms WHERE name = ?", subject.lchop("vm:"), as: Int64)
               next json_error(env, 404, "no VM with that name") unless vm_host

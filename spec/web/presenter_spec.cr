@@ -76,9 +76,9 @@ describe Hotdish::Web::VMPresenter do
   it "builds chart series urls for the metrics API" do
     vm = insert_vm("web01")
     charts = Hotdish::Web::VMPresenter.charts(vm, "24h")
-    charts.size.should eq(4)
-    parsed = JSON.parse(charts[2].series_json).as_a
-    parsed.map { |entry| entry["metric"].as_s }.should eq(["disk_read", "disk_write"])
+    charts.map(&.title).should eq(["CPU usage", "Memory usage", "Network received", "Network sent", "Disk read", "Disk write"])
+    parsed = JSON.parse(charts[4].series_json).as_a
+    parsed.map { |entry| entry["metric"].as_s }.should eq(["disk_read"])
     parsed.first["url"].as_s.should contain("/api/v1/metrics?")
     parsed.first["url"].as_s.should contain("subject=vm%3Aweb01")
     parsed.first["url"].as_s.should contain("range=24h")

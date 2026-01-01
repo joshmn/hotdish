@@ -159,33 +159,20 @@
 
   const wireCharts = (root) => {
     const lib = charts();
-    const api = hd();
     if (!lib || typeof window.uPlot === "undefined") return;
-    const name = root.dataset.vm;
-    const range = root.dataset.range;
-    root.querySelectorAll("[data-chart]").forEach((element) => {
-      let series = [];
-      try {
-        series = JSON.parse(element.dataset.series || "[]");
-      } catch (_error) {
-        series = [];
-      }
-      const handle = lib.timeseries(element, {
-        series,
-        unit: element.dataset.unit,
-        legend: element.parentElement.querySelector("[data-chart-legend]"),
-        windowSeconds: range === "1h" ? 3600 : null
-      });
-      if (range === "1h" && api) {
-        lib.live(handle, `vm:${name}`, (stats) => {
-          if (!isStats(stats)) return null;
-          return series.map((entry) => {
-            const read = LIVE[entry.metric];
-            return read ? read(stats) : null;
-          });
-        });
-      }
-    });
+    lib.panel(root, { topic: `vm:${root.dataset.vm}`, read: LIVE, accept: isStats });
+  };
+
+  const wireBandwidth = (element) => {
+    const lib = charts();
+    if (!lib || typeof window.uPlot === "undefined") return;
+    let rows = [];
+    try {
+      rows = JSON.parse(element.dataset.days || "[]");
+    } catch (_error) {
+      rows = [];
+    }
+    lib.bars(element, rows, { legend: element.parentElement.querySelector("[data-bandwidth-legend]") });
   };
 
   const wireConsole = (element) => {
@@ -267,6 +254,7 @@
     document.querySelectorAll("[data-host-select]").forEach(wireHostFilter);
     document.querySelectorAll("[data-job-id][data-reload-on-finish]").forEach(wireJobReload);
     document.querySelectorAll("[data-vm-charts]").forEach(wireCharts);
+    document.querySelectorAll("[data-bandwidth-chart]").forEach(wireBandwidth);
     document.querySelectorAll("[data-console]").forEach(wireConsole);
     document.querySelectorAll("[data-vm-state]").forEach(wireVmState);
     document.querySelectorAll("[data-run-form]").forEach(wireRun);

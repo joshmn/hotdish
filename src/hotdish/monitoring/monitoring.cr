@@ -13,9 +13,11 @@ module Hotdish
     end
 
     RANGES = {
+      "5m"  => 5.minutes,
       "1h"  => 1.hour,
       "24h" => 24.hours,
       "7d"  => 7.days,
+      "30d" => 30.days,
       "90d" => 90.days,
     }
 
@@ -108,6 +110,7 @@ end
 
 require "./history"
 require "./rollup"
+require "./bandwidth"
 require "./sampler"
 require "./rules"
 require "./notification"

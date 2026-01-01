@@ -174,8 +174,31 @@ describe "vm page" do
     html = WebSpec.render_vm_show(pg)
     html.should contain("data-vm-charts")
     html.should contain(%(data-range="24h"))
-    html.should contain(%(href="/vms/web01?tab=charts&amp;range=7d"))
+    html.should contain(%(<option value="24h" selected>Last 24 hours</option>))
+    html.should contain(%(<option value="5m">Last 5 minutes</option>))
     html.should contain("&quot;metric&quot;:&quot;cpu&quot;")
+  end
+
+  it "renders the bandwidth tab with totals and a month picker" do
+    pg = page(WebSpec.vm, "bandwidth")
+    totals = Hotdish::Monitoring::Bandwidth::Totals
+    pg.bandwidth = Hotdish::Web::BandwidthView.new(
+      today: totals.new(1024.0 * 1024 * 1024, 0.0),
+      this_month: totals.new(5.0 * 1024 * 1024 * 1024, 2.0 * 1024 * 1024 * 1024),
+      last_month: totals.zero,
+      month: "2026-12",
+      month_label: "December 2026",
+      month_total: totals.new(5.0 * 1024 * 1024 * 1024, 2.0 * 1024 * 1024 * 1024),
+      months: [{"2026-12", "December 2026"}, {"2026-11", "November 2026"}],
+      days_json: "[[1,10.0,5.0]]",
+      usage: [] of Hotdish::Web::BandwidthUsage
+    )
+    html = WebSpec.render_vm_show(pg)
+    html.should contain("This month")
+    html.should contain("5 GB")
+    html.should contain("Daily traffic, December 2026")
+    html.should contain(%(<option value="2026-11">November 2026</option>))
+    html.should contain("data-bandwidth-chart")
   end
 
   it "renders the console tab with links and escaped output" do

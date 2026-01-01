@@ -1,4 +1,5 @@
 require "./records"
+require "./bandwidth_presenter"
 require "../../ssh_keys"
 require "../../vms/ip_pool"
 require "../../private_networks"
@@ -21,6 +22,7 @@ module Hotdish
       property agent_dead : Bool = false
       property sparks : Array(Spark) = [] of Spark
       property charts : Array(ChartSpec) = [] of ChartSpec
+      property bandwidth : BandwidthView? = nil
       property console_text : String = ""
       property backups : Array(BackupRow) = [] of BackupRow
       property last_backup : Int64? = nil

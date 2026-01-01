@@ -1,5 +1,6 @@
 require "json"
 require "./vm_presenter"
+require "./bandwidth_presenter"
 require "../../hosts"
 require "../../vms/ip_pool"
 
@@ -17,6 +18,7 @@ module Hotdish
       property allocated_vcpus : Int32 = 0
       property allocated_ram_mb : Int64 = 0
       property charts : Array(ChartSpec) = [] of ChartSpec
+      property bandwidth : BandwidthView? = nil
       property health : Array(HostVmHealth) = [] of HostVmHealth
       property smart : Array(HostTypes::SmartReport) = [] of HostTypes::SmartReport
       property smart_error : String? = nil
@@ -68,16 +70,18 @@ module Hotdish
 
     module HostPresenter
       TABS = [
-        {"overview", "Overview"}, {"charts", "Charts"}, {"storage", "Storage"}, {"hardware", "Hardware"},
+        {"overview", "Overview"}, {"charts", "Monitoring"}, {"bandwidth", "Bandwidth"}, {"storage", "Storage"}, {"hardware", "Hardware"},
         {"security", "Security"}, {"updates", "Updates"}, {"ips", "IP addresses"}, {"agent", "Agent"},
       ]
-      RANGES = ["1h", "24h", "7d", "90d"]
+      RANGES = VMPresenter::RANGES
       CHARTS = [
-        {"CPU", "percent", [{"cpu", "CPU"}]},
-        {"Memory", "percent", [{"mem", "Used"}]},
-        {"Load, 1 minute", "number", [{"load1", "Load"}]},
-        {"Disk I/O", "bytes_per_second", [{"disk_read", "Read"}, {"disk_write", "Write"}]},
-        {"Network", "bytes_per_second", [{"net_rx", "Receive"}, {"net_tx", "Transmit"}]},
+        {"CPU usage", "percent", "cpu"},
+        {"Memory usage", "percent", "mem"},
+        {"Network received", "bytes_per_second", "net_rx"},
+        {"Network sent", "bytes_per_second", "net_tx"},
+        {"Disk read", "bytes_per_second", "disk_read"},
+        {"Disk write", "bytes_per_second", "disk_write"},
+        {"Load, 1 minute", "number", "load1"},
       ]
 
       def self.path(id : Int64, tab : String = "overview") : String
@@ -88,7 +92,7 @@ module Hotdish
         TABS.map(&.[0])
       end
 
-      def self.page(row : Routes::Hosts::Row, tab : String, range : String) : HostPage
+      def self.page(row : Routes::Hosts::Row, tab : String, range : String, month : String? = nil) : HostPage
         tab = "overview" unless tab_keys.includes?(tab)
         range = "1h" unless RANGES.includes?(range)
         page = HostPage.new(row, tab, range)
@@ -106,6 +110,8 @@ module Hotdish
           page.health = health(row.id)
         when "charts"
           page.charts = charts(row.id, range)
+        when "bandwidth"
+          page.bandwidth = BandwidthPresenter.view(row.id, nil, month)
         when "storage"
           load_smart(page, live)
         when "security"
@@ -151,11 +157,8 @@ module Hotdish
       end
 
       def self.charts(host_id : Int64, range : String) : Array(ChartSpec)
-        CHARTS.map do |(title, unit, metrics)|
-          series = metrics.map do |(metric, label)|
-            {url: "/api/v1/metrics?host_id=#{host_id}&subject=host&metric=#{metric}&range=#{range}", label: label, metric: metric}
-          end
-          ChartSpec.new(title, unit, series.to_json)
+        CHARTS.map do |(title, unit, metric)|
+          ChartSpec.new(title, unit, [{url: "/api/v1/metrics?host_id=#{host_id}&subject=host&metric=#{metric}&range=#{range}", label: title, metric: metric}].to_json)
         end
       end
 

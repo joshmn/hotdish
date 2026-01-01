@@ -1,0 +1,76 @@
+<% if bw = page.bandwidth %>
+<p class="text-body-secondary mb-3">Network traffic for all the VMs on <%= h(row.name) %> combined.</p>
+<div class="row row-cols-1 row-cols-md-3 g-3 mb-5">
+  <% [{"Today", bw.today}, {"This month", bw.this_month}, {"Last month", bw.last_month}].each do |(label, totals)| %>
+  <div class="col">
+    <div class="card h-100"><div class="card-body">
+      <h2 class="h6 text-body-secondary fw-normal mb-3"><%= label %></h2>
+      <div class="row">
+        <div class="col">
+          <div class="small text-body-secondary">In</div>
+          <div class="h3 mb-0"><%= h(bytes(totals.rx)) %></div>
+        </div>
+        <div class="col">
+          <div class="small text-body-secondary">Out</div>
+          <div class="h3 mb-0"><%= h(bytes(totals.tx)) %></div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+  <% end %>
+</div>
+
+<section class="mb-5">
+  <div class="d-flex flex-wrap align-items-center justify-content-between column-gap-3 row-gap-2 border-bottom pb-2 mb-3">
+    <h2 class="h6 mb-0">Daily traffic, <%= h(bw.month_label) %></h2>
+    <form class="d-flex align-items-center gap-2" method="get" action="/hosts/<%= row.id %>">
+      <input type="hidden" name="tab" value="bandwidth">
+      <label class="form-label mb-0" for="bandwidth_month">Month</label>
+      <select class="form-select form-select-sm w-auto" id="bandwidth_month" name="month" data-submit-on-change>
+        <% bw.months.each do |(key, label)| %>
+        <option value="<%= h(key) %>"<%= key == bw.month ? " selected" : "" %>><%= h(label) %></option>
+        <% end %>
+      </select>
+      <noscript><button class="btn btn-sm btn-outline-secondary" type="submit">Show</button></noscript>
+    </form>
+  </div>
+  <div class="d-flex flex-wrap align-items-center column-gap-3 text-body-secondary mb-2" data-bandwidth-legend>
+    <span data-bandwidth-label data-total-label="Month total" data-day-prefix="<%= h(bw.month_label.split(' ').first) %>">Month total</span>
+    <span class="d-inline-flex align-items-center gap-1"><span class="chart__swatch" data-swatch="0"></span>In <span class="fw-medium text-body" data-bandwidth-value="1" data-total="<%= h(bytes(bw.month_total.rx)) %>"><%= h(bytes(bw.month_total.rx)) %></span></span>
+    <span class="d-inline-flex align-items-center gap-1"><span class="chart__swatch" data-swatch="1"></span>Out <span class="fw-medium text-body" data-bandwidth-value="2" data-total="<%= h(bytes(bw.month_total.tx)) %>"><%= h(bytes(bw.month_total.tx)) %></span></span>
+  </div>
+  <div class="chart" data-bandwidth-chart data-days="<%= h(bw.days_json) %>"></div>
+  <p class="form-text mb-0">Days are UTC. Days older than 7 days are added up from hourly averages.</p>
+</section>
+
+<section>
+  <h2 class="h6 border-bottom pb-2 mb-0">By VM, <%= h(bw.month_label) %></h2>
+  <% if bw.usage.empty? %>
+  <p class="text-body-secondary mt-3 mb-0">No traffic recorded for <%= h(bw.month_label) %>.</p>
+  <% else %>
+  <div class="table-responsive">
+    <table class="table mb-0">
+      <thead>
+        <tr><th scope="col">VM</th><th scope="col" class="text-end">In</th><th scope="col" class="text-end">Out</th><th scope="col" class="text-end">Total</th></tr>
+      </thead>
+      <tbody>
+        <% bw.usage.each do |usage| %>
+        <tr>
+          <td>
+            <% if Hotdish::VMs::Repo.find_by_name?(usage.name) %>
+            <a href="<%= h(Hotdish::Web::VMPresenter.path(usage.name, "?tab=bandwidth&month=#{bw.month}")) %>"><%= h(usage.name) %></a>
+            <% else %>
+            <%= h(usage.name) %> <span class="text-body-secondary">(deleted)</span>
+            <% end %>
+          </td>
+          <td class="text-end"><%= h(bytes(usage.rx)) %></td>
+          <td class="text-end"><%= h(bytes(usage.tx)) %></td>
+          <td class="text-end"><%= h(bytes(usage.rx + usage.tx)) %></td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% end %>
+</section>
+<% end %>

@@ -3,6 +3,7 @@
 
   var DEFAULT_HEIGHT = 200;
   var GAP_STEPS = 3;
+  var AXIS_SIZE = 72;
   var DAY = 86400;
   var registry = [];
   var probe = null;
@@ -110,12 +111,14 @@
   }
 
   var formatTime = null;
+  var formatSeconds = null;
   var formatHour = null;
   var formatDay = null;
 
   function timeLabels(u, splits, axisIdx, space, incr) {
     if (!formatTime) {
       formatTime = uPlot.fmtDate("{h}:{mm}{aa}");
+      formatSeconds = uPlot.fmtDate("{h}:{mm}:{ss}{aa}");
       formatHour = uPlot.fmtDate("{h}{aa}");
       formatDay = uPlot.fmtDate("{MMM} {D}");
     }
@@ -124,6 +127,7 @@
       var date = new Date(value * 1000);
       var midnight = date.getHours() === 0 && date.getMinutes() === 0;
       if (incr >= DAY || (span > 1.5 * DAY && midnight)) return formatDay(date);
+      if (incr < 60) return formatSeconds(date);
       if (date.getMinutes() === 0) return formatHour(date);
       return formatTime(date);
     });
@@ -201,7 +205,7 @@
     var height = options.height || DEFAULT_HEIGHT;
     var legend = options.legend || null;
     var fill = !!options.fill;
-    var state = { data: null, plot: null, windowSeconds: options.windowSeconds || null, step: 60, scale: unit.scale(0), cursor: null };
+    var state = { data: null, plot: null, windowSeconds: options.windowSeconds || null, spanSeconds: options.spanSeconds || null, step: 60, scale: unit.scale(0), cursor: null };
 
     function destroy() {
       if (state.plot) {
@@ -290,7 +294,14 @@
           }]
         },
         scales: {
-          x: { time: true },
+          x: {
+            time: true,
+            range: function (u, min, max) {
+              if (!state.spanSeconds) return [min, max];
+              var end = Math.max(Date.now() / 1000, max);
+              return [end - state.spanSeconds, end];
+            }
+          },
           y: {
             range: function () {
               state.scale = unit.scale(seriesMax());
@@ -313,8 +324,8 @@
             },
             values: function (u, ticks) { return ticks.map(unit.tick); },
             size: function (u, values) {
-              if (!values) return 48;
-              return Math.ceil(measure(colors.font, values)) + 16;
+              if (!values) return AXIS_SIZE;
+              return Math.max(AXIS_SIZE, Math.ceil(measure(colors.font, values)) + 16);
             }
           })
         ],
@@ -391,12 +402,211 @@
       }
     }
 
-    var handle = { update: update, append: append, redraw: draw, destroy: destroy, el: el };
+    function setRange(range, windowSeconds, spanSeconds) {
+      series.forEach(function (entry) {
+        var url = new URL(entry.url, window.location.href);
+        url.searchParams.set("range", range);
+        entry.url = url.pathname + url.search;
+      });
+      state.windowSeconds = windowSeconds || null;
+      state.spanSeconds = spanSeconds || null;
+      state.data = null;
+      state.cursor = null;
+      return update();
+    }
+
+    var handle = {
+      update: update,
+      append: append,
+      redraw: draw,
+      destroy: destroy,
+      setRange: setRange,
+      live: function () { return !!state.windowSeconds; },
+      el: el
+    };
     registry.push(handle);
     observeResize(el, function () {
       if (state.plot) state.plot.setSize({ width: width(), height: height });
     });
     update();
+    return handle;
+  }
+
+  var LIVE_WINDOWS = { "5m": 300, "1h": 3600 };
+  var SPANS = { "5m": 300, "1h": 3600, "24h": 86400, "7d": 604800, "30d": 2592000, "90d": 7776000 };
+  var REFRESH_MS = 60000;
+
+  function panel(root, options) {
+    var range = root.getAttribute("data-range") || "1h";
+    var handles = [];
+    root.querySelectorAll("[data-chart]").forEach(function (el) {
+      var series = [];
+      try {
+        series = JSON.parse(el.getAttribute("data-series") || "[]");
+      } catch (error) {
+        series = [];
+      }
+      var handle = timeseries(el, {
+        series: series,
+        unit: el.getAttribute("data-unit"),
+        legend: el.parentElement.querySelector("[data-chart-legend]"),
+        fill: true,
+        height: options.height || 180,
+        windowSeconds: LIVE_WINDOWS[range] || null,
+        spanSeconds: SPANS[range] || null
+      });
+      handles.push(handle);
+      if (options.topic) {
+        live(handle, options.topic, function (stats) {
+          if (!handle.live()) return null;
+          if (options.accept && !options.accept(stats)) return null;
+          return series.map(function (entry) {
+            var read = options.read[entry.metric];
+            return read ? read(stats) : null;
+          });
+        });
+      }
+    });
+
+    setInterval(function () {
+      handles.forEach(function (handle) { if (!handle.live()) handle.update(); });
+    }, REFRESH_MS);
+
+    if (window.Hotdish && typeof window.Hotdish.onReconnect === "function") {
+      window.Hotdish.onReconnect(function () { handles.forEach(function (handle) { handle.update(); }); });
+    }
+
+    var select = document.querySelector("[data-chart-period]");
+    if (select) {
+      select.addEventListener("change", function () {
+        range = select.value;
+        root.setAttribute("data-range", range);
+        handles.forEach(function (handle) { handle.setRange(range, LIVE_WINDOWS[range] || null, SPANS[range] || null); });
+        var url = new URL(window.location.href);
+        url.searchParams.set("range", range);
+        window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+      });
+    }
+    return handles;
+  }
+
+  function bars(el, rows, options) {
+    options = options || {};
+    var height = options.height || 220;
+    var unit = unitFor("bytes");
+    var legend = options.legend || null;
+    var state = { plot: null, scale: unit.scale(0) };
+    var data = [
+      rows.map(function (row) { return row[0]; }),
+      rows.map(function (row) { return row[1]; }),
+      rows.map(function (row) { return row[2]; })
+    ];
+
+    function width() {
+      return Math.max(el.clientWidth, 120);
+    }
+
+    function maxValue() {
+      var max = 0;
+      [data[1], data[2]].forEach(function (column) {
+        column.forEach(function (value) { if (typeof value === "number" && value > max) max = value; });
+      });
+      return max;
+    }
+
+    function legendParts() {
+      if (!legend) return null;
+      return {
+        label: legend.querySelector("[data-bandwidth-label]"),
+        values: Array.prototype.slice.call(legend.querySelectorAll("[data-bandwidth-value]")),
+        swatches: Array.prototype.slice.call(legend.querySelectorAll("[data-swatch]"))
+      };
+    }
+
+    function showDay(idx) {
+      var parts = legendParts();
+      if (!parts) return;
+      var hovering = idx !== null && idx !== undefined && data[1][idx] !== null && data[1][idx] !== undefined;
+      if (parts.label) {
+        parts.label.textContent = hovering ? parts.label.getAttribute("data-day-prefix") + " " + data[0][idx] : parts.label.getAttribute("data-total-label");
+      }
+      parts.values.forEach(function (cell) {
+        var column = Number(cell.getAttribute("data-bandwidth-value"));
+        cell.textContent = hovering ? unit.format(data[column][idx] || 0) : cell.getAttribute("data-total");
+      });
+    }
+
+    function draw() {
+      if (state.plot) {
+        state.plot.destroy();
+        state.plot = null;
+      }
+      el.textContent = "";
+      if (data[0].length === 0) {
+        message(el, "No traffic recorded.");
+        return;
+      }
+      var colors = theme();
+      var parts = legendParts();
+      if (parts) {
+        parts.swatches.forEach(function (swatch) {
+          swatch.style.backgroundColor = colors.series[Number(swatch.getAttribute("data-swatch")) % colors.series.length];
+        });
+      }
+      var axis = { stroke: colors.muted, font: colors.font, ticks: { show: false }, gap: 6 };
+      var barPaths = uPlot.paths.bars;
+      state.plot = new uPlot({
+        width: width(),
+        height: height,
+        padding: [8, 8, 0, 0],
+        legend: { show: false },
+        cursor: { drag: { x: false, y: false, setScale: false }, points: { show: false } },
+        select: { show: false },
+        hooks: { setCursor: [function (u) { showDay(u.cursor.idx); }] },
+        scales: {
+          x: { time: false, range: function () { return [data[0][0] - 0.5, data[0][data[0].length - 1] + 0.5]; } },
+          y: {
+            range: function () {
+              state.scale = unit.scale(maxValue());
+              return [0, state.scale.top];
+            }
+          }
+        },
+        axes: [
+          Object.assign({}, axis, {
+            grid: { show: false },
+            space: 28,
+            incrs: [1, 2, 5, 7, 10, 15],
+            values: function (u, ticks) { return ticks.map(function (tick) { return String(tick); }); }
+          }),
+          Object.assign({}, axis, {
+            grid: { stroke: colors.grid, width: 1, dash: [4, 4] },
+            splits: function () {
+              var out = [];
+              for (var value = 0; value <= state.scale.top + 1e-9; value += state.scale.step) out.push(value);
+              return out;
+            },
+            values: function (u, ticks) { return ticks.map(unit.tick); },
+            size: function (u, values) {
+              if (!values) return AXIS_SIZE;
+              return Math.max(AXIS_SIZE, Math.ceil(measure(colors.font, values)) + 16);
+            }
+          })
+        ],
+        series: [
+          {},
+          { label: "In", stroke: colors.series[0], fill: withAlpha(colors.series[0], 0.85), width: 0, paths: barPaths({ size: [0.4, 24], align: -1 }), points: { show: false } },
+          { label: "Out", stroke: colors.series[1], fill: withAlpha(colors.series[1], 0.85), width: 0, paths: barPaths({ size: [0.4, 24], align: 1 }), points: { show: false } }
+        ]
+      }, data, el);
+    }
+
+    var handle = { update: function () {}, redraw: draw, destroy: function () { if (state.plot) state.plot.destroy(); }, el: el };
+    registry.push(handle);
+    observeResize(el, function () {
+      if (state.plot) state.plot.setSize({ width: width(), height: height });
+    });
+    draw();
     return handle;
   }
 
@@ -489,6 +699,8 @@
 
   window.HotdishCharts = {
     timeseries: timeseries,
+    panel: panel,
+    bars: bars,
     sparkline: sparkline,
     live: live,
     formatBytes: formatBytes,

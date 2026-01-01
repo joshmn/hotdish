@@ -1,19 +1,22 @@
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <div class="btn-group" role="group" aria-label="Range">
-    <% Hotdish::Web::HostPresenter::RANGES.each do |key| %>
-    <a class="btn btn-outline-secondary<%= key == page.range ? " active" : "" %>" href="/hosts/<%= row.id %>?tab=charts&amp;range=<%= h(key) %>"<%= key == page.range ? %( aria-current="page") : "" %>><%= h(key) %></a>
+<form class="d-flex flex-wrap align-items-center column-gap-3 row-gap-2 mb-4" method="get" action="/hosts/<%= row.id %>">
+  <input type="hidden" name="tab" value="charts">
+  <label class="form-label mb-0" for="chart_period">Period</label>
+  <select class="form-select w-auto" id="chart_period" name="range" data-chart-period>
+    <% Hotdish::Web::VMPresenter::PERIODS.each do |key, label| %>
+    <option value="<%= h(key) %>"<%= key == page.range ? " selected" : "" %>><%= h(label) %></option>
     <% end %>
-  </div>
-  <span class="text-body-secondary small">1-minute points for 7 days, 1-hour points for 90 days.</span>
-</div>
-<div class="row g-4" data-monitoring="host" data-host-id="<%= row.id %>" data-range="<%= h(page.range) %>">
+  </select>
+  <noscript><button class="btn btn-outline-secondary" type="submit">Show</button></noscript>
+  <span class="text-body-secondary small">2-second samples for the last hour, 1-minute points for 7 days, 1-hour points for 90 days.</span>
+</form>
+<div data-monitoring="host" data-host-id="<%= row.id %>" data-range="<%= h(page.range) %>">
   <% page.charts.each do |chart| %>
-  <div class="col-12 col-xl-6">
-    <div class="d-flex flex-wrap align-items-baseline justify-content-between column-gap-3 row-gap-1 mb-2">
+  <section class="mb-5">
+    <div class="d-flex align-items-baseline justify-content-between gap-3 border-bottom pb-2 mb-3">
       <h2 class="h6 mb-0"><%= h(chart.title) %></h2>
-      <div class="d-flex flex-wrap column-gap-3 small text-body-secondary" data-chart-legend></div>
+      <div class="d-flex flex-wrap column-gap-3 text-body-secondary" data-chart-legend></div>
     </div>
     <div class="chart" data-chart data-unit="<%= h(chart.unit) %>" data-series="<%= h(chart.series_json) %>"></div>
-  </div>
+  </section>
   <% end %>
 </div>

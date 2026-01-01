@@ -81,6 +81,7 @@ module Hotdish
           hour += 3600
         end
         @@hour_cursor = current_hour
+        Bandwidth.roll(now)
         written
       end
 
@@ -97,6 +98,7 @@ module Hotdish
       def self.prune(now : Int64) : {Int64, Int64}
         minutes = Hotdish.db.writer.exec("DELETE FROM metrics_1m WHERE ts < ?", now - MINUTE_RETENTION).rows_affected
         hours = Hotdish.db.writer.exec("DELETE FROM metrics_1h WHERE ts < ?", now - HOUR_RETENTION).rows_affected
+        Bandwidth.prune(now)
         {minutes, hours}
       end
     end

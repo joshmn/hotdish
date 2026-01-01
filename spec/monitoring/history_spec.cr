@@ -53,7 +53,15 @@ describe "Hotdish::Monitoring.history" do
     times.size.should eq 4
   end
 
+  it "keeps a five minute range to live samples" do
+    host = MonitoringSpec::StubHost.new
+    Hotdish::Monitoring::Sampler.sample(host, now)
+    Hotdish.db.writer.exec("INSERT INTO metrics_1m VALUES (1, 'host', 'cpu', ?, 5.0, 9.0)", now - 120)
+    Hotdish::Monitoring.history(1_i64, "host", "cpu", 5.minutes).map(&.[0]).should eq [now]
+  end
+
   it "reports the spacing a chart should expect between points" do
+    Hotdish::Monitoring.step(5.minutes).should eq 10
     Hotdish::Monitoring.step(1.hour).should eq 60
     Hotdish::Monitoring.step(24.hours).should eq 144
     Hotdish::Monitoring.step(7.days).should eq 1008

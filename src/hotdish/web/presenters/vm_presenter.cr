@@ -3,6 +3,7 @@ require "http/params"
 require "./records"
 require "./vm_page"
 require "./job_text"
+require "./bandwidth_presenter"
 require "../../vms/service"
 require "../../hosts"
 require "../../snapshots"
@@ -11,10 +12,19 @@ module Hotdish
   module Web
     module VMPresenter
       TABS = [
-        {"overview", "Overview"}, {"charts", "Charts"}, {"console", "Console"}, {"run", "Run command"},
+        {"overview", "Overview"}, {"charts", "Monitoring"}, {"bandwidth", "Bandwidth"}, {"console", "Console"}, {"run", "Run command"},
         {"backups", "Backups"}, {"snapshots", "Snapshots"}, {"settings", "Settings"}, {"history", "History"},
       ]
-      RANGES         = ["1h", "24h", "7d", "90d"]
+      RANGES  = ["5m", "1h", "24h", "7d", "30d"]
+      PERIODS = {"5m" => "Last 5 minutes", "1h" => "Last hour", "24h" => "Last 24 hours", "7d" => "Last 7 days", "30d" => "Last 30 days"}
+      CHARTS  = [
+        {"CPU usage", "percent", "cpu"},
+        {"Memory usage", "percent", "mem"},
+        {"Network received", "bytes_per_second", "net_rx"},
+        {"Network sent", "bytes_per_second", "net_tx"},
+        {"Disk read", "bytes_per_second", "disk_read"},
+        {"Disk write", "bytes_per_second", "disk_write"},
+      ]
       ADDRESS_LIMIT  = 512
       OUTPUT_SNIPPET = 500
 
@@ -142,15 +152,8 @@ module Hotdish
       end
 
       def self.charts(vm : Hotdish::VMs::VM, range : String) : Array(ChartSpec)
-        specs = [
-          {"CPU", "percent", [{"cpu", "CPU"}]},
-          {"Memory", "percent", [{"mem", "Memory"}]},
-          {"Disk I/O", "bytes_per_second", [{"disk_read", "Read"}, {"disk_write", "Write"}]},
-          {"Network", "bytes_per_second", [{"net_rx", "Receive"}, {"net_tx", "Send"}]},
-        ]
-        specs.map do |(title, unit, metrics)|
-          series = metrics.map { |(metric, label)| {url: chart_url(vm, metric, range), label: label, metric: metric} }
-          ChartSpec.new(title, unit, series.to_json)
+        CHARTS.map do |(title, unit, metric)|
+          ChartSpec.new(title, unit, [{url: chart_url(vm, metric, range), label: title, metric: metric}].to_json)
         end
       end
 
@@ -200,7 +203,7 @@ module Hotdish
         page.snapshot_error = sentence(error.message)
       end
 
-      def self.page(vm : Hotdish::VMs::VM, tab : String, range : String) : VmPage
+      def self.page(vm : Hotdish::VMs::VM, tab : String, range : String, month : String? = nil) : VmPage
         tab = "overview" unless tab_keys.includes?(tab)
         range = "1h" unless RANGES.includes?(range)
         page = VmPage.new(vm, tab, range)
@@ -217,6 +220,8 @@ module Hotdish
           page.sparks = sparks(vm)
         when "charts"
           page.charts = charts(vm, range)
+        when "bandwidth"
+          page.bandwidth = BandwidthPresenter.view(vm.host_id, "vm:#{vm.name}", month)
         when "console"
           page.console_text = console_text(vm)
         when "backups"

@@ -150,7 +150,7 @@ describe "vm web over HTTP" do
     WebHttp.vm("web01")
     browser = WebBrowser.session
     before = WebHttp.table_counts
-    ["/", "/vms", "/vms/new", "/vms/web01", "/vms/web01?tab=charts", "/vms/web01?tab=console", "/vms/web01?tab=run",
+    ["/", "/vms", "/vms/new", "/vms/web01", "/vms/web01?tab=charts", "/vms/web01?tab=bandwidth", "/vms/web01?tab=console", "/vms/web01?tab=run",
      "/vms/web01?tab=backups", "/vms/web01?tab=settings", "/vms/web01?tab=history", "/jobs", "/scripts", "/scripts/new",
      "/system/network", "/system/drift", "/api/v1/vms", "/api/v1/vms/web01", "/api/v1/ips", "/api/v1/scripts", "/api/v1/drift", "/api/v1/jobs"].each do |path|
       browser.get(path).status.should eq(200)
