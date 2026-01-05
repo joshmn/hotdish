@@ -232,6 +232,9 @@ module Hotdish
         when "settings"
           page.free_addresses = free_addresses(vm.host_id)[0]
           page.ssh_keys = Hotdish::SSHKeys.all
+          page.images = Hotdish::VMs::Images.enabled
+          page.saved_scripts = Hotdish::VMs::Scripts.all.reject(&.builtin?)
+          page.script_ids = Hotdish::VMs::Scripts.for_vm(vm.id).map(&.id)
           page.addresses = Hotdish::VMs::IpPool.addresses_for(vm.id)
           page.private_networks = Hotdish::PrivateNetworks::Repo.memberships(vm.id).map do |member|
             PrivateMembership.new(member.network_id, Hotdish::PrivateNetworks::Repo.find?(member.network_id).try(&.name) || "Private network #{member.network_id}", member.address)

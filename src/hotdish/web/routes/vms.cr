@@ -13,6 +13,7 @@ require "../../vms/service"
 require "../../vms/service/guest"
 require "../../vms/service/resize"
 require "../../vms/service/run_scripts"
+require "../../vms/service/reinstall"
 
 module Hotdish
   module Web
@@ -101,6 +102,10 @@ module Hotdish
 
           post "/vms/:name/cleanup" do |env|
             cleanup(env)
+          end
+
+          post "/vms/:name/reinstall" do |env|
+            reinstall(env)
           end
 
           get "/api/v1/vms" do |env|
@@ -194,6 +199,15 @@ module Hotdish
           post "/api/v1/vms/:name/cleanup" do |env|
             Api.vm(env) do |vm|
               job_id = Hotdish::VMs::Service.cleanup(vm, Params.confirm_name(Params.from_request(env)), actor(env))
+              {job_id: job_id}.to_json
+            end
+          end
+
+          post "/api/v1/vms/:name/reinstall" do |env|
+            Api.vm(env) do |vm|
+              fields = Params.from_request(env)
+              job_id = Hotdish::VMs::Service.reinstall(vm, Params.reinstall(fields), Params.confirm_name(fields), actor(env))
+              env.response.status_code = 202
               {job_id: job_id}.to_json
             end
           end
@@ -438,6 +452,14 @@ module Hotdish
           with_vm(env) do |vm|
             job_id = Hotdish::VMs::Service.delete(vm, Params.confirm_name(Params.from_form(env.params.body)), actor(env))
             redirect_with(env, "/jobs/#{job_id}", "success", "Deleting #{vm.name}.")
+          end
+        end
+
+        def self.reinstall(env : HTTP::Server::Context) : String
+          with_vm(env) do |vm|
+            fields = Params.from_form(env.params.body)
+            Hotdish::VMs::Service.reinstall(vm, Params.reinstall(fields), Params.confirm_name(fields), actor(env))
+            redirect_with(env, VMPresenter.path(vm.name), "success", "Reinstalling #{vm.name}.")
           end
         end
 

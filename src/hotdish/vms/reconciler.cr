@@ -36,6 +36,14 @@ module Hotdish
           when "vm.create"
             reporter.log("the post-boot steps (startup scripts, tailscale) may not have run. Clean up #{vm.name} and create it again")
             Repo.set_status(vm.id, "failed")
+          when "vm.reinstall"
+            if vm.uuid
+              reporter.log("the reinstall stopped before it wiped the disk, so #{vm.name} is as it was")
+              Repo.set_status(vm.id, "ready")
+            else
+              reporter.log("the reinstall stopped partway through. Clean up #{vm.name} and create it again")
+              Repo.set_status(vm.id, "failed")
+            end
           when "vm.delete", "vm.cleanup"
             Repo.set_status(vm.id, "failed")
           when "vm.change_ip"

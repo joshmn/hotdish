@@ -7,6 +7,7 @@ module Hotdish
         "vm.create"      => "Creating VM",
         "vm.delete"      => "Deleting VM",
         "vm.cleanup"     => "Cleaning up VM",
+        "vm.reinstall"   => "Reinstalling VM",
         "vm.change_ip"   => "Changing IP address",
         "vm.resize"      => "Resizing VM",
         "vm.restart"     => "Restarting VM",

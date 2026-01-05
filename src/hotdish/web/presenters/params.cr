@@ -3,6 +3,7 @@ require "json"
 require "../../vms/service"
 require "../../vms/images"
 require "../../vms/scripts"
+require "../../vms/service/reinstall"
 
 module Hotdish
   module Web
@@ -213,6 +214,17 @@ module Hotdish
           script_ids: script_ids(fields),
           baseline: bool(text(fields, "baseline"), Hotdish::Settings.bool("vm.baseline_default")),
           protected: bool(text(fields, "protected"), true)
+        )
+      end
+
+      def self.reinstall(fields : Fields) : Hotdish::VMs::Service::ReinstallParams
+        sent_scripts = fields.has_key?("script_ids") || fields.has_key?("script_id") || fields.has_key?("script") || !text(fields, "scripts_sent").nil?
+        baseline = text(fields, "baseline")
+        Hotdish::VMs::Service::ReinstallParams.new(
+          image_id: image_id(fields),
+          script_ids: sent_scripts ? script_ids(fields) : nil,
+          baseline: baseline ? bool(baseline, true) : nil,
+          ssh_key_ids: ssh_key_ids(fields)
         )
       end
 

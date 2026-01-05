@@ -1,0 +1,287 @@
+require "./support/all"
+require "../../src/hotdish/private_networks/repo"
+
+class ReinstallHost < VMSpec::StubHost
+  property snapshots = [] of String
+  property snapshot_delete_error : String? = nil
+  getter attached = [] of {String, String, String}
+  getter ensured = [] of String
+
+  def list_snapshots(name : String) : Array(SnapshotInfo)
+    @snapshots.map { |snapshot| SnapshotInfo.new(snapshot, "", 0_i64, "running", 0_i64) }
+  end
+
+  def delete_all_snapshots(name : String, reporter : Hotdish::Jobs::Reporter) : Nil
+    @calls << "delete_all_snapshots #{name}"
+    if message = @snapshot_delete_error
+      raise Hotdish::Host::Error.new(message)
+    end
+    @snapshots.clear
+  end
+
+  def ensure_private_network(key : String) : Nil
+    @ensured << key
+  end
+
+  def attach_private_nic(name : String, key : String, mac : String) : Nil
+    @calls << "attach_private_nic #{name} #{key}"
+    @attached << {name, key, mac}
+  end
+end
+
+private def make_vm(host : VMSpec::StubHost, protect : Bool = false, script_ids : Array(Int64) = [] of Int64, baseline : Bool = true) : Hotdish::VMs::VM
+  vm, _ = Hotdish::VMs::Service.create(VMSpec.params("web01", protect: protect, script_ids: script_ids, baseline: baseline), VMSpec.actor)
+  VMSpec.wait_idle
+  host.calls.clear
+  host.provisioned.clear
+  host.filters.clear
+  Hotdish::VMs::Repo.find!(vm.id)
+end
+
+private def service : Hotdish::VMs::Service.class
+  Hotdish::VMs::Service
+end
+
+private def params(**args) : Hotdish::VMs::Service::ReinstallParams
+  Hotdish::VMs::Service::ReinstallParams.new(**args)
+end
+
+private def audit_count(action : String, result : String) : Int64
+  Hotdish.db.reader.scalar("SELECT COUNT(*) FROM audit_log WHERE action = ? AND result = ?", action, result).as(Int64)
+end
+
+describe "Hotdish::VMs::Service.reinstall" do
+  it "needs the typed name" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    expect_raises(Hotdish::VMs::ValidationError, /type web01/) { service.reinstall(vm, params, "web02", VMSpec.actor) }
+    host.calls.should be_empty
+    Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
+    audit_count("vm.reinstall", "failed").should eq(1)
+  end
+
+  it "refuses while the VM is protected" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    vm = make_vm(host, protect: true)
+    expect_raises(Hotdish::VMs::ProtectedError, /protected/) { service.reinstall(vm, params, "web01", VMSpec.actor) }
+    host.calls.should be_empty
+    Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
+  end
+
+  it "refuses a VM that isn't ready" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    Hotdish::VMs::Repo.set_status(vm.id, "failed")
+    expect_raises(Hotdish::VMs::Error, /failed/) { service.reinstall(vm, params, "web01", VMSpec.actor) }
+    host.calls.should be_empty
+  end
+
+  it "refuses an image for another architecture" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    arm = Hotdish::VMs::Images.find_by_name?("ubuntu-24.04-arm64").not_nil!
+    expect_raises(Hotdish::VMs::ValidationError, /arm64/) { service.reinstall(vm, params(image_id: arm.id), "web01", VMSpec.actor) }
+    Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
+  end
+
+  it "wipes and provisions again with the same name, mac and address" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    key = VMSpec.seed_key("laptop")
+    VMSpec.seed_key("desktop", "AAAAdifferentblob")
+    first = Hotdish::VMs::Scripts.create("10-rails", "echo rails", VMSpec.actor)
+    second = Hotdish::VMs::Scripts.create("20-redis", "echo redis", VMSpec.actor)
+    vm = make_vm(host, script_ids: [first.id, second.id])
+    Hotdish.db.writer.exec("UPDATE vms SET notes = 'keep me' WHERE id = ?", vm.id)
+    Hotdish.db.writer.exec("UPDATE backup_schedules SET frequency = 'weekly', hour = 4 WHERE vm_id = ?", vm.id)
+    schedule = Hotdish.db.reader.query_one("SELECT frequency, hour FROM backup_schedules WHERE vm_id = ?", vm.id, as: {String, Int64})
+
+    job_id = service.reinstall(vm, params(script_ids: [second.id], ssh_key_ids: [key.id]), "web01", VMSpec.actor)
+    VMSpec.wait_idle
+
+    host.calls.first(2).should eq(["remove_domain web01", "provision web01"])
+    host.provisioned.size.should eq(1)
+    spec = host.provisioned.first
+    spec.name.should eq("web01")
+    spec.network.mac.should eq(vm.mac)
+    spec.network.address.should eq(vm.ip_address)
+    spec.vcpus.should eq(vm.vcpus)
+    spec.ram_mb.should eq(vm.ram_mb)
+    spec.disk_gb.should eq(vm.disk_gb)
+    spec.ssh_keys.should eq([key.public_key])
+    spec.tailscale_auth_key.should eq("tskey-auth-spec")
+    spec.startup_scripts.map(&.name).should eq(["Guest baseline", "20-redis"])
+
+    fresh = Hotdish::VMs::Repo.find!(vm.id)
+    fresh.status.should eq("ready")
+    fresh.mac.should eq(vm.mac)
+    fresh.ip_address.should eq(vm.ip_address)
+    fresh.protected?.should be_false
+    fresh.notes.should eq("keep me")
+    fresh.uuid.should eq("uuid-web01")
+    fresh.tailscale_ip.should eq("100.101.102.103")
+    Hotdish::VMs::Scripts.for_vm(vm.id).map(&.name).should eq(["20-redis"])
+    Hotdish.db.reader.query_one("SELECT frequency, hour FROM backup_schedules WHERE vm_id = ?", vm.id, as: {String, Int64}).should eq(schedule)
+    Hotdish::VMs::IpPool.address_for(vm.id).not_nil!.state.should eq("used")
+
+    job = Hotdish::Jobs.find(job_id).not_nil!
+    job.kind.should eq("vm.reinstall")
+    job.status.should eq("succeeded")
+    job.log.should contain("reinstalled web01 from")
+    audit_count("vm.reinstall", "ok").should eq(1)
+    audit_count("vm.reinstalled", "ok").should eq(1)
+  end
+
+  it "keeps the current scripts, baseline and every key by default" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    VMSpec.seed_key("laptop")
+    VMSpec.seed_key("desktop", "AAAAdifferentblob")
+    script = Hotdish::VMs::Scripts.create("rails", "echo rails", VMSpec.actor)
+    vm = make_vm(host, script_ids: [script.id], baseline: false)
+    service.reinstall(vm, params, "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    spec = host.provisioned.first
+    spec.startup_scripts.map(&.name).should eq(["rails"])
+    spec.ssh_keys.size.should eq(2)
+    Hotdish::VMs::Repo.find!(vm.id).baseline?.should be_false
+  end
+
+  it "can turn the baseline on and drop every script" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    script = Hotdish::VMs::Scripts.create("rails", "echo rails", VMSpec.actor)
+    vm = make_vm(host, script_ids: [script.id], baseline: false)
+    service.reinstall(vm, params(script_ids: [] of Int64, baseline: true), "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    host.provisioned.first.startup_scripts.map(&.name).should eq(["Guest baseline"])
+    Hotdish::VMs::Scripts.for_vm(vm.id).should be_empty
+    Hotdish::VMs::Repo.find!(vm.id).baseline?.should be_true
+  end
+
+  it "deletes snapshots before wiping" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    host.snapshots = ["hd-20261201T000000Z", "hd-20261202T000000Z"]
+    service.reinstall(vm, params, "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    host.calls.first(3).should eq(["delete_all_snapshots web01", "remove_domain web01", "provision web01"])
+    Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
+  end
+
+  it "leaves the VM alone when its snapshots can't be deleted" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    script = Hotdish::VMs::Scripts.create("rails", "echo rails", VMSpec.actor)
+    vm = make_vm(host, script_ids: [script.id])
+    host.snapshots = ["hd-20261201T000000Z"]
+    host.snapshot_delete_error = "blockcommit failed"
+    job_id = service.reinstall(vm, params(script_ids: [] of Int64), "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    host.removed.should be_empty
+    host.provisioned.should be_empty
+    fresh = Hotdish::VMs::Repo.find!(vm.id)
+    fresh.status.should eq("ready")
+    fresh.uuid.should eq("uuid-web01")
+    Hotdish::VMs::Scripts.for_vm(vm.id).map(&.name).should eq(["rails"])
+    job = Hotdish::Jobs.find(job_id).not_nil!
+    job.status.should eq("failed")
+    job.log.should contain("nothing was wiped")
+    audit_count("vm.reinstalled", "failed").should eq(1)
+  end
+
+  it "marks the VM failed when provisioning fails and keeps its address" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    host.provision_error = "virt-install exploded"
+    job_id = service.reinstall(vm, params, "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    fresh = Hotdish::VMs::Repo.find!(vm.id)
+    fresh.status.should eq("failed")
+    fresh.ip_address.should eq(vm.ip_address)
+    Hotdish::Jobs.find(job_id).not_nil!.status.should eq("failed")
+    audit_count("vm.reinstalled", "failed").should eq(1)
+    service.cleanup(fresh, "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    Hotdish::VMs::Repo.find?(vm.id).should be_nil
+  end
+
+  it "swaps the old tailscale device for a fresh one" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    client = Hotdish::Tailscale::Client.new
+    client.devices << Hotdish::Tailscale::Device.new("dev-old", "web01", ["100.101.102.103"], true, nil)
+    Hotdish::Tailscale.stub_client = client
+    vm = make_vm(host)
+    vm.tailscale_device_id.should eq("dev-old")
+    Hotdish::Tailscale.minted.clear
+    client.devices.clear
+    client.devices << Hotdish::Tailscale::Device.new("dev-new", "web01", ["100.101.102.103"], true, nil)
+    service.reinstall(vm, params, "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    client.deleted.should eq(["dev-old"])
+    Hotdish::Tailscale.minted.should eq(["web01"])
+    Hotdish::VMs::Repo.find!(vm.id).tailscale_device_id.should eq("dev-new")
+  end
+
+  it "puts extra addresses and private networks back" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    extra = Hotdish::VMs::IpPool.reserve(1_i64, vm.id, nil, false, vm.mac)
+    Hotdish::VMs::IpPool.mark_used(extra.id)
+    network = Hotdish::PrivateNetworks::Repo.insert(1_i64, "lan")
+    Hotdish::PrivateNetworks::Repo.add_member(network.id, vm.id, "10.200.1.10", "52:54:00:12:34:56")
+    host.interfaces["web01"] = [] of Hotdish::HostTypes::GuestInterface
+
+    service.reinstall(vm, params, "web01", VMSpec.actor)
+    VMSpec.wait_idle
+
+    host.written[Hotdish::VMs::Netplan::PATH][0].should contain(extra.address)
+    host.written[network.netplan_path][0].should contain("10.200.1.10")
+    host.ensured.should eq([network.key])
+    host.attached.should eq([{"web01", network.key, "52:54:00:12:34:56"}])
+    host.execs.should contain(["netplan", "apply"])
+    host.filters.last.should eq({"web01", vm.mac, [vm.ip_address.not_nil!, extra.address]})
+    Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
+    Hotdish::VMs::IpPool.addresses_for(vm.id).map(&.address).should eq([vm.ip_address.not_nil!, extra.address])
+  end
+
+  it "refuses while an address change is pending" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    Hotdish::VMs::IpPool.reserve(1_i64, vm.id, nil, false, vm.mac)
+    expect_raises(Hotdish::VMs::Error, /reserved/) { service.reinstall(vm, params, "web01", VMSpec.actor) }
+    host.calls.should be_empty
+  end
+end
+
+describe Hotdish::VMs::Reconciler do
+  it "puts an interrupted reinstall back to ready when the disk wasn't wiped yet" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    Hotdish::VMs::Repo.set_status(vm.id, "provisioning")
+    job_id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, actor) VALUES (1, ?, 'web01', 'vm.reinstall', 'running', 'josh')", vm.id).last_insert_id
+    Hotdish::VMs::Reconciler.run_on_boot
+    Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
+    Hotdish::Jobs.find(job_id).not_nil!.status.should eq("failed")
+  end
+
+  it "fails an interrupted reinstall that already wiped the disk" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    Hotdish.db.writer.exec("UPDATE vms SET status = 'provisioning', uuid = NULL WHERE id = ?", vm.id)
+    Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, actor) VALUES (1, ?, 'web01', 'vm.reinstall', 'running', 'josh')", vm.id)
+    Hotdish::VMs::Reconciler.run_on_boot
+    Hotdish::VMs::Repo.find!(vm.id).status.should eq("failed")
+  end
+end

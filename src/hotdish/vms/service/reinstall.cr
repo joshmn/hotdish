@@ -1,0 +1,218 @@
+require "../service"
+require "./guest"
+require "../../private_networks/repo"
+require "../../private_networks/netplan"
+
+module Hotdish
+  module VMs
+    module Service
+      record ReinstallParams,
+        image_id : Int64? = nil,
+        script_ids : Array(Int64)? = nil,
+        baseline : Bool? = nil,
+        ssh_key_ids : Array(Int64)? = nil
+
+      record ReinstallPlan,
+        vm : VM,
+        host : Host,
+        image : Image,
+        address : IpPool::Address,
+        scripts : Array(Script),
+        baseline : Bool,
+        spec : HostTypes::ProvisionSpec
+
+      def self.reinstall(vm : VM, params : ReinstallParams, typed_name : String, actor : Audit::Actor) : Int64
+        details = {} of String => String
+        guarded(vm, actor, "vm.reinstall", details) do |current|
+          raise ValidationError.new("type #{current.name} to confirm the reinstall") unless typed_name == current.name
+          raise ProtectedError.new("#{current.name} is protected. turn protection off before reinstalling it") if current.protected?
+          plan = plan_reinstall(current, params)
+          details.merge!({
+            "host"     => plan.host.name,
+            "image"    => plan.image.name,
+            "address"  => plan.address.address,
+            "baseline" => plan.baseline.to_s,
+            "scripts"  => plan.scripts.map(&.name).join(", "),
+            "ssh_keys" => plan.spec.ssh_keys.size.to_s,
+          })
+          job_id = begin_reinstall(plan, actor)
+          details["job_id"] = job_id.to_s
+          job_id
+        end
+      end
+
+      private def self.plan_reinstall(vm : VM, params : ReinstallParams) : ReinstallPlan
+        raise ValidationError.new("#{vm.name} was adopted and its disk size is unknown, so it can't be reinstalled from here") if vm.disk_gb < MIN_DISK_GB
+        address = IpPool.address_for(vm.id) || raise Error.new("#{vm.name} has no address in the IP pool, so it can't be reinstalled from here")
+        if pending = IpPool.reserved_for(vm.id)
+          raise Error.new("#{vm.name} has #{pending.address} reserved from an earlier change. wait for that job to finish before reinstalling")
+        end
+        host = host_for(vm)
+        image = resolve_image(params.image_id || vm.image_id, host)
+        arch = Images.arch_for(host)
+        raise ValidationError.new("#{image.name} is for #{image.arch}, but #{host.name} runs #{arch}") unless image.arch == arch
+        baseline = params.baseline.nil? ? vm.baseline? : params.baseline == true
+        script_ids = params.script_ids || Scripts.for_vm(vm.id).map(&.id)
+        create_params = CreateParams.new(
+          name: vm.name,
+          host_id: vm.host_id,
+          image_id: image.id,
+          vcpus: vm.vcpus,
+          ram_mb: vm.ram_mb,
+          disk_gb: vm.disk_gb,
+          address: address.address,
+          ssh_key_ids: params.ssh_key_ids,
+          script_ids: script_ids,
+          baseline: baseline,
+          protected: vm.protected?
+        )
+        scripts = startup_scripts(create_params)
+        keys = resolve_keys(params.ssh_key_ids)
+        spec = build_spec(vm.name, create_params, host, image, address, vm.mac, keys, scripts)
+        ReinstallPlan.new(vm, host, image, address, scripts, baseline, spec)
+      end
+
+      private def self.begin_reinstall(plan : ReinstallPlan, actor : Audit::Actor) : Int64
+        vm = plan.vm
+        params = {"image" => plan.image.name, "address" => plan.address.address}
+        Repo.set_status(vm.id, "provisioning")
+        begin
+          enqueue_claimed("vm.reinstall", plan.host, vm.id, vm.name, actor, params) do |reporter|
+            run_reinstall(plan, actor, reporter)
+          end
+        rescue error
+          Repo.set_status(vm.id, "ready")
+          raise error
+        end
+      end
+
+      private def self.run_reinstall(plan : ReinstallPlan, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+        vm = plan.vm
+        host = plan.host
+        wiped = false
+        begin
+          clear_snapshots(host, vm, reporter)
+          commit_reinstall(plan)
+          wiped = true
+          reporter.phase("removing the old disk")
+          begin
+            host.remove_domain(vm.name)
+          rescue Host::NotFound
+            reporter.log("#{vm.name} isn't on the host anymore, nothing to remove there")
+          end
+          remove_tailscale_device(vm, reporter)
+          forget_known_hosts(vm, reporter)
+          key = Tailscale.auth_key_for(vm.name)
+          reporter.log("no Tailscale key is set, so #{vm.name} won't join the tailnet") unless key
+          uuid = host.provision(plan.spec.copy_with(tailscale_auth_key: key), reporter)
+          Hotdish.db.writer.exec("UPDATE vms SET uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm.id)
+          warnings = restore_extra_networking(host, vm, reporter)
+          reporter.phase("reading the VM's network info")
+          Repo.find?(vm.id).try { |fresh| refresh_guest_info(fresh) }
+          Repo.set_status(vm.id, "ready")
+          reporter.log("reinstalled #{vm.name} from #{plan.image.name}")
+          done = {"uuid" => uuid, "image" => plan.image.name, "address" => plan.address.address}
+          done["warnings"] = warnings.join("; ") unless warnings.empty?
+          Audit.record("vm.reinstalled", actor, vm.name, done)
+        rescue error
+          if wiped
+            Repo.set_status(vm.id, "failed")
+          else
+            Repo.set_status(vm.id, "ready")
+            reporter.log("nothing was wiped, #{vm.name} is as it was")
+          end
+          Audit.record("vm.reinstalled", actor, vm.name, {"error" => error.message.to_s, "wiped" => wiped.to_s}, Audit::Result::Failed)
+          raise error
+        end
+      end
+
+      private def self.clear_snapshots(host : Host, vm : VM, reporter : Jobs::Reporter) : Nil
+        snapshots = begin
+          host.list_snapshots(vm.name)
+        rescue Host::NotFound
+          [] of HostTypes::SnapshotInfo
+        rescue error : Host::Error
+          reporter.log("couldn't list #{vm.name}'s snapshots, carrying on: #{error.message}")
+          [] of HostTypes::SnapshotInfo
+        end
+        return if snapshots.empty?
+        reporter.phase("deleting snapshots")
+        reporter.log("deleting #{snapshots.size == 1 ? "1 snapshot" : "#{snapshots.size} snapshots"}, since they won't match the new disk")
+        begin
+          host.delete_all_snapshots(vm.name, reporter)
+        rescue error : Host::Error
+          raise Error.new("couldn't delete #{vm.name}'s snapshots, so nothing was wiped: #{error.message}")
+        end
+      end
+
+      private def self.commit_reinstall(plan : ReinstallPlan) : Nil
+        vm = plan.vm
+        Hotdish.db.transaction do |conn|
+          conn.exec(<<-SQL, plan.image.id, plan.scripts.first?.try(&.id), plan.baseline ? 1 : 0, Images.username_for(plan.image), vm.id)
+            UPDATE vms SET image_id = ?, script_id = ?, baseline = ?, username = ?, uuid = NULL,
+              tailscale_ip = NULL, tailscale_device_id = NULL, desired_state = 'running', updated_at = unixepoch()
+            WHERE id = ?
+            SQL
+          Scripts.assign(conn, vm.id, plan.scripts)
+        end
+        Repo.publish_state(vm.id)
+      end
+
+      private def self.restore_extra_networking(host : Host, vm : VM, reporter : Jobs::Reporter) : Array(String)
+        warnings = [] of String
+        held = IpPool.addresses_for(vm.id).select { |entry| entry.state == "used" }
+        extras = held.reject(&.is_primary)
+        memberships = PrivateNetworks::Repo.memberships(vm.id)
+        return warnings if extras.empty? && memberships.empty?
+
+        wrote = false
+        unless extras.empty?
+          reporter.phase("adding the extra addresses back")
+          begin
+            write_network(host, vm, Netplan.render_for(vm.mac, held))
+            wrote = true
+          rescue error
+            warnings << "couldn't write the network config for the extra addresses: #{error.message}"
+          end
+        end
+
+        memberships.each do |member|
+          network = PrivateNetworks::Repo.find?(member.network_id)
+          next unless network
+          reporter.phase("putting #{vm.name} back on #{network.name}")
+          begin
+            host.ensure_private_network(network.key)
+            host.attach_private_nic(vm.name, network.key, member.mac)
+            host.write_file(vm.name, network.netplan_path, PrivateNetworks::Netplan.render(network, member.address, member.mac), 0o600)
+            wrote = true
+          rescue error
+            warnings << "couldn't put #{vm.name} back on #{network.name}: #{error.message}"
+          end
+        end
+
+        if wrote
+          reporter.phase("applying the network config")
+          begin
+            apply_netplan(host, vm.name, reporter)
+          rescue error
+            warnings << error.message.to_s
+          end
+          extras.each do |entry|
+            warnings << "#{vm.name} didn't show #{entry.address} after the reinstall" unless wait_for_address(host, vm.name, entry.address)
+          end
+        end
+
+        unless extras.empty?
+          begin
+            host.set_ip_filter(vm.name, vm.mac, held.map(&.address))
+          rescue error
+            warnings << "couldn't update the traffic filter for the extra addresses: #{error.message}"
+          end
+        end
+
+        warnings.each { |warning| reporter.log(warning) }
+        warnings
+      end
+    end
+  end
+end
