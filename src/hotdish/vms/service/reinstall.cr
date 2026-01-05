@@ -23,7 +23,8 @@ module Hotdish
 
       def self.reinstall(vm : VM, params : ReinstallParams, typed_name : String, actor : Audit::Actor) : Int64
         details = {} of String => String
-        guarded(vm, actor, "vm.reinstall", details) do |current|
+        guarded(vm, actor, "vm.reinstall", details, ready: false) do |current|
+          raise Error.new("#{current.name} is #{current.status}, and a VM can only be reinstalled when it's ready or failed") unless current.status.in?("ready", "failed")
           raise ValidationError.new("type #{current.name} to confirm the reinstall") unless typed_name == current.name
           raise ProtectedError.new("#{current.name} is protected. turn protection off before reinstalling it") if current.protected?
           plan = plan_reinstall(current, params)

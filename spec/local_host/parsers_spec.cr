@@ -124,9 +124,9 @@ describe Hotdish::LocalHost::Parsers do
       off.net_rx_bytes.should eq(0)
     end
 
-    it "falls back to rss when the guest reports no balloon stats" do
+    it "has no memory figure when the guest reports no balloon stats, since rss is the host's view" do
       text = "Domain: 'x'\n  state.state=1\n  balloon.current=1024\n  balloon.rss=512\n  vcpu.current=1\n"
-      Hotdish::LocalHost::Parsers::Domstats.parse(text).first.memory_used_kb.should eq(512)
+      Hotdish::LocalHost::Parsers::Domstats.parse(text).first.memory_used_kb.should be_nil
     end
 
     it "has no memory figure with neither" do

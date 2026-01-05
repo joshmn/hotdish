@@ -37,7 +37,7 @@ module Hotdish
               reclaimable = balloon_usable_kb || balloon_unused_kb
               return available - reclaimable if reclaimable && available >= reclaimable
             end
-            balloon_rss_kb
+            nil
           end
         end
 

@@ -70,13 +70,22 @@ describe "Hotdish::VMs::Service.reinstall" do
     Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
   end
 
-  it "refuses a VM that isn't ready" do
+  it "refuses a VM that is busy being created or deleted" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    Hotdish::VMs::Repo.set_status(vm.id, "deleting")
+    expect_raises(Hotdish::VMs::Error, /deleting/) { service.reinstall(vm, params, "web01", VMSpec.actor) }
+    host.calls.should be_empty
+  end
+
+  it "lets a failed VM be tried again" do
     host = VMSpec.setup(ReinstallHost.new)
     VMSpec.seed_pool
     vm = make_vm(host)
     Hotdish::VMs::Repo.set_status(vm.id, "failed")
-    expect_raises(Hotdish::VMs::Error, /failed/) { service.reinstall(vm, params, "web01", VMSpec.actor) }
-    host.calls.should be_empty
+    service.reinstall(vm, params, "web01", VMSpec.actor).should be > 0
+    Hotdish::VMs::Repo.find!(vm.id).status.should eq("provisioning")
   end
 
   it "refuses an image for another architecture" do

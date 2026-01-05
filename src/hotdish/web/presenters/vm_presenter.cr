@@ -214,7 +214,13 @@ module Hotdish
         page.state = state(vm, page.stats)
         jobs = Hotdish::Jobs.recent(20, vm.id)
         page.active_job = jobs.find { |job| !job.finished? }
-        page.failed_job = jobs.find { |job| job.status == "failed" } if vm.failed?
+        if vm.failed?
+          page.failed_job = jobs.find { |job| job.status == "failed" }
+          page.ssh_keys = Hotdish::SSHKeys.all
+          page.images = Hotdish::VMs::Images.enabled
+          page.saved_scripts = Hotdish::VMs::Scripts.all.reject(&.builtin?)
+          page.script_ids = Hotdish::VMs::Scripts.for_vm(vm.id).map(&.id)
+        end
         case tab
         when "overview"
           page.sparks = sparks(vm)
