@@ -1,8 +1,11 @@
 require "../kemal_support"
 require "json"
+require "uri"
 require "../helpers"
 require "../../backups/service"
 require "../../backups/scheduler"
+require "../../backups/pruner"
+require "../presenters/backups_presenter"
 
 module Hotdish
   module Web
@@ -11,21 +14,15 @@ module Hotdish
         extend Helpers
 
         alias BK = ::Hotdish::Backups
-
-        record Row,
-          vm : ::Hotdish::VMs::VM,
-          schedule : BK::Schedule,
-          last : BK::Backup?,
-          next_at : Int64?,
-          drill : BK::Drill?,
-          job : ::Hotdish::Jobs::Job?
+        alias Presenter = ::Hotdish::Web::BackupsPresenter
 
         def self.draw : Nil
           get "/backups" do |env|
             title = "Backups"
             nav = "backups"
-            configured = !::Hotdish::S3.target?.nil?
-            rows = rows_for_all
+            readiness = Presenter.readiness
+            rows = Presenter.index_rows
+            totals = Presenter.totals
             database = BK::Store.database_backups(1).first?
             env.set "scripts", "js/backups.js"
             render "src/views/backups/index.ecr", "src/views/layout.ecr"
@@ -34,49 +31,49 @@ module Hotdish
           get "/backups/vms/:name" do |env|
             vm = ::Hotdish::VMs::Repo.find_by_name?(env.params.url["name"])
             next not_found(env) unless vm
-            title = "#{vm.name} backups"
+            title = "#{vm.name} backup schedule"
             nav = "backups"
-            configured = !::Hotdish::S3.target?.nil?
             schedule = BK::Service.schedule(vm.id)
-            backups = BK::Service.list(vm.id)
             drills = BK::Service.drills(vm.id)
-            last, next_at = BK::Service.last_and_next(vm.id)
-            jobs = active_jobs(vm)
-            env.set "scripts", "js/backups.js"
+            _, next_at = BK::Service.last_and_next(vm.id)
+            has_backup = !BK::Store.latest_success(vm.id).nil?
+            readiness = Presenter.readiness(vm.host_id)
             render "src/views/backups/vm.ecr", "src/views/layout.ecr"
           end
 
           post "/backups/vms/:name/backup" do |env|
             vm = ::Hotdish::VMs::Repo.find_by_name?(env.params.url["name"])
             next not_found(env) unless vm
-            back = "/backups/vms/#{URI.encode_path(vm.name)}"
+            back = safe_return(env.params.body["return"]?, Presenter.vm_tab_path(vm.name))
+            readiness = Presenter.readiness(vm.host_id)
+            next redirect_with(env, back, "danger", missing_text(readiness)) unless readiness.ready?
             begin
               BK::Service.backup_now(vm, actor(env))
               redirect_with(env, back, "success", "Backing up #{vm.name}.")
-            rescue ex : BK::Error
-              redirect_with(env, back, "danger", ex.message || "Backup didn't start.")
+            rescue ex : BK::Error | ::Hotdish::Keys::Error
+              redirect_with(env, back, "danger", Presenter.sentence(ex.message, "The backup didn't start"))
             end
           end
 
           post "/backups/vms/:name/drill" do |env|
             vm = ::Hotdish::VMs::Repo.find_by_name?(env.params.url["name"])
             next not_found(env) unless vm
-            back = "/backups/vms/#{URI.encode_path(vm.name)}"
+            back = Presenter.schedule_path(vm.name)
             begin
               if BK::Service.run_drill(vm, actor(env))
                 redirect_with(env, back, "success", "Running a restore drill of #{vm.name}.")
               else
                 redirect_with(env, back, "warning", "The host doesn't have room for a drill right now, so Hot Dish skipped it.")
               end
-            rescue ex : BK::Error
-              redirect_with(env, back, "danger", ex.message || "Drill didn't start.")
+            rescue ex : BK::Error | ::Hotdish::Keys::Error
+              redirect_with(env, back, "danger", Presenter.sentence(ex.message, "The drill didn't start"))
             end
           end
 
           post "/backups/vms/:name/schedule" do |env|
             vm = ::Hotdish::VMs::Repo.find_by_name?(env.params.url["name"])
             next not_found(env) unless vm
-            back = "/backups/vms/#{URI.encode_path(vm.name)}"
+            back = Presenter.schedule_path(vm.name)
             form = env.params.body
             begin
               BK::Service.update_schedule(
@@ -89,23 +86,51 @@ module Hotdish
               )
               redirect_with(env, back, "success", "Schedule saved.")
             rescue ex : BK::Error
-              redirect_with(env, back, "danger", ex.message || "Schedule wasn't saved.")
+              redirect_with(env, back, "danger", Presenter.sentence(ex.message, "The schedule wasn't saved"))
             end
           end
 
           post "/backups/:id/restore" do |env|
             backup = env.params.url["id"].to_i64?.try { |id| BK::Store.backup(id) }
             next not_found(env) unless backup
-            back = "/backups/vms/#{URI.encode_path(backup.vm_name)}"
             form = env.params.body
+            back = safe_return(form["return"]?, Presenter.vm_tab_path(backup.vm_name))
             mode = form["mode"]? || ""
+            new_name = (form["name"]? || "").strip.downcase
             begin
-              BK::Service.restore(backup.id, mode, form["typed_name"]?.try(&.strip), form["name"]?, actor(env))
-              message = mode == "in_place" ? "Restoring #{backup.vm_name} in place." : "Restoring #{backup.vm_name} as #{(form["name"]? || "").strip.downcase}."
-              redirect_with(env, back, "success", message)
-            rescue ex : BK::Error | ::Hotdish::VMs::Error
-              redirect_with(env, back, "danger", ex.message || "Restore didn't start.")
+              job_id = BK::Service.restore(backup.id, mode, form["typed_name"]?.try(&.strip), new_name, actor(env))
+              if mode == "in_place"
+                redirect_with(env, "/jobs/#{job_id}", "success", "Restoring #{backup.vm_name} from the backup of #{timestamp(backup.started_at)}.")
+              else
+                redirect_with(env, "/vms/#{URI.encode_path_segment(new_name)}", "success", "Restoring #{backup.vm_name} as a new VM named #{new_name}.")
+              end
+            rescue ex : BK::Error | ::Hotdish::VMs::Error | ::Hotdish::Keys::Error
+              redirect_with(env, back, "danger", Presenter.sentence(ex.message, "The restore didn't start"))
             end
+          end
+
+          post "/backups/:id/delete" do |env|
+            backup = env.params.url["id"].to_i64?.try { |id| BK::Store.backup(id) }
+            next not_found(env) unless backup && backup.kind != "database"
+            back = safe_return(env.params.body["return"]?, Presenter.vm_tab_path(backup.vm_name))
+            begin
+              delete_backup(backup, actor(env))
+              redirect_with(env, back, "success", "Deleting the backup from #{timestamp(backup.started_at)}.")
+            rescue ex : BK::Error
+              redirect_with(env, back, "danger", Presenter.sentence(ex.message, "The backup wasn't deleted"))
+            end
+          end
+
+          get "/backups/:id/manifest" do |env|
+            backup = env.params.url["id"].to_i64?.try { |id| BK::Store.backup(id) }
+            manifest = backup.try(&.manifest)
+            next not_found(env) unless backup && manifest && backup.kind != "database"
+            stamp = BK::Naming.timestamp(backup.started_time)
+            safe_name = backup.vm_name.gsub(/[^a-z0-9-]/, "")
+            headers = env.response.headers
+            headers["Content-Type"] = "application/json"
+            headers["Content-Disposition"] = %(attachment; filename="#{safe_name}-#{stamp}-manifest.json")
+            manifest
           end
 
           post "/backups/jobs/:id/cancel" do |env|
@@ -123,7 +148,11 @@ module Hotdish
           get "/backups/key" do |env|
             title = "Backup key"
             nav = "backups"
-            recipient = ::Hotdish::Keys.age_recipient
+            recipient = begin
+              ::Hotdish::Keys.age_recipient
+            rescue ::Hotdish::Keys::Error
+              nil
+            end
             confirmed = Web.age_key_confirmed?
             env.set "scripts", "js/backups.js"
             render "src/views/backups/key.ecr", "src/views/layout.ecr"
@@ -179,7 +208,7 @@ module Hotdish
               job_id = BK::Service.backup_now(vm, actor(env))
               env.response.status_code = 202
               {job_id: job_id}.to_json
-            rescue ex : BK::Error
+            rescue ex : BK::Error | ::Hotdish::Keys::Error
               api_error(env, status_for(ex), ex.message || "backup didn't start")
             end
           end
@@ -215,23 +244,27 @@ module Hotdish
               job_id = BK::Service.restore(backup_id, mode, json_string(body, "confirm"), json_string(body, "as"), actor(env))
               env.response.status_code = 202
               {job_id: job_id}.to_json
-            rescue ex : BK::Error | ::Hotdish::VMs::Error
+            rescue ex : BK::Error | ::Hotdish::VMs::Error | ::Hotdish::Keys::Error
               api_error(env, status_for(ex), ex.message || "restore didn't start")
             end
           end
         end
 
-        def self.rows_for_all : Array(Row)
-          vms = ::Hotdish::VMs::Repo.all
-          times = BK::Service.last_and_next_all(vms.map(&.id))
-          vms.map do |vm|
-            _, next_at = times[vm.id]? || {nil, nil}
-            Row.new(vm, BK::Service.schedule(vm.id), BK::Store.latest(vm.id), next_at, BK::Store.last_drill(vm.id), active_jobs(vm).first?)
+        def self.delete_backup(backup : BK::Backup, actor : ::Hotdish::Audit::Actor) : Int64
+          raise BK::Error.new("only successful backups can be deleted") unless backup.restorable?
+          raise BK::Error.new("a restore, a drill or another delete is using this backup, wait for it to finish") if Presenter.in_use?(backup.id)
+          target = BK::S3Targets.for_host(backup.host_id)
+          ::Hotdish::Audit.record("backup.delete", actor, target: "vm:#{backup.vm_name}", details: {"backup_id" => backup.id.to_s, "prefix" => backup.object_prefix})
+          ::Hotdish::Jobs.enqueue("backup_delete", host_id: backup.host_id, actor: actor.name, vm_id: backup.vm_id, params: {"backup_id" => backup.id.to_s}) do |reporter|
+            BK::Pruner.delete(::Hotdish::S3::Client.new(target), backup, reporter)
           end
         end
 
-        def self.active_jobs(vm : ::Hotdish::VMs::VM) : Array(::Hotdish::Jobs::Job)
-          ::Hotdish::Jobs.recent(20, vm.id).select { |job| !job.finished? && job.kind.in?("backup", "restore", "drill") }
+        def self.missing_text(readiness : Presenter::Readiness) : String
+          missing = [] of String
+          missing << "S3 isn't set up" unless readiness.s3
+          missing << "the backup key is missing" unless readiness.key
+          "Backups can't run: #{missing.join(" and ")}."
         end
 
         def self.backup_json(backup : BK::Backup)
@@ -258,8 +291,10 @@ module Hotdish
           form[key]?.try(&.strip.to_i?) || default
         end
 
-        def self.safe_return(path : String?) : String
-          path && path.starts_with?("/backups") && !path.starts_with?("//") ? path : "/backups"
+        def self.safe_return(path : String?, fallback : String = "/backups") : String
+          return fallback unless path
+          return fallback if path.starts_with?("//") || path.includes?('\\') || path.includes?("://")
+          path.starts_with?("/backups") || path.starts_with?("/vms/") ? path : fallback
         end
 
         def self.not_found(env : HTTP::Server::Context) : String
@@ -281,6 +316,7 @@ module Hotdish
           when BK::ProtectedError              then 409
           when BK::CapacityError               then 409
           when BK::Unavailable                 then 503
+          when ::Hotdish::Keys::Error          then 503
           when ::Hotdish::VMs::PoolEmptyError  then 409
           when ::Hotdish::VMs::ValidationError then 422
           else                                      400

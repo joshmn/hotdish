@@ -1,141 +1,81 @@
+<% vm_tab = Hotdish::Web::BackupsPresenter.vm_tab_path(vm.name) %>
+<% schedule_path = Hotdish::Web::BackupsPresenter.schedule_path(vm.name) %>
 <nav aria-label="breadcrumb">
   <ol class="breadcrumb mb-2">
     <li class="breadcrumb-item"><a href="/backups">Backups</a></li>
-    <li class="breadcrumb-item active" aria-current="page"><%= h(vm.name) %></li>
+    <li class="breadcrumb-item"><a href="<%= h(vm_tab) %>"><%= h(vm.name) %></a></li>
+    <li class="breadcrumb-item active" aria-current="page">Schedule</li>
   </ol>
 </nav>
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0"><%= h(vm.name) %></h1>
-  <span class="text-body-secondary"><%= h(schedule.summary) %></span>
-  <form class="ms-auto" method="post" action="/backups/vms/<%= h(URI.encode_path(vm.name)) %>/backup">
-    <%= csrf_field(env) %>
-    <button class="btn btn-primary" type="submit"<%= configured ? "" : " disabled" %>>Back up now</button>
-  </form>
+  <div>
+    <h1 class="mb-1">Backup schedule</h1>
+    <p class="text-body-secondary mb-0">When <%= h(vm.name) %> is backed up, how many backups are kept, and how often a restore is tested.</p>
+  </div>
+  <a class="btn btn-outline-secondary ms-auto" href="<%= h(vm_tab) %>">View backups</a>
 </div>
 
-<% unless configured %>
-<div class="alert alert-warning" role="alert">
-  S3 isn't set up yet. Add the bucket and keys under <a class="alert-link" href="/system/integrations">Integrations</a>.
-</div>
-<% end %>
+<%= render "src/views/backups/_readiness.ecr" %>
 
-<% jobs.each do |job| %>
-<div class="border rounded p-3 mb-3" data-backups-job="<%= h(job.id) %>">
+<form class="row g-3" method="post" action="<%= h(schedule_path) %>/schedule">
+  <%= csrf_field(env) %>
+  <div class="col-md-3">
+    <label class="form-label" for="schedule_frequency">Frequency</label>
+    <select class="form-select" id="schedule_frequency" name="frequency">
+      <% ::Hotdish::Backups::Schedule::FREQUENCIES.each do |option| %>
+      <option value="<%= h(option) %>"<%= selected(schedule.frequency == option) %>><%= h(option.capitalize) %></option>
+      <% end %>
+    </select>
+    <div class="form-text"><% if next_at %>Next backup <span title="<%= h(timestamp(next_at)) %>"><%= h(time_ago(next_at)) %></span>.<% else %>No backup is scheduled.<% end %></div>
+  </div>
+  <div class="col-md-3">
+    <label class="form-label" for="schedule_weekday">Weekday</label>
+    <select class="form-select" id="schedule_weekday" name="weekday">
+      <% ::Hotdish::Backups::Schedule::WEEKDAYS.each_with_index do |day, index| %>
+      <option value="<%= h(index) %>"<%= selected(schedule.weekday == index) %>><%= h(day) %></option>
+      <% end %>
+    </select>
+    <div class="form-text">Weekly schedules only.</div>
+  </div>
+  <div class="col-md-3">
+    <label class="form-label" for="schedule_hour">Hour</label>
+    <select class="form-select" id="schedule_hour" name="hour">
+      <% 24.times do |hour| %>
+      <option value="<%= h(hour) %>"<%= selected(schedule.hour == hour) %>><%= h("#{hour.to_s.rjust(2, '0')}:00") %></option>
+      <% end %>
+    </select>
+    <div class="form-text">The server's local time.</div>
+  </div>
+  <div class="col-md-3"></div>
+  <div class="col-md-3">
+    <label class="form-label" for="schedule_keep_daily">Keep daily</label>
+    <input class="form-control" id="schedule_keep_daily" name="keep_daily" type="number" min="1" max="365" value="<%= h(schedule.keep_daily) %>">
+    <div class="form-text">How many days to keep. Each keeps its newest backup.</div>
+  </div>
+  <div class="col-md-3">
+    <label class="form-label" for="schedule_keep_weekly">Keep weekly</label>
+    <input class="form-control" id="schedule_keep_weekly" name="keep_weekly" type="number" min="0" max="520" value="<%= h(schedule.keep_weekly) %>">
+    <div class="form-text">How many weeks to keep. Each keeps its newest backup.</div>
+  </div>
+  <div class="col-md-3">
+    <label class="form-label" for="schedule_drill">Restore drill every (days)</label>
+    <input class="form-control" id="schedule_drill" name="drill_interval_days" type="number" min="0" max="365" value="<%= h(schedule.drill_interval_days) %>">
+    <div class="form-text">0 turns drills off.</div>
+  </div>
+  <div class="col-12">
+    <button class="btn btn-primary" type="submit">Save schedule</button>
+  </div>
+</form>
+
+<section class="border-top border-dark pt-3 mt-5">
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-    <span class="fw-medium"><%= h(job.kind.capitalize) %></span>
-    <span class="text-body-secondary" data-backups-phase><%= h(job.phase || job.status) %></span>
-    <span class="text-body-secondary small" data-backups-detail><%= h(job.percent ? percent(job.percent) : "") %></span>
-    <form class="ms-auto" method="post" action="/backups/jobs/<%= h(job.id) %>/cancel">
-      <%= csrf_field(env) %>
-      <input type="hidden" name="return" value="/backups/vms/<%= h(URI.encode_path(vm.name)) %>">
-      <button class="btn btn-sm btn-outline-secondary" type="submit">Cancel</button>
-    </form>
-  </div>
-  <div class="progress" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100">
-    <div class="progress-bar" data-backups-bar></div>
-  </div>
-</div>
-<% end %>
-
-<div class="table-responsive">
-  <table class="table table-hover align-middle">
-    <thead class="small">
-      <tr>
-        <th class="ps-0 text-body-secondary">Taken</th>
-        <th class="text-body-secondary">Size</th>
-        <th class="text-body-secondary d-none d-md-table-cell">Duration</th>
-        <th class="text-body-secondary">Status</th>
-        <th class="text-body-secondary d-none d-lg-table-cell">Kind</th>
-        <th class="pe-0"></th>
-      </tr>
-    </thead>
-    <tbody>
-      <% backups.each do |backup| %>
-      <tr>
-        <td class="ps-0"><%= h(timestamp(backup.started_at)) %></td>
-        <td><%= h(bytes(backup.size_bytes)) %></td>
-        <td class="d-none d-md-table-cell text-body-secondary"><%= h(backup.duration_ms ? duration(backup.duration_ms.not_nil! // 1000) : "-") %></td>
-        <td>
-          <%= state_badge(backup.status) %>
-          <% if error = backup.error %>
-          <div class="small text-body-secondary"><%= h(error) %></div>
-          <% end %>
-        </td>
-        <td class="d-none d-lg-table-cell text-body-secondary"><%= h(backup.kind) %></td>
-        <td class="pe-0 text-end">
-          <% if backup.restorable? %>
-          <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#restore-modal" data-restore-url="/backups/<%= h(backup.id) %>/restore" data-restore-label="<%= h(timestamp(backup.started_at)) %>">Restore</button>
-          <% end %>
-        </td>
-      </tr>
-      <% end %>
-      <% if backups.empty? %>
-      <tr><td class="ps-0 text-body-secondary" colspan="6">No backups yet.</td></tr>
-      <% end %>
-    </tbody>
-  </table>
-</div>
-
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Schedule</h2>
-  <form class="row g-3" method="post" action="/backups/vms/<%= h(URI.encode_path(vm.name)) %>/schedule">
-    <%= csrf_field(env) %>
-    <div class="col-md-3">
-      <label class="form-label" for="schedule_frequency">Frequency</label>
-      <select class="form-select" id="schedule_frequency" name="frequency">
-        <% ::Hotdish::Backups::Schedule::FREQUENCIES.each do |option| %>
-        <option value="<%= h(option) %>"<%= selected(schedule.frequency == option) %>><%= h(option.capitalize) %></option>
-        <% end %>
-      </select>
-    </div>
-    <div class="col-md-3">
-      <label class="form-label" for="schedule_weekday">Weekday</label>
-      <select class="form-select" id="schedule_weekday" name="weekday">
-        <% ::Hotdish::Backups::Schedule::WEEKDAYS.each_with_index do |day, index| %>
-        <option value="<%= h(index) %>"<%= selected(schedule.weekday == index) %>><%= h(day) %></option>
-        <% end %>
-      </select>
-      <div class="form-text">Weekly schedules only.</div>
-    </div>
-    <div class="col-md-3">
-      <label class="form-label" for="schedule_hour">Hour</label>
-      <select class="form-select" id="schedule_hour" name="hour">
-        <% 24.times do |hour| %>
-        <option value="<%= h(hour) %>"<%= selected(schedule.hour == hour) %>><%= h("#{hour.to_s.rjust(2, '0')}:00") %></option>
-        <% end %>
-      </select>
-      <div class="form-text">Host local time.</div>
-    </div>
-    <div class="col-md-3"></div>
-    <div class="col-md-3">
-      <label class="form-label" for="schedule_keep_daily">Keep daily</label>
-      <input class="form-control" id="schedule_keep_daily" name="keep_daily" type="number" min="1" max="365" value="<%= h(schedule.keep_daily) %>">
-    </div>
-    <div class="col-md-3">
-      <label class="form-label" for="schedule_keep_weekly">Keep weekly</label>
-      <input class="form-control" id="schedule_keep_weekly" name="keep_weekly" type="number" min="0" max="520" value="<%= h(schedule.keep_weekly) %>">
-      <div class="form-text">How many weeks to keep. Each keeps its newest backup.</div>
-    </div>
-    <div class="col-md-3">
-      <label class="form-label" for="schedule_drill">Restore drill every (days)</label>
-      <input class="form-control" id="schedule_drill" name="drill_interval_days" type="number" min="0" max="365" value="<%= h(schedule.drill_interval_days) %>">
-      <div class="form-text">0 turns drills off.</div>
-    </div>
-    <div class="col-12">
-      <button class="btn btn-primary" type="submit">Save schedule</button>
-    </div>
-  </form>
-</section>
-
-<section class="border-top border-dark pt-3 mt-5">
-  <div class="d-flex align-items-center gap-2 mb-3">
     <h2 class="h4 mb-0">Restore drills</h2>
-    <form class="ms-auto" method="post" action="/backups/vms/<%= h(URI.encode_path(vm.name)) %>/drill">
+    <form class="ms-auto" method="post" action="<%= h(schedule_path) %>/drill">
       <%= csrf_field(env) %>
-      <button class="btn btn-sm btn-outline-secondary" type="submit">Run a drill now</button>
+      <button class="btn btn-sm btn-outline-secondary" type="submit"<%= has_backup && readiness.ready? ? "" : " disabled" %>>Run a drill now</button>
     </form>
   </div>
-  <p class="text-body-secondary">A drill restores the latest backup into a throwaway VM on an isolated network, checks that it boots and its guest agent answers, then deletes it.</p>
+  <p class="text-body-secondary">A drill restores the latest backup into a throwaway VM on an isolated network, checks that it boots and answers, then deletes it.<% unless has_backup %> There's no backup to test yet.<% end %></p>
   <div class="table-responsive">
     <table class="table table-hover align-middle">
       <thead class="small">
@@ -149,9 +89,9 @@
       <tbody>
         <% drills.each do |drill| %>
         <tr>
-          <td class="ps-0"><%= h(timestamp(drill.started_at)) %></td>
+          <td class="ps-0"><span title="<%= h(timestamp(drill.started_at)) %>"><%= h(time_ago(drill.started_at)) %></span></td>
           <td><%= state_badge(drill.status) %></td>
-          <td class="d-none d-md-table-cell text-body-secondary"><%= h(drill.duration_ms ? duration(drill.duration_ms.not_nil! // 1000) : "-") %></td>
+          <td class="d-none d-md-table-cell text-body-secondary"><%= h(duration(drill.duration_ms.try { |ms| ms // 1000 })) %></td>
           <td class="pe-0 text-body-secondary"><%= h(drill.error || "") %></td>
         </tr>
         <% end %>
@@ -162,45 +102,3 @@
     </table>
   </div>
 </section>
-
-<div class="modal fade" id="restore-modal" tabindex="-1" aria-labelledby="restore-modal-title" aria-hidden="true">
-  <div class="modal-dialog">
-    <form class="modal-content" method="post" action="/backups/0/restore" data-restore-form data-vm-name="<%= h(vm.name) %>">
-      <%= csrf_field(env) %>
-      <div class="modal-header">
-        <h2 class="modal-title h5" id="restore-modal-title">Restore <span data-restore-label></span></h2>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
-      <div class="modal-body">
-        <div class="form-check mb-2">
-          <input class="form-check-input" type="radio" name="mode" id="restore_mode_new" value="new" checked>
-          <label class="form-check-label" for="restore_mode_new">Restore as a new VM</label>
-          <div class="form-text">Gets its own name, IP and MAC. Nothing existing is touched.</div>
-        </div>
-        <div class="form-check mb-3">
-          <input class="form-check-input" type="radio" name="mode" id="restore_mode_in_place" value="in_place"<%= vm.protected ? " disabled" : "" %>>
-          <label class="form-check-label" for="restore_mode_in_place">Restore in place</label>
-          <div class="form-text">
-            <% if vm.protected %>
-            <%= h(vm.name) %> is protected. Turn protection off first to restore over it.
-            <% else %>
-            Stops <%= h(vm.name) %>, replaces its disk with this backup and starts it again. Anything written since is lost, and its snapshots are deleted.
-            <% end %>
-          </div>
-        </div>
-        <div class="mb-3" data-restore-new>
-          <label class="form-label" for="restore_name">New VM name</label>
-          <input class="form-control" id="restore_name" name="name" type="text" maxlength="40" autocomplete="off" placeholder="<%= h(vm.name) %>-restored">
-        </div>
-        <div class="mb-3 d-none" data-restore-confirm>
-          <label class="form-label" for="restore_typed">Type <span class="fw-medium"><%= h(vm.name) %></span> to confirm</label>
-          <input class="form-control" id="restore_typed" name="typed_name" type="text" autocomplete="off">
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-        <button type="submit" class="btn btn-danger" data-restore-submit>Restore</button>
-      </div>
-    </form>
-  </div>
-</div>

@@ -15,6 +15,7 @@ module Hotdish
         "backup"         => "Backup",
         "db_backup"      => "Database backup",
         "restore"        => "Restore",
+        "backup_delete"  => "Deleting backup",
         "drill"          => "Restore drill",
         "drift.refresh"  => "Checking for drift",
         "host.upgrade"   => "Upgrading host",

@@ -13,7 +13,17 @@ private def page(vm : Hotdish::VMs::VM, tab : String, state : String = "running"
   page.host_name = "local"
   page.image_name = "ubuntu-24.04"
   page.state = state
+  page.backups_tab = backups_tab(vm) if tab == "backups"
   page
+end
+
+private def backup(id : Int64 = 1_i64, kind : String = "manual", status : String = "succeeded", manifest : String? = "{}", error : String? = nil) : Hotdish::Backups::Backup
+  Hotdish::Backups::Backup.new(id, 1_i64, 1_i64, "web01", kind, "hotdish/web01/20261101T030000Z-#{id}/", status, 1_048_576_i64, "0" * 64, 65_000_i64, manifest, error, nil, 1_700_000_000_i64, 1_700_000_065_i64)
+end
+
+private def backups_tab(vm : Hotdish::VMs::VM, items = [] of Hotdish::Web::BackupsPresenter::Item, s3 : Bool = true, key : Bool = true, address : String? = "10.0.0.21") : Hotdish::Web::BackupsPresenter::Tab
+  readiness = Hotdish::Web::BackupsPresenter::Readiness.new(s3, false, key, 1_i64)
+  Hotdish::Web::BackupsPresenter::Tab.new(vm, readiness, items, Hotdish::Backups::Schedule.default(vm.id), 1_700_100_000_i64, nil, "local", address, "web01-restored")
 end
 
 describe "vm list" do
@@ -241,15 +251,66 @@ describe "vm page" do
     html.should match(/class="d-none" data-run-result/)
   end
 
-  it "renders the backups tab" do
+  it "renders the backups tab as a table with row actions" do
     pg = page(WebSpec.vm, "backups")
-    pg.last_backup = 1_700_000_000_i64
-    pg.backups = [Hotdish::Web::BackupRow.new(1_i64, "manual", "succeeded", 1_048_576_i64, 65_000_i64, 1_700_000_000_i64)]
+    running = Hotdish::Web::BackupsPresenter::Item.new(nil, WebSpec.job(kind: "backup", percent: 40.0))
+    failed = Hotdish::Web::BackupsPresenter::Item.new(backup(2_i64, "scheduled", "failed", nil, XSS), nil)
+    pg.backups_tab = backups_tab(pg.vm, [running, Hotdish::Web::BackupsPresenter::Item.new(backup, nil), failed])
     html = WebSpec.render_vm_show(pg)
-    html.should contain(%(href="/backups/vms/web01"))
-    html.should contain("succeeded")
+    html.should contain(%(<h2 class="h4 mb-1">Backups</h2>))
+    html.should contain("Point-in-time copies of this VM.")
+    html.should contain(%(action="/backups/vms/web01/backup"))
+    html.should contain(%(<button class="btn btn-primary" type="submit" disabled>Create backup</button>))
+    html.should contain(%(data-backups-job="7"))
+    html.should contain(%(style="width: 40.0%"))
+    html.should contain(%(title="#{WebSpec.timestamp(1_700_000_000_i64)}"))
     html.should contain("1 MB")
-    html.should contain("Not scheduled")
+    html.should contain("Manual")
+    html.should contain("Scheduled")
+    html.should contain(%(data-bs-target="#restore-new-modal" data-backup-action="/backups/1/restore"))
+    html.should contain(%(<button class="dropdown-item" type="button" disabled>Restore in place</button>))
+    html.should contain("Protection is on. Turn it off")
+    html.should_not contain(%(id="restore-in-place-modal"))
+    html.should contain(%(href="/backups/1/manifest"))
+    html.should_not contain(%(href="/backups/2/manifest"))
+    html.should contain(%(data-backup-action="/backups/1/delete"))
+    html.should contain(%(value="web01-restored"))
+    html.should contain("10.0.0.21")
+    html.should contain("Every day at 03:00, keeping 7 daily and 4 weekly.")
+    html.should contain(%(href="/backups/vms/web01">Edit</a>))
+    clean(html)
+  end
+
+  it "shows an empty backups tab with the create button under the box" do
+    html = WebSpec.render_vm_show(page(WebSpec.vm, "backups"))
+    html.should contain(%(<div class="border rounded p-4 text-body-secondary">No backups yet. Create one to capture a point-in-time copy of this VM.</div>))
+    html.should contain(%(<form class="mt-3" method="post" action="/backups/vms/web01/backup">))
+    html.should_not contain("<table")
+    html.should_not contain("restore-new-modal")
+  end
+
+  it "says what is missing for backups instead of offering a button that fails" do
+    pg = page(WebSpec.vm, "backups")
+    pg.backups_tab = backups_tab(pg.vm, [Hotdish::Web::BackupsPresenter::Item.new(backup, nil)], s3: false, key: false)
+    html = WebSpec.render_vm_show(pg)
+    html.should contain(%(href="/system/integrations#s3"))
+    html.should contain("S3 isn't set up")
+    html.should contain(%(href="/backups/key"))
+    html.should contain("the backup key is missing")
+    html.should contain(%(<button class="btn btn-primary" type="submit" disabled>Create backup</button>))
+    html.should contain(%(data-backup-label="#{WebSpec.timestamp(1_700_000_000_i64)}" disabled>Restore as new VM))
+  end
+
+  it "explains restore in place and asks for the name when unprotected" do
+    pg = page(WebSpec.vm(locked: false), "backups")
+    pg.backups_tab = backups_tab(pg.vm, [Hotdish::Web::BackupsPresenter::Item.new(backup, nil)], address: nil)
+    html = WebSpec.render_vm_show(pg)
+    html.should contain(%(id="restore-in-place-modal"))
+    html.should contain(%(data-confirm-name="web01"))
+    html.should contain("Anything saved on web01 after that time is gone.")
+    html.should contain(%(name="mode" value="in_place"))
+    html.should contain("There are no free addresses on local.")
+    html.should contain(%(data-backup-submit disabled>Restore as new VM))
   end
 
   it "renders the settings tab with resize, IP, keys and a disabled delete while protected" do

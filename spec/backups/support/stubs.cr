@@ -109,6 +109,15 @@ module Hotdish
   end
 
   module Keys
+    class Error < Exception
+    end
+
+    class_property identity_path : String = __FILE__
+
+    def self.age_identity_path : String
+      @@identity_path
+    end
+
     def self.age_recipient : String
       "age1stubrecipient"
     end
@@ -319,6 +328,7 @@ module BackupSpecSupport
     Hotdish::Tailscale.key = nil
     Hotdish::Hosts.clear
     Hotdish::Backups::Gate.reset
+    Hotdish::Keys.identity_path = __FILE__
   end
 
   def self.configure_s3(endpoint : String = "http://127.0.0.1:9", bucket : String = "bkt") : Nil

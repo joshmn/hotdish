@@ -32,7 +32,6 @@ module Hotdish
     record FreeAddress, address : String, host_id : Int64, subnet : String
     record Spark, key : String, label : String, unit : String, points : Array(Float64)
     record ChartSpec, title : String, unit : String, series_json : String
-    record BackupRow, id : Int64, kind : String, status : String, size_bytes : Int64?, duration_ms : Int64?, started_at : Int64
     record HistoryRow, ts : Int64, actor : String, action : String, summary : String, result : String
     record AlertRow, id : Int64, rule_key : String, subject : String, message : String, started_at : Int64, acknowledged : Bool
 

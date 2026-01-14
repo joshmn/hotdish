@@ -9,7 +9,6 @@ describe Hotdish::Web::VMPresenter do
   before_each do
     Hotdish::Monitoring.vm_stats.clear
     Hotdish::Monitoring.points.clear
-    Hotdish::Backups::Service.times.clear
   end
 
   it "uses the domain state for a ready VM and the status otherwise" do
@@ -24,13 +23,13 @@ describe Hotdish::Web::VMPresenter do
   it "builds rows with host, image, stats and backup times" do
     insert_vm("web01")
     Hotdish::Monitoring.vm_stats["web01"] = WebSpec.domain_stats
-    Hotdish::Backups::Service.times[1_i64] = {100_i64.as(Int64?), 200_i64.as(Int64?)}
+    Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, started_at, finished_at) VALUES (1, 1, 'web01', 'manual', 'p/', 'succeeded', 90, 100)")
     row = Hotdish::Web::VMPresenter.rows(Hotdish::VMs::Repo.all).first
     row.host_name.should eq("local")
     row.image_name.should eq("ubuntu-24.04")
     row.state.should eq("running")
     row.last_backup.should eq(100)
-    row.next_backup.should eq(200)
+    row.next_backup.not_nil!.should be > Time.utc.to_unix
   end
 
   it "serializes a VM for the API" do

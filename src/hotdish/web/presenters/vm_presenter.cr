@@ -175,12 +175,6 @@ module Hotdish
         end
       end
 
-      def self.backup_rows(vm_id : Int64) : Array(BackupRow)
-        Backups::Service.list(vm_id).first(10).map do |backup|
-          BackupRow.new(backup.id, backup.kind, backup.status, backup.size_bytes, backup.duration_ms, backup.started_at)
-        end
-      end
-
       def self.console_text(vm : Hotdish::VMs::VM) : String
         host = Hotdish::Hosts.get?(vm.host_id)
         return "" unless host
@@ -231,8 +225,7 @@ module Hotdish
         when "console"
           page.console_text = console_text(vm)
         when "backups"
-          page.backups = backup_rows(vm.id)
-          page.last_backup, page.next_backup = Backups::Service.last_and_next_all([vm.id])[vm.id]? || {nil.as(Int64?), nil.as(Int64?)}
+          page.backups_tab = BackupsPresenter.tab(vm)
         when "snapshots"
           load_snapshots(page, vm)
         when "settings"

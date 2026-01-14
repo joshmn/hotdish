@@ -7,6 +7,11 @@
   <% end %>
 </div>
 
+<% if recipient.nil? %>
+<div class="alert alert-warning" role="alert">
+  The backup key is missing on the panel, so backups can't be made or restored. If you saved it, put it back from your recovery kit. Otherwise restart Hotdish to make a new one. Backups made with the old key can only be read with the old key.
+</div>
+<% else %>
 <div class="alert alert-danger" role="alert">
   Every backup is encrypted to this key. If you lose the private key, every backup you have is unreadable, and nobody can recover it for you. Store a copy somewhere that doesn't live on this host.
 </div>
@@ -60,3 +65,4 @@
     </section>
   </div>
 </div>
+<% end %>

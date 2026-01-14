@@ -1,39 +1,29 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">Backups</h1>
+  <div>
+    <h1 class="mb-1">Backups</h1>
+    <p class="text-body-secondary mb-0">Point-in-time copies of your VMs.</p>
+  </div>
   <a class="btn btn-outline-secondary ms-auto" href="/backups/key">Backup key</a>
 </div>
 
-<% unless configured %>
-<div class="alert alert-warning" role="alert">
-  S3 isn't set up yet, so nothing is being backed up. Add the bucket and keys under <a class="alert-link" href="/system/integrations">Integrations</a>.
-</div>
-<% end %>
+<%= render "src/views/backups/_readiness.ecr" %>
 
-<% stored_bytes, stored_count = Hotdish.db.reader.query_one("SELECT COALESCE(SUM(size_bytes), 0), COUNT(*) FROM backups WHERE kind != 'database' AND status = 'succeeded'", as: {Int64, Int64}) %>
-<% running = rows.select(&.job) %>
 <div class="row mb-2">
   <div class="col-lg-8 col-xl-6">
     <dl class="row mb-0">
-      <% if configured %>
-      <% bucket = Hotdish::Settings.string("s3.bucket") %>
-      <% endpoint = Hotdish::Settings.string("s3.endpoint") %>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Destination</dt><dd class="col-sm-8 font-monospace small text-break">s3://<%= h(bucket) %>/<%= h(Hotdish::Settings.string("s3.prefix")) %><%= endpoint.empty? ? "" : " on #{h(endpoint.sub(/\Ahttps?:\/\//, ""))}" %></dd>
+      <% if destination = totals.destination %>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Stored in</dt><dd class="col-sm-8 font-monospace small text-break"><%= h(destination) %></dd>
       <% end %>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Stored</dt><dd class="col-sm-8"><%= h(bytes(stored_bytes)) %> in <%= stored_count %> <%= stored_count == 1 ? "backup uses" : "backups use" %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Running now</dt>
-      <dd class="col-sm-8">
-        <% if running.empty? %>
-        <span class="text-body-tertiary">Nothing</span>
-        <% else %>
-        <% running.each_with_index do |item, index| %><%= index == 0 ? "" : ", " %><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/backups/vms/<%= h(URI.encode_path(item.vm.name)) %>">Backup <%= h(item.vm.name) %></a><% if percent_done = item.job.try(&.percent) %>, <%= h(percent(percent_done)) %><% end %><% end %>
-        <% end %>
-      </dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Total</dt><dd class="col-sm-8"><%= h(bytes(totals.bytes)) %> in <%= totals.count %> <%= totals.count == 1 ? "backup uses" : "backups use" %></dd>
     </dl>
   </div>
 </div>
 
 <section class="border-top border-dark pt-3 mt-5">
   <h2 class="h4 mb-3">VMs</h2>
+  <% if rows.empty? %>
+  <div class="border rounded p-4 text-body-secondary">No VMs yet. Backups show up here once you <a href="/vms/new">create a VM</a>.</div>
+  <% else %>
   <div class="table-responsive">
     <table class="table table-hover align-middle">
       <thead class="small">
@@ -43,61 +33,66 @@
           <th class="text-body-secondary d-none d-md-table-cell">Next backup</th>
           <th class="text-body-secondary d-none d-lg-table-cell">Schedule</th>
           <th class="text-body-secondary d-none d-md-table-cell">Last drill</th>
-          <th class="pe-0"></th>
+          <th class="pe-0"><span class="visually-hidden">Actions</span></th>
         </tr>
       </thead>
       <tbody>
         <% rows.each do |row| %>
-        <% vm_path = "/backups/vms/#{URI.encode_path(row.vm.name)}" %>
+        <% vm_tab = Hotdish::Web::BackupsPresenter.vm_tab_path(row.vm.name) %>
         <tr>
-          <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="<%= h(vm_path) %>"><%= h(row.vm.name) %></a></td>
-          <td>
+          <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="<%= h(vm_tab) %>"><%= h(row.vm.name) %></a></td>
+          <td class="w-25">
             <% if job = row.job %>
-            <div data-backups-job="<%= h(job.id) %>" data-backups-compact="true">
-              <span class="badge bg-warning-subtle text-warning-emphasis"><span data-backups-phase><%= h(job.phase || job.status) %></span> <span data-backups-detail><%= h(job.percent ? percent(job.percent) : "") %></span></span>
+            <div data-backups-job="<%= h(job.id) %>">
+              <div class="small text-body-secondary mb-1"><span class="text-capitalize" data-backups-phase><%= h(job.phase || "starting") %></span> <span data-backups-detail><%= h(job.percent ? percent(job.percent) : "") %></span></div>
+              <div class="progress" role="progressbar" aria-label="Backup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= (job.percent || 0.0).round.to_i %>">
+                <div class="progress-bar" style="width: <%= (job.percent || 0.0).clamp(0.0, 100.0).round(1) %>%" data-backups-bar></div>
+              </div>
             </div>
             <% elsif last = row.last %>
-            <%= h(timestamp(last.finished_at || last.started_at)) %> <%= state_badge(last.status) %>
+            <span title="<%= h(timestamp(last.finished_at || last.started_at)) %>"><%= h(time_ago(last.finished_at || last.started_at)) %></span>
+            <% unless last.succeeded? %> <%= state_badge(last.status) %><% end %>
             <% else %>
             <span class="text-body-tertiary">Never</span>
             <% end %>
           </td>
-          <td class="d-none d-md-table-cell text-body-secondary"><%= row.next_at ? h(timestamp(row.next_at)) : %(<span class="text-body-tertiary">Not scheduled</span>) %></td>
-          <td class="d-none d-lg-table-cell text-body-secondary"><%= h(row.schedule.summary) %></td>
+          <td class="d-none d-md-table-cell text-body-secondary">
+            <% if next_at = row.next_at %>
+            <span title="<%= h(timestamp(next_at)) %>"><%= h(time_ago(next_at)) %></span>
+            <% else %>
+            <span class="text-body-tertiary">Not scheduled</span>
+            <% end %>
+          </td>
+          <td class="d-none d-lg-table-cell text-body-secondary"><%= h(row.schedule.off? ? "Off" : row.schedule.summary.capitalize) %> <a class="small" href="<%= h(Hotdish::Web::BackupsPresenter.schedule_path(row.vm.name)) %>">Edit</a></td>
           <td class="d-none d-md-table-cell">
             <% if drill = row.drill %>
-            <%= state_badge(drill.status) %> <span class="text-body-secondary"><%= h(timestamp(drill.started_at)) %></span>
+            <%= state_badge(drill.status) %> <span class="text-body-secondary" title="<%= h(timestamp(drill.started_at)) %>"><%= h(time_ago(drill.started_at)) %></span>
             <% else %>
             <span class="text-body-tertiary">None</span>
             <% end %>
           </td>
           <td class="pe-0 text-end">
-            <% if configured && !row.job %>
-            <form method="post" action="<%= h(vm_path) %>/backup">
+            <form method="post" action="/backups/vms/<%= h(URI.encode_path_segment(row.vm.name)) %>/backup">
               <%= csrf_field(env) %>
-              <button class="btn btn-sm btn-outline-secondary" type="submit">Back up now</button>
+              <input type="hidden" name="return" value="/backups">
+              <button class="btn btn-sm btn-outline-secondary text-nowrap" type="submit"<%= row.ready && row.job.nil? ? "" : " disabled" %>>Create backup</button>
             </form>
-            <% else %>
-            <button class="btn btn-sm btn-outline-secondary" type="button" disabled>Back up now</button>
-            <% end %>
           </td>
         </tr>
-        <% end %>
-        <% if rows.empty? %>
-        <tr><td class="ps-0 text-body-secondary" colspan="6">No VMs yet. <a href="/vms/new">Create one</a>.</td></tr>
         <% end %>
       </tbody>
     </table>
   </div>
+  <% end %>
 </section>
 
 <section class="border-top border-dark pt-3 mt-5">
   <h2 class="h4">Panel database</h2>
-  <p class="text-body-secondary">A snapshot is taken every night and, when S3 is set up, uploaded encrypted with the backup key.</p>
+  <p class="text-body-secondary">The panel's database is copied every night. When S3 is set up, the copy is encrypted with the backup key and uploaded.</p>
   <% if database %>
   <dl class="row mb-0">
     <dt class="col-sm-3 fw-normal text-body-secondary">Last upload</dt>
-    <dd class="col-sm-9"><%= state_badge(database.status) %> <span class="text-body-secondary small"><%= h(timestamp(database.started_at)) %></span></dd>
+    <dd class="col-sm-9"><%= state_badge(database.status) %> <span class="text-body-secondary small" title="<%= h(timestamp(database.started_at)) %>"><%= h(time_ago(database.started_at)) %></span></dd>
     <% if database.error %>
     <dt class="col-sm-3 fw-normal text-body-secondary">Error</dt>
     <dd class="col-sm-9"><%= h(database.error) %></dd>

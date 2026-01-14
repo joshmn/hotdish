@@ -1,37 +1,205 @@
 <% vm = page.vm %>
-<div class="row">
-  <div class="col-lg-8 col-xl-6">
-    <dl class="row mb-0">
-      <dt class="col-sm-4 fw-normal text-body-secondary">Last backup</dt><dd class="col-sm-8"><%= page.last_backup ? h(timestamp(page.last_backup)) : "Never" %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Next backup</dt><dd class="col-sm-8"><%= page.next_backup ? h(timestamp(page.next_backup)) : "Not scheduled" %></dd>
-    </dl>
+<% tab = page.backups_tab.not_nil! %>
+<% readiness = tab.readiness %>
+<% ready = readiness.ready? %>
+<% can_create = ready && !tab.busy? %>
+<% here = Hotdish::Web::BackupsPresenter.vm_tab_path(vm.name) %>
+<% create_path = "/backups/vms/#{URI.encode_path_segment(vm.name)}/backup" %>
+<% env.set "scripts", [env.get?("scripts").as?(String), "js/backups.js"].compact.join(" ") %>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <div>
+    <h2 class="h4 mb-1">Backups</h2>
+    <p class="text-body-secondary mb-0">Point-in-time copies of this VM.</p>
   </div>
-  <div class="col-lg-4 col-xl-6 text-lg-end mt-3 mt-lg-0">
-    <a class="btn btn-primary" href="/backups<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>">Backups, schedule and restore</a>
+  <% unless tab.empty? %>
+  <form class="ms-auto" method="post" action="<%= h(create_path) %>">
+    <%= csrf_field(env) %>
+    <input type="hidden" name="return" value="<%= h(here) %>">
+    <button class="btn btn-primary" type="submit"<%= can_create ? "" : " disabled" %>>Create backup</button>
+  </form>
+  <% end %>
+</div>
+
+<%= render "src/views/backups/_readiness.ecr" %>
+
+<% if tab.empty? %>
+<div class="border rounded p-4 text-body-secondary">No backups yet. Create one to capture a point-in-time copy of this VM.</div>
+<form class="mt-3" method="post" action="<%= h(create_path) %>">
+  <%= csrf_field(env) %>
+  <input type="hidden" name="return" value="<%= h(here) %>">
+  <button class="btn btn-primary" type="submit"<%= can_create ? "" : " disabled" %>>Create backup</button>
+</form>
+<% else %>
+<div class="table-responsive">
+  <table class="table table-hover align-middle">
+    <thead class="small">
+      <tr>
+        <th class="ps-0 text-body-secondary">Taken</th>
+        <th class="text-body-secondary">Size</th>
+        <th class="text-body-secondary d-none d-md-table-cell">Type</th>
+        <th class="text-body-secondary">Status</th>
+        <th class="pe-0"><span class="visually-hidden">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      <% tab.items.each do |item| %>
+      <% backup = item.backup %>
+      <% exact = timestamp(item.taken_at) %>
+      <tr>
+        <td class="ps-0"><span title="<%= h(exact) %>"><%= h(time_ago(item.taken_at)) %></span></td>
+        <td><%= h(bytes(backup.try(&.size_bytes))) %></td>
+        <td class="d-none d-md-table-cell text-body-secondary"><%= h(item.how) %></td>
+        <td class="w-25">
+          <% if item.running? %>
+          <% job = item.job %>
+          <div<% if job %> data-backups-job="<%= h(job.id) %>"<% end %>>
+            <div class="small text-body-secondary mb-1"><span class="text-capitalize" data-backups-phase><%= h(item.phase) %></span> <span data-backups-detail><%= h(item.percent ? percent(item.percent) : "") %></span></div>
+            <div class="progress" role="progressbar" aria-label="Backup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= (item.percent || 0.0).round.to_i %>">
+              <div class="progress-bar" style="width: <%= (item.percent || 0.0).clamp(0.0, 100.0).round(1) %>%" data-backups-bar></div>
+            </div>
+          </div>
+          <% else %>
+          <%= state_badge(item.status) %>
+          <% if error = backup.try(&.error) %>
+          <div class="small text-body-secondary"><%= h(error) %></div>
+          <% end %>
+          <% end %>
+        </td>
+        <td class="pe-0 text-end">
+          <% if backup && item.restorable? %>
+          <% label = exact %>
+          <div class="dropdown">
+            <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false">Actions</button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#restore-new-modal" data-backup-action="/backups/<%= h(backup.id) %>/restore" data-backup-label="<%= h(label) %>"<%= ready ? "" : " disabled" %>>Restore as new VM</button></li>
+              <% if vm.protected %>
+              <li><button class="dropdown-item" type="button" disabled>Restore in place</button></li>
+              <li><span class="dropdown-item-text small text-body-secondary">Turn off protection in Settings to restore in place.</span></li>
+              <% else %>
+              <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#restore-in-place-modal" data-backup-action="/backups/<%= h(backup.id) %>/restore" data-backup-label="<%= h(label) %>"<%= ready ? "" : " disabled" %>>Restore in place</button></li>
+              <% end %>
+              <% if item.manifest? %>
+              <li><a class="dropdown-item" href="/backups/<%= h(backup.id) %>/manifest" download>Download manifest</a></li>
+              <% end %>
+              <li><hr class="dropdown-divider"></li>
+              <li><button class="dropdown-item text-danger" type="button" data-bs-toggle="modal" data-bs-target="#backup-delete-modal" data-backup-action="/backups/<%= h(backup.id) %>/delete" data-backup-label="<%= h(label) %>"<%= readiness.s3 ? "" : " disabled" %>>Delete</button></li>
+            </ul>
+          </div>
+          <% end %>
+        </td>
+      </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
+<% end %>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <h2 class="h4 mb-0">Schedule</h2>
+    <a class="btn btn-sm btn-outline-secondary ms-auto" href="<%= h(Hotdish::Web::BackupsPresenter.schedule_path(vm.name)) %>">Edit</a>
+  </div>
+  <p class="mb-1"><%= h(Hotdish::Web::BackupsPresenter.schedule_text(tab.schedule)) %><% if next_at = tab.next_at %> Next backup <span title="<%= h(timestamp(next_at)) %>"><%= h(time_ago(next_at)) %></span>.<% end %></p>
+  <p class="text-body-secondary mb-0">
+    <%= h(Hotdish::Web::BackupsPresenter.drill_text(tab.schedule)) %>
+    <% if drill = tab.last_drill %>
+    Last drill <%= state_badge(drill.status) %> <span title="<%= h(timestamp(drill.started_at)) %>"><%= h(time_ago(drill.started_at)) %></span>.
+    <% end %>
+  </p>
+</section>
+
+<% unless tab.empty? %>
+<div class="modal fade" id="restore-new-modal" tabindex="-1" aria-labelledby="restore-new-title" aria-hidden="true" data-backup-modal>
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="" data-backup-form>
+      <%= csrf_field(env) %>
+      <input type="hidden" name="mode" value="new">
+      <input type="hidden" name="return" value="<%= h(here) %>">
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="restore-new-title">Restore as new VM</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>Makes a new VM from the backup taken <span class="fw-medium" data-backup-label></span>. <%= h(vm.name) %> keeps running and isn't touched.</p>
+        <div class="mb-3">
+          <label class="form-label" for="restore_name">Name</label>
+          <input class="form-control" id="restore_name" name="name" type="text" maxlength="<%= Hotdish::Web::BackupsPresenter::NAME_LIMIT %>" pattern="[a-z0-9][a-z0-9\-]*" autocomplete="off" spellcheck="false" value="<%= h(tab.restore_name) %>" data-default="<%= h(tab.restore_name) %>" required data-backup-required>
+          <div class="form-text">Lowercase letters, numbers and hyphens, up to <%= Hotdish::Web::BackupsPresenter::NAME_LIMIT %> characters.</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="restore_host">Host</label>
+          <input class="form-control-plaintext" id="restore_host" type="text" value="<%= h(tab.host_name) %>" readonly>
+          <div class="form-text">A backup is restored on the host it came from.</div>
+        </div>
+        <div class="mb-0">
+          <label class="form-label" for="restore_ip">IP address</label>
+          <% if address = tab.next_address %>
+          <input class="form-control-plaintext font-monospace" id="restore_ip" type="text" value="<%= h(address) %>" readonly>
+          <div class="form-text">The next free address in the pool. The new VM also gets its own MAC address, machine ID and SSH host keys, so it won't clash with <%= h(vm.name) %>.</div>
+          <% else %>
+          <input class="form-control-plaintext" id="restore_ip" type="text" value="None free" readonly>
+          <div class="form-text text-danger-emphasis">There are no free addresses on <%= h(tab.host_name) %>. Add some on the <a href="/system/network">Network</a> page first.</div>
+          <% end %>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-primary" data-backup-submit<%= tab.next_address ? "" : " disabled" %>>Restore as new VM</button>
+      </div>
+    </form>
   </div>
 </div>
 
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Recent backups</h2>
-  <div class="table-responsive">
-    <table class="table table-hover align-middle">
-      <thead class="small">
-        <tr><th class="ps-0 text-body-secondary">Started</th><th class="text-body-secondary d-none d-md-table-cell">Kind</th><th class="text-body-secondary">Status</th><th class="text-body-secondary d-none d-md-table-cell">Size</th><th class="pe-0 text-body-secondary text-end d-none d-md-table-cell">Duration</th></tr>
-      </thead>
-      <tbody>
-        <% if page.backups.empty? %>
-        <tr><td class="ps-0 text-body-secondary" colspan="5">No backups yet.</td></tr>
-        <% end %>
-        <% page.backups.each do |backup| %>
-        <tr>
-          <td class="ps-0"><%= h(timestamp(backup.started_at)) %></td>
-          <td class="d-none d-md-table-cell"><%= h(backup.kind) %></td>
-          <td><%= state_badge(backup.status) %></td>
-          <td class="d-none d-md-table-cell"><%= h(bytes(backup.size_bytes)) %></td>
-          <td class="pe-0 text-end d-none d-md-table-cell"><%= h(duration(backup.duration_ms.try { |ms| ms // 1000 })) %></td>
-        </tr>
-        <% end %>
-      </tbody>
-    </table>
+<% unless vm.protected %>
+<div class="modal fade" id="restore-in-place-modal" tabindex="-1" aria-labelledby="restore-in-place-title" aria-hidden="true" data-backup-modal>
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="" data-backup-form>
+      <%= csrf_field(env) %>
+      <input type="hidden" name="mode" value="in_place">
+      <input type="hidden" name="return" value="<%= h(here) %>">
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="restore-in-place-title">Restore <%= h(vm.name) %> in place</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>Puts <%= h(vm.name) %> back the way it was when the backup was taken, <span class="fw-medium" data-backup-label></span>.</p>
+        <ul>
+          <li>Anything saved on <%= h(vm.name) %> after that time is gone.</li>
+          <li><%= h(vm.name) %> keeps running while the backup downloads, then shuts down for the disk swap and starts again.</li>
+          <li>Its snapshots are deleted when the restore starts, and they stay deleted if the restore fails.</li>
+          <li>Its name, IP addresses and size don't change.</li>
+          <li>If the restore fails, the current disk goes back in place.</li>
+        </ul>
+        <p>To keep what's on the disk now, back up first or restore as a new VM instead.</p>
+        <label class="form-label" for="restore_typed">Type <span class="fw-medium"><%= h(vm.name) %></span> to confirm the restore</label>
+        <input class="form-control" id="restore_typed" name="typed_name" type="text" autocomplete="off" spellcheck="false" data-confirm-name="<%= h(vm.name) %>">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-danger" data-backup-submit disabled>Restore in place</button>
+      </div>
+    </form>
   </div>
-</section>
+</div>
+<% end %>
+
+<div class="modal fade" id="backup-delete-modal" tabindex="-1" aria-labelledby="backup-delete-title" aria-hidden="true" data-backup-modal>
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="" data-backup-form>
+      <%= csrf_field(env) %>
+      <input type="hidden" name="return" value="<%= h(here) %>">
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="backup-delete-title">Delete backup</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-0">The backup taken <span class="fw-medium" data-backup-label></span> is deleted from S3 and can't be restored after that. This can't be undone.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-danger" data-backup-submit>Delete backup</button>
+      </div>
+    </form>
+  </div>
+</div>
+<% end %>

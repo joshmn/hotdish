@@ -67,27 +67,4 @@ module Hotdish
       end
     end
   end
-
-  module Backups
-    record Backup,
-      id : Int64,
-      kind : String,
-      status : String,
-      size_bytes : Int64?,
-      duration_ms : Int64?,
-      started_at : Int64
-
-    module Service
-      class_property times = {} of Int64 => {Int64?, Int64?}
-      class_property listed = [] of Backup
-
-      def self.last_and_next_all(vm_ids : Array(Int64)) : Hash(Int64, {Int64?, Int64?})
-        vm_ids.to_h { |id| {id, times[id]? || {nil.as(Int64?), nil.as(Int64?)}} }
-      end
-
-      def self.list(vm_id : Int64) : Array(Backup)
-        listed
-      end
-    end
-  end
 end

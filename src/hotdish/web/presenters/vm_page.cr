@@ -1,5 +1,6 @@
 require "./records"
 require "./bandwidth_presenter"
+require "./backups_presenter"
 require "../../ssh_keys"
 require "../../vms/ip_pool"
 require "../../private_networks"
@@ -26,9 +27,7 @@ module Hotdish
       property charts : Array(ChartSpec) = [] of ChartSpec
       property bandwidth : BandwidthView? = nil
       property console_text : String = ""
-      property backups : Array(BackupRow) = [] of BackupRow
-      property last_backup : Int64? = nil
-      property next_backup : Int64? = nil
+      property backups_tab : BackupsPresenter::Tab? = nil
       property free_addresses : Array(FreeAddress) = [] of FreeAddress
       property ssh_keys : Array(Hotdish::SSHKeys::Key) = [] of Hotdish::SSHKeys::Key
       property history : Array(HistoryRow) = [] of HistoryRow

@@ -1,0 +1,206 @@
+require "./routes_spec"
+
+module RouteSupport
+  def self.flash(reply : Reply) : String
+    cookie = (reply.headers.get?("Set-Cookie") || [] of String).find(&.starts_with?("hotdish_flash=")) || return ""
+    URI.decode_www_form(cookie.lchop("hotdish_flash=").split(';').first)
+  end
+
+  def self.objects_for(fake : FakeS3, backup_id : Int64) : Array(String)
+    prefix = Hotdish::Backups::Store.backup(backup_id).not_nil!.object_prefix
+    fake.objects.keys.select(&.starts_with?(prefix))
+  end
+end
+
+describe "html restore redirects" do
+  it "sends an in place restore to its job log" do
+    RouteSupport.setup
+    backup_id = RouteSupport.good_backup(BackupSpecSupport.add_vm("web01"))
+    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=in_place&typed_name=web01")
+    reply.status.should eq(302)
+    reply.headers["Location"].should match(/\A\/jobs\/\d+\z/)
+    BackupSpecSupport.wait_idle
+  end
+
+  it "sends a restore as new to the new vm, which shows the job log" do
+    host = RouteSupport.setup
+    backup_id = RouteSupport.good_backup(BackupSpecSupport.add_vm("web01"))
+    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=new&name=Web01-Copy&return=/vms/web01?tab=backups")
+    reply.status.should eq(302)
+    reply.headers["Location"].should eq("/vms/web01-copy")
+    RouteSupport.flash(reply).should contain("a new VM named web01-copy")
+    BackupSpecSupport.wait_idle
+    host.restores.first.target_vm_name.should eq("web01-copy")
+  end
+
+  it "goes back to the vm's backups tab with a plain error" do
+    host = RouteSupport.setup
+    BackupSpecSupport.add_vm("web02")
+    backup_id = RouteSupport.good_backup(BackupSpecSupport.add_vm("web01"))
+    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=new&name=web02&return=/vms/web01?tab=backups")
+    reply.headers["Location"].should eq("/vms/web01?tab=backups")
+    RouteSupport.flash(reply).should contain("A VM named web02 already exists.")
+    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=in_place&typed_name=nope&return=https://evil.example/")
+    reply.headers["Location"].should eq("/vms/web01?tab=backups")
+    host.restores.should be_empty
+  end
+end
+
+describe "create backup from the web" do
+  it "says what is missing instead of failing when s3 isn't set up" do
+    host = RouteSupport.setup
+    Hotdish::Settings.set("s3.bucket", "")
+    BackupSpecSupport.add_vm("web01")
+    reply = RouteSupport.call("POST", "/backups/vms/web01/backup", "return=/vms/web01?tab=backups")
+    reply.status.should eq(302)
+    reply.headers["Location"].should eq("/vms/web01?tab=backups")
+    RouteSupport.flash(reply).should eq(%([["danger","Backups can't run: S3 isn't set up."]]))
+    host.backups.should be_empty
+  end
+
+  it "says the backup key is missing" do
+    host = RouteSupport.setup
+    Hotdish::Keys.identity_path = "/nonexistent/backup.age.key"
+    BackupSpecSupport.add_vm("web01")
+    reply = RouteSupport.call("POST", "/backups/vms/web01/backup", "")
+    reply.headers["Location"].should eq("/vms/web01?tab=backups")
+    RouteSupport.flash(reply).should contain("the backup key is missing")
+    host.backups.should be_empty
+  end
+
+  it "starts a backup and returns where it was asked from" do
+    host = RouteSupport.setup
+    BackupSpecSupport.add_vm("web01")
+    reply = RouteSupport.call("POST", "/backups/vms/web01/backup", "return=/backups")
+    reply.headers["Location"].should eq("/backups")
+    BackupSpecSupport.wait_idle
+    host.backups.size.should eq(1)
+  end
+end
+
+describe "backup manifest download" do
+  it "serves the stored manifest as a file" do
+    RouteSupport.setup
+    backup_id = RouteSupport.good_backup(BackupSpecSupport.add_vm("web01"))
+    reply = RouteSupport.call("GET", "/backups/#{backup_id}/manifest")
+    reply.status.should eq(200)
+    reply.headers["Content-Disposition"].should match(/\Aattachment; filename="web01-\d{8}T\d{6}Z-manifest.json"\z/)
+    reply.json["sha256"].as_s.should eq("0" * 64)
+  end
+
+  it "is not found without a manifest" do
+    RouteSupport.setup
+    id = Hotdish::Backups::Store.insert_backup(1_i64, BackupSpecSupport.add_vm("web01"), "web01", "manual", "pending-x")
+    RouteSupport.call("GET", "/backups/#{id}/manifest").status.should eq(404)
+    RouteSupport.call("GET", "/backups/999/manifest").status.should eq(404)
+  end
+end
+
+describe "backup delete" do
+  it "removes the objects from s3 and hides the backup" do
+    RouteSupport.setup
+    fake = FakeS3.new
+    BackupSpecSupport.configure_s3(fake.endpoint)
+    vm_id = BackupSpecSupport.add_vm("web01")
+    backup_id = RouteSupport.good_backup(vm_id)
+    prefix = Hotdish::Backups::Store.backup(backup_id).not_nil!.object_prefix
+    fake.objects["#{prefix}disk.qcow2.zst.age"] = Bytes.new(10)
+    fake.objects["#{prefix}manifest.json"] = "{}".to_slice
+    reply = RouteSupport.call("POST", "/backups/#{backup_id}/delete", "return=/vms/web01?tab=backups")
+    reply.status.should eq(302)
+    reply.headers["Location"].should eq("/vms/web01?tab=backups")
+    BackupSpecSupport.wait_idle
+    RouteSupport.objects_for(fake, backup_id).should be_empty
+    Hotdish::Backups::Store.backup(backup_id).not_nil!.status.should eq("pruned")
+    Hotdish::Backups::Service.list(vm_id).should be_empty
+    Hotdish.db.reader.query_one("SELECT COUNT(*) FROM audit_log WHERE action = 'backup.delete'", as: Int64).should eq(1)
+    fake.close
+  end
+
+  it "refuses while a restore is using the backup" do
+    RouteSupport.setup
+    backup_id = RouteSupport.good_backup(BackupSpecSupport.add_vm("web01"))
+    Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, status, params, actor) VALUES (1, 'restore', 'running', ?, 'josh')", {"backup_id" => backup_id.to_s}.to_json)
+    reply = RouteSupport.call("POST", "/backups/#{backup_id}/delete", "")
+    RouteSupport.flash(reply).should contain("is using this backup")
+    Hotdish::Backups::Store.backup(backup_id).not_nil!.status.should eq("succeeded")
+  end
+
+  it "refuses backups that didn't finish" do
+    RouteSupport.setup
+    id = Hotdish::Backups::Store.insert_backup(1_i64, BackupSpecSupport.add_vm("web01"), "web01", "manual", "pending-x")
+    reply = RouteSupport.call("POST", "/backups/#{id}/delete", "")
+    RouteSupport.flash(reply).should contain("Only successful backups can be deleted")
+    Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE kind = 'backup_delete'", as: Int64).should eq(0)
+  end
+end
+
+describe "backup return paths" do
+  it "only goes back inside the panel" do
+    Hotdish::Web::Routes::Backups.safe_return("/vms/web01?tab=backups").should eq("/vms/web01?tab=backups")
+    Hotdish::Web::Routes::Backups.safe_return("/backups").should eq("/backups")
+    Hotdish::Web::Routes::Backups.safe_return("//evil.example").should eq("/backups")
+    Hotdish::Web::Routes::Backups.safe_return("https://evil.example/").should eq("/backups")
+    Hotdish::Web::Routes::Backups.safe_return("/\\evil.example").should eq("/backups")
+    Hotdish::Web::Routes::Backups.safe_return("/jobs/1", "/x").should eq("/x")
+    Hotdish::Web::Routes::Backups.safe_return(nil, "/x").should eq("/x")
+  end
+end
+
+describe "backups presenter" do
+  it "suggests a restore name that isn't taken" do
+    RouteSupport.setup
+    BackupSpecSupport.add_vm("web01")
+    Hotdish::Web::BackupsPresenter.restore_name("web01").should eq("web01-restored")
+    BackupSpecSupport.add_vm("web01-restored")
+    Hotdish::Web::BackupsPresenter.restore_name("web01").should eq("web01-restored-2")
+    long = Hotdish::Web::BackupsPresenter.restore_name("a" * 63)
+    (long.size <= Hotdish::Web::BackupsPresenter::NAME_LIMIT).should be_true
+    Hotdish::Backups::Service.valid_name?(long).should be_true
+  end
+
+  it "lists a running scheduled backup with no row yet, then the stored ones" do
+    RouteSupport.setup
+    vm_id = BackupSpecSupport.add_vm("web01")
+    RouteSupport.good_backup(vm_id)
+    Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, phase, percent, params, actor) VALUES (1, ?, 'web01', 'backup', 'running', 'upload', 42.5, '{}', 'agent:local')", vm_id)
+    items = Hotdish::Web::BackupsPresenter.items(vm_id)
+    items.size.should eq(2)
+    items.first.running?.should be_true
+    items.first.percent.should eq(42.5)
+    items.first.how.should eq("Scheduled")
+    items.last.restorable?.should be_true
+    items.last.manifest?.should be_true
+    items.last.how.should eq("Manual")
+  end
+
+  it "shows a finished backup as done while its job is still pruning" do
+    RouteSupport.setup
+    vm_id = BackupSpecSupport.add_vm("web01")
+    backup_id = RouteSupport.good_backup(vm_id)
+    job_id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, phase, params, actor) VALUES (1, ?, 'web01', 'backup', 'running', 'prune', '{}', 'josh')", vm_id).last_insert_id
+    Hotdish::Backups::Store.attach_job(backup_id, job_id)
+    items = Hotdish::Web::BackupsPresenter.items(vm_id)
+    items.size.should eq(1)
+    items.first.running?.should be_false
+    items.first.status.should eq("succeeded")
+  end
+
+  it "reports what is missing" do
+    RouteSupport.setup
+    Hotdish::Web::BackupsPresenter.readiness(1_i64).ready?.should be_true
+    Hotdish::Keys.identity_path = "/nonexistent/key"
+    Hotdish::Settings.set("s3.bucket", "")
+    missing = Hotdish::Web::BackupsPresenter.readiness(1_i64)
+    missing.s3.should be_false
+    missing.key.should be_false
+  end
+
+  it "writes the schedule in plain words" do
+    schedule = Hotdish::Backups::Schedule.new(1_i64, "weekly", 3, 1, 7, 4, 30)
+    Hotdish::Web::BackupsPresenter.schedule_text(schedule).should eq("Every Monday at 03:00, keeping 7 daily and 4 weekly.")
+    Hotdish::Web::BackupsPresenter.schedule_text(Hotdish::Backups::Schedule.default(1_i64)).should eq("Every day at 03:00, keeping 7 daily and 4 weekly.")
+    Hotdish::Web::BackupsPresenter.schedule_text(Hotdish::Backups::Schedule.new(1_i64, "off", 3, 1, 7, 0, 0)).should eq("Scheduled backups are off.")
+    Hotdish::Web::BackupsPresenter.drill_text(Hotdish::Backups::Schedule.default(1_i64)).should eq("Restore drill every 30 days.")
+  end
+end
