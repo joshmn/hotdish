@@ -84,7 +84,9 @@ module Hotdish
     end
 
     module IpPool
-      record Address, id : Int64, subnet_id : Int64, address : String, state : String, vm_id : Int64?, prefix : Int32, gateway : String, dns : Array(String)
+      record Address, id : Int64, subnet_id : Int64, address : String, state : String, vm_id : Int64?, prefix : Int32, gateway : String, dns : Array(String), on_link : Bool = false, provider_mac : String? = nil
+
+      class_property provider_mac : String? = nil
 
       class_property empty : Bool = false
       class_property used = [] of Int64
@@ -93,7 +95,7 @@ module Hotdish
       def self.reserve(host_id : Int64, vm_id : Int64, address : String? = nil) : Address
         raise PoolEmptyError.new("no free addresses") if @@empty
         @@next_host += 1
-        Address.new(@@next_host.to_i64, 1_i64, "192.168.10.#{@@next_host}", "reserved", vm_id, 24, "192.168.10.1", ["1.1.1.1"])
+        Address.new(@@next_host.to_i64, 1_i64, "192.168.10.#{@@next_host}", "reserved", vm_id, 24, "192.168.10.1", ["1.1.1.1"], false, @@provider_mac)
       end
 
       def self.mark_used(address_id : Int64) : Nil
@@ -104,6 +106,19 @@ module Hotdish
         @@empty = false
         @@used.clear
         @@next_host = 50
+        @@provider_mac = nil
+      end
+    end
+
+    module Images
+      record Image, id : Int64, default_username : String
+
+      def self.find?(id : Int64) : Image?
+        Image.new(id, "ubuntu")
+      end
+
+      def self.username_for(image : Image) : String
+        image.default_username
       end
     end
   end

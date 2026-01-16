@@ -329,6 +329,8 @@ module Hotdish
           INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, notes)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 'provisioning', ?)
           SQL
+        username = source.try(&.username).presence || VMs::Images.find?(image_id).try { |image| VMs::Images.username_for(image) } || Settings.string("vm.username")
+        Hotdish.db.writer.exec("UPDATE vms SET username = ? WHERE id = ?", username, vm_id)
         if source
           Hotdish.db.writer.exec("INSERT INTO vm_scripts (vm_id, script_id, position) SELECT ?, script_id, position FROM vm_scripts WHERE vm_id = ?", vm_id, source.id)
         end
@@ -338,7 +340,12 @@ module Hotdish
           Hotdish.db.writer.exec("DELETE FROM vms WHERE id = ?", vm_id)
           raise ex
         end
-        network = HostTypes::NetworkSpec.new(Settings.string("host.bridge"), mac, address.address, address.prefix.to_i, address.gateway, address.dns)
+        if provider_mac = address.provider_mac
+          mac = provider_mac.downcase
+          Hotdish.db.writer.exec("UPDATE vms SET mac = ? WHERE id = ?", mac, vm_id)
+        end
+        bridge = Hotdish.db.reader.query_one?("SELECT bridge FROM hosts WHERE id = ?", backup.host_id, as: String?).try(&.presence) || Settings.string("host.bridge")
+        network = HostTypes::NetworkSpec.new(bridge, mac, address.address, address.prefix.to_i, address.gateway, address.dns, address.on_link)
         request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, name, backup.object_prefix, target, Keys.age_identity, network, vcpus, ram_mb, restore_osinfo(source, manifest, image_id), Settings.string("host.virt_type"), *expected(backup))
         Audit.record("backup.restore", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name, "ip" => address.address})
         address_id = address.id

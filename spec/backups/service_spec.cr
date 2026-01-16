@@ -221,6 +221,7 @@ describe Hotdish::Backups::Service do
       row.uuid.should eq("uuid-web01-copy")
       row.protected.should be_true
       row.mac.should eq(network.mac)
+      row.username.should_not be_empty
       Hotdish::VMs::IpPool.used.should eq([51_i64])
       host.written.should eq([{"/root/.hotdish-ts-key", "tskey-secret", 0o600}])
       host.execs.first.should eq(["tailscale", "up", "--auth-key=file:/root/.hotdish-ts-key", "--hostname=web01-copy"])
