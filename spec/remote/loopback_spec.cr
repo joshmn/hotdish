@@ -75,6 +75,18 @@ describe "controller and agent over an in-memory transport" do
     host.journal(12).should eq("journal 12")
   end
 
+  it "sets up a vlan bridge on the agent and explains an old agent" do
+    rig = LoopRig.new
+    rig.start
+    rig.settle
+    rig.remote.ensure_vlan_bridge("br0", 120).should eq("hdbr120")
+    rig.agent.host.calls.should contain("ensure_vlan_bridge br0 120")
+    rig.agent.host.as(SpecSupport::TestHost).vlan_error = "eno1 isn't set up by name in netplan"
+    expect_raises(Hotdish::Host::Error, "eno1 isn't set up by name in netplan") { rig.remote.ensure_vlan_bridge("br0", 121) }
+    rig.agent.host.as(SpecSupport::TestHost).vlan_error = "unknown method ensure_vlan_bridge"
+    expect_raises(Hotdish::Host::Error, /update rack first/) { rig.remote.ensure_vlan_bridge("br0", 122) }
+  end
+
   it "cancels a running job when the reporter is cancelled" do
     rig = LoopRig.new
     rig.agent.host.wait_for_cancel = true

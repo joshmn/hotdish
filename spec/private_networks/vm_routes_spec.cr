@@ -1,0 +1,107 @@
+require "./support/all"
+require "./support/browser"
+
+private def vm_flash(reply : PrivateNetworkBrowser::Reply) : String
+  cookie = reply.headers.get?("Set-Cookie").try(&.find(&.starts_with?("hotdish_flash="))) || ""
+  URI.decode_www_form(cookie.split(";").first.sub("hotdish_flash=", ""))
+end
+
+describe "private networks from the vm page" do
+  it "joins and leaves through the vm routes and lands back on the network tab" do
+    host = PrivateNetworkSpec.setup
+    host.add_vm("web01")
+    vm = PrivateNetworkSpec.vm("web01")
+    network = Hotdish::PrivateNetworks::Service.create(1_i64, "backend", PrivateNetworkSpec.actor)
+    browser = PrivateNetworkBrowser.session
+    browser.post("/vms/web01/private-networks", [{"network_id", network.id.to_s}], with_csrf: false).status.should eq(403)
+    joined = browser.post("/vms/web01/private-networks", [{"network_id", network.id.to_s}])
+    joined.status.should eq(302)
+    joined.location.should eq("/vms/web01?tab=network")
+    vm_flash(joined).should contain("Adding web01 to backend")
+    PrivateNetworkSpec.wait_idle
+    Hotdish::PrivateNetworks::Repo.member?(network.id, vm.id).should_not be_nil
+    host.nic_count("web01").should eq(1)
+
+    left = browser.post("/vms/web01/private-networks/#{network.id}/remove")
+    left.status.should eq(302)
+    left.location.should eq("/vms/web01?tab=network")
+    vm_flash(left).should contain("Taking web01 off backend")
+    PrivateNetworkSpec.wait_idle
+    Hotdish::PrivateNetworks::Repo.member?(network.id, vm.id).should be_nil
+    host.nic_count("web01").should eq(0)
+  end
+
+  it "explains why a stopped vm can't join" do
+    host = PrivateNetworkSpec.setup
+    host.add_vm("web01", running: false)
+    PrivateNetworkSpec.vm("web01")
+    network = Hotdish::PrivateNetworks::Service.create(1_i64, "backend", PrivateNetworkSpec.actor)
+    reply = PrivateNetworkBrowser.session.post("/vms/web01/private-networks", [{"network_id", network.id.to_s}])
+    reply.location.should eq("/vms/web01?tab=network")
+    vm_flash(reply).should contain("Start web01 first")
+    host.nics.should be_empty
+  end
+
+  it "asks for a network when none is picked" do
+    host = PrivateNetworkSpec.setup
+    host.add_vm("web01")
+    PrivateNetworkSpec.vm("web01")
+    reply = PrivateNetworkBrowser.session.post("/vms/web01/private-networks", [{"network_id", ""}])
+    vm_flash(reply).should contain("Pick a private network to join.")
+  end
+
+  it "joins, lists and leaves over the API" do
+    host = PrivateNetworkSpec.setup
+    host.add_vm("web01")
+    vm = PrivateNetworkSpec.vm("web01")
+    network = Hotdish::PrivateNetworks::Service.create(1_i64, "backend", PrivateNetworkSpec.actor)
+    token = PrivateNetworkBrowser.token
+    reply = token.post_json("/api/v1/vms/web01/private-networks", %({"network_id": #{network.id}}))
+    reply.status.should eq(202)
+    reply.json["job_id"].as_i64.should be > 0
+    PrivateNetworkSpec.wait_idle
+    listed = token.get("/api/v1/vms/web01/private-networks").json["private_networks"].as_a
+    listed.size.should eq(1)
+    listed.first["name"].as_s.should eq("backend")
+    listed.first["interface"].as_s.should eq("hdpriv#{network.id}")
+    listed.first["address"].as_s.should eq(Hotdish::PrivateNetworks::Repo.member?(network.id, vm.id).not_nil!.address)
+    token.post_json("/api/v1/vms/web01/private-networks/#{network.id}/remove", "{}").status.should eq(202)
+    PrivateNetworkSpec.wait_idle
+    token.get("/api/v1/vms/web01/private-networks").json["private_networks"].as_a.should be_empty
+    token.get("/api/v1/vms/nope/private-networks").status.should eq(404)
+  end
+end
+
+describe "private network guest firewall" do
+  it "lets the private card through ufw on join and takes the rule out on leave" do
+    host = PrivateNetworkSpec.setup
+    host.add_vm("web01")
+    vm = PrivateNetworkSpec.vm("web01")
+    network = Hotdish::PrivateNetworks::Service.create(1_i64, "backend", PrivateNetworkSpec.actor)
+    Hotdish::PrivateNetworks::Service.join(network, vm, PrivateNetworkSpec.actor)
+    PrivateNetworkSpec.wait_idle
+    allow = host.commands.find { |command| command[1]? == "/bin/sh" && command.last == network.interface && command[3].includes?("ufw allow in on") }
+    allow.should_not be_nil
+    Hotdish::PrivateNetworks::Service.leave(network, vm, PrivateNetworkSpec.actor)
+    PrivateNetworkSpec.wait_idle
+    deny = host.commands.find { |command| command[1]? == "/bin/sh" && command.last == network.interface && command[3].includes?("ufw delete allow in on") }
+    deny.should_not be_nil
+  end
+
+  it "uses the latest vm record when the job runs" do
+    host = PrivateNetworkSpec.setup
+    host.add_vm("web01")
+    vm = PrivateNetworkSpec.vm("web01")
+    network = Hotdish::PrivateNetworks::Service.create(1_i64, "backend", PrivateNetworkSpec.actor)
+    job_id = Hotdish::Jobs.with_vm_lock(1_i64, "web01") do
+      id = Hotdish::PrivateNetworks::Service.join(network, vm, PrivateNetworkSpec.actor)
+      Hotdish.db.writer.exec("UPDATE vms SET status = 'deleting' WHERE id = ?", vm.id)
+      id
+    end
+    PrivateNetworkSpec.wait_idle
+    job = Hotdish::Jobs.find(job_id).not_nil!
+    job.status.should eq("failed")
+    job.error.to_s.should contain("isn't ready")
+    host.nics.should be_empty
+  end
+end

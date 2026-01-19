@@ -22,7 +22,9 @@ describe Hotdish::Web::Routes::Hosts do
     Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, actor) VALUES (?, 'backup', 'x')", id)
     Hotdish.db.writer.exec("INSERT INTO metrics_1m (host_id, subject, metric, ts, avg, max) VALUES (?, 'host', 'cpu', 1, 1, 1)", id)
     Hotdish.db.writer.exec("INSERT INTO subnets (host_id, cidr, gateway, dns) VALUES (?, '10.0.0.0/24', '10.0.0.1', '[]')", id)
+    Hotdish.db.writer.exec("INSERT INTO private_networks (host_id, name, cidr) VALUES (?, 'backend', '10.200.1.0/24')", id)
     Hotdish::Web::Routes::Hosts.delete_host(id)
+    Hotdish.db.reader.query_one("SELECT COUNT(*) FROM private_networks WHERE host_id = ?", id, as: Int64).should eq(0)
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM hosts WHERE id = ?", id, as: Int64).should eq(0)
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE host_id = ?", id, as: Int64).should eq(0)
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM hosts", as: Int64).should eq(1)
@@ -120,6 +122,24 @@ describe "host page" do
     html.should match(%r{action="/hosts/1/ips/\d+/remove"})
     html.should contain(%(action="/hosts/1/ips"))
     html.should contain("This provider gives each IP its own MAC address")
+  end
+
+  it "adds a pool on a vlan and shows the vlan in the list" do
+    fields = Hotdish::Web::Params::Fields{"addresses" => "203.0.113.30-31", "gateway" => "203.0.113.1", "dns" => "1.1.1.1", "vlan" => "120"}
+    id = Hotdish::Web::Routes::Hosts.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
+    Hotdish::VMs::IpPool.find_subnet?(id).not_nil!.vlan.should eq(120)
+    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("ips"), Hotdish::Web::Routes::Hosts.rows.first)
+    html.should contain("VLAN 120")
+    html.should contain(%(name="vlan"))
+    html.should contain("Only fill this in if your provider gave you a VLAN ID.")
+  end
+
+  it "refuses a bad vlan and keeps it in the form" do
+    fields = Hotdish::Web::Params::Fields{"addresses" => "203.0.113.30", "gateway" => "203.0.113.1", "dns" => "1.1.1.1", "vlan" => "5000"}
+    expect_raises(Hotdish::VMs::ValidationError, /1 to 4094/) { Hotdish::Web::Routes::Hosts.create_pool(1_i64, fields, Hotdish::Audit::Actor.system) }
+    Hotdish::VMs::IpPool.subnets(1_i64).should be_empty
+    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("ips"), Hotdish::Web::Routes::Hosts.rows.first, "A VLAN ID is a number from 1 to 4094.", Hotdish::Web::HostIpForm.from_fields(fields))
+    html.should contain(%(value="5000"))
   end
 
   it "keeps what was typed and shows the plain error when the pool is refused" do

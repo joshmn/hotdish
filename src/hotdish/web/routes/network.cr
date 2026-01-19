@@ -53,7 +53,8 @@ module Hotdish
           host_id = Params.existing_host_id(fields)
           cidr = Params.text(fields, "cidr") || ""
           gateway = Params.text(fields, "gateway") || ""
-          Hotdish::VMs::IpPool.add_subnet(host_id, cidr, gateway, Params.words(fields, "dns"), Params.words(fields, "excluded"), actor)
+          vlan = Hotdish::VMs::IpPool.parse_vlan(Params.text(fields, "vlan"))
+          Hotdish::VMs::IpPool.add_subnet(host_id, cidr, gateway, Params.words(fields, "dns"), Params.words(fields, "excluded"), actor, vlan)
         end
 
         def self.page(env : HTTP::Server::Context, form : SubnetForm = SubnetForm.defaults, error : String? = nil) : String

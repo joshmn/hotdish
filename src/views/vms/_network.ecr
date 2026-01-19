@@ -1,0 +1,136 @@
+<% vm = page.vm %>
+<% vm_path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<div class="row">
+  <div class="col-lg-8">
+    <section>
+      <h2 class="h4 mb-3">Public IP addresses</h2>
+      <% if vlan = page.vlan %>
+      <p class="text-body-secondary">This VM's network card sits on VLAN <%= vlan %>, so new addresses come from pools on that VLAN.</p>
+      <% end %>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle">
+          <thead class="small">
+            <tr><th class="ps-0 text-body-secondary">Address</th><th class="text-body-secondary">Role</th><th class="text-body-secondary d-none d-md-table-cell">VLAN</th><th class="pe-0"></th></tr>
+          </thead>
+          <tbody>
+            <% if page.addresses.empty? %>
+            <tr><td class="ps-0 text-body-secondary" colspan="4">This VM has no addresses.</td></tr>
+            <% end %>
+            <% page.addresses.each do |entry| %>
+            <tr>
+              <td class="ps-0 font-monospace small"><%= h(entry.address) %></td>
+              <td>
+                <% if entry.is_primary %>
+                <span class="badge bg-body-secondary text-body-secondary">Main</span>
+                <% elsif entry.state == "reserved" %>
+                <span class="badge bg-warning-subtle text-warning-emphasis">Being added</span>
+                <% else %>
+                <span class="text-body-secondary">Extra</span>
+                <% end %>
+              </td>
+              <td class="d-none d-md-table-cell text-body-secondary"><%= entry.vlan ? entry.vlan : "-" %></td>
+              <td class="pe-0 text-end">
+                <% if !entry.is_primary && entry.state == "used" %>
+                <form method="post" action="<%= h(vm_path) %>/ips/remove">
+                  <%= csrf_field(env) %>
+                  <input type="hidden" name="tab" value="network">
+                  <input type="hidden" name="address" value="<%= h(entry.address) %>">
+                  <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
+                </form>
+                <% end %>
+              </td>
+            </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+      <h3 class="h6 mt-4 mb-2">Add an IP</h3>
+      <p class="text-body-secondary">Gives the VM another address on the same network card. The guest agent adds it to the network config, and the job shows when it answers.</p>
+      <form method="post" action="<%= h(vm_path) %>/ips">
+        <%= csrf_field(env) %>
+        <input type="hidden" name="tab" value="network">
+        <% ip_id = "add_ip" %>
+        <% ip_address = nil.as(String?) %>
+        <% ip_truncated = false %>
+        <% free_addresses = page.free_addresses %>
+        <div class="mb-3">
+          <%= render "src/views/vms/_ip_picker.ecr" %>
+        </div>
+        <button class="btn btn-outline-secondary" type="submit">Add IP</button>
+      </form>
+    </section>
+
+    <section class="border-top border-dark pt-3 mt-5">
+      <h2 class="h4 mb-3">Main address</h2>
+      <p class="text-body-secondary">Now <span class="font-monospace"><%= h(vm.ip_address || "-") %></span>. Changing it rewrites the network config through the guest agent. If the agent isn't answering, use the <a href="<%= h(vm_path) %>/vnc">web console</a> instead.</p>
+      <form method="post" action="<%= h(vm_path) %>/ip">
+        <%= csrf_field(env) %>
+        <input type="hidden" name="tab" value="network">
+        <% ip_id = "change_ip" %>
+        <% ip_address = nil.as(String?) %>
+        <% ip_truncated = false %>
+        <% free_addresses = page.free_addresses %>
+        <div class="mb-3">
+          <%= render "src/views/vms/_ip_picker.ecr" %>
+        </div>
+        <button class="btn btn-outline-secondary" type="submit">Change address</button>
+      </form>
+    </section>
+
+    <section class="border-top border-dark pt-3 mt-5">
+      <h2 class="h4 mb-3">Private networks</h2>
+      <p class="text-body-secondary">VMs on the same private network can reach each other on every port, on addresses nobody outside <%= h(page.host_name) %> can reach.</p>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle">
+          <thead class="small">
+            <tr><th class="ps-0 text-body-secondary">Network</th><th class="text-body-secondary">Private address</th><th class="text-body-secondary d-none d-md-table-cell">Card in the VM</th><th class="pe-0"></th></tr>
+          </thead>
+          <tbody>
+            <% if page.private_networks.empty? %>
+            <tr><td class="ps-0 text-body-secondary" colspan="4">Not on any private network yet.</td></tr>
+            <% end %>
+            <% page.private_networks.each do |member| %>
+            <tr>
+              <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/network/private/<%= member.network_id %>"><%= h(member.name) %></a></td>
+              <td class="font-monospace small"><%= h(member.address) %></td>
+              <td class="d-none d-md-table-cell font-monospace small text-body-secondary"><%= h(member.interface.presence || "-") %></td>
+              <td class="pe-0 text-end">
+                <form method="post" action="<%= h(vm_path) %>/private-networks/<%= member.network_id %>/remove">
+                  <%= csrf_field(env) %>
+                  <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
+                </form>
+              </td>
+            </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+      <h3 class="h6 mt-4 mb-2">Join a private network</h3>
+      <% if page.private_choices.empty? %>
+      <p class="text-body-secondary mb-0"><% if page.private_networks.empty? %>There are no private networks on <%= h(page.host_name) %> yet. <a href="/network/private">Make one</a> first.<% else %>This VM is on every private network on <%= h(page.host_name) %>. <a href="/network/private">Make another one</a> if you need it.<% end %></p>
+      <% elsif !vm.ready? %>
+      <p class="text-body-secondary mb-0"><%= h(vm.name) %> can join a private network once it's ready.</p>
+      <% elsif ["shut_off", "shutdown", "crashed", "paused", "suspended"].includes?(page.state) %>
+      <p class="text-body-secondary mb-0">Start <%= h(vm.name) %> first. A VM has to be running to join a private network.</p>
+      <% else %>
+      <form method="post" action="<%= h(vm_path) %>/private-networks">
+        <%= csrf_field(env) %>
+        <div class="row g-2 align-items-end">
+          <div class="col-sm-7">
+            <label class="form-label" for="join_private_network">Network</label>
+            <select class="form-select" id="join_private_network" name="network_id">
+              <% page.private_choices.each do |choice| %>
+              <option value="<%= choice.id %>"><%= h(choice.name) %> (<%= h(choice.cidr) %>)</option>
+              <% end %>
+            </select>
+          </div>
+          <div class="col-sm-5">
+            <button class="btn btn-outline-secondary" type="submit">Join</button>
+          </div>
+        </div>
+        <div class="form-text">Adds a second network card while the VM keeps running and gives it the next free private address. It takes a few seconds.</div>
+      </form>
+      <% end %>
+    </section>
+  </div>
+</div>

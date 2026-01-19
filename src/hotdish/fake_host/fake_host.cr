@@ -20,6 +20,8 @@ module Hotdish
       @mutex = Mutex.new
       @domains = {} of String => FakeDomain
       @private_networks = Set(String).new
+      @vlan_bridges = {} of Int32 => String
+      @bridges = {} of String => String
       @booted_at = Time.monotonic
       @pending = HostTypes::PendingUpdates.new(7, 2, false, ["libc6", "libssl3t64", "openssh-server", "tzdata", "systemd", "curl", "linux-image-generic"])
       @last_sample_at = Time.monotonic
@@ -64,7 +66,10 @@ module Hotdish
       reporter.phase("defining vm on #{spec.virt_type == "kvm" ? "kvm" : "qemu"}")
       domain = FakeDomain.new(name, new_uuid, HostTypes::DomainState::Running, spec.vcpus, spec.ram_mb, spec.disk_gb, spec.network.mac.downcase, spec.network.address)
       domain.console << boot_banner(name)
-      @mutex.synchronize { @domains[name] = domain }
+      @mutex.synchronize do
+        @domains[name] = domain
+        @bridges[name] = spec.network.bridge
+      end
       nap(0.8)
       reporter.check_cancelled!
 
@@ -174,6 +179,19 @@ module Hotdish
     def detach_private_nic(name : String, mac : String) : Nil
       domain = fetch(name)
       @mutex.synchronize { domain.private_nics.delete(mac.downcase) }
+    end
+
+    def ensure_vlan_bridge(bridge : String, vlan : Int32) : String
+      raise Error.new("VLAN #{vlan} is out of range, use 1 to 4094") unless 1 <= vlan <= 4094
+      @mutex.synchronize { @vlan_bridges[vlan] = "hdbr#{vlan}" }
+    end
+
+    def vlan_bridges : Hash(Int32, String)
+      @mutex.synchronize { @vlan_bridges.dup }
+    end
+
+    def bridge_of(name : String) : String?
+      @mutex.synchronize { @bridges[name]? }
     end
 
     def private_networks : Array(String)

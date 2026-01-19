@@ -23,6 +23,7 @@ module Hotdish
             {
               address: address.address, state: address.state, vm_id: address.vm_id, vm: address.vm_id.try { |id| names[id]? },
               subnet_id: subnet.id, subnet: subnet.cidr, host_id: subnet.host_id, gateway: address.gateway, prefix: address.prefix,
+              vlan: subnet.vlan,
             }
           end
         end

@@ -417,6 +417,12 @@ module Hotdish
         raise Host::Error.new(old_agent?(error) ? "update #{@name} first, its agent is too old to manage Tailscale SSH" : error.message)
       end
 
+      def ensure_vlan_bridge(bridge : String, vlan : Int32) : String
+        call("ensure_vlan_bridge", Protocol::Params::VlanBridge.new(bridge: bridge, vlan: vlan), String)
+      rescue error : Host::Error
+        raise Host::Error.new(old_agent?(error) ? "update #{@name} first, its agent is too old to put VMs on a VLAN" : error.message)
+      end
+
       private def old_agent?(error : Exception) : Bool
         error.message.to_s.includes?("unknown method")
       end

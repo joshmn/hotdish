@@ -51,6 +51,10 @@ module Hotdish
       raise Error.new("#{@name} can't change Tailscale SSH")
     end
 
+    def ensure_vlan_bridge(bridge : String, vlan : Int32) : String
+      raise Error.new("update #{@name} first, its agent is too old to put VMs on a VLAN")
+    end
+
     def list_snapshots(name : String) : Array(SnapshotInfo)
       raise Error.new("update #{@name} first, its agent is too old for snapshots")
     end

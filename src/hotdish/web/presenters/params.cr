@@ -213,7 +213,8 @@ module Hotdish
           ssh_key_ids: ssh_key_ids(fields),
           script_ids: script_ids(fields),
           baseline: bool(text(fields, "baseline"), Hotdish::Settings.bool("vm.baseline_default")),
-          protected: bool(text(fields, "protected"), true)
+          protected: bool(text(fields, "protected"), true),
+          private_network_ids: private_network_ids(fields)
         )
       end
 
@@ -226,6 +227,11 @@ module Hotdish
           baseline: baseline ? bool(baseline, true) : nil,
           ssh_key_ids: ssh_key_ids(fields)
         )
+      end
+
+      def self.private_network_ids(fields : Fields) : Array(Int64)
+        items = list(fields, "private_network_ids") || [] of String
+        items.map { |raw| raw.to_i64? || raise Hotdish::VMs::ValidationError.new("#{raw} isn't a private network id") }.uniq
       end
 
       def self.resize(fields : Fields) : Resize

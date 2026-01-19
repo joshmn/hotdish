@@ -2,3 +2,5 @@ Cmnd_Alias HOTDISH_CONSOLE = /usr/local/lib/hotdish/hotdish-helper console-read 
 Cmnd_Alias HOTDISH_HELPER = /usr/local/lib/hotdish/hotdish-helper apt-upgrade, /usr/local/lib/hotdish/hotdish-helper pending-updates, /usr/local/lib/hotdish/hotdish-helper reboot, /usr/local/lib/hotdish/hotdish-helper smart, /usr/local/lib/hotdish/hotdish-helper harden-check, /usr/local/lib/hotdish/hotdish-helper install-release *, /usr/local/lib/hotdish/hotdish-helper converge, /usr/local/lib/hotdish/hotdish-helper tailscale-ssh status, /usr/local/lib/hotdish/hotdish-helper tailscale-ssh on, /usr/local/lib/hotdish/hotdish-helper tailscale-ssh off, /usr/local/lib/hotdish/hotdish-helper harden apply, /usr/local/lib/hotdish/hotdish-helper harden confirm, /usr/local/lib/hotdish/hotdish-helper harden undo, /usr/local/lib/hotdish/hotdish-helper host-shell, HOTDISH_CONSOLE
 Defaults!HOTDISH_CONSOLE !log_allowed
 hotdish ALL=(root) NOPASSWD: HOTDISH_HELPER
+Cmnd_Alias HOTDISH_VLAN = /usr/local/lib/hotdish/hotdish-helper vlan-bridge *
+hotdish ALL=(root) NOPASSWD: HOTDISH_VLAN

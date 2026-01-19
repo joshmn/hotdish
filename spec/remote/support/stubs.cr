@@ -154,6 +154,16 @@ module SpecSupport
       calls << "ensure_private_network #{key}"
     end
 
+    property vlan_error : String? = nil
+
+    def ensure_vlan_bridge(bridge : String, vlan : Int32) : String
+      calls << "ensure_vlan_bridge #{bridge} #{vlan}"
+      if message = vlan_error
+        raise Hotdish::Host::Error.new(message)
+      end
+      "hdbr#{vlan}"
+    end
+
     def remove_private_network(key : String) : Nil
       calls << "remove_private_network #{key}"
     end

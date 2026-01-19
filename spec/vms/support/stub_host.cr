@@ -18,6 +18,31 @@ module VMSpec
     property is_online = true
     property apply_switches_address : String? = nil
     property exec_timeout_on_netplan = true
+    getter vlans = [] of {String, Int32}
+    property vlan_error : String? = nil
+    getter private_networks = Set(String).new
+    getter private_nics = [] of {String, String, String}
+
+    def ensure_vlan_bridge(bridge : String, vlan : Int32) : String
+      @calls << "ensure_vlan_bridge #{bridge} #{vlan}"
+      if message = @vlan_error
+        raise Hotdish::Host::Error.new(message)
+      end
+      @vlans << {bridge, vlan}
+      "hdbr#{vlan}"
+    end
+
+    def ensure_private_network(key : String) : Nil
+      @private_networks << key
+    end
+
+    def attach_private_nic(name : String, key : String, mac : String) : Nil
+      @private_nics << {name, key, mac}
+    end
+
+    def detach_private_nic(name : String, mac : String) : Nil
+      @private_nics.reject! { |nic| nic[0] == name && nic[2] == mac }
+    end
 
     def initialize(id : Int64 = 1_i64, name : String = "local", total_mb : Int64 = 32768_i64, allocated_mb : Int64 = 0_i64, cpus : Int32 = 8, disk_total : Int64 = 2000_i64 * 1024 * 1024 * 1024, disk_free : Int64 = 1500_i64 * 1024 * 1024 * 1024)
       super(id, name)

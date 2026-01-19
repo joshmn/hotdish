@@ -18,7 +18,7 @@
         <% blocks.each do |(host, block)| %>
         <% in_use = block.count("used") + block.count("reserved") %>
         <tr>
-          <td class="ps-0 font-monospace small"><%= h(block.subnet.cidr) %></td>
+          <td class="ps-0 font-monospace small"><%= h(block.subnet.cidr) %><% if vlan = block.subnet.vlan %> <span class="badge bg-body-secondary text-body-secondary">VLAN <%= vlan %></span><% end %></td>
           <td><a href="/hosts/<%= host.id %>?tab=ips"><%= h(host.name) %></a></td>
           <td class="d-none d-md-table-cell font-monospace small"><%= h(block.subnet.gateway) %></td>
           <td class="d-none d-lg-table-cell font-monospace small"><%= h(block.subnet.dns.join(", ")) %></td>
@@ -76,6 +76,11 @@
         <label class="form-label" for="subnet_excluded">Excluded addresses</label>
         <input class="form-control font-monospace" id="subnet_excluded" name="excluded" type="text" placeholder="10.77.2.1, 10.77.2.2" autocomplete="off" value="<%= h(form.excluded.gsub("\n", ", ")) %>">
         <div class="form-text">Comma-separated. Hot Dish never hands these to a VM, so list the host's own address and anything else that's taken. The gateway is always left out.</div>
+      </div>
+      <div class="col-md-6 col-lg-4">
+        <label class="form-label" for="subnet_vlan">VLAN ID <span class="text-body-secondary fw-normal">(optional)</span></label>
+        <input class="form-control font-monospace" id="subnet_vlan" name="vlan" type="number" min="1" max="4094" step="1" inputmode="numeric" autocomplete="off" value="<%= h(form.vlan) %>">
+        <div class="form-text">A VLAN is a separate lane on your provider's network, tagged with a number. Leave this empty unless your provider gave you a VLAN ID.</div>
       </div>
     </div>
     <button class="btn btn-primary mt-3" type="submit">Add subnet</button>

@@ -13,7 +13,7 @@ module Hotdish
     module VMPresenter
       TABS = [
         {"overview", "Overview"}, {"charts", "Monitoring"}, {"bandwidth", "Bandwidth"}, {"console", "Console"}, {"run", "Run command"},
-        {"backups", "Backups"}, {"snapshots", "Snapshots"}, {"settings", "Settings"}, {"history", "History"},
+        {"backups", "Backups"}, {"snapshots", "Snapshots"}, {"network", "Network"}, {"settings", "Settings"}, {"history", "History"},
       ]
       RANGES  = ["5m", "1h", "24h", "7d", "30d"]
       PERIODS = {"5m" => "Last 5 minutes", "1h" => "Last hour", "24h" => "Last 24 hours", "7d" => "Last 7 days", "30d" => "Last 30 days"}
@@ -104,12 +104,13 @@ module Hotdish
         }
       end
 
-      def self.free_addresses(host_id : Int64?) : {Array(FreeAddress), Bool}
+      def self.free_addresses(host_id : Int64?, same_vlan : Hotdish::VMs::IpPool::VlanMatch = Hotdish::VMs::IpPool::VlanMatch.any) : {Array(FreeAddress), Bool}
         found = [] of FreeAddress
         truncated = false
         Hotdish::VMs::IpPool.subnets(host_id).group_by(&.host_id).each do |owner, subnets|
           taken = 0
           subnets.each do |subnet|
+            next unless same_vlan.allows?(subnet.vlan)
             if taken >= ADDRESS_LIMIT
               truncated = true
               break
@@ -120,7 +121,7 @@ module Hotdish
                 truncated = true
                 break
               end
-              found << FreeAddress.new(address.address, owner, subnet.cidr)
+              found << FreeAddress.new(address.address, owner, subnet.cidr, subnet.vlan)
               taken += 1
             end
           end
@@ -197,6 +198,29 @@ module Hotdish
         page.snapshot_error = sentence(error.message)
       end
 
+      def self.load_network(page : VmPage, vm : Hotdish::VMs::VM) : Nil
+        page.addresses = Hotdish::VMs::IpPool.addresses_for(vm.id)
+        page.vlan = page.addresses.find(&.is_primary).try(&.vlan) || page.addresses.first?.try(&.vlan)
+        same_vlan = page.addresses.empty? ? Hotdish::VMs::IpPool::VlanMatch.any : Hotdish::VMs::IpPool::VlanMatch.only(page.vlan)
+        page.free_addresses = free_addresses(vm.host_id, same_vlan)[0]
+        networks = Hotdish::PrivateNetworks::Repo.for_host(vm.host_id)
+        by_id = networks.to_h { |network| {network.id, network} }
+        memberships = Hotdish::PrivateNetworks::Repo.memberships(vm.id)
+        page.private_networks = memberships.map do |member|
+          network = by_id[member.network_id]?
+          PrivateMembership.new(member.network_id, network.try(&.name) || "Private network #{member.network_id}", member.address, network.try(&.interface) || "")
+        end
+        joined = memberships.map(&.network_id).to_set
+        page.private_choices = networks.reject { |network| joined.includes?(network.id) }.map do |network|
+          PrivateChoice.new(network.id, network.name, network.host_id, network.cidr)
+        end
+      end
+
+      def self.private_choices(host_id : Int64? = nil) : Array(PrivateChoice)
+        networks = host_id ? Hotdish::PrivateNetworks::Repo.for_host(host_id) : Hotdish::PrivateNetworks::Repo.all
+        networks.map { |network| PrivateChoice.new(network.id, network.name, network.host_id, network.cidr) }
+      end
+
       def self.page(vm : Hotdish::VMs::VM, tab : String, range : String, month : String? = nil) : VmPage
         tab = "overview" unless tab_keys.includes?(tab)
         range = "1h" unless RANGES.includes?(range)
@@ -228,16 +252,13 @@ module Hotdish
           page.backups_tab = BackupsPresenter.tab(vm)
         when "snapshots"
           load_snapshots(page, vm)
+        when "network"
+          load_network(page, vm)
         when "settings"
-          page.free_addresses = free_addresses(vm.host_id)[0]
           page.ssh_keys = Hotdish::SSHKeys.all
           page.images = Hotdish::VMs::Images.enabled
           page.saved_scripts = Hotdish::VMs::Scripts.all.reject(&.builtin?)
           page.script_ids = Hotdish::VMs::Scripts.for_vm(vm.id).map(&.id)
-          page.addresses = Hotdish::VMs::IpPool.addresses_for(vm.id)
-          page.private_networks = Hotdish::PrivateNetworks::Repo.memberships(vm.id).map do |member|
-            PrivateMembership.new(member.network_id, Hotdish::PrivateNetworks::Repo.find?(member.network_id).try(&.name) || "Private network #{member.network_id}", member.address)
-          end
         when "run"
           page.saved_scripts = Hotdish::VMs::Scripts.all
         when "history"

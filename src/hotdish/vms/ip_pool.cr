@@ -9,6 +9,7 @@ module Hotdish
       MIN_HOSTS_PREFIX =   30
       MAX_LIST_SIZE    = 4096
       MAC_PATTERN      = /\A([0-9a-f]{2}:){5}[0-9a-f]{2}\z/i
+      VLAN_RANGE       = 1..4094
 
       record Subnet,
         id : Int64,
@@ -20,15 +21,16 @@ module Hotdish
         created_at : Int64,
         kind : String = "block",
         prefix : Int32 = 24,
-        on_link : Bool = false do
+        on_link : Bool = false,
+        vlan : Int32? = nil do
         include JSON::Serializable
 
-        COLUMNS = "id, host_id, cidr, gateway, dns, excluded, created_at, kind, COALESCE(prefix, 32), on_link"
+        COLUMNS = "id, host_id, cidr, gateway, dns, excluded, created_at, kind, COALESCE(prefix, 32), on_link, vlan"
 
         def self.from_rs(rs : DB::ResultSet) : Subnet
           new(rs.read(Int64), rs.read(Int64), rs.read(String), rs.read(String),
             Array(String).from_json(rs.read(String)), Array(String).from_json(rs.read(String)), rs.read(Int64),
-            rs.read(String), rs.read(Int64).to_i32, rs.read(Int64) == 1)
+            rs.read(String), rs.read(Int64).to_i32, rs.read(Int64) == 1, rs.read(Int64?).try(&.to_i32))
         end
 
         def list? : Bool
@@ -47,7 +49,8 @@ module Hotdish
         dns : Array(String),
         on_link : Bool = false,
         provider_mac : String? = nil,
-        is_primary : Bool = false do
+        is_primary : Bool = false,
+        vlan : Int32? = nil do
         include JSON::Serializable
 
         def self.from_rs(rs : DB::ResultSet) : Address
@@ -62,7 +65,8 @@ module Hotdish
           on_link = rs.read(Int64) == 1
           provider_mac = rs.read(String?)
           primary = rs.read(Int64) == 1
-          new(id, subnet_id, address, state, vm_id, prefix, gateway, dns, on_link, provider_mac, primary)
+          vlan = rs.read(Int64?).try(&.to_i32)
+          new(id, subnet_id, address, state, vm_id, prefix, gateway, dns, on_link, provider_mac, primary, vlan)
         end
 
         def free? : Bool
@@ -72,8 +76,26 @@ module Hotdish
 
       record ParsedInput, blocks : Array(IPv4::Cidr), addresses : Array(UInt32)
 
+      record VlanMatch, strict : Bool, vlan : Int32? do
+        def self.any : VlanMatch
+          new(false, nil)
+        end
+
+        def self.only(vlan : Int32?) : VlanMatch
+          new(true, vlan)
+        end
+
+        def strict? : Bool
+          strict
+        end
+
+        def allows?(other : Int32?) : Bool
+          !strict || other == vlan
+        end
+      end
+
       ADDRESS_SELECT = <<-SQL
-        SELECT i.id, i.subnet_id, i.address, i.state, i.vm_id, COALESCE(s.prefix, 32), s.gateway, s.dns, s.on_link, i.provider_mac, i.is_primary
+        SELECT i.id, i.subnet_id, i.address, i.state, i.vm_id, COALESCE(s.prefix, 32), s.gateway, s.dns, s.on_link, i.provider_mac, i.is_primary, s.vlan
         FROM ips i JOIN subnets s ON s.id = i.subnet_id
         SQL
 
@@ -81,7 +103,8 @@ module Hotdish
 
       RELEASE_ADDRESS_SQL = "UPDATE ips SET state = 'free', vm_id = NULL, is_primary = 0, updated_at = unixepoch() WHERE id = ? AND state IN ('reserved', 'used')"
 
-      def self.add_subnet(host_id : Int64, cidr : String, gateway : String, dns : Array(String), excluded : Array(String), actor : Audit::Actor) : Int64
+      def self.add_subnet(host_id : Int64, cidr : String, gateway : String, dns : Array(String), excluded : Array(String), actor : Audit::Actor, vlan : Int32? = nil) : Int64
+        check_vlan!(vlan)
         parsed = IPv4::Cidr.parse(cidr)
         if parsed.prefix < MAX_HOSTS_PREFIX
           raise ValidationError.new("#{parsed} is too big. The largest subnet is a /#{MAX_HOSTS_PREFIX}")
@@ -105,17 +128,18 @@ module Hotdish
           Hotdish.db.transaction do |conn|
             ensure_free_of_other_pools(conn, host_id, parsed.hosts)
             insert_pool(conn, host_id, parsed.to_s, "block", parsed.prefix, false, gateway_text, dns_list, excluded_text,
-              parsed.hosts, excluded_lookup, {} of UInt32 => String)
+              parsed.hosts, excluded_lookup, {} of UInt32 => String, vlan)
           end
         rescue error : SQLite3::Exception
           raise ValidationError.new("this host already has #{parsed}") if VMs.unique_violation?(error)
           raise error
         end
-        Audit.record("ip_pool.add_subnet", actor, parsed.to_s, {"host_id" => host_id.to_s, "gateway" => gateway_text})
+        Audit.record("ip_pool.add_subnet", actor, parsed.to_s, vlan_details({"host_id" => host_id.to_s, "gateway" => gateway_text}, vlan))
         subnet_id
       end
 
-      def self.add_addresses(host_id : Int64, input : String, gateway : String, dns : Array(String), provider_macs : Hash(String, String), actor : Audit::Actor) : Int64
+      def self.add_addresses(host_id : Int64, input : String, gateway : String, dns : Array(String), provider_macs : Hash(String, String), actor : Audit::Actor, vlan : Int32? = nil) : Int64
+        check_vlan!(vlan)
         gateway_value = IPv4.parse?(gateway) || raise ValidationError.new("the gateway isn't a valid IP address")
         dns_list = parse_dns(dns)
         parsed = parse_input(input)
@@ -143,7 +167,7 @@ module Hotdish
           Hotdish.db.transaction do |conn|
             ensure_free_of_other_pools(conn, host_id, groups.flat_map(&.[4]))
             groups.map do |label, kind, prefix, on_link, addresses|
-              insert_pool(conn, host_id, label, kind, prefix, on_link, gateway_text, dns_list, [] of String, addresses, [gateway_value].to_set, macs)
+              insert_pool(conn, host_id, label, kind, prefix, on_link, gateway_text, dns_list, [] of String, addresses, [gateway_value].to_set, macs, vlan)
             end
           end
         rescue error : SQLite3::Exception
@@ -151,7 +175,7 @@ module Hotdish
           raise error
         end
         groups.each_with_index do |group, index|
-          Audit.record("ip_pool.add_addresses", actor, group[0], {"host_id" => host_id.to_s, "gateway" => gateway_text, "subnet_id" => ids[index].to_s})
+          Audit.record("ip_pool.add_addresses", actor, group[0], vlan_details({"host_id" => host_id.to_s, "gateway" => gateway_text, "subnet_id" => ids[index].to_s}, vlan))
         end
         ids.first
       end
@@ -273,21 +297,38 @@ module Hotdish
         ) { |rs| Address.from_rs(rs) }
       end
 
-      def self.reserve(host_id : Int64, vm_id : Int64, address : String? = nil, primary : Bool = true, vm_mac : String? = nil) : Address
-        Hotdish.db.transaction { |conn| reserve_in(conn, host_id, vm_id, address, primary, vm_mac) }
+      def self.reserve(host_id : Int64, vm_id : Int64, address : String? = nil, primary : Bool = true, vm_mac : String? = nil, same_vlan : VlanMatch = VlanMatch.any) : Address
+        Hotdish.db.transaction { |conn| reserve_in(conn, host_id, vm_id, address, primary, vm_mac, same_vlan) }
       end
 
-      def self.reserve_in(conn : DB::Connection, host_id : Int64, vm_id : Int64, address : String? = nil, primary : Bool = true, vm_mac : String? = nil) : Address
-        row_id, _ = pick(conn, host_id, address, vm_mac)
+      def self.reserve_in(conn : DB::Connection, host_id : Int64, vm_id : Int64, address : String? = nil, primary : Bool = true, vm_mac : String? = nil, same_vlan : VlanMatch = VlanMatch.any) : Address
+        row_id, _ = pick(conn, host_id, address, vm_mac, same_vlan)
         assign(conn, row_id, vm_id, primary)
       end
 
-      def self.pick(conn : DB::Connection, host_id : Int64, address : String? = nil, vm_mac : String? = nil) : {Int64, String?}
+      def self.pick(conn : DB::Connection, host_id : Int64, address : String? = nil, vm_mac : String? = nil, same_vlan : VlanMatch = VlanMatch.any) : {Int64, String?}
         if address && !address.strip.empty?
-          claim_specific(conn, host_id, IPv4.normalize(address), vm_mac)
+          claim_specific(conn, host_id, IPv4.normalize(address), vm_mac, same_vlan)
         else
-          claim_next(conn, host_id, vm_mac)
+          claim_next(conn, host_id, vm_mac, same_vlan)
         end
+      end
+
+      def self.parse_vlan(value : String?) : Int32?
+        text = (value || "").strip.downcase.lchop("vlan").strip
+        return nil if text.empty?
+        number = text.to_i?
+        raise ValidationError.new("a VLAN ID is a number from 1 to 4094") unless number && VLAN_RANGE.includes?(number)
+        number
+      end
+
+      def self.vlan_match_for(vm_id : Int64) : VlanMatch
+        current = address_for(vm_id)
+        current ? VlanMatch.only(current.vlan) : VlanMatch.any
+      end
+
+      def self.vlan_label(vlan : Int32?) : String
+        vlan ? "VLAN #{vlan}" : "no VLAN"
       end
 
       def self.assign(conn : DB::Connection, row_id : Int64, vm_id : Int64, primary : Bool) : Address
@@ -329,10 +370,11 @@ module Hotdish
       end
 
       private def self.insert_pool(conn : DB::Connection, host_id : Int64, label : String, kind : String, prefix : Int32, on_link : Bool, gateway : String,
-                                   dns : Array(String), excluded : Array(String), addresses : Array(UInt32), excluded_lookup : Set(UInt32), macs : Hash(UInt32, String)) : Int64
+                                   dns : Array(String), excluded : Array(String), addresses : Array(UInt32), excluded_lookup : Set(UInt32), macs : Hash(UInt32, String),
+                                   vlan : Int32?) : Int64
         id = conn.exec(
-          "INSERT INTO subnets (host_id, cidr, gateway, dns, excluded, kind, prefix, on_link) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-          host_id, label, gateway, dns.to_json, excluded.to_json, kind, prefix, on_link ? 1 : 0
+          "INSERT INTO subnets (host_id, cidr, gateway, dns, excluded, kind, prefix, on_link, vlan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          host_id, label, gateway, dns.to_json, excluded.to_json, kind, prefix, on_link ? 1 : 0, vlan
         ).last_insert_id
         addresses.each_with_index do |value, index|
           state = excluded_lookup.includes?(value) ? "excluded" : "free"
@@ -352,6 +394,15 @@ module Hotdish
           text = IPv4.format(value)
           raise ValidationError.new("#{text} is already in another pool") if existing.includes?(text)
         end
+      end
+
+      private def self.check_vlan!(vlan : Int32?) : Nil
+        return unless vlan
+        raise ValidationError.new("a VLAN ID is a number from 1 to 4094") unless VLAN_RANGE.includes?(vlan)
+      end
+
+      private def self.vlan_details(details : Hash(String, String), vlan : Int32?) : Hash(String, String)
+        vlan ? details.merge({"vlan" => vlan.to_s}) : details
       end
 
       private def self.parse_dns(dns : Array(String)) : Array(String)
@@ -412,13 +463,16 @@ module Hotdish
         "#{IPv4.format(addresses.first)} to #{IPv4.format(addresses.last)} (#{addresses.size} addresses)"
       end
 
-      private def self.claim_specific(conn : DB::Connection, host_id : Int64, address : String, vm_mac : String?) : {Int64, String?}
+      private def self.claim_specific(conn : DB::Connection, host_id : Int64, address : String, vm_mac : String?, same_vlan : VlanMatch) : {Int64, String?}
         found = conn.query_one?(
-          "SELECT i.id, i.state, i.provider_mac FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE s.host_id = ? AND i.address = ?", host_id, address
-        ) { |rs| {rs.read(Int64), rs.read(String), rs.read(String?)} }
+          "SELECT i.id, i.state, i.provider_mac, s.vlan FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE s.host_id = ? AND i.address = ?", host_id, address
+        ) { |rs| {rs.read(Int64), rs.read(String), rs.read(String?), rs.read(Int64?).try(&.to_i32)} }
         raise ValidationError.new("#{address} isn't in any subnet on this host") unless found
         case found[1]
         when "free"
+          unless same_vlan.allows?(found[3])
+            raise ValidationError.new("#{address} is on #{vlan_label(found[3])} but this VM's network card is on #{vlan_label(same_vlan.vlan)}. pick an address from a pool on the same VLAN")
+          end
           provider = found[2]
           if vm_mac && provider && provider != vm_mac.downcase
             raise ValidationError.new("this address needs its own network card from your provider, so it can only be a VM's main address")
@@ -429,14 +483,23 @@ module Hotdish
         end
       end
 
-      private def self.claim_next(conn : DB::Connection, host_id : Int64, vm_mac : String?) : {Int64, String?}
+      private def self.claim_next(conn : DB::Connection, host_id : Int64, vm_mac : String?, same_vlan : VlanMatch) : {Int64, String?}
         sql = "SELECT i.id, i.provider_mac FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE s.host_id = ? AND i.state = 'free'"
-        found = if vm_mac
-                  conn.query_one?("#{sql} AND (i.provider_mac IS NULL OR i.provider_mac = ?) ORDER BY s.id, i.position LIMIT 1", host_id, vm_mac.downcase) { |rs| {rs.read(Int64), rs.read(String?)} }
-                else
-                  conn.query_one?("#{sql} ORDER BY s.id, i.position LIMIT 1", host_id) { |rs| {rs.read(Int64), rs.read(String?)} }
-                end
-        found || raise PoolEmptyError.new("the IP pool has no free addresses left for this host. add a subnet or free one up on the Network page")
+        args = [host_id] of DB::Any
+        if vm_mac
+          sql += " AND (i.provider_mac IS NULL OR i.provider_mac = ?)"
+          args << vm_mac.downcase
+        end
+        if same_vlan.strict?
+          sql += " AND s.vlan IS ?"
+          args << same_vlan.vlan.try(&.to_i64)
+        end
+        found = conn.query_one?("#{sql} ORDER BY s.id, i.position LIMIT 1", args: args) { |rs| {rs.read(Int64), rs.read(String?)} }
+        return found if found
+        if same_vlan.strict?
+          raise PoolEmptyError.new("the IP pool has no free addresses left on #{vlan_label(same_vlan.vlan)} for this host. add more addresses to that pool first")
+        end
+        raise PoolEmptyError.new("the IP pool has no free addresses left for this host. add a subnet or free one up on the Network page")
       end
     end
   end

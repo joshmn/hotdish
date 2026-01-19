@@ -31,6 +31,9 @@ module Hotdish
     HELPER_TIMEOUT      = 60.seconds
     GUEST_GRACE         = 30.seconds
     TAILSCALE_KEY_PATH  = "/root/.hotdish-ts-key"
+    VLAN_TIMEOUT        = 3.minutes
+    VLAN_RANGE          = 1..4094
+    BRIDGE_NAME         = /\A[A-Za-z0-9_-][A-Za-z0-9_.-]{0,14}\z/
 
     property sudo : Array(String) = ["sudo", "-n"]
     property poll_interval : Time::Span = 3.seconds
@@ -477,6 +480,17 @@ module Hotdish
       result = Shell.run(command, args, timeout: HELPER_TIMEOUT)
       raise Error.new(result.stderr.strip.lchop("hotdish-helper: ").presence || "Tailscale SSH couldn't be changed") unless result.success?
       result.stdout.strip
+    end
+
+    def ensure_vlan_bridge(bridge : String, vlan : Int32) : String
+      raise Error.new("VLAN #{vlan} is out of range, use 1 to 4094") unless VLAN_RANGE.includes?(vlan)
+      raise Error.new("#{bridge} isn't a valid bridge name") unless bridge.matches?(BRIDGE_NAME)
+      command, args = privileged(["vlan-bridge", bridge, vlan.to_s])
+      result = Shell.run(command, args, timeout: VLAN_TIMEOUT)
+      raise Error.new(result.stderr.strip.lines.last?.try(&.lchop("hotdish-helper: ")).presence || "couldn't set up VLAN #{vlan}") unless result.success?
+      name = result.stdout.strip.lines.last?.try(&.strip) || ""
+      raise Error.new("the helper didn't say which bridge VLAN #{vlan} uses") unless name.matches?(/\Ahdbr\d{1,4}\z/)
+      name
     end
 
     def open_root_shell(cols : Int32, rows : Int32) : Realtime::Backend

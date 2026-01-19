@@ -11,6 +11,9 @@
 <section class="mb-4">
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
     <h2 class="h5 mb-0 font-monospace"><%= h(block.subnet.cidr) %></h2>
+    <% if vlan = block.subnet.vlan %>
+    <span class="badge bg-body-secondary text-body-secondary">VLAN <%= vlan %></span>
+    <% end %>
     <span class="small text-body-secondary">Gateway <span class="font-monospace"><%= h(block.subnet.gateway) %></span>, <%= block.count("free") %> free of <%= block.addresses.size - block.count("excluded") %></span>
     <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#<%= panel %>" aria-expanded="<%= open %>" aria-controls="<%= panel %>">Show addresses</button>
   </div>
@@ -68,6 +71,15 @@
             <label class="form-label" for="ips_dns">DNS servers</label>
             <input class="form-control font-monospace" id="ips_dns" name="dns" type="text" autocomplete="off" spellcheck="false" value="<%= h(form.dns) %>" required>
           </div>
+        </div>
+        <div class="mb-3">
+          <div class="row">
+            <div class="col-sm-5">
+              <label class="form-label" for="ips_vlan">VLAN ID <span class="text-body-secondary fw-normal">(optional)</span></label>
+              <input class="form-control font-monospace" id="ips_vlan" name="vlan" type="number" min="1" max="4094" step="1" inputmode="numeric" autocomplete="off" value="<%= h(form.vlan) %>">
+            </div>
+          </div>
+          <div class="form-text">Only fill this in if your provider gave you a VLAN ID. VMs that take one of these addresses are put on that VLAN for you.</div>
         </div>
         <div class="form-check form-switch mb-2">
           <input class="form-check-input" type="checkbox" role="switch" id="ips_provider_macs" name="provider_macs" value="1" data-bs-toggle="collapse" data-bs-target="#ips_macs_panel" aria-controls="ips_macs_panel" aria-expanded="<%= form.provider_macs %>"<%= checked(form.provider_macs) %>>

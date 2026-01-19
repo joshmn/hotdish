@@ -43,7 +43,7 @@ module Hotdish
       end
     end
 
-    record HostIpForm, addresses : String, gateway : String, dns : String, provider_macs : Bool, macs : String do
+    record HostIpForm, addresses : String, gateway : String, dns : String, provider_macs : Bool, macs : String, vlan : String = "" do
       def self.defaults : HostIpForm
         new("", "", Hotdish::Settings.get("vm.dns", "").split(',').map(&.strip).reject(&.empty?).join(", "), false, "")
       end
@@ -54,7 +54,8 @@ module Hotdish
           Params.text(fields, "gateway") || "",
           Params.words(fields, "dns").join(", "),
           Params.bool(Params.text(fields, "provider_macs"), false),
-          lines(fields["macs"]?).join("\n")
+          lines(fields["macs"]?).join("\n"),
+          Params.text(fields, "vlan") || ""
         )
       end
 

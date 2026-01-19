@@ -33,6 +33,8 @@ module Hotdish
       property history : Array(HistoryRow) = [] of HistoryRow
       property addresses : Array(Hotdish::VMs::IpPool::Address) = [] of Hotdish::VMs::IpPool::Address
       property private_networks : Array(PrivateMembership) = [] of PrivateMembership
+      property private_choices : Array(PrivateChoice) = [] of PrivateChoice
+      property vlan : Int32? = nil
       property snapshots : Array(HostTypes::SnapshotInfo) = [] of HostTypes::SnapshotInfo
       property snapshot_error : String? = nil
       property snapshots_frozen : Bool = false

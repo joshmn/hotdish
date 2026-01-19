@@ -316,6 +316,7 @@ module Hotdish
           saved_scripts = Hotdish::VMs::Scripts.all.reject(&.builtin?)
           keys = Hotdish::SSHKeys.all
           free_addresses, ip_truncated = VMPresenter.free_addresses(nil)
+          private_choices = VMPresenter.private_choices
           env.set "scripts", "js/vms.js"
           render "src/views/vms/new.ecr", "src/views/layout.ecr"
         end
@@ -398,7 +399,7 @@ module Hotdish
               redirect_with(env, VMPresenter.path(vm.name), "success", "Changing the address of #{vm.name} (job #{job_id}).")
             rescue error : Hotdish::VMs::AgentDeadError
               env.response.status_code = 409
-              show(env, VMPresenter.sentence(error.message), true, "settings")
+              show(env, VMPresenter.sentence(error.message), true, "network")
             end
           end
         end

@@ -225,7 +225,8 @@ module Hotdish
             Params.text(fields, "gateway") || "",
             Params.words(fields, "dns"),
             HostPresenter.provider_macs(fields),
-            actor
+            actor,
+            Hotdish::VMs::IpPool.parse_vlan(Params.text(fields, "vlan"))
           )
         end
 
@@ -396,6 +397,7 @@ module Hotdish
             conn.exec("DELETE FROM backups WHERE host_id = ?", id)
             conn.exec("DELETE FROM jobs WHERE host_id = ?", id)
             conn.exec("DELETE FROM subnets WHERE host_id = ?", id)
+            conn.exec("DELETE FROM private_networks WHERE host_id = ?", id)
             conn.exec("DELETE FROM metrics_1m WHERE host_id = ?", id)
             conn.exec("DELETE FROM metrics_1h WHERE host_id = ?", id)
             conn.exec("UPDATE alerts SET host_id = NULL WHERE host_id = ?", id)

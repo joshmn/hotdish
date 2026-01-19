@@ -11,6 +11,16 @@ module Hotdish
       LAST_HOST     = 254
       APPLY_TIMEOUT = 45.seconds
 
+      ALLOW_SCRIPT = <<-'SH'
+        command -v ufw >/dev/null 2>&1 || exit 0
+        ufw allow in on "$1" >/dev/null && echo allowed
+        SH
+
+      DENY_SCRIPT = <<-'SH'
+        command -v ufw >/dev/null 2>&1 || exit 0
+        ufw delete allow in on "$1" >/dev/null 2>&1 || true
+        SH
+
       @@reserved_addresses = {} of Int64 => Set(String)
       @@reserved_macs = Set(String).new
       @@mutex = Mutex.new
@@ -83,6 +93,7 @@ module Hotdish
         details = {"id" => network.id.to_s, "vm" => vm.name}
         audited("private_network.join", actor, network.name, details) do
           Repo.find!(network.id)
+          vm = VMs::Repo.find?(vm.id) || raise NotFoundError.new("#{vm.name} was deleted")
           host = Hosts.get(network.host_id)
           check_joinable!(host, network, vm)
           address, mac = reserve(network)
@@ -100,6 +111,7 @@ module Hotdish
             written = true
             apply_netplan!(host, vm)
             Repo.add_member(network.id, vm.id, address, mac)
+            open_firewall(host, network, vm, reporter)
             reporter.log("#{vm.name} is on #{network.name} as #{address}")
           rescue error
             reporter.log("rolling back: #{error.message}")
@@ -163,9 +175,27 @@ module Hotdish
           return
         end
         host.exec(vm.name, ["rm", "-f", network.netplan_path], timeout: 15.seconds)
+        close_firewall(host, network, vm, reporter)
         apply_netplan!(host, vm) if apply
       rescue error : Host::Error | Error
         reporter.log("couldn't clean up inside #{vm.name}: #{error.message}")
+      end
+
+      private def self.open_firewall(host : Host, network : Network, vm : VMs::VM, reporter : Jobs::Reporter) : Nil
+        result = host.exec(vm.name, ["/bin/sh", "-c", ALLOW_SCRIPT, "hotdish", network.interface], timeout: 30.seconds)
+        if result.success?
+          reporter.log("let traffic in on #{network.interface} through the firewall on #{vm.name}") if result.stdout.includes?("allowed")
+        else
+          reporter.log("couldn't open the firewall on #{vm.name} for #{network.interface}: #{result.stderr.strip.presence || "exit #{result.exit_code}"}")
+        end
+      rescue error : Host::Error
+        reporter.log("couldn't open the firewall on #{vm.name} for #{network.interface}: #{error.message}")
+      end
+
+      private def self.close_firewall(host : Host, network : Network, vm : VMs::VM, reporter : Jobs::Reporter) : Nil
+        host.exec(vm.name, ["/bin/sh", "-c", DENY_SCRIPT, "hotdish", network.interface], timeout: 30.seconds)
+      rescue error : Host::Error
+        reporter.log("couldn't remove the firewall rule for #{network.interface} on #{vm.name}: #{error.message}")
       end
 
       private def self.apply_netplan!(host : Host, vm : VMs::VM) : Nil

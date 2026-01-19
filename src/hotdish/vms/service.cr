@@ -5,6 +5,8 @@ require "./capacity"
 require "./images"
 require "./scripts"
 require "./locks"
+require "./vlans"
+require "../private_networks"
 require "../ssh_keys"
 require "../keys"
 
@@ -28,7 +30,8 @@ module Hotdish
         ssh_key_ids : Array(Int64)? = nil,
         script_ids : Array(Int64) = [] of Int64,
         baseline : Bool = true,
-        protected : Bool = true
+        protected : Bool = true,
+        private_network_ids : Array(Int64) = [] of Int64
 
       record HostCandidate, host : Host, free_ram_mb : Int64, reasons : Array(String)
 
@@ -177,6 +180,10 @@ module Hotdish
         validate_sizes(params)
         scripts = startup_scripts(params)
         keys = resolve_keys(params.ssh_key_ids)
+        networks = private_networks_for(params)
+        if params.host_id.nil? && (first = networks.first?)
+          params = params.copy_with(host_id: first.host_id)
+        end
 
         host, image, vm_id, address, mac = @@create_lock.synchronize do
           chosen = select_host(params)
@@ -188,7 +195,7 @@ module Hotdish
 
         begin
           spec = build_spec(name, params, host, image, address, mac, keys, scripts)
-          job_id = enqueue_create(host, vm_id, spec, address, actor)
+          job_id = enqueue_create(host, vm_id, spec, address, networks, actor)
         rescue error
           abort_create(vm_id)
           raise error
@@ -205,8 +212,44 @@ module Hotdish
           "baseline"  => params.baseline.to_s,
           "scripts"   => scripts.map(&.name).join(", "),
           "job_id"    => job_id.to_s,
-        })
+        }.merge(create_extras(address, networks)))
         {Repo.find!(vm_id), job_id}
+      end
+
+      private def self.private_networks_for(params : CreateParams) : Array(PrivateNetworks::Network)
+        networks = params.private_network_ids.uniq.map do |id|
+          PrivateNetworks::Repo.find?(id) || raise ValidationError.new("private network #{id} doesn't exist")
+        end
+        return networks if networks.empty?
+        if wanted = params.host_id
+          if stray = networks.find { |network| network.host_id != wanted }
+            raise ValidationError.new("the private network #{stray.name} is on another host. a VM can only join private networks on its own host")
+          end
+        elsif networks.map(&.host_id).uniq.size > 1
+          raise ValidationError.new("those private networks are on different hosts. a VM can only join private networks on its own host")
+        end
+        networks
+      end
+
+      private def self.create_extras(address : IpPool::Address, networks : Array(PrivateNetworks::Network)) : Hash(String, String)
+        extras = {} of String => String
+        address.vlan.try { |vlan| extras["vlan"] = vlan.to_s }
+        extras["private_networks"] = networks.map(&.name).join(", ") unless networks.empty?
+        extras
+      end
+
+      private def self.join_private_networks(vm_id : Int64, networks : Array(PrivateNetworks::Network), actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+        return if networks.empty?
+        vm = Repo.find?(vm_id)
+        return unless vm
+        networks.each do |network|
+          begin
+            job_id = PrivateNetworks::Service.join(network, vm, actor)
+            reporter.log("started job #{job_id} to add #{vm.name} to the private network #{network.name}")
+          rescue error : Error | Host::Error
+            reporter.log("couldn't add #{vm.name} to the private network #{network.name}. #{error.message}")
+          end
+        end
       end
 
       private def self.startup_scripts(params : CreateParams) : Array(Script)
@@ -311,7 +354,7 @@ module Hotdish
         nil
       end
 
-      private def self.bridge_for(host : Host) : String
+      def self.bridge_for(host : Host) : String
         stored = Hotdish.db.reader.query_one?("SELECT bridge FROM hosts WHERE id = ?", host.id, as: String?)
         stored.try(&.presence) || Settings.string("host.bridge")
       end
@@ -347,10 +390,11 @@ module Hotdish
         end
       end
 
-      private def self.enqueue_create(host : Host, vm_id : Int64, spec : HostTypes::ProvisionSpec, address : IpPool::Address, actor : Audit::Actor) : Int64
+      private def self.enqueue_create(host : Host, vm_id : Int64, spec : HostTypes::ProvisionSpec, address : IpPool::Address, networks : Array(PrivateNetworks::Network), actor : Audit::Actor) : Int64
         params = {"image" => spec.image.name, "address" => address.address, "vcpus" => spec.vcpus.to_s, "ram_mb" => spec.ram_mb.to_s, "disk_gb" => spec.disk_gb.to_s}
-        enqueue_claimed("vm.create", host, vm_id, spec.name, actor, params) do |reporter|
+        enqueue_claimed("vm.create", host, vm_id, spec.name, actor, params.merge(create_extras(address, networks))) do |reporter|
           run_create(host, vm_id, spec, address, actor, reporter)
+          join_private_networks(vm_id, networks, actor, reporter)
         end
       end
 
@@ -374,7 +418,8 @@ module Hotdish
         begin
           key = Tailscale.auth_key_for(spec.name)
           reporter.log("no Tailscale key is set, so #{spec.name} won't join the tailnet") unless key
-          final_spec = spec.copy_with(tailscale_auth_key: key)
+          network = Vlans.network_for(host, spec.network, address.vlan, reporter)
+          final_spec = spec.copy_with(tailscale_auth_key: key, network: network)
           uuid = host.provision(final_spec, reporter)
           Hotdish.db.writer.exec("UPDATE vms SET uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm_id)
           IpPool.mark_used(address.id)

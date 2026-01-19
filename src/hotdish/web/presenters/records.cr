@@ -28,8 +28,13 @@ module Hotdish
       last_backup : Int64?,
       next_backup : Int64?
 
-    record PrivateMembership, network_id : Int64, name : String, address : String
-    record FreeAddress, address : String, host_id : Int64, subnet : String
+    record PrivateMembership, network_id : Int64, name : String, address : String, interface : String = ""
+    record PrivateChoice, id : Int64, name : String, host_id : Int64, cidr : String
+    record FreeAddress, address : String, host_id : Int64, subnet : String, vlan : Int32? = nil do
+      def label : String
+        vlan.try { |tag| "#{address} (#{subnet}, VLAN #{tag})" } || "#{address} (#{subnet})"
+      end
+    end
     record Spark, key : String, label : String, unit : String, points : Array(Float64)
     record ChartSpec, title : String, unit : String, series_json : String
     record HistoryRow, ts : Int64, actor : String, action : String, summary : String, result : String
@@ -45,7 +50,7 @@ module Hotdish
 
     record HostNetwork, host : HostRow, blocks : Array(SubnetBlock), free_count : Int32
 
-    record SubnetForm, host_id : Int64?, cidr : String, gateway : String, dns : String, excluded : String do
+    record SubnetForm, host_id : Int64?, cidr : String, gateway : String, dns : String, excluded : String, vlan : String = "" do
       def self.defaults : SubnetForm
         new(nil, "", "", Hotdish::Settings.get("vm.dns", "").split(',').map(&.strip).reject(&.empty?).join(", "), "")
       end
@@ -56,7 +61,8 @@ module Hotdish
           Params.text(fields, "cidr") || "",
           Params.text(fields, "gateway") || "",
           Params.words(fields, "dns").join(", "),
-          Params.words(fields, "excluded").join("\n")
+          Params.words(fields, "excluded").join("\n"),
+          Params.text(fields, "vlan") || ""
         )
       end
     end
@@ -74,7 +80,8 @@ module Hotdish
       ssh_key_ids : Array(Int64)?,
       script_ids : Array(Int64),
       baseline : Bool,
-      protected : Bool do
+      protected : Bool,
+      private_network_ids : Array(Int64) = [] of Int64 do
       def self.defaults : CreateForm
         image = Hotdish::VMs::Images.find_by_name?(Hotdish::Settings.string("vm.image")) || Hotdish::VMs::Images.enabled.first?
         new("", nil, image.try(&.id), Hotdish::Settings.int("vm.vcpus").to_s,
@@ -98,7 +105,8 @@ module Hotdish
           ids,
           (Params.list(fields, "script_ids") || [Params.text(fields, "script_id")].compact).compact_map(&.to_i64?),
           (Params.bool(Params.text(fields, "baseline"), base.baseline) rescue base.baseline),
-          (Params.bool(Params.text(fields, "protected"), true) rescue true)
+          (Params.bool(Params.text(fields, "protected"), true) rescue true),
+          (Params.list(fields, "private_network_ids") || [] of String).compact_map(&.to_i64?)
         )
       end
     end

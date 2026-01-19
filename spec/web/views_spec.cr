@@ -113,6 +113,20 @@ describe "new vm form" do
     clean(WebSpec.render_vms_new(form))
   end
 
+  it "offers private networks with the host they live on" do
+    choices = [Hotdish::Web::PrivateChoice.new(3_i64, "backend", 2_i64, "10.200.3.0/24")]
+    hosts = [WebSpec.host, WebSpec.host("pv1", "remote", id: 2_i64)]
+    form = Hotdish::Web::CreateForm.defaults.copy_with(private_network_ids: [3_i64])
+    html = WebSpec.render_vms_new(form, hosts: hosts, private_choices: choices)
+    html.should match(/name="private_network_ids\[\]" value="3" checked/)
+    html.should contain(%(data-private-network data-host-id="2"))
+    html.should contain("on pv1")
+  end
+
+  it "says there are no private networks yet" do
+    WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults).should contain("No private networks yet")
+  end
+
   it "disables picking when no addresses are free" do
     html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, free_addresses: [] of Hotdish::Web::FreeAddress)
     html.should contain("There are no free addresses")
@@ -313,35 +327,74 @@ describe "vm page" do
     html.should contain(%(data-backup-submit disabled>Restore as new VM))
   end
 
-  it "renders the settings tab with resize, IP, keys and a disabled delete while protected" do
+  it "renders the settings tab with resize, keys and a disabled delete while protected" do
     pg = page(WebSpec.vm, "settings")
     pg.ssh_keys = [WebSpec.key]
-    pg.free_addresses = [Hotdish::Web::FreeAddress.new("10.0.0.20", 1_i64, "10.0.0.0/24")]
     html = WebSpec.render_vm_show(pg)
     html.should contain(%(action="/vms/web01/resize"))
     html.should contain(%(name="restart" value="true">Save and restart))
     html.should contain(%(name="restart" value="false">Save))
-    html.should contain(%(action="/vms/web01/ip"))
+    html.should_not contain(%(action="/vms/web01/ip"))
     html.should contain(%(action="/vms/web01/ssh-keys/1/push"))
     html.should contain(%(action="/vms/web01/ssh-keys/1/revoke"))
     html.should contain(%(type="button" disabled>Delete VM))
     html.should_not contain(%(action="/vms/web01/delete"))
   end
 
-  it "lists every address with a remove button for extras, an add form and private networks" do
-    pg = page(WebSpec.vm, "settings")
+  it "has a network tab" do
+    html = WebSpec.render_vm_show(page(WebSpec.vm, "overview"))
+    html.should contain(%(href="/vms/web01?tab=network"))
+  end
+
+  it "lists every address with a remove button for extras, an add form and private networks on the network tab" do
+    pg = page(WebSpec.vm, "network")
     main = Hotdish::VMs::IpPool::Address.new(1_i64, 1_i64, "10.0.0.5", "used", 1_i64, 24, "10.0.0.1", ["1.1.1.1"], false, nil, true)
     extra = Hotdish::VMs::IpPool::Address.new(2_i64, 1_i64, "10.0.0.6", "used", 1_i64, 24, "10.0.0.1", ["1.1.1.1"], false, nil, false)
     pg.addresses = [main, extra]
-    pg.private_networks = [Hotdish::Web::PrivateMembership.new(3_i64, "backend", "10.99.0.2")]
+    pg.free_addresses = [Hotdish::Web::FreeAddress.new("10.0.0.20", 1_i64, "10.0.0.0/24")]
+    pg.private_networks = [Hotdish::Web::PrivateMembership.new(3_i64, "backend", "10.99.0.2", "hdpriv3")]
     html = WebSpec.render_vm_show(pg)
     html.should contain("10.0.0.6")
     html.should contain(%(action="/vms/web01/ips/remove"))
     html.should contain(%(name="address" value="10.0.0.6"))
     html.should_not contain(%(name="address" value="10.0.0.5"))
     html.should contain(%(action="/vms/web01/ips"))
+    html.should contain(%(action="/vms/web01/ip"))
+    html.should contain(%(name="tab" value="network"))
     html.should contain(%(href="/network/private/3"))
     html.should contain("10.99.0.2")
+    html.should contain("hdpriv3")
+    html.should contain(%(action="/vms/web01/private-networks/3/remove"))
+  end
+
+  it "offers the private networks a running VM can join" do
+    pg = page(WebSpec.vm, "network")
+    pg.state = "running"
+    pg.host_name = "pv1"
+    pg.private_choices = [Hotdish::Web::PrivateChoice.new(4_i64, "data", 1_i64, "10.200.4.0/24")]
+    html = WebSpec.render_vm_show(pg)
+    html.should contain(%(action="/vms/web01/private-networks"))
+    html.should contain(%(<option value="4">data (10.200.4.0/24)</option>))
+  end
+
+  it "asks to start a stopped VM before it joins a private network" do
+    pg = page(WebSpec.vm, "network")
+    pg.state = "shut_off"
+    pg.private_choices = [Hotdish::Web::PrivateChoice.new(4_i64, "data", 1_i64, "10.200.4.0/24")]
+    html = WebSpec.render_vm_show(pg)
+    html.should_not contain(%(action="/vms/web01/private-networks"))
+    html.should contain("Start web01 first")
+  end
+
+  it "points out the VLAN and labels pool addresses with it" do
+    pg = page(WebSpec.vm, "network")
+    main = Hotdish::VMs::IpPool::Address.new(1_i64, 1_i64, "10.0.0.5", "used", 1_i64, 24, "10.0.0.1", ["1.1.1.1"], false, nil, true, 120)
+    pg.addresses = [main]
+    pg.vlan = 120
+    pg.free_addresses = [Hotdish::Web::FreeAddress.new("10.0.0.20", 1_i64, "10.0.0.0/24", 120)]
+    html = WebSpec.render_vm_show(pg)
+    html.should contain("on VLAN 120")
+    html.should contain("10.0.0.20 (10.0.0.0/24, VLAN 120)")
   end
 
   it "renders the delete modal when unprotected" do
@@ -481,8 +534,16 @@ describe "network" do
   end
 
   it "escapes form values and errors" do
-    html = WebSpec.render_network([] of Hotdish::Web::HostNetwork, {} of Int64 => String, Hotdish::Web::SubnetForm.new(nil, XSS, "", "", ""), XSS)
+    html = WebSpec.render_network([] of Hotdish::Web::HostNetwork, {} of Int64 => String, Hotdish::Web::SubnetForm.new(nil, XSS, "", "", "", XSS), XSS)
     clean(html)
+  end
+
+  it "shows the VLAN of a subnet and offers the field" do
+    Hotdish::VMs::IpPool.add_subnet(1_i64, "10.0.0.0/29", "10.0.0.1", ["1.1.1.1"], [] of String, Hotdish::Audit::Actor.system, 120)
+    html = WebSpec.render_network(Hotdish::Web::NetworkPresenter.networks, {} of Int64 => String)
+    html.should contain("VLAN 120")
+    html.should contain(%(name="vlan"))
+    html.should contain("Leave this empty unless your provider gave you a VLAN ID.")
   end
 end
 

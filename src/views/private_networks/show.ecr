@@ -8,7 +8,7 @@
   <h1 class="mb-0"><%= h(network.name) %></h1>
   <span class="badge bg-body-secondary text-body-secondary"><%= h(host_name) %></span>
 </div>
-<p class="text-body-secondary">Addresses in <span class="font-monospace"><%= h(network.cidr) %></span>. Only the VMs below can reach each other here. Nothing leaves <%= h(host_name) %>.</p>
+<p class="text-body-secondary">Addresses in <span class="font-monospace"><%= h(network.cidr) %></span>. The VMs below can reach each other on every port here. Nothing leaves <%= h(host_name) %>.</p>
 <p class="small text-body-secondary">VMs on different hosts can already reach each other over Tailscale.</p>
 
 <div class="table-responsive">
@@ -43,7 +43,7 @@
 </div>
 
 <section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Add VMs</h2>
+  <h2 class="h4 mb-3">Attach VMs</h2>
   <div class="row">
     <div class="col-lg-9 col-xl-8">
       <% if candidates.empty? %>
@@ -60,7 +60,7 @@
           <% end %>
           <div class="form-text">Each VM gets a second network card and the next free address. It takes a few seconds and the VM keeps running.</div>
         </div>
-        <button class="btn btn-primary" type="submit">Add to <%= h(network.name) %></button>
+        <button class="btn btn-primary" type="submit">Attach to <%= h(network.name) %></button>
       </form>
       <% end %>
     </div>

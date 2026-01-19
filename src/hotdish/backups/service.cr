@@ -354,13 +354,25 @@ module Hotdish
         end
       end
 
+      private def self.on_vlan(host : Host, request : HostTypes::RestoreRequest, vm_id : Int64, reporter : Jobs::Reporter) : HostTypes::RestoreRequest
+        network = request.network
+        vlan = Hotdish.db.reader.query_one?(
+          "SELECT s.vlan FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE i.vm_id = ? AND i.state IN ('reserved', 'used') ORDER BY i.is_primary DESC, i.id LIMIT 1", vm_id, as: Int64?
+        )
+        return request unless network && vlan
+        reporter.phase("setting up vlan #{vlan} on #{host.name}")
+        bridge = host.ensure_vlan_bridge(network.bridge, vlan.to_i32)
+        reporter.log("vlan #{vlan} goes through bridge #{bridge} on #{host.name}")
+        request.copy_with(network: network.copy_with(bridge: bridge))
+      end
+
       private def self.run_restore_new(vm_id : Int64, name : String, address_id : Int64, host : Host, request : HostTypes::RestoreRequest, backup : Backup, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
         gate = Gate.for(backup.host_id)
         acquired = false
         begin
           gate.acquire(reporter)
           acquired = true
-          host.restore(request, reporter)
+          host.restore(on_vlan(host, request, vm_id, reporter), reporter)
           uuid = host.domain(name).try(&.uuid)
           Hotdish.db.writer.exec("UPDATE vms SET status = 'ready', uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm_id)
           VMs::IpPool.mark_used(address_id)

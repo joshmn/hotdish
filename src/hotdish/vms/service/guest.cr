@@ -56,7 +56,7 @@ module Hotdish
             raise ValidationError.new("#{current.name} already uses #{old.address}")
           end
           ensure_agent!(host, current, "the address can't be changed from here")
-          fresh = IpPool.reserve(host.id, current.id, address, false, current.mac)
+          fresh = IpPool.reserve(host.id, current.id, address, false, current.mac, IpPool::VlanMatch.only(old.vlan))
           params = {"from" => old.address, "to" => fresh.address}
           begin
             enqueue_claimed("vm.change_ip", host, current.id, current.name, actor, params) do |reporter|
@@ -76,7 +76,7 @@ module Hotdish
             raise Error.new("#{current.name} still has #{pending.address} reserved from an earlier change. Check the jobs page before adding another")
           end
           ensure_agent!(host, current, "an address can't be added from here")
-          fresh = IpPool.reserve(host.id, current.id, address, false, current.mac)
+          fresh = IpPool.reserve(host.id, current.id, address, false, current.mac, IpPool.vlan_match_for(current.id))
           begin
             enqueue_claimed("vm.add_ip", host, current.id, current.name, actor, {"address" => fresh.address}) do |reporter|
               run_add_ip(host, current, fresh, actor, reporter)

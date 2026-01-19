@@ -249,9 +249,38 @@
     });
   };
 
+  const wirePrivateNetworks = (hostSelect) => {
+    const form = hostSelect.closest("form");
+    if (!form) return;
+    const choices = Array.from(form.querySelectorAll("[data-private-network]"));
+    if (choices.length === 0) return;
+    const filter = () => {
+      const host = hostSelect.value;
+      choices.forEach((choice) => {
+        const hidden = host !== "" && choice.dataset.hostId !== host;
+        choice.classList.toggle("d-none", hidden);
+        const box = choice.querySelector("input[type=checkbox]");
+        if (box && hidden) box.checked = false;
+      });
+    };
+    choices.forEach((choice) => {
+      const box = choice.querySelector("input[type=checkbox]");
+      if (!box) return;
+      box.addEventListener("change", () => {
+        if (box.checked && hostSelect.value === "") {
+          hostSelect.value = choice.dataset.hostId;
+          hostSelect.dispatchEvent(new Event("change"));
+        }
+      });
+    });
+    hostSelect.addEventListener("change", filter);
+    filter();
+  };
+
   const init = () => {
     document.querySelectorAll("[data-ip-picker]").forEach(wireIpPicker);
     document.querySelectorAll("[data-host-select]").forEach(wireHostFilter);
+    document.querySelectorAll("[data-host-select]").forEach(wirePrivateNetworks);
     document.querySelectorAll("[data-job-id][data-reload-on-finish]").forEach(wireJobReload);
     document.querySelectorAll("[data-vm-charts]").forEach(wireCharts);
     document.querySelectorAll("[data-bandwidth-chart]").forEach(wireBandwidth);

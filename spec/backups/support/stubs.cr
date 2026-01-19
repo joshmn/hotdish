@@ -221,6 +221,13 @@ module BackupSpecSupport
       BackupResult.new(request.object_prefix, 1000_i64, "ab" * 32, 1500_i64, %({"vm_name":"#{request.vm_name}"}))
     end
 
+    getter vlans = [] of {String, Int32}
+
+    def ensure_vlan_bridge(bridge : String, vlan : Int32) : String
+      @vlans << {bridge, vlan}
+      "hdbr#{vlan}"
+    end
+
     def restore(request : RestoreRequest, reporter : Hotdish::Jobs::Reporter) : Nil
       @restores << request
       reporter.check_cancelled!

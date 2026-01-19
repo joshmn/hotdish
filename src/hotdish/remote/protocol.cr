@@ -126,6 +126,7 @@ module Hotdish
         "tailscale_ssh"        => 1.minute,
         "harden"               => 4.minutes,
         "set_tailscale_ssh"    => 1.minute,
+        "ensure_vlan_bridge"   => 4.minutes,
         "pending_updates"      => 1.minute,
         "replay"               => 30.minutes,
         "self_upgrade"         => 10.minutes,
@@ -171,6 +172,7 @@ module Hotdish
         alias Journal = NamedTuple(lines: Int32)
         alias TailscaleSsh = NamedTuple(on: Bool)
         alias Harden = NamedTuple(action: String)
+        alias VlanBridge = NamedTuple(bridge: String, vlan: Int32)
         alias Replay = NamedTuple(from_seq: Int64)
         alias SelfUpgrade = NamedTuple(version: String)
         alias Renew = NamedTuple(csr: String)

@@ -47,6 +47,39 @@ module Hotdish
             delete(env)
           end
 
+          post "/vms/:name/private-networks" do |env|
+            vm_join(env)
+          end
+
+          post "/vms/:name/private-networks/:id/remove" do |env|
+            vm_leave(env)
+          end
+
+          get "/api/v1/vms/:name/private-networks" do |env|
+            Api.call(env) do
+              vm = find_vm_named!(env)
+              {private_networks: memberships_json(vm)}.to_json
+            end
+          end
+
+          post "/api/v1/vms/:name/private-networks" do |env|
+            Api.call(env) do
+              vm = find_vm_named!(env)
+              network_id = number(env, "network_id") || raise Hotdish::PrivateNetworks::ValidationError.new("network_id must be a number")
+              network = Hotdish::PrivateNetworks::Repo.find!(network_id)
+              env.response.status_code = 202
+              {job_id: Hotdish::PrivateNetworks::Service.join(network, vm, actor(env))}.to_json
+            end
+          end
+
+          post "/api/v1/vms/:name/private-networks/:id/remove" do |env|
+            Api.call(env) do
+              vm = find_vm_named!(env)
+              env.response.status_code = 202
+              {job_id: Hotdish::PrivateNetworks::Service.leave(find!(env), vm, actor(env))}.to_json
+            end
+          end
+
           get "/api/v1/private-networks" do |env|
             Api.call(env) { {private_networks: groups.flat_map(&.networks).map { |row| network_json(row) }}.to_json }
           end
@@ -144,6 +177,49 @@ module Hotdish
         def self.find_vm!(env : HTTP::Server::Context) : Hotdish::VMs::VM
           ref = env.params.url["vm"]? || ""
           resolve_vm(URI.decode(ref)) || raise Hotdish::VMs::NotFoundError.new("no VM named #{ref}")
+        end
+
+        def self.find_vm_named!(env : HTTP::Server::Context) : Hotdish::VMs::VM
+          name = env.params.url["name"]? || ""
+          Hotdish::VMs::Repo.find_by_name?(name) || raise Hotdish::VMs::NotFoundError.new("no VM named #{name}")
+        end
+
+        def self.memberships_json(vm : Hotdish::VMs::VM) : Array(NamedTuple(id: Int64, name: String, cidr: String, address: String, mac: String, interface: String))
+          Hotdish::PrivateNetworks::Repo.memberships(vm.id).compact_map do |member|
+            Hotdish::PrivateNetworks::Repo.find?(member.network_id).try do |network|
+              {id: network.id, name: network.name, cidr: network.cidr, address: member.address, mac: member.mac, interface: network.interface}
+            end
+          end
+        end
+
+        def self.vm_path(vm : Hotdish::VMs::VM) : String
+          "/vms/#{URI.encode_path_segment(vm.name)}?tab=network"
+        end
+
+        def self.vm_join(env : HTTP::Server::Context) : String
+          vm = Hotdish::VMs::Repo.find_by_name?(env.params.url["name"]? || "")
+          return redirect_with(env, "/vms", "error", "No VM with that name.") unless vm
+          network = number(env, "network_id").try { |id| Hotdish::PrivateNetworks::Repo.find?(id) }
+          return redirect_with(env, vm_path(vm), "error", "Pick a private network to join.") unless network
+          begin
+            job_id = Hotdish::PrivateNetworks::Service.join(network, vm, actor(env))
+            redirect_with(env, vm_path(vm), "success", "Adding #{vm.name} to #{network.name} (job #{job_id}). Its private address shows up in a few seconds.")
+          rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
+            redirect_with(env, vm_path(vm), "error", sentence(error.message))
+          end
+        end
+
+        def self.vm_leave(env : HTTP::Server::Context) : String
+          vm = Hotdish::VMs::Repo.find_by_name?(env.params.url["name"]? || "")
+          return redirect_with(env, "/vms", "error", "No VM with that name.") unless vm
+          network = find(env)
+          return redirect_with(env, vm_path(vm), "error", "There's no private network with that ID.") unless network
+          begin
+            job_id = Hotdish::PrivateNetworks::Service.leave(network, vm, actor(env))
+            redirect_with(env, vm_path(vm), "success", "Taking #{vm.name} off #{network.name} (job #{job_id}).")
+          rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
+            redirect_with(env, vm_path(vm), "error", sentence(error.message))
+          end
         end
 
         def self.hosts : Array(HostChoice)

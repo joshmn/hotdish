@@ -395,6 +395,154 @@ host_shell() {
   exec env -i TERM=xterm-256color LANG="$lang" HOME="$home" USER=root LOGNAME=root SHELL="$shell" PATH="$PATH" "$shell" -l
 }
 
+vlan_uplink() {
+  local bridge=$1 path port found="" count=0
+  for path in /sys/class/net/"$bridge"/brif/*; do
+    [ -e "$path" ] || continue
+    port=${path##*/}
+    [ -e "/sys/class/net/$port/tun_flags" ] && continue
+    found=$port
+    count=$((count + 1))
+  done
+  [ "$count" -eq 1 ] || return 1
+  printf '%s\n' "$found"
+}
+
+vlan_netplan_known() {
+  local uplink=$1 kind out
+  for kind in ethernets bonds; do
+    out=$(netplan get "$kind.$uplink" 2>/dev/null || true)
+    if [ -n "$out" ] && [ "$out" != "null" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+vlan_taken_by() {
+  local uplink=$1 vlan=$2 ours=$3 line name
+  while IFS= read -r line; do
+    [[ "$line" =~ vlan\ protocol\ 802\.1[Qq]\ id\ ([0-9]+) ]] || continue
+    [ "${BASH_REMATCH[1]}" = "$vlan" ] || continue
+    name=$(printf '%s' "$line" | awk '{print $2}')
+    name=${name%:}
+    [ "${name#*@}" = "$uplink" ] || continue
+    name=${name%@*}
+    [ "$name" = "$ours" ] && continue
+    printf '%s\n' "$name"
+    return 0
+  done < <(ip -o -d link show type vlan 2>/dev/null || true)
+  return 1
+}
+
+vlan_ready() {
+  local name=$1 link=$2 master
+  [ -d "/sys/class/net/$name/bridge" ] || return 1
+  [ -e "/sys/class/net/$link/master" ] || return 1
+  master=$(readlink -f "/sys/class/net/$link/master")
+  [ "${master##*/}" = "$name" ] || return 1
+  [ $(( $(cat "/sys/class/net/$name/flags") & 1 )) -eq 1 ] || return 1
+}
+
+vlan_netplan() {
+  local vlan=$1 uplink=$2 name=$3 link=$4
+  cat <<EOF
+network:
+  version: 2
+  vlans:
+    $link:
+      id: $vlan
+      link: $uplink
+      optional: true
+      dhcp4: false
+      dhcp6: false
+      accept-ra: false
+      link-local: []
+  bridges:
+    $name:
+      interfaces: [$link]
+      optional: true
+      dhcp4: false
+      dhcp6: false
+      accept-ra: false
+      link-local: []
+      parameters:
+        stp: false
+        forward-delay: 0
+EOF
+}
+
+netplan_reason() {
+  printf '%s\n' "$1" | grep -m 1 -i 'error' || printf '%s\n' "$1" | head -n 1
+}
+
+vlan_put_back() {
+  local file=$1 previous=$2
+  if [ -n "$previous" ] && [ -f "$previous" ]; then
+    mv -f -- "$previous" "$file"
+  else
+    rm -f -- "$file"
+  fi
+}
+
+vlan_bridge() {
+  [ "$#" -eq 2 ] || usage
+  local bridge=$1 vlan=$2
+  [[ "$bridge" =~ ^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,14}$ ]] || die "that isn't a valid bridge name"
+  [[ "$vlan" =~ ^[1-9][0-9]{0,3}$ ]] || die "vlan ids are numbers from 1 to 4094"
+  [ "$vlan" -le 4094 ] || die "vlan ids are numbers from 1 to 4094"
+  outside_sandbox vlan-bridge "$bridge" "$vlan"
+  need_tool netplan
+  need_tool ip
+  local name="hdbr$vlan" link="hdvlan$vlan" file="/etc/netplan/61-hotdish-vlan-$vlan.yaml"
+  local uplink other content staged previous="" output lock_fd tries
+  [ -d "/sys/class/net/$bridge/bridge" ] || die "$bridge isn't a linux bridge on this host, so it can't carry a vlan"
+  exec {lock_fd}>/run/lock/hotdish-vlan.lock
+  flock -w 150 "$lock_fd" || die "another vlan change is still running, try again in a minute"
+  uplink=$(vlan_uplink "$bridge") || die "couldn't tell which network card $bridge uses (it has to have exactly one). set up vlan $vlan by hand"
+  content=$(vlan_netplan "$vlan" "$uplink" "$name" "$link")
+  if [ -f "$file" ] && [ "$(cat -- "$file")" = "$content" ] && vlan_ready "$name" "$link"; then
+    printf '%s\n' "$name"
+    return 0
+  fi
+  if ! output=$(netplan generate 2>&1); then
+    die "netplan already rejects this host's config, fix that before adding vlan $vlan: $(netplan_reason "$output")"
+  fi
+  vlan_netplan_known "$uplink" || die "$uplink isn't configured by name in netplan, so hotdish can't add vlan $vlan to it. add it by hand"
+  if other=$(vlan_taken_by "$uplink" "$vlan" "$link"); then
+    die "$uplink already carries vlan $vlan as $other. remove that one first, or put the VMs on it by hand"
+  fi
+  staged=$(mktemp "/etc/netplan/.61-hotdish-vlan-$vlan.XXXXXX")
+  printf '%s\n' "$content" >"$staged"
+  chown root:root -- "$staged"
+  chmod 0600 -- "$staged"
+  if [ -f "$file" ]; then
+    previous=$(mktemp "/etc/netplan/.61-hotdish-vlan-$vlan.old.XXXXXX")
+    cp -p -- "$file" "$previous"
+  fi
+  mv -f -- "$staged" "$file"
+  if ! output=$(netplan generate 2>&1); then
+    vlan_put_back "$file" "$previous"
+    netplan generate >/dev/null 2>&1 || true
+    die "netplan rejected vlan $vlan and nothing was changed: $(netplan_reason "$output")"
+  fi
+  if ! output=$(netplan apply 2>&1); then
+    vlan_put_back "$file" "$previous"
+    netplan apply >/dev/null 2>&1 || true
+    die "netplan apply failed for vlan $vlan, so the old config is back: $(netplan_reason "$output")"
+  fi
+  [ -z "$previous" ] || rm -f -- "$previous"
+  for tries in $(seq 1 30); do
+    if vlan_ready "$name" "$link"; then
+      echo "vlan $vlan is up on $uplink as $name after $tries checks" >&2
+      printf '%s\n' "$name"
+      return 0
+    fi
+    sleep 1
+  done
+  die "vlan $vlan is saved but $name still isn't up after 30 seconds. check networkctl status $name"
+}
+
 stage_copy() {
   local source=$1 target=$2 limit=$3 fd real info size
   [[ "$source" = /* ]] || die "$source isn't an absolute path"
@@ -781,6 +929,7 @@ main() {
     tailscale-ssh) tailscale_ssh "$@" ;;
     harden) harden "$@" ;;
     host-shell) host_shell "$@" ;;
+    vlan-bridge) vlan_bridge "$@" ;;
     *) usage ;;
   esac
 }

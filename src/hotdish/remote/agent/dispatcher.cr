@@ -143,6 +143,9 @@ module Hotdish
             @host.harden(params(request, Protocol::Params::Harden)[:action]).to_json
           when "set_tailscale_ssh"
             @host.set_tailscale_ssh(params(request, Protocol::Params::TailscaleSsh)[:on]).to_json
+          when "ensure_vlan_bridge"
+            p = params(request, Protocol::Params::VlanBridge)
+            @host.ensure_vlan_bridge(p[:bridge], p[:vlan]).to_json
           when "journal" then @host.journal(params(request, Protocol::Params::Journal)[:lines]).to_json
           when "cancel_job"
             cancel(params(request, Protocol::Params::CancelJob)[:job_id]).to_json
