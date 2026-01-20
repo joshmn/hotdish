@@ -129,6 +129,20 @@
           <% end %>
           <div class="form-text">Each script runs once, after the first boot and after the baseline, in name order. Prefix names with 10-, 20- and so on to control the order. Edit them on the <a href="/scripts">Startup scripts</a> page.</div>
         </fieldset>
+        <fieldset class="mb-3">
+          <legend class="form-label fs-6">Firewall</legend>
+          <% if firewalls.empty? %>
+          <p class="text-body-secondary mb-0">No firewalls yet. Make one on the <a href="/network/firewalls">Firewalls</a> page.</p>
+          <% else %>
+          <% firewalls.each do |firewall| %>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="vm_firewall_<%= firewall.id %>" name="firewall_ids[]" value="<%= firewall.id %>"<%= checked(form.firewall_ids.includes?(firewall.id)) %>>
+            <label class="form-check-label" for="vm_firewall_<%= firewall.id %>"><%= h(firewall.name) %></label>
+          </div>
+          <% end %>
+          <% end %>
+          <div class="form-text">With none picked, all incoming traffic reaches the VM. With one or more, only what they allow gets in, plus Tailscale. You can change this later.</div>
+        </fieldset>
         <div class="form-check form-switch">
           <input type="hidden" name="protected" value="false">
           <input class="form-check-input" type="checkbox" role="switch" id="vm_protected" name="protected" value="true"<%= checked(form.protected) %>>

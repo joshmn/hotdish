@@ -73,8 +73,13 @@ module Hotdish
       nap(0.8)
       reporter.check_cancelled!
 
-      reporter.phase("applying traffic filter")
-      set_ip_filter(name, spec.network.mac, [spec.network.address])
+      if rules = spec.firewall_rules
+        reporter.phase("applying the firewall")
+        set_firewall(name, spec.network.mac, [spec.network.address], rules)
+      else
+        reporter.phase("applying traffic filter")
+        set_ip_filter(name, spec.network.mac, [spec.network.address])
+      end
       nap(0.2)
       reporter.check_cancelled!
 
@@ -153,6 +158,20 @@ module Hotdish
       raise Error.new("#{name} has no network interface with MAC #{mac}") unless domain.mac == mac.downcase
       raise Error.new("a traffic filter needs at least one IP address") if addresses.empty?
       domain.filter_addresses = addresses.dup
+    end
+
+    def set_firewall(name : String, mac : String, addresses : Array(String), rules : Array(HostTypes::FirewallRule)?) : Nil
+      domain = fetch(name)
+      if domain.filter_addresses.empty?
+        set_ip_filter(name, mac, addresses)
+      else
+        raise Error.new("#{name} has no network interface with MAC #{mac}") unless domain.mac == mac.downcase
+      end
+      @mutex.synchronize { domain.firewall_rules = rules.try(&.uniq) }
+    end
+
+    def firewall_rules(name : String) : Array(HostTypes::FirewallRule)?
+      @mutex.synchronize { @domains[name]?.try(&.firewall_rules.dup) }
     end
 
     def ensure_private_network(key : String) : Nil
@@ -489,7 +508,7 @@ module Hotdish
         HostTypes::HardeningCheck.new("ssh_key_only", "SSH is key-only", true, "PasswordAuthentication no"),
         HostTypes::HardeningCheck.new("ssh_tailscale_only", "SSH only on tailscale0", true, "ListenAddress is the tailscale address"),
         HostTypes::HardeningCheck.new("firewall", "Firewall is active", true, "nftables ruleset loaded"),
-        HostTypes::HardeningCheck.new("bridge_nf", "Bridge traffic is not filtered by the host", true, "bridge-nf-call-iptables is 0"),
+        HostTypes::HardeningCheck.new("bridge_nf", "Bridged VM traffic is filtered only by VM firewalls", true, "iptables bridge filtering is on for VM firewalls, ip6tables and arptables are off"),
         HostTypes::HardeningCheck.new("apparmor", "AppArmor is enforcing", true, "58 profiles enforcing"),
         HostTypes::HardeningCheck.new("sysctl", "Kernel hardening sysctls", false, "kernel.dmesg_restrict is 0"),
         HostTypes::HardeningCheck.new("libvirt_socket", "libvirt listens on the unix socket only", true, "no tcp listener"),

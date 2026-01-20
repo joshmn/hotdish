@@ -1,3 +1,4 @@
+require "../../firewalls"
 require "../service"
 require "./guest"
 require "../../private_networks/repo"
@@ -69,7 +70,7 @@ module Hotdish
         )
         scripts = startup_scripts(create_params)
         keys = resolve_keys(params.ssh_key_ids)
-        spec = build_spec(vm.name, create_params, host, image, address, vm.mac, keys, scripts)
+        spec = build_spec(vm.name, create_params, host, image, address, vm.mac, keys, scripts, Firewalls::Repo.for_vm(vm.id))
         ReinstallPlan.new(vm, host, image, address, scripts, baseline, spec)
       end
 

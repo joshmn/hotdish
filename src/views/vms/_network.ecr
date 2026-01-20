@@ -132,5 +132,56 @@
       </form>
       <% end %>
     </section>
+
+    <section class="border-top border-dark pt-3 mt-5" id="firewall">
+      <h2 class="h4 mb-3">Firewall</h2>
+      <p class="text-body-secondary">Pick the firewalls for this VM. Incoming traffic is blocked unless one of them allows it. Outgoing traffic, replies and Tailscale always work. The host enforces it, so nothing inside the VM can turn it off.</p>
+      <% if page.firewall_status.applied? %>
+      <p class="mb-3"><span class="badge bg-success-subtle text-success-emphasis">On</span> <span class="text-body-secondary small">The host is enforcing these rules.</span></p>
+      <% elsif page.firewall_status.pending? %>
+      <p class="mb-3"><span class="badge bg-warning-subtle text-warning-emphasis">Updating</span> <span class="text-body-secondary small">The host hasn't confirmed the latest change yet.</span></p>
+      <% elsif page.firewall_status.failed? %>
+      <div class="alert alert-danger d-flex flex-wrap align-items-center gap-2" role="alert">
+        <span>Couldn't apply the firewall: <%= h(page.firewall_error || "unknown error") %></span>
+        <form class="ms-auto" method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/firewalls/retry">
+          <%= csrf_field(env) %>
+          <input type="hidden" name="tab" value="network">
+          <button class="btn btn-sm btn-outline-secondary" type="submit">Try again</button>
+        </form>
+      </div>
+      <% else %>
+      <p class="mb-3"><span class="badge bg-body-secondary text-body-secondary">Off</span> <span class="text-body-secondary small">All incoming traffic reaches the VM.</span></p>
+      <% end %>
+      <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/firewalls">
+        <%= csrf_field(env) %>
+        <input type="hidden" name="tab" value="network">
+        <% if page.firewalls.empty? %>
+        <p class="text-body-secondary">No firewalls yet. Make one on the <a href="/network/firewalls">Firewalls</a> page.</p>
+        <% else %>
+        <div class="mb-3">
+          <% page.firewalls.each do |firewall| %>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="vm_firewall_<%= firewall.id %>" name="firewall_ids[]" value="<%= firewall.id %>"<%= checked(page.firewall_ids.includes?(firewall.id)) %>>
+            <label class="form-check-label" for="vm_firewall_<%= firewall.id %>"><%= h(firewall.name) %></label>
+          </div>
+          <% end %>
+          <div class="form-text">Untick all of them to turn the firewall off. Edit them on the <a href="/network/firewalls">Firewalls</a> page.</div>
+        </div>
+        <button class="btn btn-outline-secondary" type="submit">Save firewall</button>
+        <% end %>
+      </form>
+      <% unless page.firewall_ids.empty? %>
+      <h3 class="h6 mt-4 mb-2">What gets in</h3>
+      <% if page.firewall_rules.empty? %>
+      <p class="text-body-secondary mb-0">Nothing from outside gets in. Only replies to the VM's own traffic and Tailscale.</p>
+      <% else %>
+      <ul class="list-unstyled mb-0">
+        <% page.firewall_rules.each do |rule| %>
+        <li><%= h(rule.summary) %><% unless rule.note.empty? %> <span class="text-body-secondary small"><%= h(rule.note) %></span><% end %></li>
+        <% end %>
+      </ul>
+      <% end %>
+      <% end %>
+    </section>
   </div>
 </div>

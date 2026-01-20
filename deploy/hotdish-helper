@@ -184,16 +184,19 @@ check_firewall() {
 
 check_bridge_filtering() {
   local name value bad=""
-  for name in net.bridge.bridge-nf-call-iptables net.bridge.bridge-nf-call-ip6tables net.bridge.bridge-nf-call-arptables; do
+  for name in net.bridge.bridge-nf-call-ip6tables net.bridge.bridge-nf-call-arptables; do
     value=$(sysctl_value "$name")
     if [ "$value" = "1" ]; then
       bad="$bad $name"
     fi
   done
-  if [ -z "$bad" ]; then
-    item bridge_nf "Host rules don't filter bridged VM traffic" true "bridge-nf-call sysctls are 0 or br_netfilter isn't loaded"
+  value=$(sysctl_value net.bridge.bridge-nf-call-iptables)
+  if [ -n "$bad" ]; then
+    item bridge_nf "Bridged VM traffic is filtered only by VM firewalls" false "these are still on:${bad}"
+  elif [ "$value" != "1" ]; then
+    item bridge_nf "Bridged VM traffic is filtered only by VM firewalls" false "net.bridge.bridge-nf-call-iptables is ${value}, so VM firewalls can't work"
   else
-    item bridge_nf "Host rules don't filter bridged VM traffic" false "these are still on:${bad}"
+    item bridge_nf "Bridged VM traffic is filtered only by VM firewalls" true "iptables bridge filtering is on for VM firewalls, ip6tables and arptables are off"
   fi
 }
 
@@ -686,6 +689,7 @@ install_release() {
 CONVERGE_STATE=/var/lib/hotdish/converge-done
 CONVERGE_STEPS=(
   001-tailscale-ssh
+  002-vm-firewall
 )
 
 step_001-tailscale-ssh() {
@@ -693,6 +697,37 @@ step_001-tailscale-ssh() {
   tailscale status >/dev/null 2>&1 || return 0
   [ "$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' 2>/dev/null)" = "true" ] && return 0
   tailscale set --ssh --accept-risk=lose-ssh >/dev/null 2>&1 || tailscale set --ssh >/dev/null 2>&1
+}
+
+forward_drops() {
+  if command -v docker >/dev/null 2>&1 || [ -S /var/run/docker.sock ]; then
+    echo "docker is installed and it drops forwarded traffic"
+    return 0
+  fi
+  if command -v iptables >/dev/null 2>&1 && iptables -S FORWARD 2>/dev/null | grep -qx -- '-P FORWARD DROP'; then
+    echo "the host firewall drops forwarded traffic (ufw or similar)"
+    return 0
+  fi
+  if command -v nft >/dev/null 2>&1 && nft list ruleset 2>/dev/null | grep -Eq 'hook forward .*policy drop'; then
+    echo "an nftables forward chain drops traffic"
+    return 0
+  fi
+  return 1
+}
+
+step_002-vm-firewall() {
+  local reason
+  if reason=$(forward_drops); then
+    echo "left VM firewalls off because ${reason}, and turning on bridge filtering would cut every VM off the network"
+    return 0
+  fi
+  modprobe br_netfilter || return 1
+  grep -qxF br_netfilter /etc/modules-load.d/hotdish.conf 2>/dev/null || printf 'br_netfilter\n' >>/etc/modules-load.d/hotdish.conf
+  if [ -f /etc/sysctl.d/90-hotdish.conf ]; then
+    sed -i 's/^net\.bridge\.bridge-nf-call-iptables = 0$/net.bridge.bridge-nf-call-iptables = 1/' /etc/sysctl.d/90-hotdish.conf || return 1
+  fi
+  printf 'net.bridge.bridge-nf-call-iptables = 1\n' >/etc/sysctl.d/91-hotdish-vm-firewall.conf || return 1
+  sysctl -q -w net.bridge.bridge-nf-call-iptables=1 >/dev/null
 }
 
 tailscale_ssh() {

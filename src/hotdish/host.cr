@@ -55,6 +55,10 @@ module Hotdish
       raise Error.new("update #{@name} first, its agent is too old to put VMs on a VLAN")
     end
 
+    def set_firewall(name : String, mac : String, addresses : Array(String), rules : Array(FirewallRule)?) : Nil
+      raise Error.new("update #{@name} first, its agent is too old to apply firewalls")
+    end
+
     def list_snapshots(name : String) : Array(SnapshotInfo)
       raise Error.new("update #{@name} first, its agent is too old for snapshots")
     end

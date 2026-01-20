@@ -113,9 +113,9 @@ journal_changed=0
 [ -e /etc/systemd/journald.conf.d/90-hotdish.conf ] && journal_changed=1
 rm -f /etc/systemd/journald.conf.d/90-hotdish.conf /etc/modules-load.d/hotdish.conf /etc/kernel/postinst.d/zz-hotdish-vmlinuz
 sysctl_changed=0
-if [ -e /etc/sysctl.d/90-hotdish.conf ]; then
+if [ -e /etc/sysctl.d/90-hotdish.conf ] || [ -e /etc/sysctl.d/91-hotdish-vm-firewall.conf ]; then
   sysctl_changed=1
-  rm -f /etc/sysctl.d/90-hotdish.conf
+  rm -f /etc/sysctl.d/90-hotdish.conf /etc/sysctl.d/91-hotdish-vm-firewall.conf
   sysctl --system >/dev/null 2>&1 || true
   log "removed hotdish's sysctl files"
 fi

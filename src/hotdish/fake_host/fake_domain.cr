@@ -17,6 +17,7 @@ module Hotdish
       getter private_nics = {} of String => String
       getter snapshots = [] of HostTypes::SnapshotInfo
       property filter_addresses : Array(String) = [] of String
+      property firewall_rules : Array(HostTypes::FirewallRule)? = nil
 
       def filter_address : String?
         filter_addresses.first?

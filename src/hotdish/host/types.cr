@@ -160,6 +160,14 @@ module Hotdish
       include JSON::Serializable
     end
 
+    record FirewallRule,
+      protocol : String,
+      port_from : Int32? = nil,
+      port_to : Int32? = nil,
+      source : String = "any" do
+      include JSON::Serializable
+    end
+
     record ProvisionSpec,
       name : String,
       vcpus : Int32,
@@ -172,7 +180,8 @@ module Hotdish
       hotdish_public_key : String,
       tailscale_auth_key : String?,
       startup_scripts : Array(StartupScript),
-      virt_type : String do
+      virt_type : String,
+      firewall_rules : Array(FirewallRule)? = nil do
       include JSON::Serializable
     end
 

@@ -2,6 +2,7 @@ require "./errors"
 require "./vm"
 require "./ip_pool"
 require "./service"
+require "../firewalls"
 
 module Hotdish
   module VMs
@@ -54,6 +55,14 @@ module Hotdish
           Audit.record(job.kind, Audit::Actor.system, vm.name, {"error" => INTERRUPTED, "job_id" => job.id.to_s}, Audit::Result::Failed)
         end
         Jobs.finish(job.id, "failed", INTERRUPTED)
+        resume_firewall(job, reporter) if job.kind.in?("vm.firewall", "firewall.apply")
+      end
+
+      private def self.resume_firewall(job : Jobs::Job, reporter : Jobs::Reporter) : Nil
+        Firewalls::Service.resume(job)
+        reporter.log("queued the firewall update again")
+      rescue error
+        reporter.log("couldn't queue the firewall update again: #{error.message}")
       end
 
       private def self.settle_ip_change(vm : VM, job : Jobs::Job, reporter : Jobs::Reporter) : Nil

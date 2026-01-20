@@ -20,6 +20,8 @@ module Hotdish
         "drift.refresh"  => "Checking for drift",
         "host.upgrade"   => "Upgrading host",
         "image.refresh"  => "Refreshing image",
+        "vm.firewall"    => "Updating firewall",
+        "firewall.apply" => "Applying firewall",
       }
 
       CANCELLABLE = ["vm.create", "vm.run_scripts", "backup", "restore", "drill", "image.refresh"]

@@ -1,0 +1,33 @@
+<filter name="hotdish-fw-web01" chain="root">
+  <filterref filter="clean-traffic"/>
+  <rule action="accept" direction="out" priority="100">
+    <all state="NEW,ESTABLISHED,RELATED"/>
+  </rule>
+  <rule action="accept" direction="in" priority="110">
+    <all state="ESTABLISHED,RELATED"/>
+  </rule>
+  <rule action="accept" direction="in" priority="120">
+    <udp dstportstart="41641"/>
+  </rule>
+  <rule action="accept" direction="in" priority="200">
+    <tcp dstportstart="80"/>
+  </rule>
+  <rule action="accept" direction="in" priority="200">
+    <tcp dstportstart="443"/>
+  </rule>
+  <rule action="accept" direction="in" priority="200">
+    <tcp srcipaddr="203.0.113.0" srcipmask="24" dstportstart="8000" dstportend="8100"/>
+  </rule>
+  <rule action="accept" direction="in" priority="200">
+    <udp srcipaddr="198.51.100.7" srcipmask="32" dstportstart="51820"/>
+  </rule>
+  <rule action="accept" direction="in" priority="200">
+    <icmp/>
+  </rule>
+  <rule action="accept" direction="in" priority="200">
+    <all srcipaddr="100.64.0.0" srcipmask="10"/>
+  </rule>
+  <rule action="drop" direction="in" priority="900">
+    <all/>
+  </rule>
+</filter>

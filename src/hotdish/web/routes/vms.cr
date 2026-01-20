@@ -14,6 +14,7 @@ require "../../vms/service/guest"
 require "../../vms/service/resize"
 require "../../vms/service/run_scripts"
 require "../../vms/service/reinstall"
+require "../../firewalls"
 
 module Hotdish
   module Web
@@ -86,6 +87,14 @@ module Hotdish
 
           post "/vms/:name/run-scripts" do |env|
             run_scripts(env)
+          end
+
+          post "/vms/:name/firewalls" do |env|
+            firewalls(env)
+          end
+
+          post "/vms/:name/firewalls/retry" do |env|
+            retry_firewalls(env)
           end
 
           post "/vms/:name/ssh-keys/:key_id/push" do |env|
@@ -229,6 +238,18 @@ module Hotdish
             end
           end
 
+          get "/api/v1/vms/:name/firewalls" do |env|
+            Api.vm(env) { |vm| firewalls_json(vm).to_json }
+          end
+
+          post "/api/v1/vms/:name/firewalls" do |env|
+            Api.vm(env) do |vm|
+              job_id = Hotdish::Firewalls::Service.assign(vm, Params.firewall_ids(Params.from_request(env)), actor(env))
+              env.response.status_code = 202
+              {job_id: job_id}.to_json
+            end
+          end
+
           post "/api/v1/vms/:name/ssh-keys/:key_id/push" do |env|
             api_ssh_key(env, true)
           end
@@ -241,6 +262,16 @@ module Hotdish
         def self.vm_json(vm : Hotdish::VMs::VM) : NamedTuple
           current = Hotdish::VMs::Repo.find?(vm.id) || vm
           VMPresenter.json(VMPresenter.rows([current]).first)
+        end
+
+        def self.firewalls_json(vm : Hotdish::VMs::VM) : NamedTuple
+          status, error = Hotdish::Firewalls::Service.status(vm.id)
+          {
+            firewalls: Hotdish::Firewalls::Repo.for_vm(vm.id).map { |firewall| {id: firewall.id, name: firewall.name} },
+            status:    status.to_s.downcase,
+            error:     error,
+            rules:     Hotdish::Firewalls::Repo.desired(vm.id),
+          }
         end
 
         def self.api_power(env : HTTP::Server::Context, action : String) : String
@@ -314,6 +345,7 @@ module Hotdish
           hosts = VMPresenter.host_rows
           images = Hotdish::VMs::Images.enabled
           saved_scripts = Hotdish::VMs::Scripts.all.reject(&.builtin?)
+          firewalls = Hotdish::Firewalls::Repo.all
           keys = Hotdish::SSHKeys.all
           free_addresses, ip_truncated = VMPresenter.free_addresses(nil)
           private_choices = VMPresenter.private_choices
@@ -431,6 +463,22 @@ module Hotdish
           with_vm(env) do |vm|
             job_id = Hotdish::VMs::Service.run_scripts(vm, Params.script_ids(Params.from_form(env.params.body)), actor(env))
             redirect_with(env, "/jobs/#{job_id}", "success", "Running scripts on #{vm.name}.")
+          end
+        end
+
+        def self.firewalls(env : HTTP::Server::Context) : String
+          with_vm(env) do |vm|
+            ids = Params.firewall_ids(Params.from_form(env.params.body))
+            job_id = Hotdish::Firewalls::Service.assign(vm, ids, actor(env))
+            message = ids.empty? ? "Taking the firewall off #{vm.name} (job #{job_id})." : "Updating the firewall on #{vm.name} (job #{job_id})."
+            redirect_with(env, VMPresenter.path(vm.name, "?tab=network#firewall"), "success", message)
+          end
+        end
+
+        def self.retry_firewalls(env : HTTP::Server::Context) : String
+          with_vm(env) do |vm|
+            job_id = Hotdish::Firewalls::Service.retry(vm, actor(env))
+            redirect_with(env, VMPresenter.path(vm.name, "?tab=network#firewall"), "success", "Retrying the firewall on #{vm.name} (job #{job_id}).")
           end
         end
 

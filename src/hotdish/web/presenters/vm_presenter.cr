@@ -221,6 +221,13 @@ module Hotdish
         networks.map { |network| PrivateChoice.new(network.id, network.name, network.host_id, network.cidr) }
       end
 
+      def self.load_firewalls(page : VmPage, vm : Hotdish::VMs::VM) : Nil
+        page.firewalls = Hotdish::Firewalls::Repo.all
+        page.firewall_ids = Hotdish::Firewalls::Repo.for_vm(vm.id).map(&.id)
+        page.firewall_rules = (Hotdish::Firewalls::Repo.rules_for(page.firewall_ids) || [] of Hotdish::Firewalls::Rule).uniq { |rule| rule.to_host }
+        page.firewall_status, page.firewall_error = Hotdish::Firewalls::Service.status(vm.id)
+      end
+
       def self.page(vm : Hotdish::VMs::VM, tab : String, range : String, month : String? = nil) : VmPage
         tab = "overview" unless tab_keys.includes?(tab)
         range = "1h" unless RANGES.includes?(range)
@@ -254,6 +261,7 @@ module Hotdish
           load_snapshots(page, vm)
         when "network"
           load_network(page, vm)
+          load_firewalls(page, vm)
         when "settings"
           page.ssh_keys = Hotdish::SSHKeys.all
           page.images = Hotdish::VMs::Images.enabled

@@ -285,6 +285,12 @@ module Hotdish
         call("set_ip_filter", Protocol::Params::SetIpFilter.new(name: name, mac: mac, addresses: addresses), Nil)
       end
 
+      def set_firewall(name : String, mac : String, addresses : Array(String), rules : Array(FirewallRule)?) : Nil
+        call("set_firewall", Protocol::Params::SetFirewall.new(name: name, mac: mac, addresses: addresses, rules: rules), Nil)
+      rescue error : Host::Error
+        raise Host::Error.new(old_agent?(error) ? "update #{@name} first, its agent is too old to apply firewalls" : error.message)
+      end
+
       def adopt_info(name : String) : DomainInfo
         call("adopt_info", Protocol::Params::Name.new(name: name), DomainInfo)
       end

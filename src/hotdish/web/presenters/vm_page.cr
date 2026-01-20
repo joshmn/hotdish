@@ -4,6 +4,7 @@ require "./backups_presenter"
 require "../../ssh_keys"
 require "../../vms/ip_pool"
 require "../../private_networks"
+require "../../firewalls"
 
 module Hotdish
   module Web
@@ -38,6 +39,11 @@ module Hotdish
       property snapshots : Array(HostTypes::SnapshotInfo) = [] of HostTypes::SnapshotInfo
       property snapshot_error : String? = nil
       property snapshots_frozen : Bool = false
+      property firewalls : Array(Hotdish::Firewalls::Firewall) = [] of Hotdish::Firewalls::Firewall
+      property firewall_ids : Array(Int64) = [] of Int64
+      property firewall_rules : Array(Hotdish::Firewalls::Rule) = [] of Hotdish::Firewalls::Rule
+      property firewall_status : Hotdish::Firewalls::Status = Hotdish::Firewalls::Status::Off
+      property firewall_error : String? = nil
 
       def initialize(@vm : Hotdish::VMs::VM, @tab : String = "overview", @range : String = "1h")
       end

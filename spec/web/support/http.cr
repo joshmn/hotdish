@@ -10,6 +10,7 @@ Hotdish::Web::Routes::Jobs.draw
 Hotdish::Web::Routes::Scripts.draw
 Hotdish::Web::Routes::Network.draw
 Hotdish::Web::Routes::Drift.draw
+Hotdish::Web::Routes::Firewalls.draw
 
 class WebBrowser
   record Reply, status : Int32, headers : HTTP::Headers, body : String do

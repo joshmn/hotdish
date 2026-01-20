@@ -9,6 +9,7 @@ require "./vlans"
 require "../private_networks"
 require "../ssh_keys"
 require "../keys"
+require "../firewalls"
 
 module Hotdish
   module VMs
@@ -31,7 +32,8 @@ module Hotdish
         script_ids : Array(Int64) = [] of Int64,
         baseline : Bool = true,
         protected : Bool = true,
-        private_network_ids : Array(Int64) = [] of Int64
+        private_network_ids : Array(Int64) = [] of Int64,
+        firewall_ids : Array(Int64) = [] of Int64
 
       record HostCandidate, host : Host, free_ram_mb : Int64, reasons : Array(String)
 
@@ -184,17 +186,18 @@ module Hotdish
         if params.host_id.nil? && (first = networks.first?)
           params = params.copy_with(host_id: first.host_id)
         end
+        firewalls = Firewalls::Service.resolve(params.firewall_ids)
 
         host, image, vm_id, address, mac = @@create_lock.synchronize do
           chosen = select_host(params)
           raise ValidationError.new("a libvirt domain named #{name} already exists on #{chosen.name}. adopt it from the drift page instead") if chosen.domain(name)
           chosen_image = resolve_image(params.image_id, chosen)
-          new_id, reserved, new_mac = insert_vm(name, params, chosen, chosen_image, scripts)
+          new_id, reserved, new_mac = insert_vm(name, params, chosen, chosen_image, scripts, firewalls)
           {chosen, chosen_image, new_id, reserved, new_mac}
         end
 
         begin
-          spec = build_spec(name, params, host, image, address, mac, keys, scripts)
+          spec = build_spec(name, params, host, image, address, mac, keys, scripts, firewalls)
           job_id = enqueue_create(host, vm_id, spec, address, networks, actor)
         rescue error
           abort_create(vm_id)
@@ -211,6 +214,7 @@ module Hotdish
           "protected" => params.protected.to_s,
           "baseline"  => params.baseline.to_s,
           "scripts"   => scripts.map(&.name).join(", "),
+          "firewalls" => firewalls.map(&.name).join(", "),
           "job_id"    => job_id.to_s,
         }.merge(create_extras(address, networks)))
         {Repo.find!(vm_id), job_id}
@@ -257,7 +261,7 @@ module Hotdish
         params.baseline ? scripts.reject(&.builtin?) : scripts
       end
 
-      private def self.insert_vm(name : String, params : CreateParams, host : Host, image : Image, scripts : Array(Script)) : {Int64, IpPool::Address, String}
+      private def self.insert_vm(name : String, params : CreateParams, host : Host, image : Image, scripts : Array(Script), firewalls : Array(Firewalls::Firewall)) : {Int64, IpPool::Address, String}
         Hotdish.db.transaction do |conn|
           raise ValidationError.new("there's already a VM named #{name}") if conn.query_one?("SELECT 1 FROM vms WHERE name = ?", name, as: Int32)
           row_id, provider_mac = IpPool.pick(conn, host.id, params.address)
@@ -267,6 +271,7 @@ module Hotdish
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 'provisioning', ?)
             SQL
           Scripts.assign(conn, id, scripts)
+          Firewalls::Repo.assign(conn, id, firewalls.map(&.id))
           reserved = IpPool.assign(conn, row_id, id, true)
           conn.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", id)
           {id, reserved, new_mac}
@@ -359,7 +364,7 @@ module Hotdish
         stored.try(&.presence) || Settings.string("host.bridge")
       end
 
-      private def self.build_spec(name : String, params : CreateParams, host : Host, image : Image, address : IpPool::Address, mac : String, keys : Array(SSHKeys::Key), chosen : Array(Script)) : HostTypes::ProvisionSpec
+      private def self.build_spec(name : String, params : CreateParams, host : Host, image : Image, address : IpPool::Address, mac : String, keys : Array(SSHKeys::Key), chosen : Array(Script), firewalls : Array(Firewalls::Firewall)) : HostTypes::ProvisionSpec
         scripts = [] of HostTypes::StartupScript
         if params.baseline
           baseline = Scripts.baseline
@@ -379,7 +384,8 @@ module Hotdish
           hotdish_public_key: Keys.ssh_public_key,
           tailscale_auth_key: nil,
           startup_scripts: scripts,
-          virt_type: Settings.string("host.virt_type")
+          virt_type: Settings.string("host.virt_type"),
+          firewall_rules: Firewalls::Repo.rules_for(firewalls.map(&.id)).try { |rules| rules.map(&.to_host).uniq }
         )
       end
 
@@ -426,6 +432,7 @@ module Hotdish
           reporter.phase("reading the VM's network info")
           Repo.find?(vm_id).try { |created| refresh_guest_info(created) }
           Repo.set_status(vm_id, "ready")
+          Firewalls::Service.after_create(vm_id, reporter)
           Audit.record("vm.created", actor, spec.name, {"uuid" => uuid, "address" => address.address})
         rescue error
           Repo.set_status(vm_id, "failed")

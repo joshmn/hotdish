@@ -806,9 +806,30 @@ write_if_changed() {
   return 0
 }
 
+forward_drops() {
+  if command -v docker >/dev/null 2>&1 || [ -S /var/run/docker.sock ]; then
+    echo "docker is installed and it drops forwarded traffic"
+    return 0
+  fi
+  if command -v iptables >/dev/null 2>&1 && iptables -S FORWARD 2>/dev/null | grep -qx -- '-P FORWARD DROP'; then
+    echo "the host firewall drops forwarded traffic (ufw or similar)"
+    return 0
+  fi
+  if command -v nft >/dev/null 2>&1 && nft list ruleset 2>/dev/null | grep -Eq 'hook forward .*policy drop'; then
+    echo "an nftables forward chain drops traffic"
+    return 0
+  fi
+  return 1
+}
+
 harden_sysctl_and_logs() {
   modprobe br_netfilter 2>/dev/null || warn "couldn't load br_netfilter, the bridge sysctls will apply once it loads"
   write_if_changed /etc/modules-load.d/hotdish.conf "br_netfilter" || true
+  local bridge_nf=1 reason
+  if reason=$(forward_drops); then
+    bridge_nf=0
+    warn "vm firewalls stay off on this host because ${reason}. turning on bridge filtering would cut every vm off the network"
+  fi
   local sysctl_content='net.ipv4.ip_forward = 0
 net.ipv4.conf.all.rp_filter = 1
 net.ipv4.conf.default.rp_filter = 1
@@ -820,7 +841,7 @@ net.ipv6.conf.default.accept_redirects = 0
 kernel.kptr_restrict = 2
 kernel.dmesg_restrict = 1
 kernel.unprivileged_bpf_disabled = 1
-net.bridge.bridge-nf-call-iptables = 0
+net.bridge.bridge-nf-call-iptables = '"${bridge_nf}"'
 net.bridge.bridge-nf-call-ip6tables = 0
 net.bridge.bridge-nf-call-arptables = 0'
   if write_if_changed /etc/sysctl.d/90-hotdish.conf "$sysctl_content"; then

@@ -14,6 +14,7 @@ require "./streamer"
 require "./image_fetcher"
 require "./virt_install"
 require "./snapshots"
+require "./nwfilter"
 require "../runtime"
 require "../realtime/backend"
 require "../realtime/root_shell"
@@ -43,6 +44,7 @@ module Hotdish
     property kvm_device : String = "/dev/kvm"
     property agent_wait_override : Time::Span? = nil
     property skip_ip_filter : Bool = ENV["HOTDISH_SKIP_NWFILTER"]? == "1"
+    property bridge_filter_switch : String = "/proc/sys/net/bridge/bridge-nf-call-iptables"
     getter proc_root : String = "/proc"
     getter agent : GuestAgent = GuestAgent.new
     getter host_sampler : HostSampler = HostSampler.new
@@ -140,8 +142,18 @@ module Hotdish
 
       begin
         reporter.check_cancelled!
-        reporter.phase("applying traffic filter")
-        set_ip_filter(name, spec.network.mac, [spec.network.address])
+        if rules = spec.firewall_rules
+          reporter.phase("applying the firewall")
+          begin
+            set_firewall(name, spec.network.mac, [spec.network.address], rules)
+          rescue error : Host::Error
+            reporter.log("couldn't apply the firewall, so #{name} has the basic traffic filter for now: #{error.message}")
+            set_ip_filter(name, spec.network.mac, [spec.network.address])
+          end
+        else
+          reporter.phase("applying traffic filter")
+          set_ip_filter(name, spec.network.mac, [spec.network.address])
+        end
         reporter.check_cancelled!
 
         reporter.phase("waiting for guest agent")
@@ -256,6 +268,7 @@ module Hotdish
           raise Virsh.failure(result)
         end
       end
+      remove_firewall_filter(name)
       owned = ([Paths.disk(name)] + sources).uniq
       owned.each do |source|
         if inside_disks?(source)
@@ -280,11 +293,70 @@ module Hotdish
         return
       end
       xml = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
+      check_filter_addresses!(addresses)
+      current = Parsers::DomainXml.find_interface(xml, mac)
+      filter = Nwfilter.ours?(current.try(&.filter), name) ? Nwfilter.name_for(name) : Nwfilter::BASE
+      point_interface(name, xml, mac, filter, addresses)
+    end
+
+    def set_firewall(name : String, mac : String, addresses : Array(String), rules : Array(HostTypes::FirewallRule)?) : Nil
+      if skip_ip_filter
+        Log.warn { "skipping the firewall for #{name}, filtering is switched off on this host" }
+        return
+      end
+      filter = Nwfilter.name_for(name)
+      check_filter_addresses!(addresses)
+      rules.try { |list| Nwfilter.validate!(list) }
+      xml = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
+      current = Parsers::DomainXml.find_interface(xml, mac) || raise Error.new("#{name} has no network interface with MAC #{mac}")
+      held = current.filter_ips.empty? ? addresses : current.filter_ips
+      unless rules
+        point_interface(name, xml, mac, Nwfilter::BASE, held) unless current.filter == Nwfilter::BASE && !current.filter_ips.empty?
+        undefine_firewall(filter)
+        return
+      end
+      check_bridge_filtering!
+      existing = Virsh.run(["nwfilter-dumpxml", filter], timeout: Virsh::QUICK)
+      uuid = existing.success? ? Nwfilter.uuid(existing.stdout) : nil
+      Virsh.run!(["nwfilter-define", "/dev/stdin"], input: Nwfilter.render(filter, rules, uuid), timeout: Virsh::QUICK)
+      point_interface(name, xml, mac, filter, held) unless current.filter == filter && !current.filter_ips.empty?
+    end
+
+    private def remove_firewall_filter(name : String) : Nil
+      undefine_firewall(Nwfilter.name_for(name))
+    rescue error : Host::Error
+      Log.warn { "couldn't remove the firewall filter for #{name}: #{error.message}" }
+    end
+
+    private def check_filter_addresses!(addresses : Array(String)) : Nil
       raise Error.new("a traffic filter needs at least one IP address") if addresses.empty?
       addresses.each { |address| raise Error.new("#{address} isn't a valid filter address") unless Socket::IPAddress.valid?(address) }
-      device = Parsers::DomainXml.with_filter(xml, mac, "clean-traffic", addresses) || raise Error.new("#{name} has no network interface with MAC #{mac}")
+    end
+
+    private def point_interface(name : String, xml : String, mac : String, filter : String, addresses : Array(String)) : Nil
+      device = Parsers::DomainXml.with_filter(xml, mac, filter, addresses) || raise Error.new("#{name} has no network interface with MAC #{mac}")
       flags = domain_up?(name) ? ["--config", "--live"] : ["--config"]
       Virsh.run!(["update-device", name, "/dev/stdin"] + flags, input: device)
+    end
+
+    private def undefine_firewall(filter : String) : Nil
+      result = Virsh.run(["nwfilter-undefine", filter], timeout: Virsh::QUICK)
+      return if result.success? || filter_missing?(result.stderr)
+      raise Virsh.failure(result)
+    end
+
+    private def filter_missing?(text : String) : Bool
+      text.includes?("no nwfilter with matching name") || text.includes?("Network filter not found")
+    end
+
+    private def check_bridge_filtering! : Nil
+      value = begin
+        File.read(bridge_filter_switch).strip
+      rescue File::Error
+        "missing"
+      end
+      return if value == "1"
+      raise Error.new("#{@name} can't enforce firewalls because bridge filtering is off. update hotdish on this host first. if it's already up to date, docker or a host firewall that drops forwarded traffic is installed, and turning bridge filtering on there would cut every vm off the network")
     end
 
     def ensure_private_network(key : String) : Nil

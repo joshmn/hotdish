@@ -127,6 +127,7 @@ module Hotdish
         "harden"               => 4.minutes,
         "set_tailscale_ssh"    => 1.minute,
         "ensure_vlan_bridge"   => 4.minutes,
+        "set_firewall"         => 1.minute,
         "pending_updates"      => 1.minute,
         "replay"               => 30.minutes,
         "self_upgrade"         => 10.minutes,
@@ -159,6 +160,7 @@ module Hotdish
         alias SetResources = NamedTuple(name: String, vcpus: Int32?, ram_mb: Int64?)
         alias GrowDisk = NamedTuple(name: String, disk_gb: Int64)
         alias SetIpFilter = NamedTuple(name: String, mac: String, addresses: Array(String))
+        alias SetFirewall = NamedTuple(name: String, mac: String, addresses: Array(String), rules: Array(HostTypes::FirewallRule)?)
         alias Exec = NamedTuple(name: String, argv: Array(String), input: String?, timeout_seconds: Float64)
         alias WriteFile = NamedTuple(name: String, path: String, content: String, mode: Int32)
         alias Backup = NamedTuple(job_id: Int64, request: HostTypes::BackupRequest)

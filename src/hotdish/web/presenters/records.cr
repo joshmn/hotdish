@@ -81,7 +81,8 @@ module Hotdish
       script_ids : Array(Int64),
       baseline : Bool,
       protected : Bool,
-      private_network_ids : Array(Int64) = [] of Int64 do
+      private_network_ids : Array(Int64) = [] of Int64,
+      firewall_ids : Array(Int64) = [] of Int64 do
       def self.defaults : CreateForm
         image = Hotdish::VMs::Images.find_by_name?(Hotdish::Settings.string("vm.image")) || Hotdish::VMs::Images.enabled.first?
         new("", nil, image.try(&.id), Hotdish::Settings.int("vm.vcpus").to_s,
@@ -106,7 +107,8 @@ module Hotdish
           (Params.list(fields, "script_ids") || [Params.text(fields, "script_id")].compact).compact_map(&.to_i64?),
           (Params.bool(Params.text(fields, "baseline"), base.baseline) rescue base.baseline),
           (Params.bool(Params.text(fields, "protected"), true) rescue true),
-          (Params.list(fields, "private_network_ids") || [] of String).compact_map(&.to_i64?)
+          (Params.list(fields, "private_network_ids") || [] of String).compact_map(&.to_i64?),
+          (Params.list(fields, "firewall_ids") || [] of String).compact_map(&.to_i64?)
         )
       end
     end

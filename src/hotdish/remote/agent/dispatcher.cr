@@ -62,6 +62,10 @@ module Hotdish
             p = params(request, Protocol::Params::SetIpFilter)
             @host.set_ip_filter(p[:name], p[:mac], p[:addresses])
             "null"
+          when "set_firewall"
+            p = params(request, Protocol::Params::SetFirewall)
+            @host.set_firewall(p[:name], p[:mac], p[:addresses], p[:rules])
+            "null"
           when "ensure_private_network"
             @host.ensure_private_network(params(request, Protocol::Params::PrivateNetwork)[:key])
             "null"

@@ -125,6 +125,15 @@ module SpecSupport
     def set_ip_filter(name : String, mac : String, addresses : Array(String)) : Nil
     end
 
+    property firewall_known : Bool = true
+    getter firewall_calls = [] of {String, String, Array(String), Array(Hotdish::HostTypes::FirewallRule)?}
+
+    def set_firewall(name : String, mac : String, addresses : Array(String), rules : Array(Hotdish::HostTypes::FirewallRule)?) : Nil
+      raise Hotdish::Host::Error.new("unknown method set_firewall") unless firewall_known
+      raise Hotdish::Host::Error.new("local can't enforce firewalls yet because bridge filtering is off") if name == "nofilter"
+      firewall_calls << {name, mac, addresses, rules}
+    end
+
     def list_snapshots(name : String) : Array(Hotdish::HostTypes::SnapshotInfo)
       calls << "list_snapshots #{name}"
       raise Hotdish::Host::NotFound.new("no such domain #{name}") if name == "ghost"

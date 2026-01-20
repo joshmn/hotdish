@@ -4,6 +4,7 @@ require "../../vms/service"
 require "../../vms/images"
 require "../../vms/scripts"
 require "../../vms/service/reinstall"
+require "../../firewalls"
 
 module Hotdish
   module Web
@@ -184,6 +185,17 @@ module Hotdish
         end.uniq
       end
 
+      def self.firewall_ids(fields : Fields) : Array(Int64)
+        items = list(fields, "firewall_ids") || list(fields, "firewalls") || [] of String
+        items = items.reject { |item| item.downcase == "none" }
+        return [] of Int64 if items.empty?
+        firewalls = Hotdish::Firewalls::Repo.all
+        items.map do |raw|
+          next raw.to_i64 if raw.to_i64?
+          firewalls.find { |firewall| firewall.name.compare(raw, case_insensitive: true) == 0 }.try(&.id) || raise Hotdish::VMs::ValidationError.new("no firewall named #{raw}")
+        end.uniq
+      end
+
       def self.address(fields : Fields) : String?
         mode = text(fields, "address_mode")
         return if mode == "auto"
@@ -214,7 +226,8 @@ module Hotdish
           script_ids: script_ids(fields),
           baseline: bool(text(fields, "baseline"), Hotdish::Settings.bool("vm.baseline_default")),
           protected: bool(text(fields, "protected"), true),
-          private_network_ids: private_network_ids(fields)
+          private_network_ids: private_network_ids(fields),
+          firewall_ids: firewall_ids(fields)
         )
       end
 
