@@ -100,11 +100,11 @@ module Hotdish
       end
 
       private def self.wait_for_shut_off(host : Host, name : String, timeout : Time::Span) : Bool
-        deadline = Time.monotonic + timeout
+        deadline = Time.instant + timeout
         loop do
           info = host.domain(name)
           return true if info.nil? || info.state.shut_off?
-          return false if Time.monotonic >= deadline
+          return false if Time.instant >= deadline
           sleep poll_interval
         end
       end

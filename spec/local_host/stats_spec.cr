@@ -52,7 +52,7 @@ describe Hotdish::LocalHost::HostSampler do
     Hotdish::Shell.runner = runner
     write_proc(root, stat_text(1000, 9000), "   8       0 sda 100 0 2000 0 100 0 4000 0 0 0 0\n   8       1 sda1 100 0 2000 0 100 0 4000 0 0 0 0\n", "  eth0: 1000 10 0 0 0 0 0 0 500 5 0 0 0 0 0 0\n    lo: 99 1 0 0 0 0 0 0 99 1 0 0 0 0 0 0\n vnet1: 7 1 0 0 0 0 0 0 7 1 0 0 0 0 0 0\n")
     sampler = sampler(root)
-    start = Time.monotonic
+    start = Time.instant
     sampler.sample(true, start, Time.utc(2026, 12, 1, 12, 0, 0))
     write_proc(root, stat_text(1500, 9500), "   8       0 sda 100 0 4000 0 100 0 12000 0 0 0 0\n   8       1 sda1 100 0 4000 0 100 0 12000 0 0 0 0\n", "  eth0: 21000 10 0 0 0 0 0 0 10500 5 0 0 0 0 0 0\n    lo: 99 1 0 0 0 0 0 0 99 1 0 0 0 0 0 0\n vnet1: 7 1 0 0 0 0 0 0 7 1 0 0 0 0 0 0\n")
     stats = sampler.sample(false, start + 2.seconds, Time.utc(2026, 12, 1, 12, 0, 2))
@@ -73,7 +73,7 @@ describe Hotdish::LocalHost::HostSampler do
     Hotdish::Shell.runner = runner
     write_proc(root, stat_text(1000, 9000), "   8       0 sda 100 0 4000 0 100 0 12000 0 0 0 0\n", "  eth0: 21000 10 0 0 0 0 0 0 10500 5 0 0 0 0 0 0\n")
     sampler = sampler(root)
-    start = Time.monotonic
+    start = Time.instant
     sampler.sample(true, start)
     write_proc(root, stat_text(1010, 9090), "   8       0 sda 100 0 10 0 100 0 10 0 0 0 0\n", "  eth0: 5 10 0 0 0 0 0 0 5 5 0 0 0 0 0 0\n")
     stats = sampler.sample(true, start + 1.second)
@@ -105,7 +105,7 @@ describe Hotdish::LocalHost::DomainSampler do
   it "computes cpu percent against vcpus and io rates from deltas" do
     sampler = Hotdish::LocalHost::DomainSampler.new
     first = SpecSupport.fixture("local_host/domstats_two.txt")
-    start = Time.monotonic
+    start = Time.instant
     initial = sampler.sample(first, start)
     initial.map(&.cpu_percent).uniq.should eq([0.0])
     initial.map(&.net_rx_bps).uniq.should eq([0])
@@ -136,7 +136,7 @@ describe Hotdish::LocalHost::DomainSampler do
   it "clamps cpu to 100 and ignores a restarted domain" do
     sampler = Hotdish::LocalHost::DomainSampler.new
     text = "Domain: 'a'\n  state.state=1\n  cpu.time=%d\n  vcpu.current=1\n  balloon.current=1024\n"
-    start = Time.monotonic
+    start = Time.instant
     sampler.sample(text % 1_000_000_000, start)
     sampler.sample(text % 9_000_000_000, start + 1.second).first.cpu_percent.should eq(100.0)
     sampler.sample(text % 500_000_000, start + 2.seconds).first.cpu_percent.should eq(0.0)
@@ -144,7 +144,7 @@ describe Hotdish::LocalHost::DomainSampler do
 
   it "forgets domains that disappeared" do
     sampler = Hotdish::LocalHost::DomainSampler.new
-    start = Time.monotonic
+    start = Time.instant
     sampler.sample("Domain: 'a'\n  state.state=1\n  cpu.time=1000000000\n  vcpu.current=1\n", start)
     sampler.sample("Domain: 'b'\n  state.state=1\n  cpu.time=1000000000\n  vcpu.current=1\n", start + 1.second)
     stats = sampler.sample("Domain: 'a'\n  state.state=1\n  cpu.time=9000000000\n  vcpu.current=1\n", start + 2.seconds)

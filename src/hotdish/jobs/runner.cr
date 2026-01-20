@@ -114,9 +114,9 @@ module Hotdish
     end
 
     def self.wait_for_idle(timeout : Time::Span) : Bool
-      deadline = Time.monotonic + timeout
+      deadline = Time.instant + timeout
       while running_count > 0
-        return false if Time.monotonic > deadline
+        return false if Time.instant > deadline
         sleep 200.milliseconds
       end
       true

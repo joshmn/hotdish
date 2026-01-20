@@ -1,4 +1,3 @@
-require "../tls_support"
 require "openssl"
 require "http/client"
 require "http/web_socket"

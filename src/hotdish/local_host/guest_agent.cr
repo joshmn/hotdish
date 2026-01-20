@@ -91,7 +91,7 @@ module Hotdish
       end
 
       private def await(name : String, pid : Int64, timeout : Time::Span, redact : Array(String), reporter : Jobs::Reporter?) : HostTypes::ExecResult
-        started = Time.monotonic
+        started = Time.instant
         interval = poll_interval
         loop do
           reporter.try(&.check_cancelled!)
@@ -107,7 +107,7 @@ module Hotdish
               scrub(status.stderr, redact)
             )
           end
-          return HostTypes::ExecResult.new(-1, "", "", true) if Time.monotonic - started >= timeout
+          return HostTypes::ExecResult.new(-1, "", "", true) if Time.instant - started >= timeout
           sleep interval
           interval = Math.min(interval * 2, max_poll_interval)
         end

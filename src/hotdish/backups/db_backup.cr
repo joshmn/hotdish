@@ -47,7 +47,7 @@ module Hotdish
       end
 
       def self.run(row_id : Int64?, actor : Audit::Actor, reporter : Jobs::Reporter, now : Time = Time.utc) : Nil
-        started = Time.monotonic
+        started = Time.instant
         Dir.mkdir_p(Paths.database_backups)
         local = File.join(Paths.database_backups, Naming.db_local_name(now))
         begin
@@ -104,7 +104,7 @@ module Hotdish
         end.select { |unix| unix >= since }.max?
       end
 
-      private def self.upload(row_id : Int64?, target : HostTypes::S3Target, local : String, now : Time, started : Time::Span, reporter : Jobs::Reporter) : Nil
+      private def self.upload(row_id : Int64?, target : HostTypes::S3Target, local : String, now : Time, started : Time::Instant, reporter : Jobs::Reporter) : Nil
         client = S3::Client.new(target)
         key = Naming.db_key(target.prefix, now)
         reporter.phase("upload")
@@ -112,7 +112,7 @@ module Hotdish
         remote = client.head(key)
         raise Error.new("uploaded #{uploaded.upload.bytes} bytes but the bucket lists #{remote.inspect}") unless remote == uploaded.upload.bytes
         if row_id
-          result = HostTypes::BackupResult.new(key, uploaded.upload.bytes, uploaded.upload.sha256, (Time.monotonic - started).total_milliseconds.to_i64, %({"key":"#{key}"}))
+          result = HostTypes::BackupResult.new(key, uploaded.upload.bytes, uploaded.upload.sha256, (Time.instant - started).total_milliseconds.to_i64, %({"key":"#{key}"}))
           Store.succeed_backup(row_id, result)
         end
         reporter.log("database backup uploaded to #{key}")

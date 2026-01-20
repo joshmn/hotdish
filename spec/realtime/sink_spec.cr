@@ -29,9 +29,9 @@ describe Hotdish::Realtime::WebSocketSink do
     payload = Bytes.new(1024 * 1024, 65_u8)
     spawn { 20.times { sink.binary(payload) } }
     sleep 100.milliseconds
-    started = Time.monotonic
+    started = Time.instant
     sink.close(1000, "bye")
-    (Time.monotonic - started).should be < 100.milliseconds
+    (Time.instant - started).should be < 100.milliseconds
     sink.closed?.should be_true
     client.close
   end

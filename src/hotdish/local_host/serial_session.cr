@@ -1,4 +1,3 @@
-require "../descriptors"
 require "../host"
 
 @[Link("util")]
@@ -15,7 +14,7 @@ module Hotdish
         master_fd = 0
         slave_fd = 0
         raise Host::Error.new("couldn't allocate a pty") unless LibLocalPty.openpty(pointerof(master_fd), pointerof(slave_fd), Pointer(LibC::Char).null, Pointer(Void).null, Pointer(Void).null) == 0
-        Hotdish.set_blocking(master_fd, false)
+        IO::FileDescriptor.set_blocking(master_fd, false)
         master = IO::FileDescriptor.new(master_fd)
         slave = IO::FileDescriptor.new(slave_fd)
         master.close_on_exec = true

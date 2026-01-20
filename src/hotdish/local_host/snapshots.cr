@@ -214,12 +214,12 @@ module Hotdish
     end
 
     private def wait_for_block_job(name : String, target : String, active : Bool, reporter : Jobs::Reporter) : Nil
-      started = Time.monotonic
+      started = Time.instant
       pivots = 0
       loop do
         reporter.check_cancelled!
         raise Error.new("Hot Dish is shutting down") if Runtime.stopping?
-        raise Error.new("the merge on #{name} didn't finish in #{BLOCK_JOB_TIMEOUT.total_hours.to_i} hours") if Time.monotonic - started >= BLOCK_JOB_TIMEOUT
+        raise Error.new("the merge on #{name} didn't finish in #{BLOCK_JOB_TIMEOUT.total_hours.to_i} hours") if Time.instant - started >= BLOCK_JOB_TIMEOUT
         info = Virsh.run!(["blockjob", name, target, "--info"], timeout: Virsh::QUICK).stdout
         if Parsers::BlockJob.none?(info)
           raise Error.new("the merge on #{name} stopped before it finished") if active

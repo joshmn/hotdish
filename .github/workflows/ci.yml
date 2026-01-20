@@ -36,7 +36,7 @@ jobs:
 
   test:
     runs-on: ubuntu-24.04
-    container: crystallang/crystal:1.17.1
+    container: crystallang/crystal:1.19.1
     permissions:
       contents: read
     steps:

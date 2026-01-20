@@ -1,5 +1,3 @@
-require "../termination"
-require "../descriptors"
 require "json"
 require "./client"
 
@@ -40,15 +38,14 @@ module Hotdish
           done.send(nil) rescue nil
         end
         trap_resize(socket)
-        Hotdish.on_terminate do |_reason|
+        Process.on_terminate do |_reason|
           select
           when done.send(nil)
           else
           end
         end
         attach(socket, done)
-        Signal::INT.reset
-        Signal::TERM.reset
+        Process.restore_interrupts!
         STDOUT.puts
         return 0 unless message = problem
         STDERR.puts message
@@ -79,13 +76,13 @@ module Hotdish
       end
 
       private def self.attach(socket : HTTP::WebSocket, done : Channel(Nil)) : Nil
-        Hotdish.set_blocking(STDIN.fd, false)
+        IO::FileDescriptor.set_blocking(STDIN.fd, false)
         STDIN.raw do
           spawn(name: "cli-terminal-stdin") { pump_stdin(socket) }
           done.receive
         end
       ensure
-        Hotdish.set_blocking(STDIN.fd, true)
+        IO::FileDescriptor.set_blocking(STDIN.fd, true)
         Signal::WINCH.reset
         socket.close rescue nil
       end

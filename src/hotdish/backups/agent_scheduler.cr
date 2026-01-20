@@ -99,8 +99,8 @@ module Hotdish
         request = HostTypes::BackupRequest.new(vm_name, prefix, target, recipient, {"scheduled_by" => "agent"})
         reporter = @reporters.call("backup", vm_name)
         started_at = now.to_unix
-        began = Time.monotonic
-        ended = -> { started_at + (Time.monotonic - began).total_seconds.to_i64 }
+        began = Time.instant
+        ended = -> { started_at + (Time.instant - began).total_seconds.to_i64 }
         add_run(vm_name, StoredRun.new(started_at, nil, "running"))
         reporter.log("can't reach the panel, so the agent is backing up #{vm_name} on its own")
         gate = Gate.for(0_i64)

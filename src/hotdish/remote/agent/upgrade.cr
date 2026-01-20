@@ -19,7 +19,7 @@ module Hotdish
 
         abstract class Source
           abstract def find(tag : String, names : Array(String)) : Hash(String, Asset)
-          abstract def download(asset : Asset, io : IO, limit : Int64, deadline : Time::Span) : Nil
+          abstract def download(asset : Asset, io : IO, limit : Int64, deadline : Time::Instant) : Nil
         end
 
         class GitHubSource < Source
@@ -55,7 +55,7 @@ module Hotdish
             found
           end
 
-          def download(asset : Asset, io : IO, limit : Int64, deadline : Time::Span) : Nil
+          def download(asset : Asset, io : IO, limit : Int64, deadline : Time::Instant) : Nil
             headers = base_headers
             headers["Accept"] = "application/octet-stream"
             url = "#{API}/repos/#{REPOSITORY}/releases/assets/#{asset.id}"
@@ -86,13 +86,13 @@ module Hotdish
             raise Error.new("too many redirects downloading #{asset.name}")
           end
 
-          private def copy_capped(source : IO, io : IO, limit : Int64, deadline : Time::Span, name : String) : Nil
+          private def copy_capped(source : IO, io : IO, limit : Int64, deadline : Time::Instant, name : String) : Nil
             total = 0_i64
             buffer = Bytes.new(65536)
             while (count = source.read(buffer)) > 0
               total += count
               raise Error.new("#{name} is bigger than the #{limit} byte cap") if total > limit
-              raise Error.new("downloading #{name} took too long") if Time.monotonic > deadline
+              raise Error.new("downloading #{name} took too long") if Time.instant > deadline
               io.write(buffer[0, count])
             end
           end
@@ -115,7 +115,7 @@ module Hotdish
             names.to_h { |name| {name, Asset.new(0_i64, name)} }
           end
 
-          def download(asset : Asset, io : IO, limit : Int64, deadline : Time::Span) : Nil
+          def download(asset : Asset, io : IO, limit : Int64, deadline : Time::Instant) : Nil
             tag = @tag || raise Error.new("no release tag was picked before the download")
             host, port = TLS.parse_url(@panel_url)
             client = HTTP::Client.new(host, port, tls: @context)
@@ -131,7 +131,7 @@ module Hotdish
                 while (count = response.body_io.read(buffer)) > 0
                   total += count
                   raise Error.new("#{asset.name} is bigger than the #{limit} byte cap") if total > limit
-                  raise Error.new("downloading #{asset.name} took too long") if Time.monotonic > deadline
+                  raise Error.new("downloading #{asset.name} took too long") if Time.instant > deadline
                   io.write(buffer[0, count])
                 end
               end
@@ -184,7 +184,7 @@ module Hotdish
           signature = "#{binary}.minisig"
           deploy = File.join(dir, "#{DEPLOY_NAME}-#{version}")
           deploy_signature = "#{deploy}.minisig"
-          deadline = Time.monotonic + DEADLINE
+          deadline = Time.instant + DEADLINE
           begin
             File.open(binary, "w", perm: 0o600) { |file| source.download(assets[name], file, MAX_BINARY, deadline) }
             File.open(signature, "w", perm: 0o600) { |file| source.download(assets[signature_name], file, MAX_SIGNATURE, deadline) }

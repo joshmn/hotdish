@@ -1,4 +1,3 @@
-require "./termination"
 require "./converge"
 require "./core"
 require "./doctor"
@@ -121,7 +120,7 @@ module Hotdish
     end
 
     def self.install_signal_handlers(role : Role) : Nil
-      Hotdish.on_terminate { |_reason| spawn(name: "shutdown") { shutdown(role) } }
+      Process.on_terminate { |_reason| spawn(name: "shutdown") { shutdown(role) } }
     end
 
     def self.shutdown(role : Role) : Nil

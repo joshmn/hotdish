@@ -4,14 +4,14 @@ require "./parsers/domstats"
 module Hotdish
   class LocalHost < Host
     class DomainSampler
-      record Previous, at : Time::Span, cpu_time_ns : Int64?, disk_read : Int64, disk_write : Int64, net_rx : Int64, net_tx : Int64
+      record Previous, at : Time::Instant, cpu_time_ns : Int64?, disk_read : Int64, disk_write : Int64, net_rx : Int64, net_tx : Int64
 
       def initialize
         @mutex = Mutex.new
         @previous = {} of String => Previous
       end
 
-      def sample(text : String, at : Time::Span = Time.monotonic, now : Time = Time.utc) : Array(HostTypes::DomainStats)
+      def sample(text : String, at : Time::Instant = Time.instant, now : Time = Time.utc) : Array(HostTypes::DomainStats)
         samples = Parsers::Domstats.parse(text)
         @mutex.synchronize do
           current = {} of String => Previous
@@ -25,7 +25,7 @@ module Hotdish
         end
       end
 
-      private def build(sample : Parsers::Domstats::Sample, previous : Previous?, at : Time::Span, now : Time) : HostTypes::DomainStats
+      private def build(sample : Parsers::Domstats::Sample, previous : Previous?, at : Time::Instant, now : Time) : HostTypes::DomainStats
         elapsed = previous ? (at - previous.at).total_seconds : 0.0
         HostTypes::DomainStats.new(
           ts: now.to_unix,

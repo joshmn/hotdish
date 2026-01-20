@@ -190,9 +190,9 @@ describe Hotdish::FakeHost do
 
     it "sleeps for real when the scale is above zero" do
       host = fake(0.001)
-      started = Time.monotonic
+      started = Time.instant
       host.provision(SpecSupport::Builders.spec(name: "app04"), Hotdish::Jobs::MemoryReporter.new)
-      (Time.monotonic - started).should be > 5.milliseconds
+      (Time.instant - started).should be > 5.milliseconds
     end
   end
 
@@ -263,8 +263,8 @@ describe Hotdish::FakeHost do
       buffer = Bytes.new(512)
       received = IO::Memory.new
       read_until = ->(needle : String) do
-        deadline = Time.monotonic + 2.seconds
-        until received.to_s.includes?(needle) || Time.monotonic > deadline
+        deadline = Time.instant + 2.seconds
+        until received.to_s.includes?(needle) || Time.instant > deadline
           count = io.read(buffer)
           break if count == 0
           received.write(buffer[0, count])

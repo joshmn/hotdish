@@ -42,11 +42,11 @@ describe Hotdish::Remote::RemoteHost do
     host = Hotdish::Remote::RemoteHost.new(2_i64, "rack")
     local, _remote = Hotdish::Remote::MemoryTransport.pair
     host.attach(local)
-    started = Time.monotonic
+    started = Time.instant
     expect_raises(Hotdish::Host::AgentUnavailable, /didn't answer/) do
       host.request("journal", JSON.parse(%({"lines":5})), 150.milliseconds)
     end
-    (Time.monotonic - started).should be < 2.seconds
+    (Time.instant - started).should be < 2.seconds
   end
 
   it "maps error frames to host exceptions" do

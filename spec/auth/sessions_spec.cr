@@ -183,7 +183,7 @@ end
 describe Hotdish::Auth::RateLimiter do
   it "allows a burst, then refills over time" do
     limiter = Hotdish::Auth::RateLimiter.new(5.0, 5.0)
-    start = Time.monotonic
+    start = Time.instant
     5.times { limiter.take?(start).should be_true }
     limiter.take?(start).should be_false
     limiter.take?(start + 200.milliseconds).should be_true

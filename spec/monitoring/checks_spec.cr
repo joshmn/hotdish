@@ -64,10 +64,10 @@ describe Hotdish::Monitoring::Checks do
     it "times out slow servers" do
       Hotdish::Monitoring::Checks.http_timeout = 300.milliseconds
       MonitoringSpec.with_server(responder({} of String => Int32)) do |port|
-        started = Time.monotonic
+        started = Time.instant
         result = Hotdish::Monitoring::Checks.probe(check_for(vm_id, "http", "http://127.0.0.1:#{port}/slow"))
         result.ok.should be_false
-        (Time.monotonic - started).should be < 2.seconds
+        (Time.instant - started).should be < 2.seconds
       end
     end
   end

@@ -5,8 +5,8 @@ private def read_until(io : IO, needle : String, timeout : Time::Span = 5.second
   io.read_timeout = timeout
   output = IO::Memory.new
   buffer = Bytes.new(4096)
-  deadline = Time.monotonic + timeout
-  while Time.monotonic < deadline
+  deadline = Time.instant + timeout
+  while Time.instant < deadline
     count = begin
       io.read(buffer)
     rescue IO::Error | IO::TimeoutError
@@ -64,10 +64,10 @@ describe Hotdish::Realtime::Pty do
   it "kills a child that ignores hangup" do
     pty = Hotdish::Realtime::Pty.spawn(["/bin/sh", "-c", "trap '' HUP; sleep 30"])
     sleep 100.milliseconds
-    started = Time.monotonic
+    started = Time.instant
     pty.terminate(500.milliseconds)
     pty.exited?.should be_true
-    (Time.monotonic - started).should be < 5.seconds
+    (Time.instant - started).should be < 5.seconds
   end
 
   it "rejects arguments with null bytes" do

@@ -317,9 +317,9 @@ describe Hotdish::Backups::LocalPipeline do
         sleep 600.milliseconds
         reporter.cancelled = true
       end
-      started = Time.monotonic
+      started = Time.instant
       expect_raises(Hotdish::Jobs::Cancelled) { backup_into(fake, reporter) }
-      (Time.monotonic - started).should be < 10.seconds
+      (Time.instant - started).should be < 10.seconds
       fake.objects.should be_empty
       Dir.children(Hotdish::Paths.scratch).should be_empty
       fake.close

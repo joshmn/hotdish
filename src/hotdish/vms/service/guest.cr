@@ -279,7 +279,7 @@ module Hotdish
       end
 
       private def self.wait_for_address(host : Host, name : String, address : String) : Bool
-        deadline = Time.monotonic + address_timeout
+        deadline = Time.instant + address_timeout
         loop do
           interfaces = begin
             host.guest_interfaces(name)
@@ -287,7 +287,7 @@ module Hotdish
             [] of HostTypes::GuestInterface
           end
           return true if interfaces.any? { |interface| interface.addresses.any? { |entry| IPv4.strip_prefix(entry) == address } }
-          return false if Time.monotonic >= deadline
+          return false if Time.instant >= deadline
           sleep poll_interval
         end
       end

@@ -53,9 +53,9 @@ describe Hotdish::Monitoring::Sampler do
     Hotdish::Monitoring::Sampler.stats_timeout = 100.milliseconds
     host = MonitoringSpec::StubHost.new
     host.hang_stats = true
-    started = Time.monotonic
+    started = Time.instant
     Hotdish::Monitoring::Sampler.sample(host, clock.now).should be_false
-    (Time.monotonic - started).should be < 2.seconds
+    (Time.instant - started).should be < 2.seconds
     Hotdish::Monitoring.latest_host(1_i64).should be_nil
   end
 

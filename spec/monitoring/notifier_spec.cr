@@ -184,9 +184,9 @@ describe Hotdish::Monitoring::AlertChannels do
     capture_server(requests) do |port|
       Hotdish::Monitoring::AlertChannels.create("Chat", "slack", "http://127.0.0.1:#{port}/a", MonitoringSpec.actor)
       Hotdish::Monitoring::Notifier.reset!
-      started = Time.monotonic
+      started = Time.instant
       Hotdish::Monitoring::Alerts.fire("vm_stopped", "vm:web01", "down")
-      (Time.monotonic - started).should be < 1.seconds
+      (Time.instant - started).should be < 1.seconds
       Hotdish::Monitoring::Alerts.firing[0].last_notified_at.should be_nil
       50.times do
         break if Hotdish::Monitoring::Alerts.firing[0].last_notified_at

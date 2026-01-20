@@ -291,8 +291,8 @@ module RealtimeSpec
   end
 
   def self.eventually(timeout : Time::Span = 2.seconds, &) : Bool
-    deadline = Time.monotonic + timeout
-    while Time.monotonic < deadline
+    deadline = Time.instant + timeout
+    while Time.instant < deadline
       return true if yield
       sleep 5.milliseconds
     end

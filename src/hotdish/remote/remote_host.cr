@@ -121,11 +121,11 @@ module Hotdish
         frame = Protocol::Request.new(id, method, params).to_json
         waiter = Channel(Outcome).new(1)
         @mutex.synchronize { @pending[id] = waiter }
-        deadline = Time.monotonic + timeout
+        deadline = Time.instant + timeout
         sent = false
         begin
           loop do
-            remaining = deadline - Time.monotonic
+            remaining = deadline - Time.instant
             raise AgentUnavailable.new("#{name} didn't answer #{method} before it timed out") if remaining <= Time::Span.zero
             raise AgentUnavailable.new("giving up on #{method}, #{name} was removed or has been offline too long") if abandoned?
             unless sent
@@ -161,9 +161,9 @@ module Hotdish
         end
       end
 
-      private def wait_for_reconnect(deadline : Time::Span, method : String) : Nil
+      private def wait_for_reconnect(deadline : Time::Instant, method : String) : Nil
         until online?
-          raise AgentUnavailable.new("#{name} disconnected during #{method}") if Time.monotonic >= deadline || abandoned?
+          raise AgentUnavailable.new("#{name} disconnected during #{method}") if Time.instant >= deadline || abandoned?
           sleep 100.milliseconds
         end
       end

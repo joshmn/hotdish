@@ -3,11 +3,11 @@ module Hotdish
     class RateLimiter
       def initialize(@rate_per_second : Float64, @capacity : Float64)
         @tokens = @capacity
-        @updated = Time.monotonic
+        @updated = Time.instant
         @mutex = Mutex.new
       end
 
-      def take?(now : Time::Span = Time.monotonic) : Bool
+      def take?(now : Time::Instant = Time.instant) : Bool
         @mutex.synchronize do
           elapsed = (now - @updated).total_seconds
           @tokens = Math.min(@capacity, @tokens + elapsed * @rate_per_second) if elapsed > 0
@@ -24,7 +24,7 @@ module Hotdish
       def reset : Nil
         @mutex.synchronize do
           @tokens = @capacity
-          @updated = Time.monotonic
+          @updated = Time.instant
         end
       end
     end

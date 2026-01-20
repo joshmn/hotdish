@@ -1,4 +1,3 @@
-require "../descriptors"
 require "./realtime"
 
 @[Link("util")]
@@ -67,7 +66,7 @@ module Hotdish
         end
         status_writer.close
         LibC.fcntl(master, LibC::F_SETFD, LibC::FD_CLOEXEC)
-        Hotdish.set_blocking(master, false)
+        IO::FileDescriptor.set_blocking(master, false)
         io = IO::FileDescriptor.new(master)
         io.sync = true
         pty = new(pid, io, full)

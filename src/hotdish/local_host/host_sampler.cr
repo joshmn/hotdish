@@ -10,7 +10,7 @@ require "./parsers/hwmon"
 module Hotdish
   class LocalHost < Host
     class HostSampler
-      record Previous, at : Time::Span, cpu : Parsers::ProcFs::CpuTimes, disk : Parsers::Diskstats::Counters, network : Hash(String, Parsers::NetDev::Counters)
+      record Previous, at : Time::Instant, cpu : Parsers::ProcFs::CpuTimes, disk : Parsers::Diskstats::Counters, network : Hash(String, Parsers::NetDev::Counters)
 
       property proc_root : String = "/proc"
       property sys_root : String = "/sys"
@@ -20,7 +20,7 @@ module Hotdish
         @previous = nil.as(Previous?)
       end
 
-      def sample(libvirtd_up : Bool, at : Time::Span = Time.monotonic, now : Time = Time.utc) : HostTypes::HostStats
+      def sample(libvirtd_up : Bool, at : Time::Instant = Time.instant, now : Time = Time.utc) : HostTypes::HostStats
         stat = read("stat")
         cpu = Parsers::ProcFs.cpu_times(stat)
         memory = Parsers::ProcFs.memory(read("meminfo"))

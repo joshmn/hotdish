@@ -22,9 +22,9 @@ module Hotdish
       @private_networks = Set(String).new
       @vlan_bridges = {} of Int32 => String
       @bridges = {} of String => String
-      @booted_at = Time.monotonic
+      @booted_at = Time.instant
       @pending = HostTypes::PendingUpdates.new(7, 2, false, ["libc6", "libssl3t64", "openssh-server", "tzdata", "systemd", "curl", "linux-image-generic"])
-      @last_sample_at = Time.monotonic
+      @last_sample_at = Time.instant
       @online = true
       seed_domains
     end
@@ -258,7 +258,7 @@ module Hotdish
         load1: load1,
         load5: (load1 * 0.9).round(2),
         load15: (load1 * 0.8).round(2),
-        uptime_seconds: 86_400_i64 * 12 + (Time.monotonic - @booted_at).total_seconds.to_i64,
+        uptime_seconds: 86_400_i64 * 12 + (Time.instant - @booted_at).total_seconds.to_i64,
         disks: [
           HostTypes::DiskUsage.new("/", "/dev/nvme0n1p2", 500_000_000_000_i64, 118_000_000_000_i64 + @random.rand(0..500_000_000)),
           HostTypes::DiskUsage.new("/var/lib/hotdish/host", "/dev/vg0/vms", 2_000_000_000_000_i64, 640_000_000_000_i64 + @random.rand(0..2_000_000_000)),
@@ -320,7 +320,7 @@ module Hotdish
 
     def backup(request : HostTypes::BackupRequest, reporter : Jobs::Reporter) : HostTypes::BackupResult
       domain = fetch(request.vm_name)
-      started = Time.monotonic
+      started = Time.instant
       total = domain.disk_gb * 1024_i64 * 1024 * 1024 // 12
       reporter.phase("preparing")
       nap(0.4)
@@ -355,7 +355,7 @@ module Hotdish
         end
       end
       reporter.log("backup uploaded to #{request.object_prefix}")
-      HostTypes::BackupResult.new(request.object_prefix, total, sha, (Time.monotonic - started).total_milliseconds.to_i64, manifest)
+      HostTypes::BackupResult.new(request.object_prefix, total, sha, (Time.instant - started).total_milliseconds.to_i64, manifest)
     end
 
     def restore(request : HostTypes::RestoreRequest, reporter : Jobs::Reporter) : Nil
@@ -417,7 +417,7 @@ module Hotdish
     def console_read(name : String, offset : Int64) : {String, Int64}
       domain = @mutex.synchronize { @domains[name]? } || return {"", 0_i64}
       if domain.up?
-        domain.console << "[#{"%10.6f" % (Time.monotonic - @booted_at).total_seconds}] fake: heartbeat from #{name} at #{Time.utc.to_s("%H:%M:%S")}\r\n"
+        domain.console << "[#{"%10.6f" % (Time.instant - @booted_at).total_seconds}] fake: heartbeat from #{name} at #{Time.utc.to_s("%H:%M:%S")}\r\n"
       end
       text = domain.console.to_s
       size = text.bytesize.to_i64
@@ -457,7 +457,7 @@ module Hotdish
     end
 
     def reboot_host : Nil
-      @booted_at = Time.monotonic
+      @booted_at = Time.instant
       @pending = HostTypes::PendingUpdates.new(@pending.count, @pending.security_count, false, @pending.packages)
     end
 

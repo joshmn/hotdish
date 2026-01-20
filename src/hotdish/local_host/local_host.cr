@@ -50,7 +50,7 @@ module Hotdish
     getter image_fetcher : ImageFetcher = ImageFetcher.new
 
     @online = false
-    @online_checked_at : Time::Span? = nil
+    @online_checked_at : Time::Instant? = nil
     @online_mutex = Mutex.new
     @disk_sizes = {} of String => {Time, Int64}
     @disk_mutex = Mutex.new
@@ -78,12 +78,12 @@ module Hotdish
     def online? : Bool
       @online_mutex.synchronize do
         checked = @online_checked_at
-        return @online if checked && Time.monotonic - checked < ONLINE_CACHE
+        return @online if checked && Time.instant - checked < ONLINE_CACHE
       end
       reachable = Virsh.run(["uri"], timeout: Virsh::QUICK).success?
       @online_mutex.synchronize do
         @online = reachable
-        @online_checked_at = Time.monotonic
+        @online_checked_at = Time.instant
       end
       reachable
     end
@@ -231,9 +231,9 @@ module Hotdish
 
     def run_pending_growth(name : String, wait : Time::Span = 5.minutes) : Nil
       return unless growth_pending?(name)
-      started = Time.monotonic
+      started = Time.instant
       until agent.ping(name)
-        return if Time.monotonic - started >= wait || Runtime.stopping?
+        return if Time.instant - started >= wait || Runtime.stopping?
         sleep poll_interval
       end
       grow_guest_filesystem(name)
@@ -564,14 +564,14 @@ module Hotdish
 
     private def wait_for_agent(name : String, virt_type : String, reporter : Jobs::Reporter) : Nil
       timeout = agent_wait_override || self.class.agent_timeout(virt_type)
-      started = Time.monotonic
+      started = Time.instant
       last_log = started
       restarts = 0
       loop do
         reporter.check_cancelled!
         raise Error.new("shutting down") if Runtime.stopping?
         return if agent.ping(name)
-        now = Time.monotonic
+        now = Time.instant
         elapsed = now - started
         if elapsed >= timeout
           log_console_tail(name, reporter)

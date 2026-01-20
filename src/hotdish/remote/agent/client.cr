@@ -89,7 +89,7 @@ module Hotdish
         def run : Nil
           backoff = Backoff.new
           until Runtime.stopping?
-            started = Time.monotonic
+            started = Time.instant
             begin
               transport = @connector.control
               serve(transport)
@@ -97,7 +97,7 @@ module Hotdish
               Log.warn { "lost the connection to the panel: #{error.message}" }
             end
             @watch.disconnected! if @watch.connected?
-            backoff.reset if Time.monotonic - started > 10.seconds
+            backoff.reset if Time.instant - started > 10.seconds
             sleep backoff.next
           end
         end

@@ -118,8 +118,8 @@ describe Hotdish::LocalHost::SerialSession do
     session.write("hello\n".to_slice)
     buffer = Bytes.new(64)
     received = IO::Memory.new
-    deadline = Time.monotonic + 3.seconds
-    while Time.monotonic < deadline && !received.to_s.includes?("hello")
+    deadline = Time.instant + 3.seconds
+    while Time.instant < deadline && !received.to_s.includes?("hello")
       count = session.read(buffer)
       break if count == 0
       received.write(buffer[0, count])
@@ -127,8 +127,8 @@ describe Hotdish::LocalHost::SerialSession do
     received.to_s.should contain("hello")
     session.close
     session.closed?.should be_true
-    deadline = Time.monotonic + 5.seconds
-    while !session.exited? && Time.monotonic < deadline
+    deadline = Time.instant + 5.seconds
+    while !session.exited? && Time.instant < deadline
       sleep 20.milliseconds
     end
     session.exited?.should be_true

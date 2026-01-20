@@ -1,4 +1,4 @@
-FROM crystallang/crystal:1.17.1-alpine AS build
+FROM crystallang/crystal:1.19.1-alpine AS build
 RUN apk add --no-cache sqlite-static openssl-dev openssl-libs-static zlib-static yaml-static
 WORKDIR /src
 COPY shard.yml shard.lock ./

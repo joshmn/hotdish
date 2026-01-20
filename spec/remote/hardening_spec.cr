@@ -15,7 +15,7 @@ class FakeSource < Hotdish::Remote::Agent::Upgrade::Source
     names.each_with_index.to_h { |name, index| {name, Hotdish::Remote::Agent::Upgrade::Asset.new(index.to_i64 + 1, name)} }
   end
 
-  def download(asset : Hotdish::Remote::Agent::Upgrade::Asset, io : IO, limit : Int64, deadline : Time::Span) : Nil
+  def download(asset : Hotdish::Remote::Agent::Upgrade::Asset, io : IO, limit : Int64, deadline : Time::Instant) : Nil
     raise Hotdish::Remote::Error.new("boom on #{asset.name}") if @fail_on == asset.name
     io.write(Bytes.new(asset.name.ends_with?(".minisig") ? 50 : @binary_bytes, 1_u8))
   end
@@ -181,7 +181,7 @@ describe "liveness and removal" do
     rig.settle
     remote = rig.remote
     remote.given_up = -> { true }
-    started = Time.monotonic
+    started = Time.instant
     expect_raises(Hotdish::Host::AgentUnavailable) { remote.call("agent_ping", LProtocol::Params::Name.new(name: "web01"), Bool) } rescue nil
     gone = LoopRig.new("gone")
     gone.start
@@ -189,7 +189,7 @@ describe "liveness and removal" do
     forgotten = gone.remote
     gone.registry.forget(gone.host_id)
     expect_raises(Hotdish::Host::AgentUnavailable, /removed/) { forgotten.list_domains }
-    (Time.monotonic - started).should be < 5.seconds
+    (Time.instant - started).should be < 5.seconds
   end
 
   it "removes the database rows first, then the in-memory host, and drops the enrollment token" do

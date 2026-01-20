@@ -29,7 +29,7 @@ module Hotdish
       reporter.phase("checking that #{name} is still reachable")
       reporter.log("waiting #{settle.total_seconds.to_i} seconds for the connection to settle")
       sleep settle
-      deadline = Time.monotonic + confirm_window
+      deadline = Time.instant + confirm_window
       last_error = "no answer"
       loop do
         reporter.check_cancelled!
@@ -39,7 +39,7 @@ module Hotdish
         rescue error : Host::Error
           last_error = error.message || last_error
         end
-        break if Time.monotonic > deadline
+        break if Time.instant > deadline
         sleep retry_every
       end
       raise Host::Error.new("couldn't reach #{name} to keep the hardening (#{last_error}). it undoes itself within a couple of minutes")

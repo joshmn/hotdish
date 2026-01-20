@@ -23,7 +23,7 @@ module Hotdish
       DRILL_BRIDGE     = "hdrill0"
 
       def self.backup(request : HostTypes::BackupRequest, reporter : Jobs::Reporter) : HostTypes::BackupResult
-        started = Time.monotonic
+        started = Time.instant
         vm = request.vm_name
         prefix = request.object_prefix
         raise Error.new("#{prefix.inspect} isn't a valid backup prefix, not backing up") unless Naming.valid_prefix?(prefix)
@@ -62,7 +62,7 @@ module Hotdish
           text = manifest.to_text
           client.put(prefix + Naming::MANIFEST_OBJECT, text)
           reporter.log("backup uploaded to #{prefix}")
-          HostTypes::BackupResult.new(prefix, uploaded.upload.bytes, uploaded.upload.sha256, (Time.monotonic - started).total_milliseconds.to_i64, text)
+          HostTypes::BackupResult.new(prefix, uploaded.upload.bytes, uploaded.upload.sha256, (Time.instant - started).total_milliseconds.to_i64, text)
         rescue ex
           discard_remote(client, prefix, reporter)
           raise ex
@@ -138,7 +138,7 @@ module Hotdish
 
       private def self.wait_for_copy(vm : String, scratch : String, reporter : Jobs::Reporter) : Nil
         lost = 0
-        started = Time.monotonic
+        started = Time.instant
         loop do
           if reporter.cancelled?
             Virsh.job_abort(vm)
@@ -152,7 +152,7 @@ module Hotdish
           else
             lost = 0
             if info.active?
-              elapsed = (Time.monotonic - started).total_seconds
+              elapsed = (Time.instant - started).total_seconds
               done = info.processed
               rate = done && elapsed > 0 ? (done / elapsed).to_i64 : nil
               reporter.progress("copy", info.percent, done, info.total, rate)
@@ -191,7 +191,7 @@ module Hotdish
         reporter.log("VM is off, copying the disk directly")
         reporter.phase("copy")
         total = File.size(source)
-        started = Time.monotonic
+        started = Time.instant
         child = Child.new("qemu-img", Tools.qemu_img, ["convert", "-f", "qcow2", "-O", "qcow2", source, scratch], Process::Redirect::Close, Process::Redirect::Close)
         begin
           until child.exited?
@@ -201,7 +201,7 @@ module Hotdish
               reporter.check_cancelled!
             end
             written = File.exists?(scratch) ? File.size(scratch) : 0_i64
-            elapsed = (Time.monotonic - started).total_seconds
+            elapsed = (Time.instant - started).total_seconds
             reporter.progress("copy", bytes_done: written, bytes_total: total, rate: elapsed > 0 ? (written / elapsed).to_i64 : nil)
             sleep Tools.poll_interval
           end
@@ -454,8 +454,8 @@ module Hotdish
       private def self.wait_for_agent(name : String, virt_type : String, reporter : Jobs::Reporter) : Nil
         timeout = Backups.ping_timeout(virt_type)
         reporter.phase("waiting for guest agent")
-        deadline = Time.monotonic + timeout
-        while Time.monotonic < deadline
+        deadline = Time.instant + timeout
+        while Time.instant < deadline
           reporter.check_cancelled!
           state = Virsh.state(name)
           if state.nil? || state.in?("shut off", "crashed")

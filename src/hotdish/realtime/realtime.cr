@@ -9,10 +9,10 @@ module Hotdish
 
     alias Clock = Proc(Time::Span)
 
-    MONOTONIC_BASE = Time.monotonic
+    MONOTONIC_BASE = Time.instant
 
     def self.monotonic : Time::Span
-      (Time.monotonic - MONOTONIC_BASE)
+      MONOTONIC_BASE.elapsed
     end
 
     def self.clock : Clock

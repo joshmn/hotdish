@@ -33,14 +33,14 @@ module Hotdish
       end
 
       def run(command : String, args : Array(String), input : String?, env : Hash(String, String)?, timeout : Time::Span?) : Result
-        started = Time.monotonic
+        started = Time.instant
         stdout = IO::Memory.new
         stderr = IO::Memory.new
         stdin = input ? IO::Memory.new(input) : Process::Redirect::Close
         begin
           process = Process.new(command, args, env: env, input: stdin, output: stdout, error: stderr)
         rescue error : File::NotFoundError | IO::Error
-          return Result.new(command, args, "", error.message || "couldn't start", 127, Time.monotonic - started)
+          return Result.new(command, args, "", error.message || "couldn't start", 127, Time.instant - started)
         end
         finished = Channel(Process::Status).new(1)
         spawn(name: "shell-wait") { finished.send(process.wait) }
@@ -48,15 +48,15 @@ module Hotdish
           select
           when status = finished.receive
             code = exit_code(status)
-            Result.new(command, args, stdout.to_s, stderr.to_s, code, Time.monotonic - started)
+            Result.new(command, args, stdout.to_s, stderr.to_s, code, Time.instant - started)
           when timeout(limit)
             process.signal(Signal::KILL) rescue nil
             finished.receive
-            Result.new(command, args, stdout.to_s, stderr.to_s + "\ntimed out after #{limit.total_seconds.to_i}s", 124, Time.monotonic - started)
+            Result.new(command, args, stdout.to_s, stderr.to_s + "\ntimed out after #{limit.total_seconds.to_i}s", 124, Time.instant - started)
           end
         else
           code = exit_code(finished.receive)
-          Result.new(command, args, stdout.to_s, stderr.to_s, code, Time.monotonic - started)
+          Result.new(command, args, stdout.to_s, stderr.to_s, code, Time.instant - started)
         end
       end
 

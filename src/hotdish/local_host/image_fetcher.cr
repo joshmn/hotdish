@@ -50,7 +50,7 @@ module Hotdish
       private def download(url : String, partial : String, reporter : Jobs::Reporter) : String
         digest = Digest::SHA256.new
         done = 0_i64
-        started = Time.monotonic
+        started = Time.instant
         last_report = started
         get(url) do |response|
           total = response.headers["Content-Length"]?.try(&.to_i64?)
@@ -61,7 +61,7 @@ module Hotdish
               file.write(chunk)
               digest.update(chunk)
               done += count
-              now = Time.monotonic
+              now = Time.instant
               if now - last_report >= PROGRESS_EVERY
                 last_report = now
                 elapsed = (now - started).total_seconds

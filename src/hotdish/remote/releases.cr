@@ -43,7 +43,7 @@ module Hotdish
           partial = "#{path}.part"
           limit = name.ends_with?(".minisig") ? Agent::Upgrade::MAX_SIGNATURE : Agent::Upgrade::MAX_BINARY
           begin
-            File.open(partial, "w", perm: 0o640) { |file| source.download(asset, file, limit, Time.monotonic + Agent::Upgrade::DEADLINE) }
+            File.open(partial, "w", perm: 0o640) { |file| source.download(asset, file, limit, Time.instant + Agent::Upgrade::DEADLINE) }
             File.rename(partial, path)
           rescue error
             File.delete?(partial)

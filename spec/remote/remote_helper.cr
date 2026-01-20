@@ -60,9 +60,9 @@ module SpecSupport
   end
 
   def self.eventually(timeout : Time::Span = 3.seconds, &)
-    deadline = Time.monotonic + timeout
+    deadline = Time.instant + timeout
     until yield
-      raise "condition never became true" if Time.monotonic > deadline
+      raise "condition never became true" if Time.instant > deadline
       sleep 10.milliseconds
     end
   end

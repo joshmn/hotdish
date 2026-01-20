@@ -24,7 +24,7 @@ module Hotdish
         finished = false
         uploaded = Atomic(Int64).new(0)
         spawn(name: "transfer-watch") do
-          started = Time.monotonic
+          started = Time.instant
           tick = 0
           until finished
             sleep 250.milliseconds
@@ -35,7 +35,7 @@ module Hotdish
               break
             end
             next unless tick % 4 == 0
-            elapsed = (Time.monotonic - started).total_seconds
+            elapsed = (Time.instant - started).total_seconds
             sent = uploaded.get
             rate = elapsed > 0 ? (sent / elapsed).to_i64 : nil
             read = {file.pos, total}.min
@@ -88,11 +88,11 @@ module Hotdish
         end
         age.process.output.close
         writer = HashingWriter.new(age.process.input)
-        started = Time.monotonic
-        last_report = Time.monotonic - 1.second
+        started = Time.instant
+        last_report = Time.instant - 1.second
         begin
           client.download_stream(key, writer, -> { reporter.check_cancelled! }) do |done, total|
-            now = Time.monotonic
+            now = Time.instant
             if now - last_report >= 1.second
               last_report = now
               elapsed = (now - started).total_seconds

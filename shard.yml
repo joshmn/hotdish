@@ -11,7 +11,7 @@ targets:
   hotdish:
     main: src/cli.cr
 
-crystal: ">= 1.17.1"
+crystal: ">= 1.19.1"
 
 dependencies:
   backtracer:

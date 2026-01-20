@@ -230,7 +230,7 @@ module Hotdish
       def wait_for_bridge(ssh : Ssh, state : Network::State) : Nil
         reporter.log("waiting for the host to come back, trying every #{reconnect_interval.total_seconds.to_i} seconds for up to #{reconnect_limit.total_seconds.to_i} seconds")
         sleep reconnect_settle
-        deadline = Time.monotonic + reconnect_limit
+        deadline = Time.instant + reconnect_limit
         attempts = 0
         problem = nil
         loop do
@@ -248,7 +248,7 @@ module Hotdish
             ssh.close_master
             reporter.log("no answer yet, still waiting") if attempts % 3 == 1
           end
-          break if Time.monotonic >= deadline
+          break if Time.instant >= deadline
           sleep reconnect_interval
         end
         raise Failure.new(problem ? "#{UNDO_MESSAGE} (the host answered, but #{problem})" : UNDO_MESSAGE)
@@ -298,7 +298,7 @@ module Hotdish
 
       def wait_for_host(name : String) : Nil
         reporter.phase("waiting for #{name} to connect to the panel")
-        deadline = Time.monotonic + WAIT_LIMIT
+        deadline = Time.instant + WAIT_LIMIT
         loop do
           reporter.check_cancelled!
           id = Hotdish.db.reader.query_one?("SELECT id FROM hosts WHERE name = ? AND kind = 'remote'", name, as: Int64)
@@ -306,7 +306,7 @@ module Hotdish
             Hotdish.db.writer.exec("UPDATE hosts SET address = ? WHERE id = ?", request.address, id)
             return
           end
-          break if Time.monotonic > deadline
+          break if Time.instant > deadline
           sleep 2.seconds
         end
         raise Failure.new("the install finished but #{name} hasn't connected yet. it should show up on the hosts page if it connects later. on the server, run: sudo journalctl -u hotdish -n 50")
