@@ -185,3 +185,139 @@ describe Hotdish::VMs::Service do
     end
   end
 end
+
+private def cleanup_jobs : Array(Hotdish::Jobs::Job)
+  Hotdish::Jobs.recent(50).select { |job| job.kind == "vlan.cleanup" }
+end
+
+private def second_host : Nil
+  Hotdish.db.writer.exec("INSERT INTO hosts (id, name, kind, status) VALUES (2, 'pv2', 'remote', 'online')")
+end
+
+describe Hotdish::VMs::Vlans do
+  describe "cleanup" do
+    it "remembers a vlan it set up for a vm" do
+      VMSpec.setup
+      seed_vlan_pool
+      Hotdish::VMs::Service.create(VMSpec.params("web01"), VMSpec.actor)
+      VMSpec.wait_idle
+      Hotdish::VMs::Vlans.set_up(1_i64).should eq([120])
+      Hotdish::VMs::Vlans.unused(1_i64).should be_empty
+    end
+
+    it "keeps the vlan while its pool is there and drops it once the pool goes" do
+      host = VMSpec.setup
+      subnet_id = seed_vlan_pool
+      vm, _ = Hotdish::VMs::Service.create(VMSpec.params("web01", protect: false), VMSpec.actor)
+      VMSpec.wait_idle
+      Hotdish::VMs::Service.delete(Hotdish::VMs::Repo.find!(vm.id), "web01", VMSpec.actor)
+      VMSpec.wait_idle
+      Hotdish::VMs::Repo.find?(vm.id).should be_nil
+      host.removed_vlans.should be_empty
+      cleanup_jobs.should be_empty
+      Hotdish::VMs::Vlans.set_up(1_i64).should eq([120])
+
+      Hotdish::VMs::IpPool.remove_subnet(subnet_id, VMSpec.actor)
+      VMSpec.wait_idle
+      host.removed_vlans.should eq([120])
+      Hotdish::VMs::Vlans.set_up(1_i64).should be_empty
+      job = cleanup_jobs.first
+      job.status.should eq("succeeded")
+      job.host_id.should eq(1_i64)
+      job.actor.should eq("josh")
+      job.log.should contain("vlan 120 is gone from local")
+    end
+
+    it "drops the vlan when the last pasted address of its pool is removed" do
+      host = VMSpec.setup
+      subnet_id = Hotdish::VMs::IpPool.add_addresses(1_i64, "10.0.2.5", "10.0.2.1", ["1.1.1.1"], {} of String => String, VMSpec.actor, 42)
+      Hotdish::VMs::Vlans.remember(1_i64, 42)
+      address = Hotdish::VMs::IpPool.addresses(subnet_id).first
+      Hotdish::VMs::IpPool.remove_address(address.id, VMSpec.actor)
+      VMSpec.wait_idle
+      host.removed_vlans.should eq([42])
+      Hotdish::VMs::Vlans.set_up(1_i64).should be_empty
+    end
+
+    it "only removes vlans nothing on the host needs" do
+      host = VMSpec.setup
+      seed_vlan_pool
+      second_host
+      Hotdish::VMs::IpPool.add_subnet(2_i64, "10.0.3.0/29", "10.0.3.1", ["1.1.1.1"], [] of String, VMSpec.actor, 130)
+      Hotdish::VMs::Vlans.remember(1_i64, 120)
+      Hotdish::VMs::Vlans.remember(1_i64, 130)
+      Hotdish::VMs::Vlans.remember(2_i64, 130)
+      Hotdish::VMs::Vlans.needed(1_i64).should eq(Set{120})
+      Hotdish::VMs::Vlans.unused(1_i64).should eq([130])
+      Hotdish::VMs::Vlans.unused(2_i64).should be_empty
+      Hotdish::VMs::Vlans.cleanup_unused(2_i64).should be_nil
+      job_id = Hotdish::VMs::Vlans.cleanup_unused(1_i64).not_nil!
+      VMSpec.wait_idle
+      job = Hotdish::Jobs.find(job_id).not_nil!
+      job.status.should eq("succeeded")
+      job.actor.should eq("system")
+      host.removed_vlans.should eq([130])
+      Hotdish::VMs::Vlans.set_up(1_i64).should eq([120])
+      Hotdish::VMs::Vlans.set_up(2_i64).should eq([130])
+    end
+
+    it "keeps a vlan that a vm on the host still has an address on" do
+      VMSpec.setup
+      second_host
+      Hotdish::VMs::IpPool.add_subnet(2_i64, "10.0.3.0/29", "10.0.3.1", ["1.1.1.1"], [] of String, VMSpec.actor, 130)
+      image_id = Hotdish.db.reader.query_one("SELECT id FROM images ORDER BY id LIMIT 1", as: Int64)
+      vm_id = Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, mac, image_id, vcpus, ram_mb, disk_gb, status) VALUES (1, 'web09', '52:54:00:00:00:09', ?, 1, 512, 5, 'ready')", image_id).last_insert_id
+      Hotdish::VMs::IpPool.reserve(2_i64, vm_id)
+      Hotdish::VMs::Vlans.remember(1_i64, 130)
+      Hotdish::VMs::Vlans.needed(1_i64).should eq(Set{130})
+      Hotdish::VMs::Vlans.cleanup_unused(1_i64).should be_nil
+    end
+
+    it "keeps the row and fails the job when the host won't let go, without failing the removal" do
+      host = VMSpec.setup
+      host.vlan_remove_error = "hdbr120 still has vnet0 plugged into it, so vlan 120 stays. move or delete those vms first"
+      subnet_id = seed_vlan_pool
+      Hotdish::VMs::Vlans.remember(1_i64, 120)
+      Hotdish::VMs::IpPool.remove_subnet(subnet_id, VMSpec.actor)
+      VMSpec.wait_idle
+      Hotdish::VMs::IpPool.find_subnet?(subnet_id).should be_nil
+      job = cleanup_jobs.first
+      job.status.should eq("failed")
+      job.error.to_s.should contain("couldn't remove vlan 120 from local")
+      job.log.should contain("hdbr120 still has vnet0 plugged into it")
+      Hotdish::VMs::Vlans.set_up(1_i64).should eq([120])
+
+      host.vlan_remove_error = nil
+      Hotdish::VMs::Vlans.cleanup_unused(1_i64).should_not be_nil
+      VMSpec.wait_idle
+      host.removed_vlans.should eq([120])
+      Hotdish::VMs::Vlans.set_up(1_i64).should be_empty
+    end
+
+    it "doesn't queue anything when no vlan was ever set up" do
+      VMSpec.setup
+      subnet_id = seed_vlan_pool
+      Hotdish::VMs::IpPool.remove_subnet(subnet_id, VMSpec.actor)
+      VMSpec.wait_idle
+      cleanup_jobs.should be_empty
+    end
+
+    it "fails the job and keeps the row when the host isn't connected" do
+      VMSpec.setup
+      second_host
+      Hotdish::VMs::Vlans.remember(2_i64, 77)
+      job_id = Hotdish::VMs::Vlans.cleanup_unused(2_i64).not_nil!
+      VMSpec.wait_idle
+      Hotdish::Jobs.find(job_id).not_nil!.status.should eq("failed")
+      Hotdish::VMs::Vlans.set_up(2_i64).should eq([77])
+    end
+
+    it "forgets a host's vlans when the host is deleted" do
+      VMSpec.setup
+      second_host
+      Hotdish::VMs::Vlans.remember(2_i64, 77)
+      Hotdish.db.writer.exec("DELETE FROM hosts WHERE id = 2")
+      Hotdish::VMs::Vlans.set_up(2_i64).should be_empty
+    end
+  end
+end

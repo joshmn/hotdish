@@ -87,6 +87,23 @@ describe "controller and agent over an in-memory transport" do
     expect_raises(Hotdish::Host::Error, /update rack first/) { rig.remote.ensure_vlan_bridge("br0", 122) }
   end
 
+  it "removes a vlan bridge on the agent and explains an old agent" do
+    rig = LoopRig.new
+    rig.start
+    rig.settle
+    rig.remote.remove_vlan_bridge(120)
+    rig.agent.host.calls.should contain("remove_vlan_bridge 120")
+    rig.agent.host.as(SpecSupport::TestHost).vlan_error = "hdbr121 still has vnet0 plugged into it, so vlan 121 stays. move or delete those vms first"
+    expect_raises(Hotdish::Host::Error, "hdbr121 still has vnet0 plugged into it, so vlan 121 stays. move or delete those vms first") { rig.remote.remove_vlan_bridge(121) }
+    rig.agent.host.as(SpecSupport::TestHost).vlan_error = "unknown method remove_vlan_bridge"
+    error = expect_raises(Hotdish::Host::Error) { rig.remote.remove_vlan_bridge(122) }
+    error.message.to_s.should contain("its agent is too old to remove VLANs")
+  end
+
+  it "gives vlan removal the same time as vlan setup" do
+    Hotdish::Remote::Protocol.timeout("remove_vlan_bridge").should eq(Hotdish::Remote::Protocol.timeout("ensure_vlan_bridge"))
+  end
+
   it "cancels a running job when the reporter is cancelled" do
     rig = LoopRig.new
     rig.agent.host.wait_for_cancel = true

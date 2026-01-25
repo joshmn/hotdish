@@ -565,6 +565,13 @@ module Hotdish
       name
     end
 
+    def remove_vlan_bridge(vlan : Int32) : Nil
+      raise Error.new("VLAN #{vlan} is out of range, use 1 to 4094") unless VLAN_RANGE.includes?(vlan)
+      command, args = privileged(["vlan-bridge-remove", vlan.to_s])
+      result = Shell.run(command, args, timeout: VLAN_TIMEOUT)
+      raise Error.new(result.stderr.strip.lines.last?.try(&.lchop("hotdish-helper: ")).presence || "couldn't remove VLAN #{vlan}") unless result.success?
+    end
+
     def open_root_shell(cols : Int32, rows : Int32) : Realtime::Backend
       Realtime::PtyBackend.new(Realtime::RootShell.spawn(cols, rows, Realtime::RootShell.argv(sudo)))
     rescue error : Realtime::Pty::SpawnError

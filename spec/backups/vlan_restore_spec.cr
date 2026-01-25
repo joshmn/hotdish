@@ -27,5 +27,6 @@ describe "restoring as a new vm onto a vlan address" do
     host.vlans.should eq([{"br7", 120}])
     host.restores.first.network.not_nil!.bridge.should eq("hdbr120")
     Hotdish::Jobs.find(job_id).not_nil!.log.should contain("vlan 120 goes through bridge hdbr120")
+    Hotdish::VMs::Vlans.set_up(1_i64).should eq([120])
   end
 end

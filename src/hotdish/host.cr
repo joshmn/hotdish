@@ -55,6 +55,10 @@ module Hotdish
       raise Error.new("update #{@name} first, its agent is too old to put VMs on a VLAN")
     end
 
+    def remove_vlan_bridge(vlan : Int32) : Nil
+      raise Error.new("update #{@name} first, its agent is too old to remove VLANs")
+    end
+
     def set_firewall(name : String, mac : String, addresses : Array(String), rules : Array(FirewallRule)?) : Nil
       raise Error.new("update #{@name} first, its agent is too old to apply firewalls")
     end

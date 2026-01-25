@@ -477,6 +477,7 @@ module Hotdish
           end
           Events.publish("vm:#{vm.name}", "deleted", {name: vm.name})
           Audit.record(done_action, actor, vm.name, {"host" => host.name})
+          Vlans.cleanup_unused(host.id, actor.name)
         rescue error
           Repo.set_status(vm.id, "failed")
           Audit.record(done_action, actor, vm.name, {"error" => error.message.to_s}, Audit::Result::Failed)

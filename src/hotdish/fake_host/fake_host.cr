@@ -205,6 +205,11 @@ module Hotdish
       @mutex.synchronize { @vlan_bridges[vlan] = "hdbr#{vlan}" }
     end
 
+    def remove_vlan_bridge(vlan : Int32) : Nil
+      raise Error.new("VLAN #{vlan} is out of range, use 1 to 4094") unless 1 <= vlan <= 4094
+      @mutex.synchronize { @vlan_bridges.delete(vlan) }
+    end
+
     def vlan_bridges : Hash(Int32, String)
       @mutex.synchronize { @vlan_bridges.dup }
     end

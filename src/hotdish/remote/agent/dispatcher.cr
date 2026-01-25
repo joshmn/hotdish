@@ -150,6 +150,9 @@ module Hotdish
           when "ensure_vlan_bridge"
             p = params(request, Protocol::Params::VlanBridge)
             @host.ensure_vlan_bridge(p[:bridge], p[:vlan]).to_json
+          when "remove_vlan_bridge"
+            @host.remove_vlan_bridge(params(request, Protocol::Params::VlanRemove)[:vlan])
+            "null"
           when "journal" then @host.journal(params(request, Protocol::Params::Journal)[:lines]).to_json
           when "cancel_job"
             cancel(params(request, Protocol::Params::CancelJob)[:job_id]).to_json

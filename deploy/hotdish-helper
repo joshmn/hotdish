@@ -29,7 +29,7 @@ need_tool() {
 }
 
 usage() {
-  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status|on|off | harden apply|confirm|undo | host-shell"
+  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status|on|off | harden apply|confirm|undo | host-shell | vlan-bridge <bridge> <vlan> | vlan-bridge-remove <vlan>"
 }
 
 apt_upgrade() {
@@ -546,6 +546,77 @@ vlan_bridge() {
   die "vlan $vlan is saved but $name still isn't up after 30 seconds. check networkctl status $name"
 }
 
+vlan_other_ports() {
+  local name=$1 link=$2 path port found=""
+  for path in /sys/class/net/"$name"/brif/*; do
+    [ -e "$path" ] || continue
+    port=${path##*/}
+    [ "$port" = "$link" ] && continue
+    found="${found:+$found, }$port"
+  done
+  [ -n "$found" ] || return 1
+  printf '%s\n' "$found"
+}
+
+vlan_netplan_defines() {
+  local key=$1 out
+  out=$(netplan get "$key" 2>/dev/null || true)
+  [ -n "$out" ] && [ "$out" != "null" ]
+}
+
+vlan_link_del() {
+  local dev=$1
+  [ -e "/sys/class/net/$dev" ] || return 0
+  ip link del "$dev" 2>/dev/null && return 0
+  [ ! -e "/sys/class/net/$dev" ]
+}
+
+vlan_bridge_remove() {
+  [ "$#" -eq 1 ] || usage
+  local vlan=$1
+  [[ "$vlan" =~ ^[1-9][0-9]{0,3}$ ]] || die "vlan ids are numbers from 1 to 4094"
+  [ "$vlan" -le 4094 ] || die "vlan ids are numbers from 1 to 4094"
+  outside_sandbox vlan-bridge-remove "$vlan"
+  need_tool netplan
+  need_tool ip
+  local name="hdbr$vlan" link="hdvlan$vlan" file="/etc/netplan/61-hotdish-vlan-$vlan.yaml"
+  local busy previous output lock_fd
+  exec {lock_fd}>/run/lock/hotdish-vlan.lock
+  flock -w 150 "$lock_fd" || die "another vlan change is still running, try again in a minute"
+  if busy=$(vlan_other_ports "$name" "$link"); then
+    die "$name still has $busy plugged in, so vlan $vlan stays. move or delete those VMs first"
+  fi
+  if [ ! -f "$file" ] && [ ! -e "/sys/class/net/$name" ] && [ ! -e "/sys/class/net/$link" ]; then
+    echo "vlan $vlan isn't on this host, nothing to remove" >&2
+    return 0
+  fi
+  if [ -f "$file" ]; then
+    if ! output=$(netplan generate 2>&1); then
+      die "netplan already rejects this host's config, fix that before removing vlan $vlan: $(netplan_reason "$output")"
+    fi
+    previous=$(mktemp "/etc/netplan/.61-hotdish-vlan-$vlan.old.XXXXXX")
+    cp -p -- "$file" "$previous"
+    rm -f -- "$file"
+    if ! output=$(netplan generate 2>&1); then
+      mv -f -- "$previous" "$file"
+      netplan generate >/dev/null 2>&1 || true
+      die "netplan rejected removing vlan $vlan and nothing was changed: $(netplan_reason "$output")"
+    fi
+    if ! output=$(netplan apply 2>&1); then
+      mv -f -- "$previous" "$file"
+      netplan apply >/dev/null 2>&1 || true
+      die "netplan apply failed while removing vlan $vlan, so the old config is back: $(netplan_reason "$output")"
+    fi
+    rm -f -- "$previous"
+  fi
+  if vlan_netplan_defines "bridges.$name" || vlan_netplan_defines "vlans.$link"; then
+    die "another netplan file still defines $name or $link, remove it there to drop vlan $vlan"
+  fi
+  vlan_link_del "$link" || die "couldn't delete $link, check ip link show $link"
+  vlan_link_del "$name" || die "couldn't delete $name, check ip link show $name"
+  echo "vlan $vlan is gone from this host" >&2
+}
+
 stage_copy() {
   local source=$1 target=$2 limit=$3 fd real info size
   [[ "$source" = /* ]] || die "$source isn't an absolute path"
@@ -965,6 +1036,7 @@ main() {
     harden) harden "$@" ;;
     host-shell) host_shell "$@" ;;
     vlan-bridge) vlan_bridge "$@" ;;
+    vlan-bridge-remove) vlan_bridge_remove "$@" ;;
     *) usage ;;
   esac
 }

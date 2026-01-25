@@ -4,3 +4,5 @@ Defaults!HOTDISH_CONSOLE !log_allowed
 hotdish ALL=(root) NOPASSWD: HOTDISH_HELPER
 Cmnd_Alias HOTDISH_VLAN = /usr/local/lib/hotdish/hotdish-helper vlan-bridge *
 hotdish ALL=(root) NOPASSWD: HOTDISH_VLAN
+Cmnd_Alias HOTDISH_VLAN_REMOVE = /usr/local/lib/hotdish/hotdish-helper vlan-bridge-remove *
+hotdish ALL=(root) NOPASSWD: HOTDISH_VLAN_REMOVE

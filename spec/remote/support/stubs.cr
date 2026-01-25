@@ -173,6 +173,13 @@ module SpecSupport
       "hdbr#{vlan}"
     end
 
+    def remove_vlan_bridge(vlan : Int32) : Nil
+      calls << "remove_vlan_bridge #{vlan}"
+      if message = vlan_error
+        raise Hotdish::Host::Error.new(message)
+      end
+    end
+
     def remove_private_network(key : String) : Nil
       calls << "remove_private_network #{key}"
     end

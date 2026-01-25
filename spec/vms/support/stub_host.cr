@@ -20,6 +20,8 @@ module VMSpec
     property exec_timeout_on_netplan = true
     getter vlans = [] of {String, Int32}
     property vlan_error : String? = nil
+    getter removed_vlans = [] of Int32
+    property vlan_remove_error : String? = nil
     getter private_networks = Set(String).new
     getter private_nics = [] of {String, String, String}
 
@@ -30,6 +32,14 @@ module VMSpec
       end
       @vlans << {bridge, vlan}
       "hdbr#{vlan}"
+    end
+
+    def remove_vlan_bridge(vlan : Int32) : Nil
+      @calls << "remove_vlan_bridge #{vlan}"
+      if message = @vlan_remove_error
+        raise Hotdish::Host::Error.new(message)
+      end
+      @removed_vlans << vlan
     end
 
     def ensure_private_network(key : String) : Nil

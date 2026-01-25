@@ -11,6 +11,7 @@ require "./qemu_img"
 require "./netplan"
 require "./mac"
 require "./pruner"
+require "../vms/vlans"
 
 module Hotdish
   module Backups
@@ -361,7 +362,7 @@ module Hotdish
         )
         return request unless network && vlan
         reporter.phase("setting up vlan #{vlan} on #{host.name}")
-        bridge = host.ensure_vlan_bridge(network.bridge, vlan.to_i32)
+        bridge = VMs::Vlans.ensure_bridge(host, network.bridge, vlan.to_i32)
         reporter.log("vlan #{vlan} goes through bridge #{bridge} on #{host.name}")
         request.copy_with(network: network.copy_with(bridge: bridge))
       end
