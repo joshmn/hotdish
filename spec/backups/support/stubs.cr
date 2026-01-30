@@ -91,11 +91,14 @@ module Hotdish
       class_property empty : Bool = false
       class_property used = [] of Int64
       class_property next_host : Int32 = 50
+      class_getter reserved = [] of {Int64, Int64, String?}
 
       def self.reserve(host_id : Int64, vm_id : Int64, address : String? = nil) : Address
+        @@reserved << {host_id, vm_id, address}
         raise PoolEmptyError.new("no free addresses") if @@empty
+        raise ValidationError.new("#{address} is not in any subnet on this host") if address && !address.starts_with?("192.168.#{host_id}0.")
         @@next_host += 1
-        Address.new(@@next_host.to_i64, 1_i64, "192.168.10.#{@@next_host}", "reserved", vm_id, 24, "192.168.10.1", ["1.1.1.1"], false, @@provider_mac)
+        Address.new(@@next_host.to_i64, 1_i64, address || "192.168.#{host_id}0.#{@@next_host}", "reserved", vm_id, 24, "192.168.#{host_id}0.1", ["1.1.1.1"], false, @@provider_mac)
       end
 
       def self.mark_used(address_id : Int64) : Nil
@@ -105,6 +108,7 @@ module Hotdish
       def self.reset : Nil
         @@empty = false
         @@used.clear
+        @@reserved.clear
         @@next_host = 50
         @@provider_mac = nil
       end

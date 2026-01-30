@@ -101,6 +101,32 @@ describe Hotdish::Web::VMPresenter do
   end
 end
 
+describe Hotdish::Web::BackupsPresenter do
+  it "offers online hosts and their free addresses for a restore" do
+    Hotdish.db.writer.exec("INSERT INTO hosts (id, name, kind) VALUES (2, 'rack', 'remote'), (3, 'shelf', 'remote')")
+    offline = VMSpec::StubHost.new(3_i64, "shelf")
+    offline.is_online = false
+    Hotdish::Hosts.clear
+    [VMSpec::StubHost.new, VMSpec::StubHost.new(2_i64, "rack"), offline].each { |host| Hotdish::Hosts.register(host) }
+    [{1, "10.1.0"}, {2, "10.2.0"}, {3, "10.3.0"}].each do |(host_id, net)|
+      subnet = Hotdish.db.writer.exec("INSERT INTO subnets (host_id, cidr, gateway, dns, vlan) VALUES (?, ?, ?, '[]', ?)", host_id, "#{net}.0/24", "#{net}.1", host_id == 2 ? 40 : nil).last_insert_id
+      (2..4).each { |last| Hotdish.db.writer.exec("INSERT INTO ips (subnet_id, address, position, state) VALUES (?, ?, ?, ?)", subnet, "#{net}.#{last}", last, last == 2 && host_id == 1 ? "used" : "free") }
+    end
+    vm = insert_vm("web01")
+    tab = Hotdish::Web::BackupsPresenter.tab(vm, 2)
+    tab.hosts.map(&.name).should eq(["local", "rack"])
+    tab.host_id.should eq(1)
+    tab.free_addresses.map(&.address).should eq(["10.1.0.3", "10.1.0.4", "10.2.0.2", "10.2.0.3"])
+    tab.free_addresses.map(&.host_id).uniq.should eq([1_i64, 2_i64])
+    tab.free_addresses[2].label.should eq("10.2.0.2 (10.2.0.0/24, VLAN 40)")
+    tab.ip_truncated.should be_true
+    tab.can_restore?.should be_true
+    Hotdish::Web::BackupsPresenter.tab(vm, 10).ip_truncated.should be_false
+    Hotdish::Hosts.clear
+    Hotdish::Web::BackupsPresenter.tab(vm, 10).can_restore?.should be_false
+  end
+end
+
 describe Hotdish::Web::Api do
   it "maps service errors to status codes" do
     status = ->(error : Exception) { Hotdish::Web::Api.status_for(error) }

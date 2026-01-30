@@ -256,7 +256,7 @@ module Hotdish
         when "console"
           page.console_text = console_text(vm)
         when "backups"
-          page.backups_tab = BackupsPresenter.tab(vm)
+          page.backups_tab = BackupsPresenter.tab(vm, ADDRESS_LIMIT)
         when "snapshots"
           load_snapshots(page, vm)
         when "network"

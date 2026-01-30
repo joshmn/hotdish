@@ -155,6 +155,11 @@ describe Hotdish::CLI::Args do
     in_place.in_place.should be_true
     in_place.confirm.should eq("web01")
     A.backup_restore(["12", "--in-place"]).confirm.should be_nil
+    moved = A.backup_restore(["12", "--as", "web02", "--host", "rack", "--address", "10.2.0.5"])
+    moved.host.should eq("rack")
+    moved.address.should eq("10.2.0.5")
+    restore.host.should be_nil
+    expect_raises(Hotdish::CLI::UsageError, /only go with --as/) { A.backup_restore(["12", "--in-place", "--host", "rack"]) }
     expect_raises(Hotdish::CLI::UsageError, /choose a restore/) { A.backup_restore(["12"]) }
     expect_raises(Hotdish::CLI::UsageError, /pick one/) { A.backup_restore(["12", "--as", "web02", "--in-place"]) }
     expect_raises(Hotdish::CLI::UsageError, /--confirm only goes/) { A.backup_restore(["12", "--as", "web02", "--confirm", "web01"]) }

@@ -40,7 +40,7 @@ module Hotdish
         end
       end
 
-      def self.restore(backup_id : Int64, mode : String, confirm : String?, new_name : String?, actor : Audit::Actor) : Int64
+      def self.restore(backup_id : Int64, mode : String, confirm : String?, new_name : String?, actor : Audit::Actor, host_id : Int64? = nil, address : String? = nil) : Int64
         backup = Store.backup(backup_id) || raise NotFound.new("there's no backup #{backup_id}")
         raise Error.new("backup #{backup_id} is #{backup.status}, only succeeded backups can be restored") unless backup.restorable?
         case mode
@@ -48,6 +48,7 @@ module Hotdish
           unless confirm && confirm == backup.vm_name
             raise ValidationError.new("restoring in place replaces the disk, send confirm with the vm name (#{backup.vm_name}) to go ahead")
           end
+          raise ValidationError.new("a host or address can only be picked when restoring as a new VM") if host_id || address.presence
         when "new"
           raise ValidationError.new("restoring as a new VM needs a name") if (new_name || "").strip.empty?
         else
@@ -55,7 +56,7 @@ module Hotdish
         end
         target = S3Targets.for_host(backup.host_id)
         source = backup.vm_id.try { |id| VMs::Repo.find?(id) }
-        mode == "in_place" ? restore_in_place(backup, source, target, actor) : restore_as_new(backup, source, target, new_name, actor)
+        mode == "in_place" ? restore_in_place(backup, source, target, actor) : restore_as_new(backup, source, target, new_name, actor, host_id || backup.host_id, address.presence)
       end
 
       def self.run_drill(vm : VMs::VM, actor : Audit::Actor = Audit::Actor.system) : Int64?
@@ -311,22 +312,26 @@ module Hotdish
         end
       end
 
-      private def self.restore_as_new(backup : Backup, source : VMs::VM?, target : HostTypes::S3Target, new_name : String?, actor : Audit::Actor) : Int64
+      private def self.restore_as_new(backup : Backup, source : VMs::VM?, target : HostTypes::S3Target, new_name : String?, actor : Audit::Actor, host_id : Int64, picked : String?) : Int64
         name = (new_name || "").strip.downcase
         raise ValidationError.new("give the new VM a name") if name.empty?
         raise ValidationError.new("vm names are lowercase letters, numbers and dashes, up to 40 characters") unless valid_name?(name)
         raise ValidationError.new("a VM named #{name} already exists") if VMs::Repo.find_by_name?(name)
         manifest = backup.manifest.try { |text| Manifest.parse(text) } || raise Error.new("backup #{backup.id} has no manifest")
-        host = online_host(backup.host_id)
+        raise ValidationError.new("there's no host with id #{host_id}") unless host_name?(host_id)
+        host = online_host(host_id)
+        source_host = host_name?(backup.host_id) || "host #{backup.host_id}"
         vcpus = source.try(&.vcpus.to_i) || manifest.extra["vcpus"]?.try(&.to_i?) || Settings.int("vm.vcpus")
         ram_mb = source.try(&.ram_mb.to_i64) || manifest.extra["ram_mb"]?.try(&.to_i64?) || Settings.int("vm.ram_mb").to_i64
         disk_gb = source.try(&.disk_gb.to_i64) || manifest.extra["disk_gb"]?.try(&.to_i64?) || Settings.int("vm.disk_gb").to_i64
-        image_id = source.try(&.image_id) || manifest.image.try { |image| Hotdish.db.reader.query_one?("SELECT id FROM images WHERE name = ?", image, as: Int64) } || Hotdish.db.reader.query_one("SELECT id FROM images ORDER BY id LIMIT 1", as: Int64)
+        known_image = source.try(&.image_id) || manifest.image.try { |image| Hotdish.db.reader.query_one?("SELECT id FROM images WHERE name = ?", image, as: Int64) }
+        image_id = known_image || Hotdish.db.reader.query_one("SELECT id FROM images ORDER BY id LIMIT 1", as: Int64)
+        check_arch(backup, known_image, source_host, host) unless host_id == backup.host_id
         reasons = VMs::Capacity.check(host, vcpus, ram_mb, disk_gb)
         raise CapacityError.new(reasons.join(", ")) unless reasons.empty?
         mac = fresh_mac
         notes = "restored from #{backup.vm_name} backup #{Naming.timestamp(backup.started_time)}"
-        vm_id = Hotdish.db.writer.exec(<<-SQL, backup.host_id, name, mac, image_id, source.try(&.script_id), source.try { |vm| vm.baseline ? 1 : 0 } || 1, source.try { |vm| vm.protected ? 1 : 0 } || 1, vcpus, ram_mb, disk_gb, notes).last_insert_id
+        vm_id = Hotdish.db.writer.exec(<<-SQL, host_id, name, mac, image_id, source.try(&.script_id), source.try { |vm| vm.baseline ? 1 : 0 } || 1, source.try { |vm| vm.protected ? 1 : 0 } || 1, vcpus, ram_mb, disk_gb, notes).last_insert_id
           INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, notes)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 'provisioning', ?)
           SQL
@@ -336,7 +341,7 @@ module Hotdish
           Hotdish.db.writer.exec("INSERT INTO vm_scripts (vm_id, script_id, position) SELECT ?, script_id, position FROM vm_scripts WHERE vm_id = ?", vm_id, source.id)
         end
         address = begin
-          VMs::IpPool.reserve(backup.host_id, vm_id)
+          VMs::IpPool.reserve(host_id, vm_id, picked)
         rescue ex
           Hotdish.db.writer.exec("DELETE FROM vms WHERE id = ?", vm_id)
           raise ex
@@ -345,14 +350,33 @@ module Hotdish
           mac = provider_mac.downcase
           Hotdish.db.writer.exec("UPDATE vms SET mac = ? WHERE id = ?", mac, vm_id)
         end
-        bridge = Hotdish.db.reader.query_one?("SELECT bridge FROM hosts WHERE id = ?", backup.host_id, as: String?).try(&.presence) || Settings.string("host.bridge")
+        bridge = Hotdish.db.reader.query_one?("SELECT bridge FROM hosts WHERE id = ?", host_id, as: String?).try(&.presence) || Settings.string("host.bridge")
         network = HostTypes::NetworkSpec.new(bridge, mac, address.address, address.prefix.to_i, address.gateway, address.dns, address.on_link)
         request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, name, backup.object_prefix, target, Keys.age_identity, network, vcpus, ram_mb, restore_osinfo(source, manifest, image_id), Settings.string("host.virt_type"), *expected(backup))
-        Audit.record("backup.restore", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name, "ip" => address.address})
+        hosts = {"source_host" => source_host, "target_host" => host.name}
+        Audit.record("backup.restore", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name, "ip" => address.address}.merge(hosts))
         address_id = address.id
-        Jobs.enqueue("restore", host_id: backup.host_id, actor: actor.name, vm_id: vm_id, vm_name: name, params: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name}) do |reporter|
+        Jobs.enqueue("restore", host_id: host_id, actor: actor.name, vm_id: vm_id, vm_name: name, params: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name}.merge(hosts)) do |reporter|
           run_restore_new(vm_id, name, address_id, host, request, backup, actor, reporter)
         end
+      end
+
+      private def self.host_name?(host_id : Int64) : String?
+        Hotdish.db.reader.query_one?("SELECT name FROM hosts WHERE id = ?", host_id, as: String)
+      end
+
+      private def self.check_arch(backup : Backup, image_id : Int64?, source_host : String, host : Host) : Nil
+        arch = backup_arch(backup, image_id)
+        raise ValidationError.new("can't tell which CPU architecture this backup is for, restore it on #{source_host} instead") unless arch
+        return if arch == host.arch
+        raise ValidationError.new("this backup is of a VM built for #{arch} but #{host.name} runs #{host.arch}, pick a host with the same architecture")
+      end
+
+      private def self.backup_arch(backup : Backup, image_id : Int64?) : String?
+        from_image = image_id.try { |id| Hotdish.db.reader.query_one?("SELECT arch FROM images WHERE id = ?", id, as: String) }
+        return from_image if from_image
+        stored = Hotdish.db.reader.query_one?("SELECT arch FROM hosts WHERE id = ?", backup.host_id, as: String?).try(&.presence)
+        stored || Hosts.get?(backup.host_id).try(&.arch)
       end
 
       private def self.on_vlan(host : Host, request : HostTypes::RestoreRequest, vm_id : Int64, reporter : Jobs::Reporter) : HostTypes::RestoreRequest
@@ -368,7 +392,7 @@ module Hotdish
       end
 
       private def self.run_restore_new(vm_id : Int64, name : String, address_id : Int64, host : Host, request : HostTypes::RestoreRequest, backup : Backup, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
-        gate = Gate.for(backup.host_id)
+        gate = Gate.for(host.id)
         acquired = false
         begin
           gate.acquire(reporter)

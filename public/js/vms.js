@@ -79,10 +79,23 @@
         option.hidden = hidden;
         option.disabled = hidden;
       });
+      const first = Array.from(select.options).find((option) => !option.disabled);
       const current = select.options[select.selectedIndex];
       if (current && current.disabled) {
-        const first = Array.from(select.options).find((option) => !option.disabled);
         select.value = first ? first.value : "";
+      }
+      const next = form.querySelector("[data-ip-next]");
+      if (next) next.textContent = first ? first.value : "none free";
+      const pick = form.querySelector("[data-ip-mode][value=pick]");
+      if (pick) {
+        pick.disabled = !first;
+        if (!first && pick.checked) {
+          const auto = form.querySelector("[data-ip-mode][value=auto]");
+          if (auto) {
+            auto.checked = true;
+            auto.dispatchEvent(new Event("change"));
+          }
+        }
       }
     };
     hostSelect.addEventListener("change", filter);

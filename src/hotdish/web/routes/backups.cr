@@ -98,7 +98,9 @@ module Hotdish
             mode = form["mode"]? || ""
             new_name = (form["name"]? || "").strip.downcase
             begin
-              job_id = BK::Service.restore(backup.id, mode, form["typed_name"]?.try(&.strip), new_name, actor(env))
+              host_id = host_ref(form["host_id"]?)
+              address = form_address(form)
+              job_id = BK::Service.restore(backup.id, mode, form["typed_name"]?.try(&.strip), new_name, actor(env), host_id, address)
               if mode == "in_place"
                 redirect_with(env, "/jobs/#{job_id}", "success", "Restoring #{backup.vm_name} from the backup of #{timestamp(backup.started_at)}.")
               else
@@ -241,7 +243,9 @@ module Hotdish
               next api_error(env, 422, "mode must be in_place or new")
             end
             begin
-              job_id = BK::Service.restore(backup_id, mode, json_string(body, "confirm"), json_string(body, "as"), actor(env))
+              host = body["host"]?
+              host_id = host_ref(host.as?(Int64).try(&.to_s) || host.as?(String))
+              job_id = BK::Service.restore(backup_id, mode, json_string(body, "confirm"), json_string(body, "as"), actor(env), host_id, json_string(body, "address").try(&.strip))
               env.response.status_code = 202
               {job_id: job_id}.to_json
             rescue ex : BK::Error | ::Hotdish::VMs::Error | ::Hotdish::Keys::Error
@@ -281,6 +285,20 @@ module Hotdish
             started_at:    backup.started_at,
             finished_at:   backup.finished_at,
           }
+        end
+
+        def self.host_ref(raw : String?) : Int64?
+          value = raw.try(&.strip).presence || return
+          return value.to_i64 if value.to_i64?
+          Hotdish.db.reader.query_one?("SELECT id FROM hosts WHERE name = ?", value, as: Int64) || raise BK::ValidationError.new("no host named #{value}")
+        end
+
+        def self.form_address(form : HTTP::Params) : String?
+          mode = form["address_mode"]?
+          return if mode == "auto"
+          value = form["address"]?.try(&.strip).presence
+          raise BK::ValidationError.new("choose an address, or let it use the next free one") if mode == "pick" && value.nil?
+          value
         end
 
         def self.json_string(body, key : String) : String?

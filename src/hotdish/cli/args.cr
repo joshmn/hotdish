@@ -27,7 +27,7 @@ module Hotdish
       record VMSession, name : String
       record BackupNow, name : String, wait : Bool, json : Bool
       record BackupList, name : String, json : Bool
-      record BackupRestore, id : Int64, as_name : String?, in_place : Bool, confirm : String?, wait : Bool, json : Bool
+      record BackupRestore, id : Int64, as_name : String?, in_place : Bool, confirm : String?, wait : Bool, json : Bool, host : String? = nil, address : String? = nil
       record IPList, json : Bool
       record HostList, json : Bool
       record Audit, since : String, limit : Int32?, json : Bool
@@ -304,9 +304,13 @@ module Hotdish
         confirm = nil
         wait = false
         json = false
-        banner = "backup restore <backup-id> --as <new-name> | backup restore <backup-id> --in-place [--confirm <vm-name>] [--wait] [--json]"
+        host = nil
+        address = nil
+        banner = "backup restore <backup-id> --as <new-name> [--host <host>] [--address <ip>] | backup restore <backup-id> --in-place [--confirm <vm-name>] [--wait] [--json]"
         parsed = scan(argv, banner) do |parser|
           parser.on("--as NAME", "restore into a new vm with this name") { |value| as_name = vm_name!(value) }
+          parser.on("--host HOST", "with --as, the host to restore onto, by name or id (default: the host the backup came from)") { |value| host = value }
+          parser.on("--address IP", "with --as, the address for the new vm (default: the next free one)") { |value| address = value }
           parser.on("--in-place", "overwrite the vm's current disk with this backup") { in_place = true }
           parser.on("--confirm NAME", "name of the vm you're restoring over, so nothing asks you to type it") { |value| confirm = value }
           parser.on("--wait", "stay and show progress until the job finishes") { wait = true }
@@ -318,7 +322,8 @@ module Hotdish
         raise UsageError.new("choose a restore: --as <new-name> makes a new vm, --in-place overwrites the existing vm's disk") unless as_name || in_place
         raise UsageError.new("pick one: --as <new-name> or --in-place, not both") if as_name && in_place
         raise UsageError.new("--confirm only goes with --in-place") if confirm && !in_place
-        BackupRestore.new(id, as_name, in_place, confirm, wait, json)
+        raise UsageError.new("--host and --address only go with --as") if in_place && (host || address)
+        BackupRestore.new(id, as_name, in_place, confirm, wait, json, host, address)
       end
 
       def self.ip_list(argv : Array(String)) : IPList

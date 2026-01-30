@@ -114,7 +114,9 @@ module Hotdish
         api = client
         if name = options.as_name
           body = {"mode" => "new", "as" => name}
-          label = "restoring backup #{options.id} as #{name}"
+          options.host.try { |host| body["host"] = host }
+          options.address.try { |address| body["address"] = address }
+          label = "restoring backup #{options.id} as #{name}#{options.host.try { |host| " on #{host}" }}"
         else
           confirm = options.confirm || ask_vm_name
           body = {"mode" => "in_place", "confirm" => confirm}

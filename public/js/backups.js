@@ -54,6 +54,15 @@
         modal.querySelectorAll("[data-backup-label]").forEach(function (label) {
           label.textContent = trigger.getAttribute("data-backup-label") || "";
         });
+        var hostSelect = form.querySelector("[data-backup-host-select]");
+        var hostId = trigger.getAttribute("data-backup-host");
+        if (hostSelect && hostId) {
+          var known = Array.from(hostSelect.options).some(function (option) { return option.value === hostId; });
+          if (known) {
+            hostSelect.value = hostId;
+            hostSelect.dispatchEvent(new Event("change"));
+          }
+        }
       }
       if (confirm) confirm.value = "";
       if (required && required.hasAttribute("data-default")) required.value = required.getAttribute("data-default");

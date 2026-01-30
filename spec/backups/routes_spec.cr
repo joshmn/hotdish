@@ -45,6 +45,13 @@ module RouteSupport
     id
   end
 
+  def self.rack : BackupSpecSupport::StubHost
+    host = BackupSpecSupport::StubHost.new(BackupSpecSupport.add_host("rack"), "rack")
+    host.arch = Hotdish.db.reader.query_one("SELECT arch FROM images WHERE id = 1", as: String)
+    Hotdish::Hosts.register(host)
+    host
+  end
+
   def self.restore_json(id : Int64, body : String) : Reply
     call("POST", "/api/v1/backups/#{id}/restore", body, json: true)
   end
@@ -110,6 +117,38 @@ describe "api restore" do
     RouteSupport.restore_json(backup_id, "not json").status.should eq(400)
     RouteSupport.restore_json(backup_id, %({"mode":"new","as":"Bad Name"})).status.should eq(422)
     host.restores.should be_empty
+  end
+
+  it "takes a host by name or id and an address" do
+    local = RouteSupport.setup
+    rack = RouteSupport.rack
+    backup_id = RouteSupport.good_backup(BackupSpecSupport.add_vm("web01"))
+    reply = RouteSupport.restore_json(backup_id, %({"mode":"new","as":"web01-a","host":"rack","address":"192.168.#{rack.id}0.9"}))
+    reply.status.should eq(202)
+    BackupSpecSupport.wait_idle
+    Hotdish::Jobs.find(reply.json["job_id"].as_i64).not_nil!.host_id.should eq(rack.id)
+    rack.restores.first.network.not_nil!.address.should eq("192.168.#{rack.id}0.9")
+    reply = RouteSupport.restore_json(backup_id, %({"mode":"new","as":"web01-b","host":#{rack.id}}))
+    reply.status.should eq(202)
+    BackupSpecSupport.wait_idle
+    rack.restores.size.should eq(2)
+    rack.restores.last.network.not_nil!.address.should start_with("192.168.#{rack.id}0.")
+    local.restores.should be_empty
+  end
+
+  it "rejects unknown hosts, foreign addresses and hosts on in place restores" do
+    local = RouteSupport.setup
+    rack = RouteSupport.rack
+    backup_id = RouteSupport.good_backup(BackupSpecSupport.add_vm("web01"))
+    reply = RouteSupport.restore_json(backup_id, %({"mode":"new","as":"web01-a","host":"nope"}))
+    reply.status.should eq(422)
+    reply.json["error"].as_s.should eq("no host named nope")
+    RouteSupport.restore_json(backup_id, %({"mode":"new","as":"web01-a","host":"rack","address":"192.168.10.9"})).status.should eq(422)
+    RouteSupport.restore_json(backup_id, %({"mode":"in_place","confirm":"web01","host":"rack"})).status.should eq(422)
+    rack.online = false
+    RouteSupport.restore_json(backup_id, %({"mode":"new","as":"web01-a","host":"rack"})).status.should eq(503)
+    rack.restores.should be_empty
+    local.restores.should be_empty
   end
 end
 

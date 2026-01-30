@@ -71,7 +71,7 @@
           <div class="dropdown">
             <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false">Actions</button>
             <ul class="dropdown-menu dropdown-menu-end">
-              <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#restore-new-modal" data-backup-action="/backups/<%= h(backup.id) %>/restore" data-backup-label="<%= h(label) %>"<%= ready ? "" : " disabled" %>>Restore as new VM</button></li>
+              <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#restore-new-modal" data-backup-action="/backups/<%= h(backup.id) %>/restore" data-backup-label="<%= h(label) %>" data-backup-host="<%= h(backup.host_id) %>"<%= ready ? "" : " disabled" %>>Restore as new VM</button></li>
               <% if vm.protected %>
               <li><button class="dropdown-item" type="button" disabled>Restore in place</button></li>
               <li><span class="dropdown-item-text small text-body-secondary">Turn off protection in Settings to restore in place.</span></li>
@@ -128,23 +128,31 @@
         </div>
         <div class="mb-3">
           <label class="form-label" for="restore_host">Host</label>
-          <input class="form-control-plaintext" id="restore_host" type="text" value="<%= h(tab.host_name) %>" readonly>
-          <div class="form-text">A backup is restored on the host it came from.</div>
+          <% if tab.hosts.empty? %>
+          <input class="form-control-plaintext" id="restore_host" type="text" value="None online" readonly>
+          <div class="form-text text-danger-emphasis">No host is online right now, so there's nowhere to restore to.</div>
+          <% else %>
+          <select class="form-select" id="restore_host" name="host_id" data-host-select data-backup-host-select>
+            <% tab.hosts.each do |choice| %>
+            <option value="<%= choice.id %>"<%= selected(choice.id == tab.host_id) %>><%= h(choice.name) %></option>
+            <% end %>
+          </select>
+          <div class="form-text">Starts on the host the backup came from. Only online hosts are listed, and the new host needs the same CPU architecture.</div>
+          <% end %>
         </div>
         <div class="mb-0">
-          <label class="form-label" for="restore_ip">IP address</label>
-          <% if address = tab.next_address %>
-          <input class="form-control-plaintext font-monospace" id="restore_ip" type="text" value="<%= h(address) %>" readonly>
-          <div class="form-text">The next free address in the pool. The new VM also gets its own MAC address, machine ID and SSH host keys, so it won't clash with <%= h(vm.name) %>.</div>
-          <% else %>
-          <input class="form-control-plaintext" id="restore_ip" type="text" value="None free" readonly>
-          <div class="form-text text-danger-emphasis">There are no free addresses on <%= h(tab.host_name) %>. Add some on the <a href="/system/network">Network</a> page first.</div>
-          <% end %>
+          <span class="form-label d-block">IP address</span>
+          <% ip_id = "restore_ip" %>
+          <% ip_address = nil.as(String?) %>
+          <% ip_truncated = tab.ip_truncated %>
+          <% free_addresses = tab.free_addresses %>
+          <%= render "src/views/vms/_ip_picker.ecr" %>
+          <div class="form-text">The new VM also gets its own MAC address, machine ID and SSH host keys, so it can't clash with <%= h(vm.name) %>.</div>
         </div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-        <button type="submit" class="btn btn-primary" data-backup-submit<%= tab.next_address ? "" : " disabled" %>>Restore as new VM</button>
+        <button type="submit" class="btn btn-primary" data-backup-submit<%= tab.can_restore? ? "" : " disabled" %>>Restore as new VM</button>
       </div>
     </form>
   </div>

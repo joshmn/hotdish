@@ -63,8 +63,10 @@ module Hotdish
         schedule : BK::Schedule,
         next_at : Int64?,
         last_drill : BK::Drill?,
-        host_name : String,
-        next_address : String?,
+        hosts : Array(HostChoice),
+        host_id : Int64,
+        free_addresses : Array(FreeIp),
+        ip_truncated : Bool,
         restore_name : String do
         def busy? : Bool
           items.any?(&.running?)
@@ -72,6 +74,18 @@ module Hotdish
 
         def empty? : Bool
           items.empty?
+        end
+
+        def can_restore? : Bool
+          !hosts.empty? && !free_addresses.empty?
+        end
+      end
+
+      record HostChoice, id : Int64, name : String
+
+      record FreeIp, address : String, host_id : Int64, subnet : String, vlan : Int32? = nil do
+        def label : String
+          vlan.try { |tag| "#{address} (#{subnet}, VLAN #{tag})" } || "#{address} (#{subnet})"
         end
       end
 
@@ -86,12 +100,43 @@ module Hotdish
 
       record Totals, bytes : Int64, count : Int64, destination : String?
 
-      def self.tab(vm : ::Hotdish::VMs::VM) : Tab
+      def self.tab(vm : ::Hotdish::VMs::VM, address_limit : Int32) : Tab
         _, next_at = BK::Service.last_and_next(vm.id)
+        hosts = restore_hosts
+        addresses, truncated = free_addresses(hosts.map(&.id), address_limit)
         Tab.new(
           vm, readiness(vm.host_id), items(vm.id), BK::Service.schedule(vm.id), next_at,
-          BK::Store.last_drill(vm.id), host_name(vm.host_id), next_address(vm.host_id), restore_name(vm.name)
+          BK::Store.last_drill(vm.id), hosts, vm.host_id, addresses, truncated, restore_name(vm.name)
         )
+      end
+
+      def self.restore_hosts : Array(HostChoice)
+        ::Hotdish::Hosts.all.select(&.online?).sort_by(&.id).map { |host| HostChoice.new(host.id, host.name) }
+      end
+
+      def self.free_addresses(host_ids : Array(Int64), limit : Int32) : {Array(FreeIp), Bool}
+        found = [] of FreeIp
+        return {found, false} if host_ids.empty?
+        marks = host_ids.map { "?" }.join(", ")
+        args = host_ids.map(&.as(DB::Any)) << (limit + 1).to_i64
+        truncated = false
+        Hotdish.db.reader.query(<<-SQL, args: args) do |rs|
+          SELECT address, host_id, cidr, vlan, rank FROM (
+            SELECT i.address, s.host_id, s.cidr, s.vlan, ROW_NUMBER() OVER (PARTITION BY s.host_id ORDER BY s.id, i.position) AS rank
+            FROM ips i JOIN subnets s ON s.id = i.subnet_id
+            WHERE i.state = 'free' AND s.host_id IN (#{marks})
+          ) WHERE rank <= ? ORDER BY host_id, rank
+          SQL
+          rs.each do
+            address, host_id, cidr, vlan, rank = rs.read(String), rs.read(Int64), rs.read(String), rs.read(Int64?), rs.read(Int64)
+            if rank > limit
+              truncated = true
+              next
+            end
+            found << FreeIp.new(address, host_id, cidr, vlan.try(&.to_i32))
+          end
+        end
+        {found, truncated}
       end
 
       def self.readiness(host_id : Int64? = nil) : Readiness
@@ -119,17 +164,6 @@ module Hotdish
         JSON.parse(job.params)["kind"]?.try(&.as_s?)
       rescue JSON::ParseException
         nil
-      end
-
-      def self.host_name(host_id : Int64) : String
-        Hotdish.db.reader.query_one?("SELECT name FROM hosts WHERE id = ?", host_id, as: String) || "its host"
-      end
-
-      def self.next_address(host_id : Int64) : String?
-        Hotdish.db.reader.query_one?(<<-SQL, host_id, as: String)
-          SELECT i.address FROM ips i JOIN subnets s ON s.id = i.subnet_id
-          WHERE s.host_id = ? AND i.state = 'free' ORDER BY s.id, i.position LIMIT 1
-          SQL
       end
 
       def self.restore_name(vm_name : String) : String

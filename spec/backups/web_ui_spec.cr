@@ -33,6 +33,40 @@ describe "html restore redirects" do
     host.restores.first.target_vm_name.should eq("web01-copy")
   end
 
+  it "restores on the picked host with the picked address" do
+    local = RouteSupport.setup
+    rack = RouteSupport.rack
+    backup_id = RouteSupport.good_backup(BackupSpecSupport.add_vm("web01"))
+    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=new&name=web01-copy&host_id=#{rack.id}&address_mode=pick&address=192.168.#{rack.id}0.33&return=/vms/web01?tab=backups")
+    reply.headers["Location"].should eq("/vms/web01-copy")
+    BackupSpecSupport.wait_idle
+    local.restores.should be_empty
+    rack.restores.first.network.not_nil!.address.should eq("192.168.#{rack.id}0.33")
+    Hotdish::VMs::Repo.find_by_name?("web01-copy").not_nil!.host_id.should eq(rack.id)
+  end
+
+  it "takes the next free address when the picker says auto" do
+    host = RouteSupport.setup
+    backup_id = RouteSupport.good_backup(BackupSpecSupport.add_vm("web01"))
+    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=new&name=web01-copy&host_id=1&address_mode=auto&address=192.168.10.99")
+    reply.headers["Location"].should eq("/vms/web01-copy")
+    BackupSpecSupport.wait_idle
+    Hotdish::VMs::IpPool.reserved.first[2].should be_nil
+    host.restores.first.network.not_nil!.address.should eq("192.168.10.51")
+  end
+
+  it "asks for an address when pick is chosen without one" do
+    host = RouteSupport.setup
+    backup_id = RouteSupport.good_backup(BackupSpecSupport.add_vm("web01"))
+    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=new&name=web01-copy&host_id=1&address_mode=pick&return=/vms/web01?tab=backups")
+    reply.headers["Location"].should eq("/vms/web01?tab=backups")
+    RouteSupport.flash(reply).should contain("Choose an address, or let it use the next free one.")
+    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=new&name=web01-copy&host_id=ghost&return=/vms/web01?tab=backups")
+    RouteSupport.flash(reply).should contain("No host named ghost.")
+    host.restores.should be_empty
+    Hotdish::VMs::Repo.find_by_name?("web01-copy").should be_nil
+  end
+
   it "goes back to the vm's backups tab with a plain error" do
     host = RouteSupport.setup
     BackupSpecSupport.add_vm("web02")

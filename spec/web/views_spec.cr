@@ -21,9 +21,11 @@ private def backup(id : Int64 = 1_i64, kind : String = "manual", status : String
   Hotdish::Backups::Backup.new(id, 1_i64, 1_i64, "web01", kind, "hotdish/web01/20261101T030000Z-#{id}/", status, 1_048_576_i64, "0" * 64, 65_000_i64, manifest, error, nil, 1_700_000_000_i64, 1_700_000_065_i64)
 end
 
-private def backups_tab(vm : Hotdish::VMs::VM, items = [] of Hotdish::Web::BackupsPresenter::Item, s3 : Bool = true, key : Bool = true, address : String? = "10.0.0.21") : Hotdish::Web::BackupsPresenter::Tab
+private def backups_tab(vm : Hotdish::VMs::VM, items = [] of Hotdish::Web::BackupsPresenter::Item, s3 : Bool = true, key : Bool = true, address : String? = "10.0.0.21", hosts : Array(Hotdish::Web::BackupsPresenter::HostChoice)? = nil) : Hotdish::Web::BackupsPresenter::Tab
   readiness = Hotdish::Web::BackupsPresenter::Readiness.new(s3, false, key, 1_i64)
-  Hotdish::Web::BackupsPresenter::Tab.new(vm, readiness, items, Hotdish::Backups::Schedule.default(vm.id), 1_700_100_000_i64, nil, "local", address, "web01-restored")
+  choices = hosts || [Hotdish::Web::BackupsPresenter::HostChoice.new(1_i64, "local"), Hotdish::Web::BackupsPresenter::HostChoice.new(2_i64, "rack")]
+  free = address ? [Hotdish::Web::BackupsPresenter::FreeIp.new(address, 1_i64, "10.0.0.0/24"), Hotdish::Web::BackupsPresenter::FreeIp.new("10.2.0.5", 2_i64, "10.2.0.0/24", 30)] : [] of Hotdish::Web::BackupsPresenter::FreeIp
+  Hotdish::Web::BackupsPresenter::Tab.new(vm, readiness, items, Hotdish::Backups::Schedule.default(vm.id), 1_700_100_000_i64, nil, choices, 1_i64, free, false, "web01-restored")
 end
 
 describe "vm list" do
@@ -289,7 +291,15 @@ describe "vm page" do
     html.should_not contain(%(href="/backups/2/manifest"))
     html.should contain(%(data-backup-action="/backups/1/delete"))
     html.should contain(%(value="web01-restored"))
-    html.should contain("10.0.0.21")
+    html.should contain(%(data-backup-host="1"))
+    html.should contain(%(<select class="form-select" id="restore_host" name="host_id" data-host-select data-backup-host-select>))
+    html.should contain(%(<option value="1" selected>local</option>))
+    html.should contain(%(<option value="2">rack</option>))
+    html.should contain(%(id="restore_ip_auto" value="auto"))
+    html.should contain(%(<span class="font-monospace text-body-secondary" data-ip-next>10.0.0.21</span>))
+    html.should contain(%(<option value="10.0.0.21" data-host-id="1">10.0.0.21 (10.0.0.0/24)</option>))
+    html.should contain(%(<option value="10.2.0.5" data-host-id="2">10.2.0.5 (10.2.0.0/24, VLAN 30)</option>))
+    html.should contain(%(data-backup-submit>Restore as new VM))
     html.should contain("Every day at 03:00, keeping 7 daily and 4 weekly.")
     html.should contain(%(href="/backups/vms/web01">Edit</a>))
     clean(html)
@@ -312,7 +322,7 @@ describe "vm page" do
     html.should contain(%(href="/backups/key"))
     html.should contain("the backup key is missing")
     html.should contain(%(<button class="btn btn-primary" type="submit" disabled>Create backup</button>))
-    html.should contain(%(data-backup-label="#{WebSpec.timestamp(1_700_000_000_i64)}" disabled>Restore as new VM))
+    html.should contain(%(data-backup-label="#{WebSpec.timestamp(1_700_000_000_i64)}" data-backup-host="1" disabled>Restore as new VM))
   end
 
   it "explains restore in place and asks for the name when unprotected" do
@@ -323,7 +333,17 @@ describe "vm page" do
     html.should contain(%(data-confirm-name="web01"))
     html.should contain("Anything saved on web01 after that time is gone.")
     html.should contain(%(name="mode" value="in_place"))
-    html.should contain("There are no free addresses on local.")
+    html.should contain("There are no free addresses.")
+    html.should contain(%(id="restore_ip_pick" value="pick" autocomplete="off" data-ip-mode disabled>))
+    html.should contain(%(data-backup-submit disabled>Restore as new VM))
+  end
+
+  it "says when no host is online to restore to" do
+    pg = page(WebSpec.vm, "backups")
+    pg.backups_tab = backups_tab(pg.vm, [Hotdish::Web::BackupsPresenter::Item.new(backup, nil)], hosts: [] of Hotdish::Web::BackupsPresenter::HostChoice)
+    html = WebSpec.render_vm_show(pg)
+    html.should contain("No host is online right now")
+    html.should_not contain(%(name="host_id"))
     html.should contain(%(data-backup-submit disabled>Restore as new VM))
   end
 
