@@ -20,8 +20,16 @@ module Hotdish
         Jobs.orphaned.each { |job| reconcile_safely(job) if job.host_id == host_id }
       end
 
+      def self.reconcile_job(job : Jobs::Job) : Nil
+        reconcile(job)
+      rescue error
+        Log.error(exception: error) { "couldn't reconcile job #{job.id}" }
+        Jobs.finish(job.id, "failed", INTERRUPTED)
+      end
+
       private def self.reconcile_safely(job : Jobs::Job) : Nil
         return unless job.created_at < boot_at
+        return if Jobs::Resume.holding?(job.id)
         reconcile(job)
       rescue error
         Log.error(exception: error) { "couldn't reconcile job #{job.id}" }

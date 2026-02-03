@@ -80,7 +80,8 @@ module Hotdish
       end
 
       class CommandStore
-        TTL = 24 * 3600
+        TTL       = 24 * 3600
+        RESTARTED = Protocol::AGENT_RESTARTED
 
         SECRET_PREFIX  = "enc1:"
         SECRET_METHODS = Set{"exec"}
@@ -119,13 +120,23 @@ module Hotdish
         def interrupt_pending : Int32
           rows = @db.reader.query_all("SELECT id FROM command_ids WHERE response IS NULL", as: String)
           rows.each do |id|
-            finish(id, Protocol::ErrorFrame.new("error", "the agent restarted while this command was running", id).to_json)
+            finish(id, Protocol::ErrorFrame.new(RESTARTED, "the agent restarted while this command was running", id).to_json)
           end
           rows.size
         end
 
+        def state(id : String) : Protocol::CallState
+          found = @db.reader.query_one?("SELECT response FROM command_ids WHERE id = ?", id, as: String?)
+          exists = !found.nil? || @db.reader.query_one?("SELECT 1 FROM command_ids WHERE id = ?", id, as: Int32) == 1
+          return Protocol::CallState.new("unknown") unless exists
+          return Protocol::CallState.new("running") unless found
+          response = stored(id)
+          return Protocol::CallState.new("unknown") unless response
+          Protocol::CallState.new("done", response)
+        end
+
         def purge(now : Int64 = Remote.now) : Int32
-          @db.writer.exec("DELETE FROM command_ids WHERE created_at < ?", now - TTL).rows_affected.to_i32
+          @db.writer.exec("DELETE FROM command_ids WHERE created_at < ? AND response IS NOT NULL", now - TTL).rows_affected.to_i32
         end
       end
 

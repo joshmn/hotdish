@@ -86,6 +86,7 @@ module SpecSupport
     property reachable : Bool = true
     property serial_io : IO? = nil
     property wait_for_cancel : Bool = false
+    property provision_gate : Channel(Nil)? = nil
 
     def online? : Bool
       reachable
@@ -104,6 +105,7 @@ module SpecSupport
       calls << "provision"
       reporter.log("starting #{spec.name}")
       reporter.progress("create", 50.0)
+      provision_gate.try(&.receive)
       reporter.log("done")
       "uuid-#{spec.name}"
     end

@@ -228,31 +228,37 @@ module Hotdish
         gate = Gate.for(vm.host_id)
         acquired = false
         begin
-          gate.acquire(reporter)
-          acquired = true
-          result = host.backup(request, reporter)
-          Store.succeed_backup(backup_id, result)
-        rescue ex : Jobs::Cancelled
-          Store.fail_backup(backup_id, "cancelled", "cancelled")
-          Audit.record("backup.cancelled", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup_id.to_s})
-          raise ex
-        rescue ex
-          message = ex.message || ex.class.name
-          Store.fail_backup(backup_id, "failed", message)
-          Audit.record("backup.complete", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup_id.to_s, "error" => message}, result: Audit::Result::Failed)
-          Monitoring::Alerts.fire("backup_failed", "vm:#{vm.name}", "backup of #{vm.name} failed: #{message}", vm.host_id)
-          raise ex
+          settle_backup(backup_id, vm.name, vm.host_id, actor) do
+            gate.acquire(reporter)
+            acquired = true
+            host.backup(request, reporter)
+          end
         ensure
           gate.release if acquired
         end
-        after_backup(backup_id, vm, actor, reporter)
+        after_backup(backup_id, vm.id, vm.name, actor, reporter)
       end
 
-      private def self.after_backup(backup_id : Int64, vm : VMs::VM, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+      def self.settle_backup(backup_id : Int64, vm_name : String, host_id : Int64, actor : Audit::Actor, & : -> HostTypes::BackupResult) : Nil
+        result = yield
+        Store.succeed_backup(backup_id, result)
+      rescue ex : Jobs::Cancelled
+        Store.fail_backup(backup_id, "cancelled", "cancelled")
+        Audit.record("backup.cancelled", actor, target: "vm:#{vm_name}", details: {"backup_id" => backup_id.to_s})
+        raise ex
+      rescue ex
+        message = ex.message || ex.class.name
+        Store.fail_backup(backup_id, "failed", message)
+        Audit.record("backup.complete", actor, target: "vm:#{vm_name}", details: {"backup_id" => backup_id.to_s, "error" => message}, result: Audit::Result::Failed)
+        Monitoring::Alerts.fire("backup_failed", "vm:#{vm_name}", "the backup of #{vm_name} failed: #{message}", host_id)
+        raise ex
+      end
+
+      def self.after_backup(backup_id : Int64, vm_id : Int64, vm_name : String, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
         backup = Store.backup(backup_id)
-        guarded("audit") { Audit.record("backup.complete", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup_id.to_s, "size_bytes" => backup.try(&.size_bytes).to_s, "sha256" => backup.try(&.sha256).to_s}) }
-        guarded("alert resolve") { Monitoring::Alerts.resolve("backup_failed", "vm:#{vm.name}") }
-        guarded("prune") { Pruner.run(vm.id, vm.name, reporter) }
+        guarded("audit") { Audit.record("backup.complete", actor, target: "vm:#{vm_name}", details: {"backup_id" => backup_id.to_s, "size_bytes" => backup.try(&.size_bytes).to_s, "sha256" => backup.try(&.sha256).to_s}) }
+        guarded("alert resolve") { Monitoring::Alerts.resolve("backup_failed", "vm:#{vm_name}") }
+        guarded("prune") { Pruner.run(vm_id, vm_name, reporter) }
       end
 
       private def self.guarded(what : String, &) : Nil
@@ -296,20 +302,26 @@ module Hotdish
           gate = Gate.for(vm.host_id)
           acquired = false
           begin
-            gate.acquire(reporter)
-            acquired = true
-            host.restore(request, reporter)
-            Hotdish.db.writer.exec("UPDATE vms SET desired_state = 'running', updated_at = unixepoch() WHERE id = ?", vm.id)
-            Audit.record("backup.restored", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup.id.to_s, "mode" => "in_place"})
-          rescue ex : Jobs::Cancelled
-            raise ex
-          rescue ex
-            Audit.record("backup.restored", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup.id.to_s, "mode" => "in_place", "error" => ex.message.to_s}, result: Audit::Result::Failed)
-            raise ex
+            settle_restore_in_place(vm.id, vm.name, backup.id, actor) do
+              gate.acquire(reporter)
+              acquired = true
+              host.restore(request, reporter)
+            end
           ensure
             gate.release if acquired
           end
         end
+      end
+
+      def self.settle_restore_in_place(vm_id : Int64, vm_name : String, backup_id : Int64, actor : Audit::Actor, &) : Nil
+        yield
+        Hotdish.db.writer.exec("UPDATE vms SET desired_state = 'running', updated_at = unixepoch() WHERE id = ?", vm_id)
+        Audit.record("backup.restored", actor, target: "vm:#{vm_name}", details: {"backup_id" => backup_id.to_s, "mode" => "in_place"})
+      rescue ex : Jobs::Cancelled
+        raise ex
+      rescue ex
+        Audit.record("backup.restored", actor, target: "vm:#{vm_name}", details: {"backup_id" => backup_id.to_s, "mode" => "in_place", "error" => ex.message.to_s}, result: Audit::Result::Failed)
+        raise ex
       end
 
       private def self.restore_as_new(backup : Backup, source : VMs::VM?, target : HostTypes::S3Target, new_name : String?, actor : Audit::Actor, host_id : Int64, picked : String?) : Int64
@@ -395,23 +407,29 @@ module Hotdish
         gate = Gate.for(host.id)
         acquired = false
         begin
-          gate.acquire(reporter)
-          acquired = true
-          host.restore(on_vlan(host, request, vm_id, reporter), reporter)
-          uuid = host.domain(name).try(&.uuid)
-          Hotdish.db.writer.exec("UPDATE vms SET status = 'ready', uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm_id)
-          VMs::IpPool.mark_used(address_id)
-          join_tailscale(host, name, reporter)
-          Audit.record("backup.restored", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new"})
-        rescue ex
-          Hotdish.db.writer.exec("UPDATE vms SET status = 'failed', updated_at = unixepoch() WHERE id = ?", vm_id)
-          unless ex.is_a?(Jobs::Cancelled)
-            Audit.record("backup.restored", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new", "error" => ex.message.to_s}, result: Audit::Result::Failed)
+          settle_restore_new(vm_id, name, address_id, host, backup.id, actor, reporter) do
+            gate.acquire(reporter)
+            acquired = true
+            host.restore(on_vlan(host, request, vm_id, reporter), reporter)
           end
-          raise ex
         ensure
           gate.release if acquired
         end
+      end
+
+      def self.settle_restore_new(vm_id : Int64, name : String, address_id : Int64?, host : Host, backup_id : Int64, actor : Audit::Actor, reporter : Jobs::Reporter, &) : Nil
+        yield
+        uuid = host.domain(name).try(&.uuid)
+        Hotdish.db.writer.exec("UPDATE vms SET status = 'ready', uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm_id)
+        address_id.try { |id| VMs::IpPool.mark_used(id) }
+        join_tailscale(host, name, reporter)
+        Audit.record("backup.restored", actor, target: "vm:#{name}", details: {"backup_id" => backup_id.to_s, "mode" => "new"})
+      rescue ex
+        Hotdish.db.writer.exec("UPDATE vms SET status = 'failed', updated_at = unixepoch() WHERE id = ?", vm_id)
+        unless ex.is_a?(Jobs::Cancelled)
+          Audit.record("backup.restored", actor, target: "vm:#{name}", details: {"backup_id" => backup_id.to_s, "mode" => "new", "error" => ex.message.to_s}, result: Audit::Result::Failed)
+        end
+        raise ex
       end
 
       TAILSCALE_KEY_PATH = "/root/.hotdish-ts-key"

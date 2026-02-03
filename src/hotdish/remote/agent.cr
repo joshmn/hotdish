@@ -80,22 +80,40 @@ module Hotdish
         end
       end
 
+      UPGRADE_BUSY = Protocol::UPGRADE_BUSY
+
+      @@upgrading = Atomic(Bool).new(false)
+
+      def self.upgrading? : Bool
+        @@upgrading.get
+      end
+
       def self.schedule_upgrade(version : String, source : Upgrade::Source? = nil) : Nil
-        staged = begin
-          Upgrade.stage(version, source || release_source)
-        rescue error : Error
-          raise error if source || !File.exists?(File.join(Paths.etc, "github-token"))
-          Log.warn { "couldn't get #{version} from the panel (#{error.message}), trying github" }
-          Upgrade.stage(version, Upgrade::GitHubSource.from_etc)
-        end
-        spawn(name: "remote-agent-upgrade") do
-          sleep 1.second
-          begin
-            Upgrade.install(staged)
-          rescue error
-            Log.error { "upgrade to #{version} didn't finish: #{error.message}" }
-            emit_audit("upgrade.failed", "agent", nil, {"version" => version, "error" => (error.message || "unknown")[0, 400]}, "failed")
+        _, claimed = @@upgrading.compare_and_set(false, true)
+        raise Error.new(UPGRADE_BUSY) unless claimed
+        handed_off = false
+        begin
+          staged = begin
+            Upgrade.stage(version, source || release_source)
+          rescue error : Error
+            raise error if source || !File.exists?(File.join(Paths.etc, "github-token"))
+            Log.warn { "couldn't get #{version} from the panel (#{error.message}), trying github" }
+            Upgrade.stage(version, Upgrade::GitHubSource.from_etc)
           end
+          spawn(name: "remote-agent-upgrade") do
+            sleep 1.second
+            begin
+              Upgrade.install(staged)
+            rescue error
+              Log.error { "upgrade to #{version} didn't finish: #{error.message}" }
+              emit_audit("upgrade.failed", "agent", nil, {"version" => version, "error" => (error.message || "unknown")[0, 400]}, "failed")
+            ensure
+              @@upgrading.set(false)
+            end
+          end
+          handed_off = true
+        ensure
+          @@upgrading.set(false) unless handed_off
         end
       end
 

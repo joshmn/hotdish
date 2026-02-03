@@ -10,6 +10,7 @@ module Hotdish
         property config_sync : Proc(AgentConfig, Nil) = ->(_config : AgentConfig) { }
         property upgrade : Proc(String, Nil) = ->(_version : String) { }
         property open_stream : Proc(Protocol::Params::StreamOpen, Nil) = ->(_params : Protocol::Params::StreamOpen) { }
+        property call_status : Proc(String, Protocol::CallState) = ->(_id : String) { Protocol::CallState.new("unknown") }
 
         @jobs = {} of Int64 => JobReporter
         @mutex = Mutex.new
@@ -156,6 +157,8 @@ module Hotdish
           when "journal" then @host.journal(params(request, Protocol::Params::Journal)[:lines]).to_json
           when "cancel_job"
             cancel(params(request, Protocol::Params::CancelJob)[:job_id]).to_json
+          when "call_status"
+            @call_status.call(params(request, Protocol::Params::CallStatus)[:id]).to_json
           when "replay"
             @replay.call(params(request, Protocol::Params::Replay)[:from_seq])
             "null"
@@ -164,7 +167,8 @@ module Hotdish
             "null"
           when "self_upgrade"
             p = params(request, Protocol::Params::SelfUpgrade)
-            raise Host::Error.new("#{running_jobs} job(s) are still running on this host, try again when they finish") if running_jobs > 0
+            busy = running_job_names
+            raise Host::Error.new("#{busy.size} job(s) are still running on this host (#{busy.join(", ")}), try again once they finish") unless busy.empty?
             @upgrade.call(p[:version])
             "null"
           else
@@ -187,6 +191,14 @@ module Hotdish
 
         def running_jobs : Int32
           @mutex.synchronize { @jobs.size }
+        end
+
+        def running_job_names : Array(String)
+          @mutex.synchronize do
+            @jobs.map do |job_id, reporter|
+              [reporter.kind, reporter.vm_name, "job #{job_id}"].compact.join(" ")
+            end
+          end
         end
 
         private def job(job_id : Int64, kind : String, vm_name : String?, & : JobReporter -> T) : T forall T

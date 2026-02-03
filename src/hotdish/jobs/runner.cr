@@ -1,5 +1,6 @@
 require "json"
 require "./reporter"
+require "./resume"
 
 module Hotdish
   module Jobs
@@ -89,6 +90,45 @@ module Hotdish
       id
     end
 
+    def self.resume(job : Job, handler : Resume::Handler, &block : DatabaseReporter -> Nil) : Nil
+      reporter = DatabaseReporter.new(job.id)
+      Resume.hold(job.id)
+      @@mutex.synchronize { @@reporters[job.id] = reporter }
+      @@running.add(1)
+      begin
+        handler.claim.try(&.call(job))
+      rescue error
+        Resume.release(job.id)
+        @@mutex.synchronize { @@reporters.delete(job.id) }
+        @@running.sub(1)
+        raise error
+      end
+      spawn(name: "job-#{job.id}") do
+        begin
+          execute(reporter, job.host_id, job.vm_name, resumed: true, &block)
+        ensure
+          Resume.release(job.id)
+          begin
+            handler.release.try(&.call(job))
+          rescue error
+            Log.error(exception: error) { "couldn't release job #{job.id}" }
+          end
+        end
+      end
+    end
+
+    def self.remember_call(job_id : Int64, call_id : String, method : String) : Nil
+      Hotdish.db.writer.exec("UPDATE jobs SET remote_call_id = ?, remote_method = ? WHERE id = ?", call_id, method, job_id)
+    end
+
+    def self.remote_call(job_id : Int64) : {String, String}?
+      Hotdish.db.reader.query_one?("SELECT remote_call_id, remote_method FROM jobs WHERE id = ?", job_id) do |rs|
+        call_id = rs.read(String?)
+        method = rs.read(String?)
+        call_id && method ? {call_id, method} : nil
+      end
+    end
+
     def self.cancel(id : Int64) : Bool
       reporter = @@mutex.synchronize { @@reporters[id]? }
       return false unless reporter
@@ -131,16 +171,19 @@ module Hotdish
       Events.publish("job:#{id}", "status", {status: status, error: error})
     end
 
-    private def self.execute(reporter : DatabaseReporter, host_id : Int64, vm_name : String?, & : DatabaseReporter -> Nil) : Nil
+    private def self.execute(reporter : DatabaseReporter, host_id : Int64, vm_name : String?, resumed : Bool = false, & : DatabaseReporter -> Nil) : Nil
       id = reporter.job_id
-      Hotdish.db.writer.exec("UPDATE jobs SET status = 'running', started_at = unixepoch() WHERE id = ?", id)
-      Events.publish(reporter.topic, "status", {status: "running", error: nil})
+      unless resumed
+        Hotdish.db.writer.exec("UPDATE jobs SET status = 'running', started_at = unixepoch() WHERE id = ?", id)
+        Events.publish(reporter.topic, "status", {status: "running", error: nil})
+      end
       if vm_name
         with_vm_lock(host_id, vm_name) { yield reporter }
       else
         yield reporter
       end
       finish(id, "succeeded")
+    rescue Settled
     rescue Cancelled
       reporter.log("cancelled")
       finish(reporter.job_id, "cancelled")

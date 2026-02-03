@@ -398,6 +398,7 @@ module Hotdish
 
       private def self.enqueue_create(host : Host, vm_id : Int64, spec : HostTypes::ProvisionSpec, address : IpPool::Address, networks : Array(PrivateNetworks::Network), actor : Audit::Actor) : Int64
         params = {"image" => spec.image.name, "address" => address.address, "vcpus" => spec.vcpus.to_s, "ram_mb" => spec.ram_mb.to_s, "disk_gb" => spec.disk_gb.to_s}
+        params["private_network_ids"] = networks.map(&.id).join(",") unless networks.empty?
         enqueue_claimed("vm.create", host, vm_id, spec.name, actor, params.merge(create_extras(address, networks))) do |reporter|
           run_create(host, vm_id, spec, address, actor, reporter)
           join_private_networks(vm_id, networks, actor, reporter)
@@ -421,24 +422,28 @@ module Hotdish
       end
 
       private def self.run_create(host : Host, vm_id : Int64, spec : HostTypes::ProvisionSpec, address : IpPool::Address, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
-        begin
+        complete_create(vm_id, spec.name, address.id, address.address, actor, reporter) do
           key = Tailscale.auth_key_for(spec.name)
           reporter.log("no Tailscale key is set, so #{spec.name} won't join the tailnet") unless key
           network = Vlans.network_for(host, spec.network, address.vlan, reporter)
           final_spec = spec.copy_with(tailscale_auth_key: key, network: network)
-          uuid = host.provision(final_spec, reporter)
-          Hotdish.db.writer.exec("UPDATE vms SET uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm_id)
-          IpPool.mark_used(address.id)
-          reporter.phase("reading the VM's network info")
-          Repo.find?(vm_id).try { |created| refresh_guest_info(created) }
-          Repo.set_status(vm_id, "ready")
-          Firewalls::Service.after_create(vm_id, reporter)
-          Audit.record("vm.created", actor, spec.name, {"uuid" => uuid, "address" => address.address})
-        rescue error
-          Repo.set_status(vm_id, "failed")
-          Audit.record("vm.created", actor, spec.name, {"error" => error.message.to_s}, Audit::Result::Failed)
-          raise error
+          host.provision(final_spec, reporter)
         end
+      end
+
+      def self.complete_create(vm_id : Int64, name : String, address_id : Int64?, address : String, actor : Audit::Actor, reporter : Jobs::Reporter, & : -> String) : Nil
+        uuid = yield
+        Hotdish.db.writer.exec("UPDATE vms SET uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm_id)
+        address_id.try { |id| IpPool.mark_used(id) }
+        reporter.phase("reading the VM's network info")
+        Repo.find?(vm_id).try { |created| refresh_guest_info(created) }
+        Repo.set_status(vm_id, "ready")
+        Firewalls::Service.after_create(vm_id, reporter)
+        Audit.record("vm.created", actor, name, {"uuid" => uuid, "address" => address})
+      rescue error
+        Repo.set_status(vm_id, "failed")
+        Audit.record("vm.created", actor, name, {"error" => error.message.to_s}, Audit::Result::Failed)
+        raise error
       end
 
       private def self.begin_removal(vm : VM, actor : Audit::Actor, kind : String, done_action : String) : Int64

@@ -98,8 +98,11 @@ module Hotdish
         "list_domains", "domain", "agent_ping", "guest_interfaces", "host_stats", "domain_stats",
         "capacity", "console_log", "console_read", "pending_updates", "smart", "hardening",
         "journal", "adopt_info", "cancel_job", "replay", "config_sync", "stream_open", "renew",
-        "list_snapshots", "tailscale_ssh", "set_tailscale_ssh", "harden",
+        "list_snapshots", "tailscale_ssh", "set_tailscale_ssh", "harden", "call_status",
       }
+
+      AGENT_RESTARTED = "agent_restarted"
+      UPGRADE_BUSY    = "an update is already in progress on this host"
 
       LONG = Set{"provision", "backup", "restore", "refresh_image", "apt_upgrade", "revert_snapshot", "delete_snapshot", "delete_all_snapshots"}
 
@@ -186,6 +189,11 @@ module Hotdish
         alias CreateSnapshot = NamedTuple(name: String, snapshot: String, description: String)
         alias SnapshotJob = NamedTuple(job_id: Int64, name: String, snapshot: String)
         alias SnapshotsJob = NamedTuple(job_id: Int64, name: String)
+        alias CallStatus = NamedTuple(id: String)
+      end
+
+      record CallState, state : String, response : String? = nil do
+        include JSON::Serializable
       end
 
       record JobEvent,

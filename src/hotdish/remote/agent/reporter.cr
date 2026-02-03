@@ -8,6 +8,8 @@ module Hotdish
         LOG_LIMIT = 256 * 1024
 
         getter job_id : Int64?
+        getter kind : String?
+        getter vm_name : String?
         getter lines = [] of String
         property? cancelled : Bool = false
 

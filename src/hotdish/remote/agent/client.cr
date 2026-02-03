@@ -56,6 +56,7 @@ module Hotdish
           @pump = StreamPump.new(@host, @connector)
           @dispatcher.replay = ->(from_seq : Int64) { replay(from_seq) }
           @dispatcher.config_sync = ->(config : AgentConfig) { @configs.save(config) }
+          @dispatcher.call_status = ->(id : String) { @commands.state(id) }
           @dispatcher.open_stream = ->(stream : Protocol::Params::StreamOpen) { @pump.open(stream[:kind], stream[:vm], stream[:token], stream[:cols], stream[:rows]) }
         end
 

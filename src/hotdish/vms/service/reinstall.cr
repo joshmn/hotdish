@@ -107,15 +107,7 @@ module Hotdish
           key = Tailscale.auth_key_for(vm.name)
           reporter.log("no Tailscale key is set, so #{vm.name} won't join the tailnet") unless key
           uuid = host.provision(plan.spec.copy_with(tailscale_auth_key: key), reporter)
-          Hotdish.db.writer.exec("UPDATE vms SET uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm.id)
-          warnings = restore_extra_networking(host, vm, reporter)
-          reporter.phase("reading the VM's network info")
-          Repo.find?(vm.id).try { |fresh| refresh_guest_info(fresh) }
-          Repo.set_status(vm.id, "ready")
-          reporter.log("reinstalled #{vm.name} from #{plan.image.name}")
-          done = {"uuid" => uuid, "image" => plan.image.name, "address" => plan.address.address}
-          done["warnings"] = warnings.join("; ") unless warnings.empty?
-          Audit.record("vm.reinstalled", actor, vm.name, done)
+          finish_reinstall(host, vm, uuid, plan.image.name, plan.address.address, actor, reporter)
         rescue error
           if wiped
             Repo.set_status(vm.id, "failed")
@@ -126,6 +118,27 @@ module Hotdish
           Audit.record("vm.reinstalled", actor, vm.name, {"error" => error.message.to_s, "wiped" => wiped.to_s}, Audit::Result::Failed)
           raise error
         end
+      end
+
+      def self.finish_reinstall(host : Host, vm : VM, uuid : String, image_name : String, address : String, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+        Hotdish.db.writer.exec("UPDATE vms SET uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm.id)
+        warnings = restore_extra_networking(host, vm, reporter)
+        reporter.phase("reading the VM's network info")
+        Repo.find?(vm.id).try { |fresh| refresh_guest_info(fresh) }
+        Repo.set_status(vm.id, "ready")
+        reporter.log("reinstalled #{vm.name} from #{image_name}")
+        done = {"uuid" => uuid, "image" => image_name, "address" => address}
+        done["warnings"] = warnings.join("; ") unless warnings.empty?
+        Audit.record("vm.reinstalled", actor, vm.name, done)
+      end
+
+      def self.complete_reinstall(host : Host, vm : VM, image_name : String, address : String, actor : Audit::Actor, reporter : Jobs::Reporter, & : -> String) : Nil
+        uuid = yield
+        finish_reinstall(host, vm, uuid, image_name, address, actor, reporter)
+      rescue error
+        Repo.set_status(vm.id, "failed")
+        Audit.record("vm.reinstalled", actor, vm.name, {"error" => error.message.to_s, "wiped" => "true"}, Audit::Result::Failed)
+        raise error
       end
 
       private def self.clear_snapshots(host : Host, vm : VM, reporter : Jobs::Reporter) : Nil

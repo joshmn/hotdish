@@ -20,12 +20,24 @@ class LoopRig
     Hotdish::Hosts.clear
   end
 
+  @agent_side : Hotdish::Remote::Transport? = nil
+
   def start : Nil
     controller, agent_side = Hotdish::Remote::MemoryTransport.pair
+    @agent_side = agent_side
     remote = @registry.remote_for(@host_id, "rack")
-    @session = Hotdish::Remote::Session.new(@host_id, "rack", controller, remote, @liveness, @registry)
-    spawn { @session.not_nil!.run }
+    session = Hotdish::Remote::Session.new(@host_id, "rack", controller, remote, @liveness, @registry)
+    @session = session
+    spawn { session.run }
     spawn { @agent.client.serve(agent_side) }
+  end
+
+  def restart_panel : Nil
+    @agent_side.try(&.close)
+    @session.try(&.close)
+    @registry.forget(@host_id)
+    Hotdish::Hosts.clear
+    Hotdish.db.writer.exec("UPDATE hosts SET status = 'offline' WHERE id = ?", @host_id)
   end
 
   def remote : Hotdish::Remote::RemoteHost

@@ -52,14 +52,27 @@ module Hotdish
         removed
       end
 
+      def self.resumed_prefixes : Array(String)
+        Store.running_backups.select { |backup| Jobs::Resume.holding?(backup.job_id) }.map(&.object_prefix).select { |prefix| Naming.valid_prefix?(prefix) }
+      end
+
       def self.abort_uploads(clients : Hash(Int64, S3::Client)) : Int32
         aborted = 0
         seen = Set(HostTypes::S3Target).new
+        keep = resumed_prefixes
         clients.each_value do |client|
           next unless seen.add?(client.target)
           prefix = client.target.prefix.empty? ? "" : "#{client.target.prefix}/"
           begin
-            aborted += client.abort_incomplete(prefix)
+            if keep.empty?
+              aborted += client.abort_incomplete(prefix)
+            else
+              client.incomplete_uploads(prefix).each do |(key, upload_id)|
+                next if keep.any? { |kept| key.starts_with?(kept) }
+                client.abort_upload(key, upload_id)
+                aborted += 1
+              end
+            end
           rescue ex
             Log.warn { "couldn't abort unfinished uploads in #{client.target.bucket}: #{ex.message}" }
           end
@@ -69,11 +82,27 @@ module Hotdish
 
       def self.settle_backups(clients : Hash(Int64, S3::Client)) : Nil
         Store.running_backups.each do |backup|
+          next if Jobs::Resume.holding?(backup.job_id)
           client = clients[backup.host_id]?
           recovered = client && backup.kind != "database" && recover(client, backup)
           Store.fail_backup(backup.id, "failed", "the panel restarted while this backup was running") unless recovered
         end
         Store.interrupted_drills
+      end
+
+      def self.settle_after_restart(job_id : Int64) : Nil
+        backup = Store.backup_for_job(job_id) || return
+        return unless backup.status == "running"
+        client = S3Targets.for_host?(backup.host_id).try { |target| S3::Client.new(target) }
+        if client && Naming.valid_prefix?(backup.object_prefix)
+          begin
+            client.abort_incomplete(backup.object_prefix)
+          rescue ex
+            Log.warn { "couldn't abort the unfinished upload for backup #{backup.id}: #{ex.message}" }
+          end
+        end
+        recovered = client && backup.kind != "database" && recover(client, backup)
+        Store.fail_backup(backup.id, "failed", "the panel restarted while this backup was running") unless recovered
       end
 
       private def self.recover(client : S3::Client, backup : Backup) : Bool

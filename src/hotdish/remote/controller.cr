@@ -13,6 +13,7 @@ require "./remote_host"
 require "./session"
 require "./stream_broker"
 require "./releases"
+require "./reattach"
 
 module Hotdish
   module Remote
@@ -350,8 +351,23 @@ module Hotdish
         end
       end
 
-      def self.run_agent_upgrade(host_id : Int64, name : String, version : String, reporter : Jobs::Reporter) : Nil
-        started = Remote.now
+      def self.install_resumers : Nil
+        finish = ->(job : Jobs::Job, reporter : Jobs::DatabaseReporter, _outcome : Jobs::Resume::Outcome) { resume_agent_upgrade(job, reporter) }
+        Jobs::Resume.register("host.agent_upgrade", Jobs::Resume::Handler.new([] of String, finish))
+      end
+
+      def self.resume_agent_upgrade(job : Jobs::Job, reporter : Jobs::Reporter) : Nil
+        version = begin
+          JSON.parse(job.params)["version"]?.try(&.as_s?)
+        rescue JSON::ParseException
+          nil
+        end
+        raise Host::Error.new("this job doesn't record which version to update to") unless version
+        run_agent_upgrade(job.host_id, host_name(job.host_id) || "host #{job.host_id}", version, reporter, job.started_at)
+      end
+
+      def self.run_agent_upgrade(host_id : Int64, name : String, version : String, reporter : Jobs::Reporter, since : Int64? = nil) : Nil
+        started = since || Remote.now
         before = Hotdish.db.reader.query_one?("SELECT agent_version FROM hosts WHERE id = ?", host_id, as: String?)
         if before == version
           reporter.log("#{name} is already on #{version}, nothing to update")
@@ -370,10 +386,14 @@ module Hotdish
             remote.self_upgrade(version)
             break
           rescue error : Host::Error
+            if error.message.to_s.includes?(Protocol::UPGRADE_BUSY)
+              reporter.log("#{name} is already installing an update")
+              break
+            end
             raise error unless error.message.to_s.includes?("still running")
             raise Host::Error.new("#{name} was still busy with other jobs after #{UPGRADE_BUSY_WAIT.total_minutes.to_i} minutes, try again later") if Time.instant > busy_deadline
             unless said_busy
-              reporter.log("#{name} is busy with other jobs, waiting for them to finish before updating")
+              reporter.log("#{name} is busy with other jobs, waiting for them to finish before it updates: #{error.message}")
               said_busy = true
             end
             sleep 10.seconds

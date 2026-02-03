@@ -106,6 +106,10 @@ module Hotdish
       private def finish_job(job_id : Int64, payload : Protocol::JobEvent) : Nil
         status = payload.status
         return unless status && status.in?("succeeded", "failed", "cancelled")
+        if Jobs::Resume.holding?(job_id)
+          Log.debug { "job #{job_id} is being picked back up, so its result is left to that" }
+          return
+        end
         payload.log.try do |log|
           trimmed = log.size > LOG_LIMIT ? log[-LOG_LIMIT..] : log
           Hotdish.db.writer.exec("UPDATE jobs SET log = ? WHERE id = ? AND length(log) < length(?)", trimmed, job_id, trimmed)

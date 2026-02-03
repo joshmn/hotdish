@@ -77,6 +77,8 @@ module Hotdish
       Hotdish.secret_box = SecretBox.load
       Keys.ensure!
       register_local_host(config) if role.all?
+      install_resumers
+      Remote::Reattach.adopt_on_boot
       VMs::Reconciler.run_on_boot
       Monitoring::Sampler.start
       Backups::Scheduler.start
@@ -105,6 +107,13 @@ module Hotdish
         Hotdish.agent_db?.try(&.close)
         exit 1
       end
+    end
+
+    def self.install_resumers : Nil
+      Jobs::Resume.fallback = ->(job : Jobs::Job) { VMs::Reconciler.reconcile_job(job) }
+      VMs::Service.install_resumers
+      Backups::Resumers.install
+      Remote::Controller.install_resumers
     end
 
     def self.register_local_host(config : Config) : Nil

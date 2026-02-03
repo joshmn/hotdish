@@ -13,9 +13,14 @@ module Hotdish
       class Dropped
       end
 
+      class CallLost < Exception
+      end
+
       alias Outcome = Protocol::Response | Protocol::ErrorFrame | Dropped
 
       STATS_FRESH = 10
+
+      class_property await_poll : Time::Span = 30.seconds
 
       getter agent_version : String = ""
       getter latest_at : Int64 = 0_i64
@@ -114,10 +119,9 @@ module Hotdish
         forgotten? || given_up.call
       end
 
-      def request(method : String, params : JSON::Any, timeout : Time::Span = Protocol.timeout(method)) : JSON::Any
+      def request(method : String, params : JSON::Any, timeout : Time::Span = Protocol.timeout(method), id : String = Random::Secure.hex(8)) : JSON::Any
         raise AgentUnavailable.new("#{name} was removed from the panel") if forgotten?
         raise AgentUnavailable.new("#{name} isn't connected") unless online?
-        id = Random::Secure.hex(8)
         frame = Protocol::Request.new(id, method, params).to_json
         waiter = Channel(Outcome).new(1)
         @mutex.synchronize { @pending[id] = waiter }
@@ -177,8 +181,8 @@ module Hotdish
         end
       end
 
-      def call(method : String, params, type : T.class, timeout : Time::Span = Protocol.timeout(method)) : T forall T
-        result = request(method, JSON.parse(params.to_json), timeout)
+      def call(method : String, params, type : T.class, timeout : Time::Span = Protocol.timeout(method), id : String = Random::Secure.hex(8)) : T forall T
+        result = request(method, JSON.parse(params.to_json), timeout, id)
         {% if T == Nil %}
           nil
         {% else %}
@@ -186,6 +190,77 @@ module Hotdish
         {% end %}
       rescue error : JSON::SerializableError | JSON::ParseException
         raise Error.new("#{name} sent back a #{method} result the panel can't read: #{error.message}")
+      end
+
+      private def job_call(reporter : Jobs::Reporter, method : String, type : T.class, & : Int64 -> _) : T forall T
+        with_job(reporter) do |job_id|
+          params = yield job_id
+          id = Random::Secure.hex(8)
+          Jobs.remember_call(job_id, id, method) if reporter.is_a?(Jobs::DatabaseReporter)
+          call(method, params, type, id: id)
+        end
+      end
+
+      def call_state(id : String) : Protocol::CallState
+        call("call_status", Protocol::Params::CallStatus.new(id: id), Protocol::CallState)
+      rescue error : Host::Error
+        raise CallLost.new("#{@name} runs an older agent that can't report on work it started before the panel restarted") if old_agent?(error)
+        raise error
+      end
+
+      def resume_call(id : String, method : String, reporter : Jobs::Reporter, timeout : Time::Span = Protocol.timeout(method)) : JSON::Any
+        with_job(reporter) { |_job_id| await_call(id, method, timeout) }
+      end
+
+      def await_call(id : String, method : String, timeout : Time::Span = Protocol.timeout(method)) : JSON::Any
+        waiter = Channel(Outcome).new(1)
+        @mutex.synchronize { @pending[id] = waiter }
+        deadline = Time.instant + timeout
+        begin
+          loop do
+            raise Error.new("#{@name} took too long to finish #{method}") if Time.instant > deadline
+            raise AgentUnavailable.new("giving up on #{method}, #{@name} was removed or has been offline too long") if abandoned?
+            wait_for_reconnect(deadline, method)
+            state = call_state(id)
+            case state.state
+            when "done"
+              return settle_stored(state.response, method)
+            when "running"
+              select
+              when outcome = waiter.receive
+                case outcome
+                when Protocol::Response
+                  return outcome.result
+                when Protocol::ErrorFrame
+                  raise settle_error(outcome, method)
+                end
+              when timeout({deadline - Time.instant, RemoteHost.await_poll}.min.clamp(Time::Span.zero, RemoteHost.await_poll))
+              end
+            else
+              raise CallLost.new("#{@name} has no record of the #{method} it was running, so it probably restarted too")
+            end
+          end
+        ensure
+          @mutex.synchronize { @pending.delete(id) }
+        end
+      end
+
+      private def settle_stored(text : String?, method : String) : JSON::Any
+        frame = begin
+          text.try { |raw| Protocol.parse(raw) }
+        rescue ProtocolError
+          nil
+        end
+        case frame
+        when Protocol::Response   then frame.result
+        when Protocol::ErrorFrame then raise settle_error(frame, method)
+        else                           raise CallLost.new("#{@name} stored an answer for #{method} that the panel can't read")
+        end
+      end
+
+      private def settle_error(frame : Protocol::ErrorFrame, method : String) : Exception
+        return CallLost.new("#{@name} restarted during #{method}, so the work stopped partway") if frame.code == Protocol::AGENT_RESTARTED
+        translate(frame)
       end
 
       private def with_job(reporter : Jobs::Reporter, & : Int64 -> T) : T forall T
@@ -226,7 +301,7 @@ module Hotdish
       end
 
       def provision(spec : ProvisionSpec, reporter : Jobs::Reporter) : String
-        with_job(reporter) { |job_id| call("provision", Protocol::Params::Provision.new(job_id: job_id, spec: spec), String) }
+        job_call(reporter, "provision", String) { |job_id| Protocol::Params::Provision.new(job_id: job_id, spec: spec) }
       end
 
       def power(name : String, action : PowerAction) : Nil
@@ -254,15 +329,15 @@ module Hotdish
       end
 
       def revert_snapshot(name : String, snapshot : String, reporter : Jobs::Reporter) : Nil
-        with_job(reporter) { |job_id| call("revert_snapshot", Protocol::Params::SnapshotJob.new(job_id: job_id, name: name, snapshot: snapshot), Nil) }
+        job_call(reporter, "revert_snapshot", Nil) { |job_id| Protocol::Params::SnapshotJob.new(job_id: job_id, name: name, snapshot: snapshot) }
       end
 
       def delete_snapshot(name : String, snapshot : String, reporter : Jobs::Reporter) : Nil
-        with_job(reporter) { |job_id| call("delete_snapshot", Protocol::Params::SnapshotJob.new(job_id: job_id, name: name, snapshot: snapshot), Nil) }
+        job_call(reporter, "delete_snapshot", Nil) { |job_id| Protocol::Params::SnapshotJob.new(job_id: job_id, name: name, snapshot: snapshot) }
       end
 
       def delete_all_snapshots(name : String, reporter : Jobs::Reporter) : Nil
-        with_job(reporter) { |job_id| call("delete_all_snapshots", Protocol::Params::SnapshotsJob.new(job_id: job_id, name: name), Nil) }
+        job_call(reporter, "delete_all_snapshots", Nil) { |job_id| Protocol::Params::SnapshotsJob.new(job_id: job_id, name: name) }
       end
 
       def ensure_private_network(key : String) : Nil
@@ -327,11 +402,11 @@ module Hotdish
       end
 
       def backup(request : BackupRequest, reporter : Jobs::Reporter) : BackupResult
-        with_job(reporter) { |job_id| call("backup", Protocol::Params::Backup.new(job_id: job_id, request: request), BackupResult) }
+        job_call(reporter, "backup", BackupResult) { |job_id| Protocol::Params::Backup.new(job_id: job_id, request: request) }
       end
 
       def restore(request : RestoreRequest, reporter : Jobs::Reporter) : Nil
-        with_job(reporter) { |job_id| call("restore", Protocol::Params::Restore.new(job_id: job_id, request: request), Nil) }
+        job_call(reporter, "restore", Nil) { |job_id| Protocol::Params::Restore.new(job_id: job_id, request: request) }
       end
 
       def cancel_domain_job(name : String) : Nil
@@ -339,7 +414,7 @@ module Hotdish
       end
 
       def refresh_image(image : ImageSpec, source_url : String, checksum_url : String, reporter : Jobs::Reporter) : String
-        with_job(reporter) { |job_id| call("refresh_image", Protocol::Params::RefreshImage.new(job_id: job_id, image: image, source_url: source_url, checksum_url: checksum_url), String) }
+        job_call(reporter, "refresh_image", String) { |job_id| Protocol::Params::RefreshImage.new(job_id: job_id, image: image, source_url: source_url, checksum_url: checksum_url) }
       end
 
       def console_log(name : String, bytes : Int32 = 65536) : String
@@ -394,7 +469,7 @@ module Hotdish
       end
 
       def apt_upgrade(reporter : Jobs::Reporter) : Nil
-        with_job(reporter) { |job_id| call("apt_upgrade", Protocol::Params::AptUpgrade.new(job_id: job_id), Nil) }
+        job_call(reporter, "apt_upgrade", Nil) { |job_id| Protocol::Params::AptUpgrade.new(job_id: job_id) }
       end
 
       def reboot_host : Nil
