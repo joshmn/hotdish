@@ -317,7 +317,7 @@ describe "vm page" do
     pg = page(WebSpec.vm, "backups")
     pg.backups_tab = backups_tab(pg.vm, [Hotdish::Web::BackupsPresenter::Item.new(backup, nil)], s3: false, key: false)
     html = WebSpec.render_vm_show(pg)
-    html.should contain(%(href="/system/integrations#s3"))
+    html.should contain(%(href="/system/integrations/s3"))
     html.should contain("S3 isn't set up")
     html.should contain(%(href="/backups/key"))
     html.should contain("the backup key is missing")

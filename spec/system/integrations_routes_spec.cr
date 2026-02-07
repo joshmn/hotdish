@@ -22,7 +22,7 @@ describe "integrations page" do
     Hotdish::Settings.set_secret("smtp.password", "SMTPSECRETVALUE")
     Hotdish::Settings.set_secret("tailscale.oauth_client_secret", "TSSECRETVALUE")
     Hotdish::Settings.set_secret("tailscale.auth_key", "tskey-auth-SECRETVALUE")
-    body = browser.get("/system/integrations").body
+    body = ["s3", "smtp", "tailscale"].map { |card| browser.get("/system/integrations/#{card}").body }.join
     ["TOPSECRETVALUE", "AKIASECRETVALUE", "SMTPSECRETVALUE", "TSSECRETVALUE", "SECRETVALUE"].each { |value| body.should_not contain(value) }
     body.scan("data-secret-replace").size.should eq(5)
     body.scan(%(name="clear[]")).size.should eq(5)
@@ -43,7 +43,7 @@ describe "integrations page" do
     reply.status.should eq(302)
     Hotdish::Settings.secret("s3.secret_key").should eq("TOPSECRETVALUE")
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM audit_log WHERE details LIKE '%TOPSECRET%'", as: Int64).should eq(0)
-    browser.get("/system/integrations").body.should_not contain("TOPSECRETVALUE")
+    browser.get("/system/integrations/s3").body.should_not contain("TOPSECRETVALUE")
   end
 
   it "clears a secret and audits it" do
@@ -73,14 +73,45 @@ describe "integrations page" do
     browser.post_raw("/system/integrations/s3", body, "application/x-www-form-urlencoded").status.should eq(422)
   end
 
-  it "runs the test buttons and flashes the result" do
+  it "runs the test buttons inline and keeps what was typed" do
     browser = signed_in_browser
-    reply = browser.post("/system/integrations/s3/test", {"_csrf" => browser.csrf})
-    reply.status.should eq(302)
-    browser.get("/system/integrations").body.should contain("put get delete ok")
-    browser.post("/system/integrations/smtp/test", {"_csrf" => browser.csrf})
-    browser.get("/system/integrations").body.should contain("250 queued")
+    reply = browser.post("/system/integrations/s3/test", s3_form(browser, {"s3.bucket" => "typed-bucket"}))
+    reply.status.should eq(200)
+    reply.body.should contain("put get delete ok")
+    reply.body.should contain(%(value="typed-bucket"))
+    Hotdish::Settings.stored?("s3.bucket").should be_false
+    browser.post("/system/integrations/smtp/test", {"_csrf" => browser.csrf}).body.should contain("250 queued")
     browser.post("/system/integrations/deadman/test", {"_csrf" => browser.csrf}).status.should eq(404)
+  end
+
+  it "answers a test with json and uses typed values without saving them" do
+    browser = signed_in_browser
+    Hotdish::Settings.set("s3.bucket", "saved-bucket")
+    seen = nil.as(String?)
+    Hotdish::Settings.with_overrides({"s3.bucket" => "typed-bucket"}) { seen = Hotdish::Settings.string("s3.bucket") }
+    seen.should eq("typed-bucket")
+    Hotdish::Settings.string("s3.bucket").should eq("saved-bucket")
+    reply = browser.post_raw("/system/integrations/s3/test", URI::Params.encode(s3_form(browser, {"s3.secret_key" => "TYPEDSECRET"})), "application/x-www-form-urlencoded", {"Accept" => "application/json"})
+    reply.status.should eq(200)
+    json = JSON.parse(reply.body)
+    json["ok"].as_bool.should be_true
+    reply.body.should_not contain("TYPEDSECRET")
+    Hotdish::Settings.secret_set?("s3.secret_key").should be_false
+    Hotdish::Settings.string("s3.bucket").should eq("saved-bucket")
+  end
+
+  it "rejects a typed value that wouldn't save, without running the test" do
+    browser = signed_in_browser
+    reply = browser.post_raw("/system/integrations/s3/test", URI::Params.encode(s3_form(browser, {"s3.endpoint" => "not a url"})), "application/x-www-form-urlencoded", {"Accept" => "application/json"})
+    JSON.parse(reply.body)["ok"].as_bool.should be_false
+  end
+
+  it "lists the integrations with their state and links to each page" do
+    browser = signed_in_browser
+    body = browser.get("/system/integrations").body
+    ["s3", "smtp", "tailscale", "github", "deadman"].each { |card| body.should contain(%(href="/system/integrations/#{card}")) }
+    body.should contain("Not set up")
+    browser.get("/system/integrations/nope").status.should eq(404)
   end
 
   it "redacts every stored secret from messages" do

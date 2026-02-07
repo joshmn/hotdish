@@ -36,6 +36,39 @@
     if (cancel) toggleSecret(cancel.closest("[data-secret]"), false);
   });
 
+  document.addEventListener("click", event => {
+    const button = event.target.closest("[data-integration-test]");
+    if (!button || !window.fetch) return;
+    const form = button.closest("[data-integration-form]");
+    const result = form && form.querySelector("[data-integration-result]");
+    if (!form || !result) return;
+    event.preventDefault();
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = "Testing";
+    result.replaceChildren();
+    const show = (ok, message) => {
+      const alert = document.createElement("div");
+      alert.className = ok ? "alert alert-success" : "alert alert-danger";
+      alert.setAttribute("role", "alert");
+      alert.textContent = message;
+      result.replaceChildren(alert);
+    };
+    fetch(button.formAction, {
+      method: "POST",
+      headers: { "Accept": "application/json" },
+      body: new URLSearchParams(new FormData(form)),
+      credentials: "same-origin"
+    })
+      .then(response => response.json())
+      .then(data => show(data.ok, data.message))
+      .catch(() => show(false, "The test didn't finish. Check your connection, then try again."))
+      .finally(() => {
+        button.disabled = false;
+        button.textContent = label;
+      });
+  });
+
   document.addEventListener("input", event => {
     const input = event.target.closest("[data-confirm-input]");
     if (!input) return;

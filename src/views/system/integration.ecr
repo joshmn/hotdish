@@ -1,0 +1,44 @@
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb mb-2">
+    <li class="breadcrumb-item"><a href="/system/integrations">Integrations</a></li>
+    <li class="breadcrumb-item active" aria-current="page"><%= h(card.title) %></li>
+  </ol>
+</nav>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="mb-0"><%= h(card.title) %></h1>
+</div>
+<p class="text-body-secondary"><%= h(card.intro) %></p>
+
+<div class="row">
+  <div class="col-lg-7">
+    <% unless errors.empty? %>
+    <div class="alert alert-danger" role="alert">
+      <ul class="mb-0">
+        <% errors.each do |message| %>
+        <li><%= h(message) %></li>
+        <% end %>
+      </ul>
+    </div>
+    <% end %>
+    <form method="post" action="<%= h(Hotdish::Web::Routes::Integrations.path(card)) %>" data-integration-form>
+      <%= csrf_field(env) %>
+      <% card.fields.each do |field| %>
+      <%= render "src/views/system/_field.ecr" %>
+      <% end %>
+      <div data-integration-result aria-live="polite">
+        <% if result = test_result %>
+        <div class="alert <%= result[0] ? "alert-success" : "alert-danger" %>" role="alert"><%= h(result[1]) %></div>
+        <% end %>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-primary" type="submit">Save</button>
+        <% if test_label = card.test_label %>
+        <button class="btn btn-outline-secondary" type="submit" formaction="<%= h(Hotdish::Web::Routes::Integrations.path(card)) %>/test" formnovalidate data-integration-test><%= h(test_label) %></button>
+        <% end %>
+      </div>
+      <% if card.test_label %>
+      <div class="form-text mt-2">Testing uses what's in the form, saved or not, and doesn't save anything.</div>
+      <% end %>
+    </form>
+  </div>
+</div>

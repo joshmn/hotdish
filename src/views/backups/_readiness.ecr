@@ -4,7 +4,7 @@
 </div>
 <% elsif !readiness.s3 %>
 <div class="alert alert-warning" role="alert" data-backups-missing="s3">
-  S3 isn't set up, so there's nowhere to keep backups. Add your bucket and keys under <a class="alert-link" href="/system/integrations#s3">Integrations, S3 backups</a>.
+  S3 isn't set up, so there's nowhere to keep backups. Add your bucket and keys under <a class="alert-link" href="/system/integrations/s3">Integrations, S3 backups</a>.
 </div>
 <% end %>
 <% if !readiness.key %>

@@ -48,7 +48,7 @@
 <section class="border-top border-dark pt-3 mt-5">
   <h2 class="h4 mb-3">Add a channel</h2>
   <% unless smtp_ready %>
-  <p class="text-body-secondary">Email needs SMTP settings first. Set them under <a href="/system/integrations">Integrations</a>.</p>
+  <p class="text-body-secondary">Email channels need SMTP settings first. Set them under <a href="/system/integrations/smtp">Integrations, Email</a>.</p>
   <% end %>
   <form method="post" action="/monitoring/channels">
     <%= csrf_field(env) %>

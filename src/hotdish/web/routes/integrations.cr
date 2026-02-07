@@ -252,7 +252,12 @@ module Hotdish
 
         def self.draw : Nil
           get "/system/integrations" do |env|
-            page(env)
+            index(env)
+          end
+
+          get "/system/integrations/:card" do |env|
+            card = find_card(env.params.url["card"]?)
+            card ? page(env, card) : not_found(env)
           end
 
           post "/system/integrations/:card" do |env|
@@ -268,17 +273,39 @@ module Hotdish
           CARDS.find { |card| card.id == id }
         end
 
-        def self.page(env : HTTP::Server::Context, errors : Hash(String, Array(String)) = {} of String => Array(String), submitted : Hash(String, String) = {} of String => String) : String
+        def self.path(card : SettingsForm::Card) : String
+          "/system/integrations/#{card.id}"
+        end
+
+        def self.set_up?(card : SettingsForm::Card) : Bool
+          case card.id
+          when "s3"
+            !Settings.string("s3.bucket").strip.empty? && Settings.secret_set?("s3.access_key") && Settings.secret_set?("s3.secret_key")
+          when "smtp"
+            !Settings.string("smtp.host").strip.empty? && !Settings.string("smtp.from").strip.empty?
+          when "tailscale"
+            (!Settings.string("tailscale.oauth_client_id").empty? && Settings.secret_set?("tailscale.oauth_client_secret")) || Settings.secret_set?("tailscale.auth_key")
+          else
+            card.fields.any? { |field| field.secret? ? Settings.secret_set?(field.key) : Settings.stored?(field.key) && !Settings.string(field.key).strip.empty? }
+          end
+        end
+
+        def self.index(env : HTTP::Server::Context) : String
           title = "Integrations"
           nav = "integrations"
-          cards = CARDS
-          values = {} of String => String
-          cards.each { |card| values.merge!(SettingsForm.current_values(card.fields)) }
+          cards = CARDS.map { |card| {card, set_up?(card)} }
+          render "src/views/system/integrations.ecr", "src/views/layout.ecr"
+        end
+
+        def self.page(env : HTTP::Server::Context, card : SettingsForm::Card, errors : Array(String) = [] of String, submitted : Hash(String, String) = {} of String => String, test_result : {Bool, String}? = nil) : String
+          title = card.title
+          nav = "integrations"
+          values = SettingsForm.current_values(card.fields)
           values.merge!(submitted)
           secret_state = {} of String => Bool
-          cards.each { |card| card.fields.each { |field| secret_state[field.key] = Settings.secret_set?(field.key) if field.secret? } }
+          card.fields.each { |field| secret_state[field.key] = Settings.secret_set?(field.key) if field.secret? }
           env.set "scripts", "js/system.js"
-          render "src/views/system/integrations.ecr", "src/views/layout.ecr"
+          render "src/views/system/integration.ecr", "src/views/layout.ecr"
         end
 
         def self.save(env : HTTP::Server::Context) : String?
@@ -288,18 +315,57 @@ module Hotdish
           result = SettingsForm.apply(card.fields, params, actor(env), "integrations.#{card.id}", clear: env.params.body.fetch_all("clear[]"))
           unless result.ok?
             env.response.status_code = 422
-            return page(env, {card.id => result.errors}, SettingsForm.submitted_values(card.fields, params))
+            return page(env, card, result.errors, SettingsForm.submitted_values(card.fields, params))
           end
           message = result.changes.empty? ? "No changes to #{card.title}." : "Saved #{card.title}."
-          redirect_with(env, "/system/integrations", "success", message)
+          redirect_with(env, path(card), "success", message)
         end
 
         def self.run_test(env : HTTP::Server::Context) : String?
           card = find_card(env.params.url["card"]?)
           return not_found(env) unless card && card.test_label
-          ok, message = perform_test(card.id)
-          Hotdish::Audit.record("integration.test", actor(env), target: card.id, details: {ok: ok}, result: ok ? Hotdish::Audit::Result::Ok : Hotdish::Audit::Result::Failed)
-          redirect_with(env, "/system/integrations", ok ? "success" : "error", "#{card.title} test: #{SettingsForm.redact(message)[0, 600]}")
+          params = SettingsForm.params_hash(env.params.body)
+          overrides, typed_secrets, problems = test_values(card, params)
+          ok, message = if problems.empty?
+                          Settings.with_overrides(overrides) { perform_test(card.id) }
+                        else
+                          {false, problems.join(", ")}
+                        end
+          message = Shell.redact(SettingsForm.redact(message), typed_secrets)[0, 600]
+          Hotdish::Audit.record("integration.test", actor(env), target: card.id, details: {ok: ok, unsaved: !overrides.empty?}, result: ok ? Hotdish::Audit::Result::Ok : Hotdish::Audit::Result::Failed)
+          if json_request?(env)
+            env.response.content_type = "application/json"
+            return {ok: ok, message: message}.to_json
+          end
+          page(env, card, submitted: SettingsForm.submitted_values(card.fields, params), test_result: {ok, message})
+        end
+
+        def self.json_request?(env : HTTP::Server::Context) : Bool
+          env.request.headers["Accept"]?.try(&.includes?("application/json")) || false
+        end
+
+        def self.test_values(card : SettingsForm::Card, params : Hash(String, String)) : {Hash(String, String), Array(String), Array(String)}
+          overrides = {} of String => String
+          typed_secrets = [] of String
+          problems = [] of String
+          card.fields.each do |field|
+            if field.secret?
+              typed = params[field.key]?
+              next if typed.nil? || typed.empty?
+              overrides[field.key] = typed
+              typed_secrets << typed
+              next
+            end
+            next unless field.kind == "bool" || params.has_key?(field.key)
+            raw = field.kind == "bool" ? (SettingsForm.truthy?(params[field.key]?) ? "true" : "false") : (params[field.key]? || "").strip
+            normalized, problem = SettingsForm.normalize(field, raw)
+            if problem
+              problems << "#{field.label}: #{problem}"
+            else
+              overrides[field.key] = normalized
+            end
+          end
+          {overrides, typed_secrets, problems}
         end
 
         def self.perform_test(card_id : String) : {Bool, String}

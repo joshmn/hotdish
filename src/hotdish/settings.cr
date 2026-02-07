@@ -56,6 +56,24 @@ module Hotdish
       "github.token",
     }
 
+    @@overrides = {} of Fiber => Hash(String, String)
+    @@overrides_mutex = Mutex.new
+
+    def self.with_overrides(values : Hash(String, String), &)
+      fiber = Fiber.current
+      @@overrides_mutex.synchronize { @@overrides[fiber] = values }
+      begin
+        yield
+      ensure
+        @@overrides_mutex.synchronize { @@overrides.delete(fiber) }
+      end
+    end
+
+    private def self.override(key : String) : String?
+      return if @@overrides.empty?
+      @@overrides_mutex.synchronize { @@overrides[Fiber.current]?.try(&.[key]?) }
+    end
+
     def self.secret?(key : String) : Bool
       SECRETS.includes?(key)
     end
@@ -66,6 +84,9 @@ module Hotdish
 
     def self.get(key : String) : String?
       raise ArgumentError.new("#{key} is a secret, use Settings.secret") if secret?(key)
+      if value = override(key)
+        return value
+      end
       Hotdish.db.reader.query_one?("SELECT value FROM settings WHERE key = ?", key, as: String) || DEFAULTS[key]?
     end
 
@@ -95,6 +116,9 @@ module Hotdish
 
     def self.secret(key : String) : String?
       raise ArgumentError.new("#{key} is not a secret") unless secret?(key)
+      if value = override(key)
+        return value
+      end
       stored = Hotdish.db.reader.query_one?("SELECT value FROM settings WHERE key = ? AND encrypted = 1", key, as: String)
       stored.try { |value| Hotdish.secret_box.decrypt(value) }
     end
