@@ -40,7 +40,7 @@
 <div class="alert alert-danger" role="alert"><%= h(row.name) %> is offline. Last heard from it <%= h(time_ago(row.last_seen_at)) %> ago. Its VMs keep running, and the numbers here are the last ones received.</div>
 <% end %>
 
-<ul class="nav nav-underline border-bottom mb-3" aria-label="Host sections">
+<ul class="nav nav-underline border-bottom mb-3 flex-nowrap overflow-x-auto text-nowrap tabs-scroll" data-tabs-scroll aria-label="Host sections">
   <% Hotdish::Web::HostPresenter::TABS.each do |(key, label)| %>
   <%= tab_link(label, Hotdish::Web::HostPresenter.path(row.id, key), page.tab == key) %>
   <% end %>

@@ -1,7 +1,7 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <h1 class="mb-0">Monitoring</h1>
 </div>
-<ul class="nav nav-underline border-bottom mb-2" aria-label="Monitoring sections">
+<ul class="nav nav-underline border-bottom mb-2 flex-nowrap overflow-x-auto text-nowrap tabs-scroll" data-tabs-scroll aria-label="Monitoring sections">
   <%= tab_link("Alerts", "/monitoring", active_tab == "alerts") %>
   <%= tab_link("Rules", "/monitoring/rules", active_tab == "rules") %>
   <%= tab_link("Channels", "/monitoring/channels", active_tab == "channels") %>

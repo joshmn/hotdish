@@ -35,7 +35,7 @@
 
 <%= render "src/views/vms/_job.ecr" %>
 
-<ul class="nav nav-underline border-bottom mb-3" aria-label="VM sections">
+<ul class="nav nav-underline border-bottom mb-3 flex-nowrap overflow-x-auto text-nowrap tabs-scroll" data-tabs-scroll aria-label="VM sections">
   <% Hotdish::Web::VMPresenter::TABS.each do |(key, label)| %>
   <%= tab_link(key == "console" ? "Console log" : label, key == "overview" ? Hotdish::Web::VMPresenter.path(vm.name) : Hotdish::Web::VMPresenter.path(vm.name, "?tab=#{key}"), page.tab == key) %>
   <% end %>

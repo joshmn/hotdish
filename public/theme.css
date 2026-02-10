@@ -236,3 +236,12 @@ th { font-weight: 400; }
   min-width: 0;
   overflow: hidden;
 }
+
+.tabs-scroll {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.tabs-scroll::-webkit-scrollbar {
+  display: none;
+}

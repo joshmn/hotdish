@@ -288,3 +288,20 @@
     scan();
   }
 })();
+(() => {
+  "use strict";
+  const reveal = () => {
+    document.querySelectorAll("[data-tabs-scroll]").forEach(list => {
+      const active = list.querySelector(".nav-link.active");
+      if (!active || list.scrollWidth <= list.clientWidth) return;
+      const box = list.getBoundingClientRect();
+      const tab = active.getBoundingClientRect();
+      list.scrollLeft = Math.max(0, list.scrollLeft + tab.left - box.left - (box.width - tab.width) / 2);
+    });
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", reveal);
+  } else {
+    reveal();
+  }
+})();
