@@ -17,11 +17,11 @@ class ShellSpecHost < RealtimeSpec::StubHost
 end
 
 private def shell_host : ShellSpecHost
-  ShellSpecHost.new(7_i64, "pv-dallas")
+  ShellSpecHost.new(7_i64, "hv1")
 end
 
 private def build_shell(host, sink, clock = RealtimeSpec::FakeClock.new, idle = 30.minutes, interval = 1.hour, alive = -> { true })
-  Hotdish::Realtime::HostShell::Session.new(host, sink, Hotdish::Audit::Actor.new("josh", "10.0.0.1"), 21_i64, Hotdish::Realtime::HostShell::DefaultOpener.new, 120, 40, idle, clock.clock, interval, alive)
+  Hotdish::Realtime::HostShell::Session.new(host, sink, Hotdish::Audit::Actor.new("admin", "10.0.0.1"), 21_i64, Hotdish::Realtime::HostShell::DefaultOpener.new, 120, 40, idle, clock.clock, interval, alive)
 end
 
 private def audit_rows : Array({String, String?, JSON::Any})
@@ -29,7 +29,7 @@ private def audit_rows : Array({String, String?, JSON::Any})
 end
 
 private def user(token : Bool = false, totp : Bool = true, session : Int64? = 21_i64) : Hotdish::Web::CurrentUser
-  Hotdish::Web::CurrentUser.new(1_i64, "josh", session, "csrf", totp, token ? "cli" : nil)
+  Hotdish::Web::CurrentUser.new(1_i64, "admin", session, "csrf", totp, token ? "cli" : nil)
 end
 
 describe Hotdish::Realtime::HostShell do
@@ -98,8 +98,8 @@ describe Hotdish::Realtime::HostShell do
       session = build_shell(host, sink, clock)
       session.start
       host.opened.should eq([{120, 40}])
-      backend.push("root@pv-dallas:~# ")
-      RealtimeSpec.eventually { sink.binary_text == "root@pv-dallas:~# " }.should be_true
+      backend.push("root@hv1:~# ")
+      RealtimeSpec.eventually { sink.binary_text == "root@hv1:~# " }.should be_true
       session.input("uptime\r".to_slice)
       String.new(backend.written.to_slice).should eq("uptime\r")
       clock.advance(42.seconds)
@@ -111,27 +111,27 @@ describe Hotdish::Realtime::HostShell do
       row.mode.should eq("host")
       row.host?.should be_true
       row.host_id.should eq(7_i64)
-      row.vm_name.should eq("pv-dallas")
-      row.actor.should eq("josh")
+      row.vm_name.should eq("hv1")
+      row.actor.should eq("admin")
       row.ended_at.should_not be_nil
       path = row.recording_path || raise "no recording"
       lines = File.read_lines(path)
       header = JSON.parse(lines.first)
       header["width"].as_i.should eq(120)
       header["height"].as_i.should eq(40)
-      header["title"].as_s.should eq("pv-dallas root shell")
-      JSON.parse(lines[1])[2].as_s.should eq("root@pv-dallas:~# ")
+      header["title"].as_s.should eq("hv1 root shell")
+      JSON.parse(lines[1])[2].as_s.should eq("root@hv1:~# ")
       File.read(path).should_not contain("uptime")
 
       rows = audit_rows
       rows.map(&.[0]).should eq(["host.terminal.open", "host.terminal.close"])
-      rows.map(&.[1]).should eq(["host:pv-dallas", "host:pv-dallas"])
+      rows.map(&.[1]).should eq(["host:hv1", "host:hv1"])
       rows[0][2]["session"].as_s.should eq(session.id.to_s)
       rows[0][2]["host_id"].as_i.should eq(7)
       rows[1][2]["duration_seconds"].as_i.should eq(42)
       rows[1][2]["reason"].as_s.should eq("client closed")
       Hotdish::Realtime::Recordings.for_host(7_i64).map(&.id).should eq([session.id])
-      Hotdish::Realtime::Recordings.for_vm("pv-dallas").should be_empty
+      Hotdish::Realtime::Recordings.for_vm("hv1").should be_empty
     end
 
     it "passes resizes to the shell and the recording" do
@@ -191,13 +191,13 @@ describe Hotdish::Realtime::HostShell do
 
     it "shows the host's own message when the shell can't open, and still audits it" do
       host = shell_host
-      host.error = Hotdish::Host::Error.new("update pv-dallas's agent to use this")
+      host.error = Hotdish::Host::Error.new("update hv1's agent to use this")
       sink = RealtimeSpec::FakeSink.new
       session = build_shell(host, sink)
       session.start
       session.closed?.should be_true
       sink.close_code.should eq(1011)
-      sink.close_reason.should eq("update pv-dallas's agent to use this")
+      sink.close_reason.should eq("update hv1's agent to use this")
       audit_rows.map(&.[0]).should eq(["host.terminal.open", "host.terminal.close"])
       Hotdish::Realtime::Recordings.find!(session.id).ended_at.should_not be_nil
     end
@@ -259,8 +259,8 @@ end
 
 describe "terminal sessions migration" do
   it "accepts host sessions and keeps vm sessions working" do
-    host_row = Hotdish::Realtime::Recordings.begin_session("pv-dallas", "josh", "host", false, 7_i64)
-    vm_row = Hotdish::Realtime::Recordings.begin_session("web01", "josh", "ssh", false)
+    host_row = Hotdish::Realtime::Recordings.begin_session("hv1", "admin", "host", false, 7_i64)
+    vm_row = Hotdish::Realtime::Recordings.begin_session("web01", "admin", "ssh", false)
     host_row.host_id.should eq(7_i64)
     vm_row.host_id.should be_nil
     vm_row.host?.should be_false

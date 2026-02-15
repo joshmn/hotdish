@@ -303,7 +303,7 @@ module Hotdish
           fields = Params.from_form(env.params.body)
           begin
             request = Remote::Installer::Request.from_fields(fields)
-            url = install_panel_url(env) || raise Remote::Installer::ValidationError.new("this panel doesn't know its own address for servers to call back. set agent.public_url in settings, like https://tower.your-tailnet.ts.net:8041")
+            url = install_panel_url(env) || raise Remote::Installer::ValidationError.new("this panel doesn't know its own address for servers to call back. set agent.public_url in settings, like https://panel.your-tailnet.ts.net:8041")
             pending_id = Remote::Installer::Pending.save(request)
             job_id = Remote::Installer.start(request, actor(env), url, pending_id)
             redirect_with(env, "/jobs/#{job_id}", "success", "Installing on #{request.address}. The log is below. If it fails, retry it from the Hosts page.")

@@ -74,7 +74,6 @@ jobs:
       - name: bundle the deploy files
         run: |
           tar -czf dist/hotdish-deploy.tar.gz -C deploy hotdish-helper hotdish.service sudoers libvirt-guests config.yml
-          cp deploy/unraid/hotdish.xml dist/hotdish-unraid.xml
           cp deploy/install.sh dist/install.sh
       - name: sign
         env:
@@ -116,7 +115,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" --clobber dist/hotdish-linux-amd64 dist/hotdish-linux-amd64.minisig dist/hotdish-linux-arm64 dist/hotdish-linux-arm64.minisig dist/hotdish-deploy.tar.gz dist/hotdish-deploy.tar.gz.minisig dist/SHA256SUMS dist/hotdish-unraid.xml dist/install.sh
+          gh release upload "$GITHUB_REF_NAME" --clobber dist/hotdish-linux-amd64 dist/hotdish-linux-amd64.minisig dist/hotdish-linux-arm64 dist/hotdish-linux-arm64.minisig dist/hotdish-deploy.tar.gz dist/hotdish-deploy.tar.gz.minisig dist/SHA256SUMS dist/install.sh
       - uses: actions/upload-artifact@v4
         with:
           name: dist

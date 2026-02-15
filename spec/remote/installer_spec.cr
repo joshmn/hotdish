@@ -213,11 +213,11 @@ end
 describe Hotdish::Remote::Installer do
   it "builds the install command with secrets only in the env file" do
     stage = "/tmp/hotdish-install.aB3dE9"
-    command = Hotdish::Remote::Installer.install_command(stage, "ubuntu", "https://tower.tail80c2f1.ts.net:8041", "br0")
+    command = Hotdish::Remote::Installer.install_command(stage, "ubuntu", "https://panel.example.ts.net:8041", "br0")
     command.should start_with("sudo -n bash -c 'set -a;")
     command.should contain("--role agent")
     command.should contain("--no-harden")
-    command.should contain("--panel https://tower.tail80c2f1.ts.net:8041")
+    command.should contain("--panel https://panel.example.ts.net:8041")
     command.should contain("--bridge br0")
     command.should contain("--binary #{stage}/hotdish")
     command.should contain("--deploy-dir #{stage}/deploy")
@@ -235,9 +235,9 @@ describe Hotdish::Remote::Installer do
 
   it "picks the panel url from settings" do
     Hotdish::Remote::Installer.panel_url("https://fallback:8041").should eq("https://fallback:8041")
-    Hotdish::Settings.set("agent.tls_names", "tower.tail80c2f1.ts.net, 10.0.0.2")
+    Hotdish::Settings.set("agent.tls_names", "panel.example.ts.net, 10.0.0.2")
     Hotdish::Settings.set("agent.listen", "100.64.0.1:8041")
-    Hotdish::Remote::Installer.panel_url.should eq("https://tower.tail80c2f1.ts.net:8041")
+    Hotdish::Remote::Installer.panel_url.should eq("https://panel.example.ts.net:8041")
     Hotdish::Settings.set("agent.public_url", "https://other.example:8041")
     Hotdish::Remote::Installer.panel_url.should eq("https://other.example:8041")
   end
