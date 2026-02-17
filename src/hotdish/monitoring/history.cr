@@ -2,41 +2,71 @@ require "./monitoring"
 
 module Hotdish
   module Monitoring
-    MAX_POINTS = 600
+    MAX_POINTS      = 600
+    LIVE_SECONDS    = RingBuffer::CAPACITY.to_i64 * SAMPLE_SECONDS
+    LIVE_ONLY_SPAN  =  300_i64
+    SAMPLE_SECONDS  =    2_i64
+    LIVE_STEP       =   10_i64
+    MINUTE_SECONDS  =   60_i64
+    HOUR_SECONDS    = 3600_i64
+    MINUTE_MAX_SPAN = 7_i64 * 86400
+    BUCKET_WIDTHS   = [2, 4, 6, 10, 20, 30, 60, 120, 180, 300, 600, 900, 1200, 1800, 3600, 7200, 10800, 14400, 21600, 43200, 86400].map(&.to_i64)
+    SOURCE_LIVE     = "live"
+    SOURCE_MINUTE   = "1m"
+    SOURCE_HOUR     = "1h"
+
+    record Series, points : Array({Int64, Float64}), step : Int64, source : String, from : Int64, to : Int64
 
     def self.history(host_id : Int64, subject : String, metric : String, range : Time::Span, now : Time = Monitoring.now, max_points : Int32 = MAX_POINTS) : Array({Int64, Float64})
       to = now.to_unix
-      from = to - range.total_seconds.to_i64
-      raw = if range <= 5.minutes
-              store.window(host_id, subject, metric, from, to)
-            elsif range <= 1.hour
-              recent_points(host_id, subject, metric, from, to)
-            elsif range <= 7.days
-              stored_points("metrics_1m", host_id, subject, metric, from, to)
-            else
-              stored_points("metrics_1h", host_id, subject, metric, from, to)
-            end
-      downsample(raw, from, to, max_points)
+      series(host_id, subject, metric, to - range.total_seconds.to_i64, to, to, max_points).points
     end
 
-    def self.step(range : Time::Span, max_points : Int32 = MAX_POINTS) : Int64
-      seconds = range.total_seconds.to_i64
-      base = if range <= 5.minutes
-               10_i64
-             elsif range <= 7.days
-               60_i64
-             else
-               3600_i64
-             end
-      {base, (seconds / max_points.to_f).ceil.to_i64}.max
+    def self.series(host_id : Int64, subject : String, metric : String, period : Period, now : Int64 = Monitoring.now_unix, max_points : Int32 = MAX_POINTS) : Series
+      series(host_id, subject, metric, period.from, period.to, now, max_points)
     end
 
-    def self.recent_points(host_id : Int64, subject : String, metric : String, from : Int64, to : Int64) : Array({Int64, Float64})
+    def self.series(host_id : Int64, subject : String, metric : String, from : Int64, to : Int64, now : Int64 = Monitoring.now_unix, max_points : Int32 = MAX_POINTS) : Series
+      source = source_for(from, to, now)
+      raw, sample, min_step = case source
+                              when SOURCE_LIVE
+                                live_points(host_id, subject, metric, from, to)
+                              when SOURCE_MINUTE
+                                {stored_points("metrics_1m", host_id, subject, metric, from, to), MINUTE_SECONDS, MINUTE_SECONDS}
+                              else
+                                {stored_points("metrics_1h", host_id, subject, metric, from, to), HOUR_SECONDS, HOUR_SECONDS}
+                              end
+      width = bucket_width(to - from, sample, max_points)
+      if raw.size > max_points && width > sample
+        Series.new(downsample(raw, width), {min_step, width}.max, source, from, to)
+      else
+        Series.new(raw, min_step, source, from, to)
+      end
+    end
+
+    def self.source_for(from : Int64, to : Int64, now : Int64) : String
+      span = to - from
+      if span <= LIVE_SECONDS && from >= now - LIVE_SECONDS
+        SOURCE_LIVE
+      elsif span <= MINUTE_MAX_SPAN && from >= now - Rollup::MINUTE_RETENTION
+        SOURCE_MINUTE
+      else
+        SOURCE_HOUR
+      end
+    end
+
+    def self.bucket_width(span : Int64, sample : Int64, max_points : Int32 = MAX_POINTS) : Int64
+      BUCKET_WIDTHS.find { |width| width >= sample && span <= width * max_points } || {sample, (span / max_points.to_f).ceil.to_i64}.max
+    end
+
+    def self.live_points(host_id : Int64, subject : String, metric : String, from : Int64, to : Int64) : {Array({Int64, Float64}), Int64, Int64}
       live = store.window(host_id, subject, metric, from, to)
+      return {live, SAMPLE_SECONDS, LIVE_STEP} if to - from <= LIVE_ONLY_SPAN
       first_live = live.first?.try(&.[0]) || to + 1
-      return live if first_live <= from + 4
-      older = stored_points("metrics_1m", host_id, subject, metric, from, first_live - 1)
-      older + live
+      return {live, SAMPLE_SECONDS, LIVE_STEP} if first_live <= from + 4
+      older = stored_points("metrics_1m", host_id, subject, metric, from, {first_live - 1, to}.min)
+      return {live, SAMPLE_SECONDS, LIVE_STEP} if older.empty?
+      {older + live, SAMPLE_SECONDS, MINUTE_SECONDS}
     end
 
     def self.stored_points(table : String, host_id : Int64, subject : String, metric : String, from : Int64, to : Int64) : Array({Int64, Float64})
@@ -51,9 +81,7 @@ module Hotdish
       points
     end
 
-    def self.downsample(points : Array({Int64, Float64}), from : Int64, to : Int64, max_points : Int32 = MAX_POINTS) : Array({Int64, Float64})
-      return points if points.size <= max_points
-      width = ((to - from) / max_points.to_f).ceil.to_i64
+    def self.downsample(points : Array({Int64, Float64}), width : Int64) : Array({Int64, Float64})
       width = 1_i64 if width < 1
       result = [] of {Int64, Float64}
       current = nil.as(Int64?)

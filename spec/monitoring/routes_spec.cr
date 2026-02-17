@@ -39,7 +39,47 @@ describe Hotdish::Web::Routes::Monitoring do
       response = call_route("GET", "/api/v1/metrics?host_id=1&subject=host&metric=cpu&range=24h")
       response.status.should eq 200
       JSON.parse(response.body)["points"].as_a.size.should eq 1
-      JSON.parse(response.body)["step"].as_i.should eq 144
+      body = JSON.parse(response.body)
+      body["step"].as_i.should eq 60
+      body["source"].as_s.should eq "1m"
+      body["from"].as_i64.should eq clock.now - 86400
+      body["to"].as_i64.should eq clock.now
+    end
+
+    it "accepts every preset range" do
+      Hotdish::Monitoring::Period.keys.each do |key|
+        response = call_route("GET", "/api/v1/metrics?host_id=1&subject=host&metric=cpu&range=#{key}")
+        response.status.should eq 200
+        JSON.parse(response.body)["to"].as_i64.should eq clock.now
+      end
+    end
+
+    it "returns a custom range with the end clamped to now" do
+      Hotdish.db.writer.exec("INSERT INTO metrics_1m VALUES (1, 'host', 'cpu', ?, 5.0, 9.0)", clock.now - 3 * 86400)
+      response = call_route("GET", "/api/v1/metrics?host_id=1&subject=host&metric=cpu&from=#{clock.now - 3 * 86400 - 600}&to=#{clock.now + 900}&range=bogus")
+      response.status.should eq 200
+      body = JSON.parse(response.body)
+      body["points"].as_a.size.should eq 1
+      body["source"].as_s.should eq "1m"
+      body["step"].as_i.should eq 60
+      body["to"].as_i64.should eq clock.now
+    end
+
+    it "rejects a bad custom range" do
+      base = "/api/v1/metrics?host_id=1&subject=host&metric=cpu"
+      {
+        "&from=abc&to=5"                                               => "from and to have to be unix timestamps in seconds",
+        "&from=#{clock.now - 60}"                                      => "from and to have to be unix timestamps in seconds",
+        "&from=#{clock.now - 60}&to=#{clock.now - 120}"                => "the end has to be after the start",
+        "&from=#{clock.now + 60}&to=#{clock.now + 120}"                => "the start can't be in the future",
+        "&from=#{clock.now - 30}&to=#{clock.now}"                      => "a custom range has to be at least a minute long",
+        "&from=#{clock.now - 100 * 86400}&to=#{clock.now}"             => "a custom range can't be longer than 90 days",
+        "&from=#{clock.now - 91 * 86400}&to=#{clock.now - 90 * 86400}" => "history only goes back 90 days",
+      }.each do |query, error|
+        response = call_route("GET", base + query)
+        response.status.should eq 400
+        JSON.parse(response.body)["error"].as_s.should eq error
+      end
     end
 
     it "validates its parameters" do
@@ -49,6 +89,7 @@ describe Hotdish::Web::Routes::Monitoring do
       call_route("GET", "/api/v1/metrics?host_id=1&metric=cpu&range=5d").status.should eq 400
       call_route("GET", "/api/v1/metrics?host_id=1&metric=cpu&subject=bad%20subject").status.should eq 400
       JSON.parse(call_route("GET", "/api/v1/metrics?host_id=1&metric=bogus").body)["error"].as_s.should eq "unknown metric"
+      JSON.parse(call_route("GET", "/api/v1/metrics?host_id=1&metric=cpu&range=5d").body)["error"].as_s.should eq "range must be 5m, 15m, 30m, 1h, 3h, 6h, 12h, 24h, 3d, 7d, 14d, 30d or 90d"
     end
 
     it "uses the vm's host and answers 404 for an unknown vm" do
@@ -127,6 +168,8 @@ describe Hotdish::Web::Routes::Monitoring do
       response = call_route("GET", "/monitoring/host")
       response.status.should eq 302
       response.location.should eq "/hosts/1?tab=charts"
+      call_route("GET", "/monitoring/host?range=6h").location.should eq "/hosts/1?tab=charts&range=6h"
+      call_route("GET", "/monitoring/host?host=2&from=100&to=200").location.should eq "/hosts/2?tab=charts&from=100&to=200"
     end
   end
 end

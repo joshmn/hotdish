@@ -1,6 +1,7 @@
 require "log"
 require "./ring_buffer"
 require "./store"
+require "./period"
 
 module Hotdish
   module Monitoring
@@ -11,15 +12,6 @@ module Hotdish
 
     class ValidationError < Error
     end
-
-    RANGES = {
-      "5m"  => 5.minutes,
-      "1h"  => 1.hour,
-      "24h" => 24.hours,
-      "7d"  => 7.days,
-      "30d" => 30.days,
-      "90d" => 90.days,
-    }
 
     class_property clock : Proc(Time) = -> { Time.utc }
     class_getter store : Store = Store.new

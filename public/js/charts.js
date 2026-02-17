@@ -5,8 +5,45 @@
   var GAP_STEPS = 3;
   var AXIS_SIZE = 72;
   var DAY = 86400;
+  var SELECT_MIN_PX = 8;
+  var DEFAULT_RANGE = "1h";
+  var LIVE_MAX = 3600;
+  var MIN_SPAN = 60;
+  var MAX_SPAN = 90 * DAY;
+  var PRESETS = { "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "3h": 10800, "6h": 21600, "12h": 43200, "24h": DAY, "3d": 3 * DAY, "7d": 7 * DAY, "14d": 14 * DAY, "30d": 30 * DAY, "90d": 90 * DAY };
   var registry = [];
   var probe = null;
+
+  function ChartError(text) {
+    this.name = "ChartError";
+    this.message = text;
+  }
+  ChartError.prototype = Object.create(Error.prototype);
+
+  function sentence(text) {
+    var value = String(text || "").trim();
+    if (!value) return value;
+    value = value.charAt(0).toUpperCase() + value.slice(1);
+    return /[.?!]$/.test(value) ? value : value + ".";
+  }
+
+  function periodView(period) {
+    if (period.range === "custom") return { windowSeconds: null, spanSeconds: null, fixed: [period.from, period.to] };
+    var span = PRESETS[period.range] || PRESETS[DEFAULT_RANGE];
+    return { windowSeconds: span <= LIVE_MAX ? span : null, spanSeconds: span, fixed: null };
+  }
+
+  function writePeriod(params, period) {
+    params.delete("range");
+    params.delete("from");
+    params.delete("to");
+    if (period.range === "custom") {
+      params.set("from", String(period.from));
+      params.set("to", String(period.to));
+    } else {
+      params.set("range", period.range);
+    }
+  }
 
   function cssVar(name, fallback) {
     var value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -205,7 +242,7 @@
     var height = options.height || DEFAULT_HEIGHT;
     var legend = options.legend || null;
     var fill = !!options.fill;
-    var state = { data: null, plot: null, windowSeconds: options.windowSeconds || null, spanSeconds: options.spanSeconds || null, step: 60, scale: unit.scale(0), cursor: null };
+    var state = { data: null, plot: null, windowSeconds: options.windowSeconds || null, spanSeconds: options.spanSeconds || null, fixed: options.fixed || null, step: 60, scale: unit.scale(0), cursor: null };
 
     function destroy() {
       if (state.plot) {
@@ -284,19 +321,28 @@
         padding: [8, 8, 0, 0],
         legend: { show: false },
         cursor: {
-          drag: { x: false, y: false, setScale: false },
+          drag: { x: !!options.onSelect, y: false, setScale: false },
           points: { size: 6 }
         },
         hooks: {
           setCursor: [function (u) {
             state.cursor = u.cursor.idx === null || u.cursor.idx === undefined ? null : u.cursor.idx;
             paintLegend();
+          }],
+          setSelect: [function (u) {
+            if (!options.onSelect) return;
+            var left = u.select.left;
+            var span = u.select.width;
+            u.setSelect({ left: 0, top: 0, width: 0, height: 0 }, false);
+            if (span < SELECT_MIN_PX) return;
+            options.onSelect(u.posToVal(left, "x"), u.posToVal(left + span, "x"));
           }]
         },
         scales: {
           x: {
             time: true,
             range: function (u, min, max) {
+              if (state.fixed) return [state.fixed[0], state.fixed[1]];
               if (!state.spanSeconds) return [min, max];
               var end = Math.max(Date.now() / 1000, max);
               return [end - state.spanSeconds, end];
@@ -352,13 +398,16 @@
         return;
       }
       state.plot = new uPlot(plotOptions(), state.data, el);
+      if (options.onReset) state.plot.over.addEventListener("dblclick", options.onReset);
     }
 
     function fetchSeries(entry) {
       return fetch(entry.url, { credentials: "same-origin", headers: { Accept: "application/json" } })
         .then(function (response) {
-          if (!response.ok) throw new Error("request failed with " + response.status);
-          return response.json();
+          if (response.ok) return response.json();
+          return response.json()
+            .catch(function () { return {}; })
+            .then(function (body) { throw new ChartError(body.error ? sentence(body.error) : "Couldn't load this chart."); });
         })
         .then(function (body) { return { points: body.points || [], step: body.step || 60 }; });
     }
@@ -371,7 +420,7 @@
           state.cursor = null;
           draw();
         })
-        .catch(function () { message(el, "Couldn't load this chart."); });
+        .catch(function (error) { message(el, error instanceof ChartError ? error.message : "Couldn't load this chart."); });
     }
 
     function append(ts, values) {
@@ -402,14 +451,16 @@
       }
     }
 
-    function setRange(range, windowSeconds, spanSeconds) {
+    function setPeriod(period) {
+      var view = periodView(period);
       series.forEach(function (entry) {
         var url = new URL(entry.url, window.location.href);
-        url.searchParams.set("range", range);
+        writePeriod(url.searchParams, period);
         entry.url = url.pathname + url.search;
       });
-      state.windowSeconds = windowSeconds || null;
-      state.spanSeconds = spanSeconds || null;
+      state.windowSeconds = view.windowSeconds;
+      state.spanSeconds = view.spanSeconds;
+      state.fixed = view.fixed;
       state.data = null;
       state.cursor = null;
       return update();
@@ -420,8 +471,9 @@
       append: append,
       redraw: draw,
       destroy: destroy,
-      setRange: setRange,
+      setPeriod: setPeriod,
       live: function () { return !!state.windowSeconds; },
+      fixed: function () { return !!state.fixed; },
       el: el
     };
     registry.push(handle);
@@ -432,13 +484,138 @@
     return handle;
   }
 
-  var LIVE_WINDOWS = { "5m": 300, "1h": 3600 };
-  var SPANS = { "5m": 300, "1h": 3600, "24h": 86400, "7d": 604800, "30d": 2592000, "90d": 7776000 };
   var REFRESH_MS = 60000;
 
+  function readPeriod(root) {
+    var range = root.getAttribute("data-range") || DEFAULT_RANGE;
+    var from = Number(root.getAttribute("data-from"));
+    var to = Number(root.getAttribute("data-to"));
+    if (range === "custom" && from > 0 && to > from) return { range: "custom", from: from, to: to };
+    return { range: PRESETS.hasOwnProperty(range) ? range : DEFAULT_RANGE };
+  }
+
+  function pad(value) {
+    return value < 10 ? "0" + value : String(value);
+  }
+
+  function toLocalInput(seconds) {
+    var date = new Date(seconds * 1000);
+    return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate()) + "T" + pad(date.getHours()) + ":" + pad(date.getMinutes());
+  }
+
+  function fromLocalInput(value) {
+    if (!value) return null;
+    var time = new Date(value).getTime();
+    return isFinite(time) ? Math.floor(time / 1000) : null;
+  }
+
+  function nowSeconds() {
+    return Math.floor(Date.now() / 1000);
+  }
+
+  function checkCustom(from, to) {
+    var now = nowSeconds();
+    if (from === null || to === null) return "Pick a start and an end.";
+    if (to <= from) return "The end has to be after the start.";
+    if (from >= now) return "The start can't be in the future.";
+    to = Math.min(to, now);
+    if (to - from < MIN_SPAN) return "A custom range has to cover at least a minute.";
+    if (to - from > MAX_SPAN) return "A custom range can cover at most 90 days.";
+    if (from < now - MAX_SPAN) return "History only goes back 90 days.";
+    return null;
+  }
+
   function panel(root, options) {
-    var range = root.getAttribute("data-range") || "1h";
+    var period = readPeriod(root);
+    var zoomBase = null;
     var handles = [];
+    var form = document.querySelector("[data-chart-period-form]");
+    var select = form ? form.querySelector("[data-chart-period]") : null;
+    var fromInput = form ? form.querySelector("[data-chart-from]") : null;
+    var toInput = form ? form.querySelector("[data-chart-to]") : null;
+    var customParts = form ? form.querySelectorAll("[data-chart-custom]") : [];
+    var resetWrap = form ? form.querySelector("[data-chart-reset-wrap]") : null;
+    var resetButton = form ? form.querySelector("[data-chart-reset]") : null;
+    var errorEl = document.querySelector("[data-chart-period-error]");
+
+    function showError(text) {
+      if (!errorEl) return;
+      errorEl.textContent = text || "";
+      errorEl.classList.toggle("d-none", !text);
+    }
+
+    function earliest() {
+      return nowSeconds() - MAX_SPAN + 60;
+    }
+
+    function showCustom(visible) {
+      Array.prototype.forEach.call(customParts, function (part) { part.classList.toggle("d-none", !visible); });
+      if (!visible || !fromInput || !toInput) return;
+      var low = toLocalInput(earliest());
+      var high = toLocalInput(nowSeconds() + 60);
+      fromInput.min = low;
+      toInput.min = low;
+      fromInput.max = high;
+      toInput.max = high;
+    }
+
+    function fillInputs(current) {
+      if (!fromInput || !toInput) return;
+      var now = nowSeconds();
+      var from = current.range === "custom" ? current.from : now - PRESETS[current.range];
+      var to = current.range === "custom" ? current.to : now;
+      fromInput.value = toLocalInput(Math.max(from, earliest()));
+      toInput.value = toLocalInput(Math.min(to, now));
+    }
+
+    function syncControls() {
+      if (select) select.value = period.range;
+      showCustom(period.range === "custom");
+      if (period.range === "custom") fillInputs(period);
+      if (resetWrap) resetWrap.classList.toggle("d-none", !zoomBase);
+    }
+
+    function writeUrl() {
+      var url = new URL(window.location.href);
+      writePeriod(url.searchParams, period);
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+
+    function apply(next) {
+      period = next;
+      root.setAttribute("data-range", next.range);
+      if (next.range === "custom") {
+        root.setAttribute("data-from", String(next.from));
+        root.setAttribute("data-to", String(next.to));
+      } else {
+        root.removeAttribute("data-from");
+        root.removeAttribute("data-to");
+      }
+      showError("");
+      syncControls();
+      writeUrl();
+      handles.forEach(function (handle) { handle.setPeriod(next); });
+    }
+
+    function zoom(from, to) {
+      from = Math.floor(from);
+      to = Math.ceil(to);
+      if (to - from < MIN_SPAN) {
+        from = Math.floor((from + to) / 2 - MIN_SPAN / 2);
+        to = from + MIN_SPAN;
+      }
+      if (!zoomBase) zoomBase = period;
+      apply({ range: "custom", from: from, to: to });
+    }
+
+    function resetZoom() {
+      if (!zoomBase) return;
+      var base = zoomBase;
+      zoomBase = null;
+      apply(base);
+    }
+
+    var view = periodView(period);
     root.querySelectorAll("[data-chart]").forEach(function (el) {
       var series = [];
       try {
@@ -452,8 +629,11 @@
         legend: el.parentElement.querySelector("[data-chart-legend]"),
         fill: true,
         height: options.height || 180,
-        windowSeconds: LIVE_WINDOWS[range] || null,
-        spanSeconds: SPANS[range] || null
+        windowSeconds: view.windowSeconds,
+        spanSeconds: view.spanSeconds,
+        fixed: view.fixed,
+        onSelect: zoom,
+        onReset: resetZoom
       });
       handles.push(handle);
       if (options.topic) {
@@ -469,24 +649,46 @@
     });
 
     setInterval(function () {
-      handles.forEach(function (handle) { if (!handle.live()) handle.update(); });
+      handles.forEach(function (handle) { if (!handle.live() && !handle.fixed()) handle.update(); });
     }, REFRESH_MS);
 
     if (window.Hotdish && typeof window.Hotdish.onReconnect === "function") {
       window.Hotdish.onReconnect(function () { handles.forEach(function (handle) { handle.update(); }); });
     }
 
-    var select = document.querySelector("[data-chart-period]");
-    if (select) {
+    if (form && select) {
+      syncControls();
       select.addEventListener("change", function () {
-        range = select.value;
-        root.setAttribute("data-range", range);
-        handles.forEach(function (handle) { handle.setRange(range, LIVE_WINDOWS[range] || null, SPANS[range] || null); });
-        var url = new URL(window.location.href);
-        url.searchParams.set("range", range);
-        window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+        if (select.value === "custom") {
+          showCustom(true);
+          fillInputs(period);
+          if (fromInput) fromInput.focus();
+          return;
+        }
+        zoomBase = null;
+        apply({ range: select.value });
+      });
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        if (select.value !== "custom") {
+          zoomBase = null;
+          apply({ range: select.value });
+          return;
+        }
+        var now = nowSeconds();
+        var from = fromLocalInput(fromInput ? fromInput.value : "");
+        var to = fromLocalInput(toInput ? toInput.value : "");
+        if (from !== null && from < now - MAX_SPAN && from >= now - MAX_SPAN - 3600) from = earliest();
+        var problem = checkCustom(from, to);
+        if (problem) {
+          showError(problem);
+          return;
+        }
+        zoomBase = null;
+        apply({ range: "custom", from: from, to: Math.min(to, now) });
       });
     }
+    if (resetButton) resetButton.addEventListener("click", resetZoom);
     return handles;
   }
 

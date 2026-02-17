@@ -1,0 +1,34 @@
+<form class="row g-2 align-items-end mb-2" method="get" action="<%= h(period_action) %>" data-chart-period-form>
+  <input type="hidden" name="tab" value="charts">
+  <% if (custom_from = page.range_from) && (custom_to = page.range_to) %>
+  <input type="hidden" name="from" value="<%= custom_from %>">
+  <input type="hidden" name="to" value="<%= custom_to %>">
+  <% end %>
+  <div class="col-12 col-md-auto">
+    <label class="form-label" for="chart_period">Period</label>
+    <div class="d-flex gap-2">
+      <select class="form-select" id="chart_period" name="range" data-chart-period>
+        <% Hotdish::Web::VMPresenter::PERIODS.each do |key, label| %>
+        <option value="<%= h(key) %>"<%= key == page.range ? " selected" : "" %>><%= h(label) %></option>
+        <% end %>
+      </select>
+      <noscript><button class="btn btn-outline-secondary" type="submit">Show</button></noscript>
+    </div>
+  </div>
+  <div class="col-12 col-sm-6 col-md-auto d-none" data-chart-custom>
+    <label class="form-label" for="chart_from">From</label>
+    <input class="form-control" type="datetime-local" id="chart_from" data-chart-from>
+  </div>
+  <div class="col-12 col-sm-6 col-md-auto d-none" data-chart-custom>
+    <label class="form-label" for="chart_to">To</label>
+    <input class="form-control" type="datetime-local" id="chart_to" data-chart-to>
+  </div>
+  <div class="col-auto d-none" data-chart-custom>
+    <button class="btn btn-primary" type="submit">Apply</button>
+  </div>
+  <div class="col-auto d-none" data-chart-reset-wrap>
+    <button class="btn btn-outline-secondary" type="button" data-chart-reset>Reset zoom</button>
+  </div>
+</form>
+<p class="small text-danger mb-2<%= page.range_error ? "" : " d-none" %>" role="alert" data-chart-period-error><%= h(page.range_error || "") %></p>
+<p class="text-body-secondary small mb-4">2-second samples for the last hour, 1-minute points for 7 days, 1-hour points for 90 days. Drag across a chart to zoom in, double-click to zoom back out.</p>

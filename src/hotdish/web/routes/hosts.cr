@@ -198,7 +198,7 @@ module Hotdish
         end
 
         def self.host_page(env : HTTP::Server::Context, row : Row, error : String? = nil, form : HostIpForm? = nil) : String
-          page = HostPresenter.page(row, env.params.query["tab"]? || "overview", env.params.query["range"]? || "1h", env.params.query["month"]?)
+          page = HostPresenter.page(row, env.params.query["tab"]? || "overview", env.params.query["range"]? || "", env.params.query["month"]?, env.params.query["from"]?, env.params.query["to"]?)
           page.error = error
           page.form = form if form
           title = row.name

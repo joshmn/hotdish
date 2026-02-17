@@ -83,6 +83,39 @@ describe Hotdish::Web::VMPresenter do
     parsed.first["url"].as_s.should contain("range=24h")
   end
 
+  it "builds chart urls for a custom range" do
+    vm = insert_vm("web01")
+    url = JSON.parse(Hotdish::Web::VMPresenter.charts(vm, "custom", 1000_i64, 5000_i64)[0].series_json)[0]["url"].as_s
+    url.should contain("from=1000")
+    url.should contain("to=5000")
+    url.should_not contain("range=")
+    Hotdish::Web::VMPresenter.period_params("custom").should eq({"range" => "custom"})
+  end
+
+  it "offers every preset plus a custom range" do
+    Hotdish::Web::VMPresenter::PERIODS.keys.should eq(["5m", "15m", "30m", "1h", "3h", "6h", "12h", "24h", "3d", "7d", "14d", "30d", "90d", "custom"])
+    Hotdish::Web::VMPresenter::PERIODS["custom"].should eq("Custom range")
+  end
+
+  it "reads a custom range from the page params and falls back with a message" do
+    vm = insert_vm("web01")
+    now = Time.utc.to_unix
+    page = Hotdish::Web::VMPresenter.page(vm, "charts", "", nil, (now - 7200).to_s, (now - 3600).to_s)
+    page.range.should eq("custom")
+    page.range_from.should eq(now - 7200)
+    page.range_to.should eq(now - 3600)
+    page.range_error.should be_nil
+    JSON.parse(page.charts[0].series_json)[0]["url"].as_s.should contain("from=#{now - 7200}")
+    bad = Hotdish::Web::VMPresenter.page(vm, "charts", "", nil, now.to_s, (now - 600).to_s)
+    bad.range.should eq("1h")
+    bad.range_from.should be_nil
+    bad.range_error.should eq("The end has to be after the start.")
+    preset = Hotdish::Web::VMPresenter.page(vm, "charts", "12h", nil, (now - 7200).to_s, (now - 3600).to_s)
+    preset.range.should eq("12h")
+    preset.range_from.should be_nil
+    Hotdish::Web::VMPresenter.resolve_period("3d", nil, nil, now).should eq({"3d", nil, nil, nil})
+  end
+
   it "turns service messages into sentences" do
     Hotdish::Web::VMPresenter.sentence("the pool is empty").should eq("The pool is empty.")
     Hotdish::Web::VMPresenter.sentence("Already done.").should eq("Already done.")

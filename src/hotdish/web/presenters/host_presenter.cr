@@ -13,6 +13,9 @@ module Hotdish
       property row : Routes::Hosts::Row
       property tab : String
       property range : String
+      property range_from : Int64? = nil
+      property range_to : Int64? = nil
+      property range_error : String? = nil
       property stats : HostTypes::HostStats? = nil
       property vms : Array(HostVm) = [] of HostVm
       property allocated_vcpus : Int32 = 0
@@ -74,7 +77,6 @@ module Hotdish
         {"overview", "Overview"}, {"charts", "Monitoring"}, {"bandwidth", "Bandwidth"}, {"storage", "Storage"}, {"hardware", "Hardware"},
         {"security", "Security"}, {"updates", "Updates"}, {"ips", "IP addresses"}, {"agent", "Agent"},
       ]
-      RANGES = VMPresenter::RANGES
       CHARTS = [
         {"CPU usage", "percent", "cpu"},
         {"Memory usage", "percent", "mem"},
@@ -93,10 +95,13 @@ module Hotdish
         TABS.map(&.[0])
       end
 
-      def self.page(row : Routes::Hosts::Row, tab : String, range : String, month : String? = nil) : HostPage
+      def self.page(row : Routes::Hosts::Row, tab : String, range : String, month : String? = nil, from : String? = nil, to : String? = nil) : HostPage
         tab = "overview" unless tab_keys.includes?(tab)
-        range = "1h" unless RANGES.includes?(range)
+        range, range_from, range_to, range_error = VMPresenter.resolve_period(range, from, to)
         page = HostPage.new(row, tab, range)
+        page.range_from = range_from
+        page.range_to = range_to
+        page.range_error = range_error
         page.stats = Hotdish::Monitoring.latest_host(row.id)
         machines = Hotdish::VMs::Repo.for_host(row.id)
         page.allocated_vcpus = machines.sum(&.vcpus)
@@ -110,7 +115,7 @@ module Hotdish
           end
           page.health = health(row.id)
         when "charts"
-          page.charts = charts(row.id, range)
+          page.charts = charts(row.id, range, range_from, range_to)
         when "bandwidth"
           page.bandwidth = BandwidthPresenter.view(row.id, nil, month)
         when "storage"
@@ -157,9 +162,10 @@ module Hotdish
         page.updates_error = error.message || "Couldn't read the updates."
       end
 
-      def self.charts(host_id : Int64, range : String) : Array(ChartSpec)
+      def self.charts(host_id : Int64, range : String, from : Int64? = nil, to : Int64? = nil) : Array(ChartSpec)
         CHARTS.map do |(title, unit, metric)|
-          ChartSpec.new(title, unit, [{url: "/api/v1/metrics?host_id=#{host_id}&subject=host&metric=#{metric}&range=#{range}", label: title, metric: metric}].to_json)
+          query = HTTP::Params.encode({"host_id" => host_id.to_s, "subject" => "host", "metric" => metric}.merge(VMPresenter.period_params(range, from, to)))
+          ChartSpec.new(title, unit, [{url: "/api/v1/metrics?#{query}", label: title, metric: metric}].to_json)
         end
       end
 

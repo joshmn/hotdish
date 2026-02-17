@@ -12,6 +12,9 @@ module Hotdish
       property vm : Hotdish::VMs::VM
       property tab : String
       property range : String
+      property range_from : Int64? = nil
+      property range_to : Int64? = nil
+      property range_error : String? = nil
       property host_name : String = ""
       property image_name : String = ""
       property script_names : Array(String) = [] of String

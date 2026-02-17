@@ -31,8 +31,9 @@ module Hotdish
           get "/monitoring/host" do |env|
             requested = env.params.query["host"]?.try(&.to_i64?)
             host_id = requested || Hotdish.db.reader.query_one?("SELECT id FROM hosts ORDER BY id LIMIT 1", as: Int64) || 1_i64
-            range = env.params.query["range"]?
-            env.redirect("/hosts/#{host_id}?tab=charts#{range ? "&range=#{URI.encode_www_form(range)}" : ""}")
+            forwarded = {"tab" => "charts"}
+            {"range", "from", "to"}.each { |key| env.params.query[key]?.try { |value| forwarded[key] = value } }
+            env.redirect("/hosts/#{host_id}?#{HTTP::Params.encode(forwarded)}")
             ""
           end
         end
@@ -140,14 +141,21 @@ module Hotdish
             query = env.params.query
             subject = query["subject"]? || "host"
             metric = query["metric"]? || ""
-            range = Hotdish::Monitoring::RANGES[query["range"]? || "1h"]?
+            now = Hotdish::Monitoring.now_unix
+            period = if query.has_key?("from") || query.has_key?("to")
+                       Hotdish::Monitoring::Period.custom(query["from"]?, query["to"]?, now)
+                     elsif Hotdish::Monitoring::Period.preset?(query["range"]? || Hotdish::Monitoring::Period::DEFAULT)
+                       Hotdish::Monitoring::Period.preset(query["range"]? || Hotdish::Monitoring::Period::DEFAULT, now)
+                     else
+                       "range must be #{Hotdish::Monitoring::Period.range_list}"
+                     end
             host_id = query["host_id"]?.try(&.to_i64?)
             valid_metrics = subject == "host" ? Hotdish::Monitoring::Store::HOST_METRICS : Hotdish::Monitoring::Store::VM_METRICS
             if subject != "host" && !subject.matches?(SUBJECT_FORMAT)
               next json_error(env, 400, "subject must be host or vm:<name>")
             end
             next json_error(env, 400, "unknown metric") unless valid_metrics.includes?(metric)
-            next json_error(env, 400, "range must be 5m, 1h, 24h, 7d, 30d or 90d") unless range
+            next json_error(env, 400, period) if period.is_a?(String)
             if subject != "host"
               vm_host = Hotdish.db.reader.query_one?("SELECT host_id FROM vms WHERE name = ?", subject.lchop("vm:"), as: Int64)
               next json_error(env, 404, "no VM with that name") unless vm_host
@@ -155,7 +163,8 @@ module Hotdish
             end
             next json_error(env, 400, "host_id is required") unless host_id
             env.response.content_type = "application/json"
-            {points: Hotdish::Monitoring.history(host_id, subject, metric, range), step: Hotdish::Monitoring.step(range)}.to_json
+            series = Hotdish::Monitoring.series(host_id, subject, metric, period, now)
+            {points: series.points, step: series.step, source: series.source, from: series.from, to: series.to}.to_json
           end
 
           get "/api/v1/alerts" do |env|

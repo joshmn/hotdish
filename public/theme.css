@@ -219,6 +219,10 @@ th { font-weight: 400; }
   overflow: hidden;
 }
 
+.chart .u-select {
+  background-color: rgba(var(--bs-primary-rgb), 0.15);
+}
+
 .chart__swatch {
   display: inline-block;
   width: 0.75rem;

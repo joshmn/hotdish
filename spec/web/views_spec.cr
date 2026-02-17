@@ -203,6 +203,38 @@ describe "vm page" do
     html.should contain(%(<option value="24h" selected>Last 24 hours</option>))
     html.should contain(%(<option value="5m">Last 5 minutes</option>))
     html.should contain("&quot;metric&quot;:&quot;cpu&quot;")
+    html.should contain(%(<option value="90d">Last 90 days</option>))
+    html.should contain(%(<option value="15m">Last 15 minutes</option>))
+    html.should contain(%(<option value="custom">Custom range</option>))
+    html.should contain(%(action="/vms/web01"))
+    html.should contain("data-chart-period-form")
+    html.should contain(%(type="datetime-local" id="chart_from"))
+    html.should contain(%(type="datetime-local" id="chart_to"))
+    html.should contain(">Apply</button>")
+    html.should contain(">Reset zoom</button>")
+    html.should contain(%(<noscript><button class="btn btn-outline-secondary" type="submit">Show</button></noscript>))
+    html.should contain("col-12 col-md-auto")
+    html.should contain("Drag across a chart to zoom in, double-click to zoom out.")
+    html.should_not contain("data-from=")
+    html.should_not contain(%(name="from"))
+    html.should contain(%(class="small text-danger mb-2 d-none"))
+  end
+
+  it "renders a custom chart range with hidden fields and its error" do
+    pg = page(WebSpec.vm, "charts")
+    pg.range = "custom"
+    pg.range_from = 1_800_000_000_i64
+    pg.range_to = 1_800_003_600_i64
+    html = WebSpec.render_vm_show(pg)
+    html.should contain(%(<option value="custom" selected>Custom range</option>))
+    html.should contain(%(data-range="custom" data-from="1800000000" data-to="1800003600"))
+    html.should contain(%(<input type="hidden" name="from" value="1800000000">))
+    html.should contain(%(<input type="hidden" name="to" value="1800003600">))
+    errored = page(WebSpec.vm, "charts")
+    errored.range_error = "History only goes back 90 days."
+    error_html = WebSpec.render_vm_show(errored)
+    error_html.should contain(%(<p class="small text-danger mb-2" role="alert" data-chart-period-error>History only goes back 90 days.</p>))
+    error_html.should contain(%(<option value="1h" selected>Last hour</option>))
   end
 
   it "renders the bandwidth tab with totals and a month picker" do

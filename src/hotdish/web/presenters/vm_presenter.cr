@@ -7,6 +7,7 @@ require "./bandwidth_presenter"
 require "../../vms/service"
 require "../../hosts"
 require "../../snapshots"
+require "../../monitoring/period"
 
 module Hotdish
   module Web
@@ -15,8 +16,8 @@ module Hotdish
         {"overview", "Overview"}, {"charts", "Monitoring"}, {"bandwidth", "Bandwidth"}, {"console", "Console"}, {"run", "Run command"},
         {"backups", "Backups"}, {"snapshots", "Snapshots"}, {"network", "Network"}, {"settings", "Settings"}, {"history", "History"},
       ]
-      RANGES  = ["5m", "1h", "24h", "7d", "30d"]
-      PERIODS = {"5m" => "Last 5 minutes", "1h" => "Last hour", "24h" => "Last 24 hours", "7d" => "Last 7 days", "30d" => "Last 30 days"}
+      RANGES  = Hotdish::Monitoring::Period.keys
+      PERIODS = Hotdish::Monitoring::Period.labels.merge({Hotdish::Monitoring::Period::CUSTOM => "Custom range"})
       CHARTS  = [
         {"CPU usage", "percent", "cpu"},
         {"Memory usage", "percent", "mem"},
@@ -147,14 +148,28 @@ module Hotdish
         ]
       end
 
-      def self.chart_url(vm : Hotdish::VMs::VM, metric : String, range : String) : String
-        query = HTTP::Params.encode({"host_id" => vm.host_id.to_s, "subject" => "vm:#{vm.name}", "metric" => metric, "range" => range})
+      def self.period_params(range : String, from : Int64? = nil, to : Int64? = nil) : Hash(String, String)
+        if range == Hotdish::Monitoring::Period::CUSTOM && from && to
+          {"from" => from.to_s, "to" => to.to_s}
+        else
+          {"range" => range}
+        end
+      end
+
+      def self.resolve_period(range : String, from : String?, to : String?, now : Int64 = Time.utc.to_unix) : {String, Int64?, Int64?, String?}
+        period, error = Hotdish::Monitoring::Period.resolve(range, from, to, now)
+        return {period.key, period.from, period.to, nil} if period.custom?
+        {period.key, nil, nil, error.try { |message| sentence(message) }}
+      end
+
+      def self.chart_url(vm : Hotdish::VMs::VM, metric : String, range : String, from : Int64? = nil, to : Int64? = nil) : String
+        query = HTTP::Params.encode({"host_id" => vm.host_id.to_s, "subject" => "vm:#{vm.name}", "metric" => metric}.merge(period_params(range, from, to)))
         "/api/v1/metrics?#{query}"
       end
 
-      def self.charts(vm : Hotdish::VMs::VM, range : String) : Array(ChartSpec)
+      def self.charts(vm : Hotdish::VMs::VM, range : String, from : Int64? = nil, to : Int64? = nil) : Array(ChartSpec)
         CHARTS.map do |(title, unit, metric)|
-          ChartSpec.new(title, unit, [{url: chart_url(vm, metric, range), label: title, metric: metric}].to_json)
+          ChartSpec.new(title, unit, [{url: chart_url(vm, metric, range, from, to), label: title, metric: metric}].to_json)
         end
       end
 
@@ -228,10 +243,13 @@ module Hotdish
         page.firewall_status, page.firewall_error = Hotdish::Firewalls::Service.status(vm.id)
       end
 
-      def self.page(vm : Hotdish::VMs::VM, tab : String, range : String, month : String? = nil) : VmPage
+      def self.page(vm : Hotdish::VMs::VM, tab : String, range : String, month : String? = nil, from : String? = nil, to : String? = nil) : VmPage
         tab = "overview" unless tab_keys.includes?(tab)
-        range = "1h" unless RANGES.includes?(range)
+        range, range_from, range_to, range_error = resolve_period(range, from, to)
         page = VmPage.new(vm, tab, range)
+        page.range_from = range_from
+        page.range_to = range_to
+        page.range_error = range_error
         page.host_name = host_rows.find { |host| host.id == vm.host_id }.try(&.name) || "unknown"
         page.image_name = Hotdish::VMs::Images.find?(vm.image_id).try(&.name) || "unknown"
         page.script_names = Hotdish::VMs::Scripts.for_vm(vm.id).map(&.name)
@@ -250,7 +268,7 @@ module Hotdish
         when "overview"
           page.sparks = sparks(vm)
         when "charts"
-          page.charts = charts(vm, range)
+          page.charts = charts(vm, range, range_from, range_to)
         when "bandwidth"
           page.bandwidth = BandwidthPresenter.view(vm.host_id, "vm:#{vm.name}", month)
         when "console"

@@ -94,6 +94,24 @@ describe "host page" do
     end
   end
 
+  it "renders the monitoring tab with presets, a custom range and its chart urls" do
+    row = Hotdish::Web::Routes::Hosts.rows.first
+    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("charts&range=6h"), row)
+    html.should contain(%(<option value="6h" selected>Last 6 hours</option>))
+    html.should contain(%(<option value="custom">Custom range</option>))
+    html.should contain(%(action="/hosts/#{row.id}"))
+    html.should contain("range=6h")
+    html.should contain(%(data-monitoring="host" data-host-id="#{row.id}" data-range="6h">))
+    now = Time.utc.to_unix
+    custom = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("charts&from=#{now - 7200}&to=#{now - 3600}"), row)
+    custom.should contain(%(<option value="custom" selected>Custom range</option>))
+    custom.should contain(%(data-range="custom" data-from="#{now - 7200}" data-to="#{now - 3600}"))
+    custom.should contain("from=#{now - 7200}&amp;to=#{now - 3600}")
+    bad = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("charts&from=#{now}&to=#{now - 600}"), row)
+    bad.should contain(%(<option value="1h" selected>Last hour</option>))
+    bad.should contain("The end has to be after the start.")
+  end
+
   it "says the local agent runs inside the panel and shows no connection details" do
     row = Hotdish::Web::Routes::Hosts.rows.first
     html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("agent"), row)
