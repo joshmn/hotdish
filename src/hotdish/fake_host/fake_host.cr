@@ -494,9 +494,11 @@ module Hotdish
     end
 
     @tailscale_ssh = "off"
+    @hardened = false
 
     def harden(action : String) : String
       raise Host::Error.new("unknown hardening step #{action}") unless action.in?("apply", "confirm", "undo")
+      @hardened = action != "undo"
       "#{action} done"
     end
 
@@ -509,15 +511,17 @@ module Hotdish
     end
 
     def hardening : Array(HostTypes::HardeningCheck)
+      done = @hardened
       [
-        HostTypes::HardeningCheck.new("ssh_key_only", "SSH is key-only", true, "PasswordAuthentication no"),
-        HostTypes::HardeningCheck.new("ssh_tailscale_only", "SSH only on tailscale0", true, "ListenAddress is the tailscale address"),
-        HostTypes::HardeningCheck.new("firewall", "Firewall is active", true, "nftables ruleset loaded"),
-        HostTypes::HardeningCheck.new("bridge_nf", "Bridged VM traffic is filtered only by VM firewalls", true, "iptables bridge filtering is on for VM firewalls, ip6tables and arptables are off"),
-        HostTypes::HardeningCheck.new("apparmor", "AppArmor is enforcing", true, "58 profiles enforcing"),
-        HostTypes::HardeningCheck.new("sysctl", "Kernel hardening sysctls", false, "kernel.dmesg_restrict is 0"),
-        HostTypes::HardeningCheck.new("libvirt_socket", "libvirt listens on the unix socket only", true, "no tcp listener"),
-        HostTypes::HardeningCheck.new("unattended_upgrades", "Unattended upgrades are on", false, "unattended-upgrades is not enabled"),
+        HostTypes::HardeningCheck.new("ssh_key_only", "SSH is key-only", done, done ? "password and keyboard-interactive logins are off, root needs a key" : "still allowed through: PasswordAuthentication", "harden"),
+        HostTypes::HardeningCheck.new("ssh_tailscale_only", "SSH listens only on Tailscale", done, done ? "listening on 100.64.0.10" : "listening on 0.0.0.0 ::", "harden"),
+        HostTypes::HardeningCheck.new("firewall", "Firewall is active", done, done ? "nftables table inet hotdish is loaded, default drop" : "the hotdish nftables table (default drop) isn't loaded", "harden"),
+        HostTypes::HardeningCheck.new("bridge_nf", "VM firewalls can work", true, "bridge filtering is on for iptables (VM firewalls), off for ip6tables and arptables", "harden"),
+        HostTypes::HardeningCheck.new("apparmor", "AppArmor is enforcing", true, "apparmor is loaded and no libvirt profile is disabled", "manual"),
+        HostTypes::HardeningCheck.new("sysctl", "Kernel sysctls are hardened", done, done ? "all values match" : "differs: kernel.kptr_restrict=1", "harden"),
+        HostTypes::HardeningCheck.new("unattended_upgrades", "Unattended security upgrades are on", true, "installed, runs daily, never reboots on its own", "harden"),
+        HostTypes::HardeningCheck.new("storage", "VM storage is off the root filesystem", false, "/var/lib/hotdish/host is on the same disk as the system (/)", "info"),
+        HostTypes::HardeningCheck.new("accounts", "Accounts with a password", true, "accounts with a password: ubuntu", "info"),
       ]
     end
 

@@ -6,6 +6,7 @@
 </nav>
 <h1 class="mb-3">Add server</h1>
 <p class="text-body-secondary">Hotdish connects to your server over SSH once, installs what it needs, and then the server talks to this panel on its own. Your password is only used for this install and is never saved.</p>
+<p class="text-body-secondary">The last step locks the server down: SSH stops taking passwords and only answers on your tailnet, a firewall keeps the internet out, and security updates install themselves. Use Tailscale SSH or an SSH key to log in afterwards. Your VMs are not affected.</p>
 
 <% if error %>
 <div class="alert alert-danger" role="alert"><%= h(error) %></div>

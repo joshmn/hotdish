@@ -147,6 +147,7 @@ module Hotdish
         Events.publish("host:#{@host_id}", "status", {status: "online"})
         Hooks.reconcile_host(@host_id)
         push_config
+        Hooks.host_connected.call(@host_id)
       rescue error : Host::Error
         Log.warn { "replay from #{@host_name} failed: #{error.message}" }
       rescue error

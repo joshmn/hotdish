@@ -351,8 +351,11 @@ describe Hotdish::FakeHost do
       host = fake
       host.smart.all?(&.healthy).should be_true
       checks = host.hardening
-      checks.size.should eq(8)
-      checks.count { |check| !check.ok }.should eq(2)
+      checks.size.should eq(9)
+      checks.count { |check| !check.ok }.should eq(5)
+      host.harden("apply")
+      host.harden("confirm")
+      host.hardening.count { |check| !check.ok }.should eq(1)
       host.journal(5).lines.size.should eq(5)
       host.journal(5000).lines.size.should eq(200)
     end

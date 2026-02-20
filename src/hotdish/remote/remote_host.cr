@@ -516,6 +516,8 @@ module Hotdish
 
       def hardening : Array(HardeningCheck)
         call("hardening", nil, Array(HardeningCheck))
+      rescue error : Host::Error
+        raise Host::Error.new(old_agent?(error) ? "update #{@name} first, its agent is too old to run the security checks" : error.message)
       end
 
       def journal(lines : Int32 = 500) : String

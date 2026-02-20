@@ -542,7 +542,7 @@ module Hotdish
     def harden(action : String) : String
       raise Error.new("#{action} isn't a hardening step") unless action.in?("apply", "confirm", "undo")
       command, args = privileged(["harden", action])
-      result = Shell.run(command, args, timeout: 3.minutes)
+      result = Shell.run(command, args, timeout: 10.minutes)
       raise Error.new(result.stderr.strip.lchop("hotdish-helper: ").presence || "the hardening step didn't run") unless result.success?
       result.stdout.strip
     end

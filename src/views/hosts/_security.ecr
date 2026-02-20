@@ -1,3 +1,112 @@
+<% summary = page.hardening_summary %>
+<% connected = !Hotdish::Hosts.get?(row.id).nil? %>
+<% running = page.harden_job %>
+<% if running %>
+<div class="alert alert-info" role="alert">Hardening is running on <%= h(row.name) %> right now. <a class="alert-link" href="/jobs/<%= running %>">Open the job</a>.</div>
+<% end %>
+<% if message = page.hardening_error %>
+<div class="alert alert-warning" role="alert"><%= h(message) %><% if checked = page.hardening_checked_at %> This is the last check, from <%= h(time_ago(checked)) %> ago.<% end %></div>
+<% end %>
+
+<% if summary %>
+<% if !summary.current %>
+<div class="card mb-4">
+  <div class="card-body">
+    <h2 class="h5 mb-1">Update this server first</h2>
+    <p class="text-body-secondary mb-0">Its agent is older than the panel, so it can't run the newer checks or Harden. Open the Agent tab and press Upgrade agent, then come back here. Hotdish hardens it once by itself after the update.</p>
+  </div>
+</div>
+<% else %>
+<div class="card mb-4">
+  <div class="card-body d-flex flex-wrap align-items-center gap-3">
+    <div class="me-auto">
+      <h2 class="h5 mb-1"><%= h(summary.headline) %></h2>
+      <% if summary.locked_down? %>
+      <p class="text-body-secondary mb-0">Nobody on the internet can log in, only your tailnet can reach the server, and security updates install themselves.</p>
+      <% elsif summary.fixes.empty? %>
+      <p class="text-body-secondary mb-0">Everything Harden can do is already done. The rest is listed below, with the steps.</p>
+      <% else %>
+      <p class="text-body-secondary mb-0">Harden makes all of these changes in one go. If the panel can't reach the server afterwards, everything undoes itself within about two and a half minutes. Your VMs keep running.</p>
+      <% if page.tailscale_ssh == "off" %>
+      <p class="small text-warning-emphasis mt-2 mb-0">Turn on Tailscale SSH below first, unless you already log in to this server with an SSH key. Harden turns off SSH passwords.</p>
+      <% end %>
+      <% end %>
+    </div>
+    <% if !summary.fixes.empty? && connected && running.nil? %>
+    <form method="post" action="/hosts/<%= row.id %>/harden">
+      <%= csrf_field(env) %>
+      <button class="btn btn-primary" type="submit"><%= page.harden_error ? "Try again" : "Harden now" %></button>
+    </form>
+    <% end %>
+  </div>
+  <% if (failure = page.harden_error) && !summary.fixes.empty? %>
+  <div class="card-footer small text-body-secondary">The last try didn't finish: <%= h(failure) %></div>
+  <% end %>
+</div>
+<% end %>
+
+<% unless summary.fixes.empty? %>
+<h2 class="h6 mb-2">Harden fixes these</h2>
+<ul class="list-group mb-4">
+  <% summary.fixes.each do |item| %>
+  <li class="list-group-item">
+    <div class="fw-medium"><%= h(item.title) %></div>
+    <div class="small"><%= h(item.why) %></div>
+    <div class="small text-body-tertiary text-break mt-1"><%= h(item.detail) %></div>
+  </li>
+  <% end %>
+</ul>
+<% end %>
+
+<% unless summary.needs_you.empty? %>
+<h2 class="h6 mb-2">Needs you</h2>
+<ul class="list-group mb-4">
+  <% summary.needs_you.each do |item| %>
+  <li class="list-group-item">
+    <div class="fw-medium"><%= h(item.title) %></div>
+    <div class="small"><%= h(item.why) %></div>
+    <% if todo = item.todo %>
+    <div class="small mt-1"><span class="fw-medium">What to do:</span> <%= h(todo) %></div>
+    <% end %>
+    <div class="small text-body-tertiary text-break mt-1"><%= h(item.detail) %></div>
+  </li>
+  <% end %>
+</ul>
+<% end %>
+
+<% unless summary.good_to_know.empty? %>
+<h2 class="h6 mb-2">Good to know</h2>
+<ul class="list-group mb-4">
+  <% summary.good_to_know.each do |item| %>
+  <li class="list-group-item">
+    <div class="fw-medium"><%= h(item.title) %></div>
+    <div class="small"><%= h(item.why) %></div>
+    <% if todo = item.todo %>
+    <div class="small mt-1"><%= h(todo) %></div>
+    <% end %>
+    <div class="small text-body-tertiary text-break mt-1"><%= h(item.detail) %></div>
+  </li>
+  <% end %>
+</ul>
+<% end %>
+
+<% unless summary.fine.empty? %>
+<details class="mb-4">
+  <summary class="text-body-secondary"><%= summary.fine.size %> <%= summary.fine.size == 1 ? "check" : "checks" %> already <%= summary.fine.size == 1 ? "passes" : "pass" %></summary>
+  <ul class="list-group list-group-flush mt-2">
+    <% summary.fine.each do |item| %>
+    <li class="list-group-item px-0">
+      <div class="fw-medium"><%= h(item.title) %></div>
+      <div class="small text-body-secondary"><%= h(item.why) %></div>
+    </li>
+    <% end %>
+  </ul>
+</details>
+<% end %>
+<% elsif page.hardening_error.nil? %>
+<p class="text-body-secondary">No checks ran.</p>
+<% end %>
+
 <div class="card mb-4">
   <div class="card-body d-flex flex-wrap align-items-center gap-3">
     <div class="me-auto">
@@ -25,57 +134,17 @@
   </div>
 </div>
 
-<div class="card mb-4">
-  <div class="card-body">
-    <div class="fw-medium mb-1">Harden this server</div>
-    <p class="small text-body-secondary mb-2">Locks the server down so only your tailnet can reach it:</p>
-    <ul class="small text-body-secondary mb-3">
-      <li>SSH stops taking passwords and only answers on the Tailscale address.</li>
-      <li>A firewall drops everything from the internet except Tailscale. Your VMs are not affected.</li>
-      <li>Safer kernel network settings, and logs that survive reboots.</li>
-    </ul>
-    <p class="small text-body-secondary">Turn on Tailscale SSH above first, or you'll need an SSH key to log in. If the panel can't reach the server afterwards, everything undoes itself within about two and a half minutes.</p>
-    <div class="d-flex flex-wrap gap-3">
-      <form method="post" action="/hosts/<%= row.id %>/harden" data-confirm-name="<%= h(row.name) %>" class="d-flex flex-wrap align-items-end gap-2">
-        <%= csrf_field(env) %>
-        <div>
-          <label class="form-label small" for="harden_confirm">Type <span class="fw-medium"><%= h(row.name) %></span> to harden it</label>
-          <input class="form-control form-control-sm" id="harden_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
-        </div>
-        <button class="btn btn-sm btn-primary" type="submit" disabled>Harden</button>
-      </form>
-      <form method="post" action="/hosts/<%= row.id %>/harden/undo" data-confirm-name="<%= h(row.name) %>" class="d-flex flex-wrap align-items-end gap-2">
-        <%= csrf_field(env) %>
-        <div>
-          <label class="form-label small" for="unharden_confirm">Type <span class="fw-medium"><%= h(row.name) %></span> to undo</label>
-          <input class="form-control form-control-sm" id="unharden_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
-        </div>
-        <button class="btn btn-sm btn-outline-secondary" type="submit" disabled>Undo hardening</button>
-      </form>
+<% if connected %>
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4">Undo hardening</h2>
+  <p class="text-body-secondary">Only if you really need to. SSH takes passwords again on every address, the firewall goes away, and the other settings go back to how they were before Harden. Hotdish won't harden this server again by itself after this.</p>
+  <form method="post" action="/hosts/<%= row.id %>/harden/undo" data-confirm-name="<%= h(row.name) %>" class="d-flex flex-wrap align-items-end gap-2">
+    <%= csrf_field(env) %>
+    <div>
+      <label class="form-label small" for="unharden_confirm">Type <span class="fw-medium"><%= h(row.name) %></span> to undo</label>
+      <input class="form-control form-control-sm" id="unharden_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
     </div>
-  </div>
-</div>
-
-<p class="text-body-secondary">Hotdish checks these every hour and raises an alert when one drifts.</p>
-<% if message = page.hardening_error %>
-<div class="alert alert-warning" role="alert"><%= h(message) %></div>
-<% elsif page.hardening.empty? %>
-<p class="text-body-secondary">No checks ran.</p>
-<% else %>
-<div class="table-responsive">
-  <table class="table table-hover align-middle">
-    <thead class="small">
-      <tr><th class="ps-0 text-body-secondary">Check</th><th class="text-body-secondary d-none d-md-table-cell">Detail</th><th class="pe-0 text-body-secondary text-end">Result</th></tr>
-    </thead>
-    <tbody>
-      <% page.hardening.each do |check| %>
-      <tr>
-        <td class="ps-0"><%= h(check.label) %></td>
-        <td class="d-none d-md-table-cell text-body-secondary"><%= h(check.detail) %></td>
-        <td class="pe-0 text-end"><% if check.ok %><span class="badge bg-success-subtle text-success-emphasis">ok</span><% else %><span class="badge bg-warning-subtle text-warning-emphasis">needs attention</span><% end %></td>
-      </tr>
-      <% end %>
-    </tbody>
-  </table>
-</div>
+    <button class="btn btn-sm btn-outline-danger" type="submit" disabled>Undo hardening</button>
+  </form>
+</section>
 <% end %>

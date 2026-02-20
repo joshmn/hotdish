@@ -256,7 +256,7 @@ module Hotdish
       include JSON::Serializable
     end
 
-    record HardeningCheck, key : String, label : String, ok : Bool, detail : String do
+    record HardeningCheck, key : String, label : String, ok : Bool, detail : String, fix : String? = nil do
       include JSON::Serializable
     end
   end

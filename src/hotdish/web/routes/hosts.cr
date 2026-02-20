@@ -35,7 +35,8 @@ module Hotdish
           s3_prefix : String,
           cert_not_after : Int64? = nil,
           address : String? = nil,
-          connected_from : String? = nil do
+          connected_from : String? = nil,
+          needs_hardening : Bool = false do
           def local? : Bool
             kind == "local"
           end
@@ -58,6 +59,7 @@ module Hotdish
               vm_count:      vm_count,
               connected:     connected,
               outdated:      outdated?,
+              hardened:      !needs_hardening,
               s3_custom:     s3_custom,
             }
           end
@@ -157,7 +159,8 @@ module Hotdish
           Hotdish.db.reader.query_all(<<-SQL) do |rs|
             SELECT h.id, h.name, h.kind, h.status, h.agent_version, h.arch, h.last_seen_at, h.behind_events,
               (SELECT COUNT(*) FROM vms WHERE vms.host_id = h.id), h.outdated,
-              (h.s3_access_key IS NOT NULL AND h.s3_secret_key IS NOT NULL), COALESCE(h.s3_prefix, ''), h.cert_not_after, h.address, h.connected_from
+              (h.s3_access_key IS NOT NULL AND h.s3_secret_key IS NOT NULL), COALESCE(h.s3_prefix, ''), h.cert_not_after, h.address, h.connected_from,
+              h.hardening_checks
             FROM hosts h ORDER BY h.id
             SQL
             id = rs.read(Int64)
@@ -175,7 +178,8 @@ module Hotdish
             expires = rs.read(Int64?)
             address = rs.read(String?)
             connected_from = rs.read(String?)
-            Row.new(id, name, kind, status, version, arch, seen, behind, vms, Remote::Controller.registry.remote?(id).try(&.online?) || false, flagged, custom, prefix, expires, address, connected_from)
+            needs_hardening = Hotdish::HostHardening::Checklist.needs_hardening?(rs.read(String?))
+            Row.new(id, name, kind, status, version, arch, seen, behind, vms, Remote::Controller.registry.remote?(id).try(&.online?) || false, flagged, custom, prefix, expires, address, connected_from, needs_hardening)
           end
         end
 
@@ -412,9 +416,17 @@ module Hotdish
           row = find(env)
           return redirect_with(env, "/hosts", "error", "That host doesn't exist.") unless row
           path = HostPresenter.path(row.id, "security")
-          typed = (env.params.body["confirm_name"]? || "").strip
-          return redirect_with(env, path, "error", "Type #{row.name} to confirm undoing the hardening.") unless typed == row.name
+          if undo
+            typed = (env.params.body["confirm_name"]? || "").strip
+            return redirect_with(env, path, "error", "Type #{row.name} to confirm undoing the hardening.") unless typed == row.name
+          end
           return redirect_with(env, path, "error", "#{row.name} isn't connected right now.") unless Hotdish::Hosts.get?(row.id)
+          if running = Hotdish::HostHardening.running_job(row.id)
+            return redirect_with(env, "/jobs/#{running}", "info", "#{row.name} already has a hardening job running. Follow along below.")
+          end
+          if !undo && (checks = Hotdish::HostHardening.cached(row.id)) && !Hotdish::HostHardening::Checklist.current?(checks)
+            return redirect_with(env, path, "error", VMPresenter.sentence(Hotdish::HostHardening.outdated_message(row.name)))
+          end
           job_id = undo ? Hotdish::HostHardening.undo(row.id, row.name, actor(env)) : Hotdish::HostHardening.harden(row.id, row.name, actor(env))
           redirect_with(env, "/jobs/#{job_id}", "success", undo ? "Undoing the hardening on #{row.name}." : "Hardening #{row.name}. Follow along below.")
         end

@@ -5,6 +5,7 @@ module Hotdish
   module Remote
     module Hooks
       class_property agent_job : Proc(Int64, Int64, Protocol::JobEvent, Nil) = ->(_host_id : Int64, _job_row : Int64, _event : Protocol::JobEvent) { }
+      class_property host_connected : Proc(Int64, Nil) = ->(_host_id : Int64) { }
 
       def self.rollup_hour(hour_start : Int64) : Nil
         {% begin %}

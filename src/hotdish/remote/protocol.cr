@@ -127,7 +127,7 @@ module Hotdish
         "smart"                => 1.minute,
         "hardening"            => 1.minute,
         "tailscale_ssh"        => 1.minute,
-        "harden"               => 4.minutes,
+        "harden"               => 12.minutes,
         "set_tailscale_ssh"    => 1.minute,
         "ensure_vlan_bridge"   => 4.minutes,
         "remove_vlan_bridge"   => 4.minutes,

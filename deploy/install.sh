@@ -73,6 +73,7 @@ usage: install.sh [options]
   --bridge name                 host bridge the vms attach to
   --version vX.Y.Z              install a specific release instead of the latest
   --no-harden                   skip ssh lockdown, firewall, sysctl and journald changes
+                                agents get the ssh lockdown and firewall from the panel once they connect
   --confirm-oob                 you have ipmi or a rescue console, so skip the question
   --import file                 panel: restore a hotdish export
   --import-from-s3              panel: restore the latest nightly database backup
@@ -822,17 +823,48 @@ forward_drops() {
   return 1
 }
 
+forwarding_needed() {
+  local prefs net
+  prefs=$(tailscale debug prefs 2>/dev/null || true)
+  if jq -e '(.AdvertiseRoutes // []) | length > 0' >/dev/null 2>&1 <<<"$prefs"; then
+    echo "tailscale shares a network or runs an exit node through this machine"
+    return 0
+  fi
+  if command -v docker >/dev/null 2>&1 || [ -S /var/run/docker.sock ]; then
+    echo "docker containers on this machine need it"
+    return 0
+  fi
+  if command -v virsh >/dev/null 2>&1; then
+    while IFS= read -r net; do
+      [ -n "$net" ] || continue
+      if virsh -c qemu:///system net-dumpxml "$net" 2>/dev/null | grep -E '<forward[ />]' | grep -Evq "mode=['\"](bridge|hostdev|passthrough|private|vepa)['\"]"; then
+        echo "the libvirt network $net shares this machine's connection"
+        return 0
+      fi
+    done < <(virsh -c qemu:///system net-list --name 2>/dev/null || true)
+  fi
+  return 1
+}
+
 harden_sysctl_and_logs() {
   modprobe br_netfilter 2>/dev/null || warn "couldn't load br_netfilter, the bridge sysctls will apply once it loads"
   write_if_changed /etc/modules-load.d/hotdish.conf "br_netfilter" || true
-  local bridge_nf=1 reason
+  local bridge_nf=1 reason forward=0 rp=1 prefs
   if reason=$(forward_drops); then
     bridge_nf=0
     warn "vm firewalls stay off on this host because ${reason}. turning on bridge filtering would cut every vm off the network"
   fi
-  local sysctl_content='net.ipv4.ip_forward = 0
-net.ipv4.conf.all.rp_filter = 1
-net.ipv4.conf.default.rp_filter = 1
+  if reason=$(forwarding_needed); then
+    forward=1
+    log "left packet forwarding on because ${reason}"
+  fi
+  prefs=$(tailscale debug prefs 2>/dev/null || true)
+  if jq -e '((.AdvertiseRoutes // []) | length > 0) or ((.ExitNodeID // "") != "")' >/dev/null 2>&1 <<<"$prefs"; then
+    rp=2
+  fi
+  local sysctl_content='net.ipv4.ip_forward = '"${forward}"'
+net.ipv4.conf.all.rp_filter = '"${rp}"'
+net.ipv4.conf.default.rp_filter = '"${rp}"'
 net.ipv4.conf.all.accept_redirects = 0
 net.ipv4.conf.default.accept_redirects = 0
 net.ipv4.conf.all.send_redirects = 0
@@ -1129,6 +1161,10 @@ harden() {
     return
   fi
   harden_sysctl_and_logs
+  if [ "$ROLE" = agent ]; then
+    log "the panel locks ssh and the firewall down once this host connects, and undoes it by itself if it can't reach the host afterwards"
+    return
+  fi
   if ! confirm_out_of_band; then
     warn "no out of band access confirmed, so the ssh lockdown and firewall are skipped. rerun with --confirm-oob once you have ipmi or a rescue console"
     return

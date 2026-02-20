@@ -3,6 +3,7 @@ require "./vm_presenter"
 require "./bandwidth_presenter"
 require "../../hosts"
 require "../../vms/ip_pool"
+require "../../host_hardening"
 
 module Hotdish
   module Web
@@ -27,6 +28,10 @@ module Hotdish
       property smart_error : String? = nil
       property hardening : Array(HostTypes::HardeningCheck) = [] of HostTypes::HardeningCheck
       property hardening_error : String? = nil
+      property hardening_summary : Hotdish::HostHardening::Checklist::Summary? = nil
+      property hardening_checked_at : Int64? = nil
+      property harden_error : String? = nil
+      property harden_job : Int64? = nil
       property tailscale_ssh : String? = nil
       property tailscale_ssh_error : String? = nil
       property updates : HostTypes::PendingUpdates? = nil
@@ -140,10 +145,18 @@ module Hotdish
       end
 
       def self.load_hardening(page : HostPage, live : Hotdish::Host?) : Nil
-        return page.hardening_error = "This host isn't connected, so its checks can't run." unless live
-        page.hardening = live.hardening
-      rescue error : Hotdish::Host::Error
-        page.hardening_error = error.message || "Couldn't run the checks."
+        id = page.row.id
+        page.harden_error = Hotdish::HostHardening.last_error(id)
+        page.harden_job = Hotdish::HostHardening.running_job(id)
+        begin
+          raise Hotdish::Host::AgentUnavailable.new("this host isn't connected, so the checks can't run") unless live
+          page.hardening = Hotdish::HostHardening.refresh(id, live)
+        rescue error : Hotdish::Host::Error
+          page.hardening_error = VMPresenter.sentence(error.message || "Couldn't run the checks.")
+          page.hardening = Hotdish::HostHardening.cached(id) || [] of HostTypes::HardeningCheck
+          page.hardening_checked_at = Hotdish.db.reader.query_one?("SELECT hardening_checked_at FROM hosts WHERE id = ?", id, as: Int64?) unless page.hardening.empty?
+        end
+        page.hardening_summary = Hotdish::HostHardening::Checklist.build(page.hardening) unless page.hardening.empty?
       end
 
       def self.load_tailscale_ssh(page : HostPage, live : Hotdish::Host?) : Nil

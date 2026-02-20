@@ -136,8 +136,8 @@ smart_report() {
 harden_items=()
 
 item() {
-  local key=$1 label=$2 ok=$3 detail=$4
-  harden_items+=("$(jq -nc --arg key "$key" --arg label "$label" --argjson ok "$ok" --arg detail "$detail" '{key: $key, label: $label, ok: $ok, detail: $detail}')")
+  local key=$1 label=$2 ok=$3 detail=$4 fix=$5
+  harden_items+=("$(jq -nc --arg key "$key" --arg label "$label" --argjson ok "$ok" --arg detail "$detail" --arg fix "$fix" '{key: $key, label: $label, ok: $ok, detail: $detail, fix: $fix}')")
 }
 
 sysctl_value() {
@@ -148,27 +148,27 @@ check_ssh() {
   local config bad="" listen port
   config=$(sshd -T 2>/dev/null || true)
   if [ -z "$config" ]; then
-    item ssh_key_only "SSH is key-only" false "couldn't read sshd's config"
-    item ssh_tailscale_only "SSH listens only on Tailscale" false "couldn't read sshd's config"
+    item ssh_key_only "SSH is key-only" false "couldn't read sshd's config" harden
+    item ssh_tailscale_only "SSH listens only on Tailscale" false "couldn't read sshd's config" harden
     return
   fi
   printf '%s\n' "$config" | grep -qi '^passwordauthentication no$' || bad="$bad PasswordAuthentication"
   printf '%s\n' "$config" | grep -qi '^kbdinteractiveauthentication no$' || bad="$bad KbdInteractiveAuthentication"
   printf '%s\n' "$config" | grep -Eqi '^permitrootlogin (prohibit-password|without-password|no)$' || bad="$bad PermitRootLogin"
   if [ -z "$bad" ]; then
-    item ssh_key_only "SSH is key-only" true "password and keyboard-interactive logins are off, root needs a key"
+    item ssh_key_only "SSH is key-only" true "password and keyboard-interactive logins are off, root needs a key" harden
   else
-    item ssh_key_only "SSH is key-only" false "check${bad}"
+    item ssh_key_only "SSH is key-only" false "still allowed through:${bad}" harden
   fi
   port=$(printf '%s\n' "$config" | awk 'tolower($1) == "port" {print $2; exit}')
   port=${port:-22}
   listen=$(ss -H -ltn "sport = :$port" 2>/dev/null | awk '{print $4}' | sed 's/:[0-9]*$//; s/^\[//; s/\]$//' | sort -u)
   if [ -z "$listen" ]; then
-    item ssh_tailscale_only "SSH listens only on Tailscale" false "nothing is listening on port $port"
+    item ssh_tailscale_only "SSH listens only on Tailscale" false "nothing is listening on port $port" harden
   elif printf '%s\n' "$listen" | grep -Evq '^(100\.|fd7a:)'; then
-    item ssh_tailscale_only "SSH listens only on Tailscale" false "listening on $(printf '%s' "$listen" | tr '\n' ' ')"
+    item ssh_tailscale_only "SSH listens only on Tailscale" false "listening on $(printf '%s\n' "$listen" | paste -sd ' ' -)" harden
   else
-    item ssh_tailscale_only "SSH listens only on Tailscale" true "listening on $(printf '%s' "$listen" | tr '\n' ' ')"
+    item ssh_tailscale_only "SSH listens only on Tailscale" true "listening on $(printf '%s\n' "$listen" | paste -sd ' ' -)" harden
   fi
 }
 
@@ -176,14 +176,26 @@ check_firewall() {
   local rules
   rules=$(nft list chain inet hotdish input 2>/dev/null || true)
   if printf '%s\n' "$rules" | grep -q 'policy drop'; then
-    item firewall "Firewall is active" true "nftables table inet hotdish is loaded, default drop"
+    item firewall "Firewall is active" true "nftables table inet hotdish is loaded, default drop" harden
   else
-    item firewall "Firewall is active" false "the hotdish nftables table (default drop) isn't loaded"
+    item firewall "Firewall is active" false "the hotdish nftables table (default drop) isn't loaded" harden
   fi
 }
 
+bridge_wanted() {
+  if [ ! -e "$VM_FIREWALL_SYSCTL" ]; then
+    if forward_drops >/dev/null; then
+      echo "net.bridge.bridge-nf-call-iptables 0"
+    else
+      echo "net.bridge.bridge-nf-call-iptables 1"
+    fi
+  fi
+  echo "net.bridge.bridge-nf-call-ip6tables 0"
+  echo "net.bridge.bridge-nf-call-arptables 0"
+}
+
 check_bridge_filtering() {
-  local name value bad=""
+  local name value bad="" reason label="VM firewalls can work"
   for name in net.bridge.bridge-nf-call-ip6tables net.bridge.bridge-nf-call-arptables; do
     value=$(sysctl_value "$name")
     if [ "$value" = "1" ]; then
@@ -191,33 +203,39 @@ check_bridge_filtering() {
     fi
   done
   value=$(sysctl_value net.bridge.bridge-nf-call-iptables)
-  if [ -n "$bad" ]; then
-    item bridge_nf "Bridged VM traffic is filtered only by VM firewalls" false "these are still on:${bad}"
+  if reason=$(forward_drops); then
+    if [ "$value" = "1" ]; then
+      item bridge_nf "$label" false "net.bridge.bridge-nf-call-iptables is 1 but ${reason}, which can cut VMs off the network" manual
+    else
+      item bridge_nf "$label" true "VM firewalls stay off on this host because ${reason}" info
+    fi
+  elif [ -n "$bad" ]; then
+    item bridge_nf "$label" false "these are still on:${bad}" harden
   elif [ "$value" != "1" ]; then
-    item bridge_nf "Bridged VM traffic is filtered only by VM firewalls" false "net.bridge.bridge-nf-call-iptables is ${value}, so VM firewalls can't work"
+    item bridge_nf "$label" false "net.bridge.bridge-nf-call-iptables is ${value}, so VM firewalls have no effect" harden
   else
-    item bridge_nf "Bridged VM traffic is filtered only by VM firewalls" true "iptables bridge filtering is on for VM firewalls, ip6tables and arptables are off"
+    item bridge_nf "$label" true "bridge filtering is on for iptables (VM firewalls), off for ip6tables and arptables" harden
   fi
 }
 
 check_libvirt() {
   local listening vnc
   if virsh -c qemu:///system nwfilter-list 2>/dev/null | grep -q 'clean-traffic'; then
-    item nwfilter "VM traffic filter is defined" true "clean-traffic is defined"
+    item nwfilter "VM traffic filter is defined" true "clean-traffic is defined" manual
   else
-    item nwfilter "VM traffic filter is defined" false "clean-traffic isn't defined in libvirt"
+    item nwfilter "VM traffic filter is defined" false "clean-traffic isn't defined in libvirt" manual
   fi
   listening=$(ss -H -ltn 2>/dev/null | awk '{print $4}' | grep -E ':(16509|16514)$' || true)
   if [ -z "$listening" ]; then
-    item libvirt_socket_only "libvirt has no network listener" true "only the unix socket"
+    item libvirt_socket_only "libvirt has no network listener" true "only the unix socket" manual
   else
-    item libvirt_socket_only "libvirt has no network listener" false "listening on $(printf '%s' "$listening" | tr '\n' ' ')"
+    item libvirt_socket_only "libvirt has no network listener" false "listening on $(printf '%s\n' "$listening" | paste -sd ' ' -)" manual
   fi
   vnc=$(ss -H -ltn 2>/dev/null | awk '{print $4}' | grep -E ':59[0-9][0-9]$' | grep -Ev '^(127\.0\.0\.1|\[::1\]):' || true)
   if [ -z "$vnc" ]; then
-    item vnc_localhost "VNC is loopback only" true "no VNC listener on a public address"
+    item vnc_localhost "VNC is loopback only" true "no VNC listener on a public address" manual
   else
-    item vnc_localhost "VNC is loopback only" false "listening on $(printf '%s' "$vnc" | tr '\n' ' ')"
+    item vnc_localhost "VNC is loopback only" false "listening on $(printf '%s\n' "$vnc" | paste -sd ' ' -)" manual
   fi
 }
 
@@ -228,84 +246,172 @@ check_apparmor() {
   fi
   driver=$(grep -E '^[[:space:]]*security_driver' /etc/libvirt/qemu.conf 2>/dev/null | tail -n 1 || true)
   if [ "$enabled" != "Y" ]; then
-    item apparmor "AppArmor is enforcing" false "apparmor isn't loaded"
+    item apparmor "AppArmor is enforcing" false "apparmor isn't loaded" manual
   elif printf '%s' "$driver" | grep -q 'none'; then
-    item apparmor "AppArmor is enforcing" false "libvirt's security_driver is set to none"
+    item apparmor "AppArmor is enforcing" false "libvirt's security_driver is set to none" manual
   elif compgen -G '/etc/apparmor.d/disable/*libvirt*' >/dev/null || compgen -G '/etc/apparmor.d/disable/*virtlogd*' >/dev/null; then
-    item apparmor "AppArmor is enforcing" false "a libvirt apparmor profile is disabled"
+    item apparmor "AppArmor is enforcing" false "a libvirt apparmor profile is disabled" manual
   else
-    item apparmor "AppArmor is enforcing" true "apparmor is loaded and no libvirt profile is disabled"
+    item apparmor "AppArmor is enforcing" true "apparmor is loaded and no libvirt profile is disabled" manual
   fi
 }
 
+tailscale_prefs() {
+  command -v tailscale >/dev/null 2>&1 || return 0
+  tailscale debug prefs 2>/dev/null || true
+}
+
+forwarding_needed() {
+  local prefs net
+  prefs=$(tailscale_prefs)
+  if jq -e '(.AdvertiseRoutes // []) | any(. == "0.0.0.0/0" or . == "::/0")' >/dev/null 2>&1 <<<"$prefs"; then
+    echo "this host is a tailscale exit node"
+    return 0
+  fi
+  if jq -e '(.AdvertiseRoutes // []) | length > 0' >/dev/null 2>&1 <<<"$prefs"; then
+    echo "tailscale routes a network through this host"
+    return 0
+  fi
+  if command -v docker >/dev/null 2>&1 || [ -S /var/run/docker.sock ]; then
+    echo "docker containers on this host need forwarding"
+    return 0
+  fi
+  if command -v virsh >/dev/null 2>&1; then
+    while IFS= read -r net; do
+      [ -n "$net" ] || continue
+      if virsh -c qemu:///system net-dumpxml "$net" 2>/dev/null | grep -E '<forward[ />]' | grep -Evq "mode=['\"](bridge|hostdev|passthrough|private|vepa)['\"]"; then
+        echo "the libvirt network $net shares this host's connection"
+        return 0
+      fi
+    done < <(virsh -c qemu:///system net-list --name 2>/dev/null || true)
+  fi
+  return 1
+}
+
+tailscale_routes() {
+  jq -e '((.AdvertiseRoutes // []) | length > 0) or ((.ExitNodeID // "") != "")' >/dev/null 2>&1 <<<"$(tailscale_prefs)"
+}
+
+sysctl_wanted() {
+  local forward=0 rp=1
+  if forwarding_needed >/dev/null; then
+    forward=1
+  fi
+  if tailscale_routes; then
+    rp=2
+  fi
+  cat <<SYSCTL
+net.ipv4.ip_forward $forward
+net.ipv4.conf.all.rp_filter $rp
+net.ipv4.conf.default.rp_filter $rp
+net.ipv4.conf.all.accept_redirects 0
+net.ipv4.conf.default.accept_redirects 0
+net.ipv4.conf.all.send_redirects 0
+net.ipv6.conf.all.accept_redirects 0
+net.ipv6.conf.default.accept_redirects 0
+kernel.kptr_restrict 2
+kernel.dmesg_restrict 1
+kernel.unprivileged_bpf_disabled 1
+SYSCTL
+}
+
 check_sysctl() {
-  local bad="" pair name want value
-  for pair in net.ipv4.ip_forward=0 net.ipv4.conf.all.rp_filter=1 net.ipv4.conf.default.rp_filter=1 \
-    net.ipv4.conf.all.accept_redirects=0 net.ipv4.conf.default.accept_redirects=0 net.ipv4.conf.all.send_redirects=0 \
-    net.ipv6.conf.all.accept_redirects=0 net.ipv6.conf.default.accept_redirects=0 \
-    kernel.kptr_restrict=2 kernel.dmesg_restrict=1 kernel.unprivileged_bpf_disabled=1; do
-    name=${pair%%=*}
-    want=${pair#*=}
+  local bad="" name want value reason note=""
+  while read -r name want; do
     value=$(sysctl_value "$name")
     if [ "$value" != "$want" ] && ! { [ "$name" = kernel.unprivileged_bpf_disabled ] && [ "$value" = 2 ]; }; then
       bad="$bad $name=$value"
     fi
-  done
+  done < <(sysctl_wanted)
+  if reason=$(forwarding_needed); then
+    note=", forwarding stays on because $reason"
+  fi
   if [ -z "$bad" ]; then
-    item sysctl "Kernel sysctls are hardened" true "all values match"
+    item sysctl "Kernel sysctls are hardened" true "all values match${note}" harden
   else
-    item sysctl "Kernel sysctls are hardened" false "differs:${bad}"
+    item sysctl "Kernel sysctls are hardened" false "differs:${bad}${note}" harden
   fi
 }
 
 check_patching() {
-  local timer auto
+  local timer dump bad=""
+  if ! command -v apt-get >/dev/null 2>&1; then
+    item unattended_upgrades "Unattended security upgrades are on" false "this host doesn't use apt" manual
+    return
+  fi
+  dump=$(apt-config dump 2>/dev/null || true)
+  dpkg-query -W -f='${Status}' unattended-upgrades 2>/dev/null | grep -q 'ok installed' || bad="$bad, unattended-upgrades isn't installed"
+  grep -Eq '^APT::Periodic::Unattended-Upgrade "[1-9]' <<<"$dump" || bad="$bad, APT::Periodic::Unattended-Upgrade is off"
   timer=$(systemctl is-enabled apt-daily-upgrade.timer 2>/dev/null || true)
-  auto=$(grep -rhs 'APT::Periodic::Unattended-Upgrade' /etc/apt/apt.conf.d/ 2>/dev/null | tail -n 1 || true)
-  if [ "$timer" = "enabled" ] && printf '%s' "$auto" | grep -q '"1"'; then
-    item unattended_upgrades "Unattended security upgrades are on" true "apt-daily-upgrade timer enabled"
+  [ "$timer" = "enabled" ] || bad="$bad, apt-daily-upgrade.timer is ${timer:-missing}"
+  if grep -Eq '^Unattended-Upgrade::Automatic-Reboot "(true|1)"' <<<"$dump"; then
+    bad="$bad, it reboots by itself after updates"
+  fi
+  if [ -z "$bad" ]; then
+    item unattended_upgrades "Unattended security upgrades are on" true "installed, runs daily, never reboots on its own" harden
   else
-    item unattended_upgrades "Unattended security upgrades are on" false "timer is ${timer:-missing}"
+    item unattended_upgrades "Unattended security upgrades are on" false "${bad#, }" harden
   fi
 }
 
+TIME_UNITS=(chrony chronyd systemd-timesyncd ntpsec ntp openntpd)
+
+time_sync_unit() {
+  local unit
+  for unit in "${TIME_UNITS[@]}"; do
+    if systemctl is-active --quiet "$unit" 2>/dev/null; then
+      echo "$unit"
+      return 0
+    fi
+  done
+  return 1
+}
+
 check_time_and_logs() {
-  local state conf
-  state=$(systemctl is-active chrony 2>/dev/null || true)
-  if [ "$state" = "active" ]; then
-    item chrony "Time sync is running" true "chrony is active"
+  local unit conf
+  if unit=$(time_sync_unit); then
+    item chrony "Time sync is running" true "$unit is running" harden
   else
-    item chrony "Time sync is running" false "chrony is ${state:-missing}"
+    item chrony "Time sync is running" false "no time sync service is running" harden
   fi
   conf=$(cat /etc/systemd/journald.conf /etc/systemd/journald.conf.d/*.conf 2>/dev/null | grep -E '^(Storage|SystemMaxUse)=' || true)
   if [ -d /var/log/journal ] && printf '%s\n' "$conf" | grep -q '^Storage=persistent' && printf '%s\n' "$conf" | grep -q '^SystemMaxUse=2G'; then
-    item journald "Journal is persistent and capped at 2G" true "persistent storage, 2G cap"
+    item journald "Journal is persistent and capped at 2G" true "persistent storage, 2G cap" harden
   else
-    item journald "Journal is persistent and capped at 2G" false "persistent storage or the 2G cap isn't set"
+    item journald "Journal is persistent and capped at 2G" false "persistent storage or the 2G cap isn't set" harden
   fi
 }
 
 check_storage_and_accounts() {
-  local target mounted users probe=$HOST_DIR
+  local target mounted users empty enabled probe=$HOST_DIR
   [ -d "$probe" ] || probe=/var/lib/hotdish
   [ -d "$probe" ] || probe=/var/lib
   mounted=$(findmnt -no TARGET --target "$probe" 2>/dev/null || echo /)
   if [ "$mounted" = "/" ]; then
-    item storage "VM storage is off the root filesystem" false "$HOST_DIR is on /, a full vm store can fill the system"
+    item storage "VM storage is off the root filesystem" false "$HOST_DIR is on the same disk as the system (/)" info
   else
-    item storage "VM storage is off the root filesystem" true "$HOST_DIR is on $mounted"
+    item storage "VM storage is off the root filesystem" true "$HOST_DIR is on $mounted" info
   fi
-  users=$(awk -F: '$2 !~ /^[!*]/ {print $1}' /etc/shadow 2>/dev/null | tr '\n' ' ')
-  if [ -z "$users" ]; then
-    item accounts "No account has a password" true "every account is locked or key-only"
+  empty=$(awk -F: '$2 == "" {print $1}' /etc/shadow 2>/dev/null | paste -sd, - | sed 's/,/, /g')
+  users=$(awk -F: '$2 != "" && $2 !~ /^[!*]/ {print $1}' /etc/shadow 2>/dev/null | paste -sd, - | sed 's/,/, /g')
+  if [ -n "$empty" ]; then
+    item empty_passwords "No account has an empty password" false "empty password: $empty" manual
   else
-    item accounts "No account has a password" false "passwords set or left empty for ${users}"
+    item empty_passwords "No account has an empty password" true "every account has a password or is locked" manual
   fi
-  target=$(grep -E '^ON_SHUTDOWN=' /etc/default/libvirt-guests 2>/dev/null | tail -n 1 || true)
-  if [ "$target" = "ON_SHUTDOWN=shutdown" ]; then
-    item libvirt_guests "VMs shut down cleanly on reboot" true "ON_SHUTDOWN=shutdown"
+  if [ -n "$users" ]; then
+    item accounts "Accounts with a password" true "accounts with a password: $users" info
   else
-    item libvirt_guests "VMs shut down cleanly on reboot" false "ON_SHUTDOWN isn't set to shutdown"
+    item accounts "Accounts with a password" true "no account has a password, so logins need a key" info
+  fi
+  target=$(grep -E '^ON_SHUTDOWN=' "$LIBVIRT_GUESTS" 2>/dev/null | tail -n 1 || true)
+  enabled=$(systemctl is-enabled libvirt-guests.service 2>/dev/null || true)
+  if [ "$target" = "ON_SHUTDOWN=shutdown" ] && [ "$enabled" = enabled ]; then
+    item libvirt_guests "VMs shut down cleanly on reboot" true "ON_SHUTDOWN=shutdown, libvirt-guests is enabled" harden
+  elif [ "$target" = "ON_SHUTDOWN=shutdown" ]; then
+    item libvirt_guests "VMs shut down cleanly on reboot" false "libvirt-guests is ${enabled:-missing}" harden
+  else
+    item libvirt_guests "VMs shut down cleanly on reboot" false "ON_SHUTDOWN isn't set to shutdown" harden
   fi
 }
 
@@ -761,6 +867,7 @@ CONVERGE_STATE=/var/lib/hotdish/converge-done
 CONVERGE_STEPS=(
   001-tailscale-ssh
   002-vm-firewall
+  003-harden-fixes
 )
 
 step_001-tailscale-ssh() {
@@ -799,6 +906,21 @@ step_002-vm-firewall() {
   fi
   printf 'net.bridge.bridge-nf-call-iptables = 1\n' >/etc/sysctl.d/91-hotdish-vm-firewall.conf || return 1
   sysctl -q -w net.bridge.bridge-nf-call-iptables=1 >/dev/null
+}
+
+step_003-harden-fixes() {
+  local reason
+  [ -f "$SYSCTL_FILE" ] || return 0
+  if grep -qx 'net.bridge.bridge-nf-call-iptables = 0' "$SYSCTL_FILE" && ! forward_drops >/dev/null; then
+    step_002-vm-firewall || return 1
+    echo "turned VM firewalls back on, an earlier hardening run had switched them off"
+  fi
+  if grep -qx 'net.ipv4.ip_forward = 0' "$SYSCTL_FILE" && reason=$(forwarding_needed); then
+    sed -i 's/^net\.ipv4\.ip_forward = 0$/net.ipv4.ip_forward = 1/' "$SYSCTL_FILE" || return 1
+    sysctl -q -w net.ipv4.ip_forward=1 >/dev/null || return 1
+    echo "turned packet forwarding back on because $reason"
+  fi
+  return 0
 }
 
 tailscale_ssh() {
@@ -842,6 +964,11 @@ SYSCTL_FILE=/etc/sysctl.d/90-hotdish.conf
 SYSCTL_SSH_FILE=/etc/sysctl.d/91-hotdish-ssh.conf
 JOURNAL_FILE=/etc/systemd/journald.conf.d/90-hotdish.conf
 MODULES_FILE=/etc/modules-load.d/hotdish.conf
+HARDEN_KEPT=/var/lib/hotdish/hardening-undo
+VM_FIREWALL_SYSCTL=/etc/sysctl.d/91-hotdish-vm-firewall.conf
+APT_PERIODIC=/etc/apt/apt.conf.d/20auto-upgrades
+APT_NO_REBOOT=/etc/apt/apt.conf.d/52hotdish-no-reboot
+LIBVIRT_GUESTS=/etc/default/libvirt-guests
 
 harden_rules() {
   cat <<'NFT'
@@ -880,39 +1007,203 @@ harden_keys_or_tailscale_ssh() {
   return 1
 }
 
+kept_name() {
+  printf '%s/files/%s' "$HARDEN_KEPT" "$(printf '%s' "$1" | sed 's|/|%|g')"
+}
+
+remember_file() {
+  local target=$1 saved
+  saved=$(kept_name "$target")
+  [ -e "$saved" ] || [ -e "$saved.absent" ] && return 0
+  install -d -m 0700 "$HARDEN_KEPT/files"
+  if [ -e "$target" ]; then
+    cp -p "$target" "$saved"
+  else
+    : >"$saved.absent"
+  fi
+}
+
+remember_unit() {
+  local unit=$1 enabled active
+  install -d -m 0700 "$HARDEN_KEPT"
+  awk -v unit="$unit" '$1 == unit {found = 1} END {exit !found}' "$HARDEN_KEPT/units" 2>/dev/null && return 0
+  enabled=$(systemctl is-enabled "$unit" 2>/dev/null || true)
+  active=$(systemctl is-active "$unit" 2>/dev/null || true)
+  printf '%s %s %s\n' "$unit" "${enabled:-unknown}" "${active:-inactive}" >>"$HARDEN_KEPT/units"
+}
+
+remember_sysctl() {
+  local name want value
+  [ -e "$HARDEN_KEPT/sysctl" ] && return 0
+  install -d -m 0700 "$HARDEN_KEPT"
+  {
+    while read -r name want; do
+      value=$(sysctl_value "$name")
+      [ "$value" = unset ] || printf '%s=%s\n' "$name" "$value"
+    done < <(sysctl_wanted; bridge_wanted)
+  } >"$HARDEN_KEPT/sysctl"
+}
+
+unit_known() {
+  [ -n "$(systemctl list-unit-files --no-legend "$1" 2>/dev/null || true)" ]
+}
+
+apt_install() {
+  local package=$1 log
+  log=$(mktemp)
+  if ! DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=180 -o Dpkg::Options::=--force-confold -qq -y install --no-install-recommends "$package" >"$log" 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=180 -qq update >>"$log" 2>&1 || true
+    if ! DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=180 -o Dpkg::Options::=--force-confold -qq -y install --no-install-recommends "$package" >>"$log" 2>&1; then
+      echo "couldn't install $package: $(tail -n 2 "$log" | paste -sd ' ' -)"
+      rm -f "$log"
+      return 1
+    fi
+  fi
+  rm -f "$log"
+  install -d -m 0700 "$HARDEN_KEPT"
+  printf '%s\n' "$package" >>"$HARDEN_KEPT/packages"
+}
+
+harden_sysctl() {
+  local name want reason
+  modprobe br_netfilter 2>/dev/null || true
+  remember_sysctl
+  if ! grep -qxF br_netfilter "$MODULES_FILE" 2>/dev/null; then
+    remember_file "$MODULES_FILE"
+    printf 'br_netfilter\n' >>"$MODULES_FILE"
+  fi
+  remember_file "$SYSCTL_FILE"
+  {
+    while read -r name want; do
+      printf '%s = %s\n' "$name" "$want"
+    done < <(sysctl_wanted; bridge_wanted)
+  } >"$SYSCTL_FILE"
+  sysctl -q -p "$SYSCTL_FILE" >/dev/null 2>&1 || true
+  echo "set the kernel network settings"
+  if reason=$(forwarding_needed); then
+    echo "left packet forwarding on because $reason"
+  fi
+  if [ ! -e "$VM_FIREWALL_SYSCTL" ] && reason=$(forward_drops); then
+    echo "left VM firewalls off because ${reason}, turning them on would cut every VM off the network"
+  fi
+}
+
+harden_journald() {
+  local content
+  content=$(printf '[Journal]\nStorage=persistent\nSystemMaxUse=2G')
+  mkdir -p /var/log/journal
+  if [ "$(cat "$JOURNAL_FILE" 2>/dev/null || true)" != "$content" ]; then
+    remember_file "$JOURNAL_FILE"
+    mkdir -p "$(dirname "$JOURNAL_FILE")"
+    printf '%s\n' "$content" >"$JOURNAL_FILE"
+    systemctl restart systemd-journald || true
+  fi
+  echo "logs survive reboots and are capped at 2 GB"
+}
+
+harden_patching() {
+  local dump timer
+  if ! command -v apt-get >/dev/null 2>&1; then
+    echo "this host doesn't use apt, so automatic security updates weren't set up"
+    return 0
+  fi
+  if ! dpkg-query -W -f='${Status}' unattended-upgrades 2>/dev/null | grep -q 'ok installed'; then
+    echo "installing automatic security updates"
+    apt_install unattended-upgrades || return 0
+  fi
+  dump=$(apt-config dump 2>/dev/null || true)
+  if ! grep -Eq '^APT::Periodic::Unattended-Upgrade "[1-9]' <<<"$dump" || ! grep -Eq '^APT::Periodic::Update-Package-Lists "[1-9]' <<<"$dump"; then
+    remember_file "$APT_PERIODIC"
+    printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' >"$APT_PERIODIC"
+  fi
+  if grep -Eq '^Unattended-Upgrade::Automatic-Reboot "(true|1)"' <<<"$dump"; then
+    remember_file "$APT_NO_REBOOT"
+    printf 'Unattended-Upgrade::Automatic-Reboot "false";\n' >"$APT_NO_REBOOT"
+    echo "turned off automatic reboots after updates, a reboot would restart every VM"
+  fi
+  for timer in apt-daily.timer apt-daily-upgrade.timer; do
+    if [ "$(systemctl is-enabled "$timer" 2>/dev/null || true)" != enabled ]; then
+      remember_unit "$timer"
+      systemctl enable --now "$timer" >/dev/null 2>&1 || true
+    fi
+  done
+  echo "security updates install by themselves every day, without rebooting"
+}
+
+harden_time() {
+  local unit
+  if unit=$(time_sync_unit); then
+    echo "the clock is already kept in sync by $unit"
+    return 0
+  fi
+  for unit in chrony.service systemd-timesyncd.service; do
+    unit_known "$unit" || continue
+    remember_unit "$unit"
+    systemctl enable --now "$unit" >/dev/null 2>&1 || true
+    if systemctl is-active --quiet "$unit"; then
+      echo "turned on clock sync with ${unit%.service}"
+    else
+      echo "turned on ${unit%.service} but it isn't running, the clock may drift"
+    fi
+    return 0
+  done
+  if ! command -v apt-get >/dev/null 2>&1; then
+    echo "nothing keeps the clock in sync and this host doesn't use apt, install chrony yourself"
+    return 0
+  fi
+  echo "installing chrony to keep the clock in sync"
+  apt_install chrony || return 0
+  systemctl enable --now chrony.service >/dev/null 2>&1 || true
+  if systemctl is-active --quiet chrony.service; then
+    echo "turned on clock sync with chrony"
+  else
+    echo "installed chrony but it isn't running, the clock may drift"
+  fi
+}
+
+harden_libvirt_guests() {
+  [ -e "$LIBVIRT_GUESTS" ] || unit_known libvirt-guests.service || return 0
+  if [ "$(grep -E '^ON_SHUTDOWN=' "$LIBVIRT_GUESTS" 2>/dev/null | tail -n 1 || true)" != "ON_SHUTDOWN=shutdown" ]; then
+    remember_file "$LIBVIRT_GUESTS"
+    if grep -q '^ON_SHUTDOWN=' "$LIBVIRT_GUESTS" 2>/dev/null; then
+      sed -i 's/^ON_SHUTDOWN=.*/ON_SHUTDOWN=shutdown/' "$LIBVIRT_GUESTS"
+    else
+      printf 'ON_SHUTDOWN=shutdown\n' >>"$LIBVIRT_GUESTS"
+    fi
+  fi
+  if unit_known libvirt-guests.service && [ "$(systemctl is-enabled libvirt-guests.service 2>/dev/null || true)" != enabled ]; then
+    remember_unit libvirt-guests.service
+    systemctl enable libvirt-guests.service >/dev/null 2>&1 || true
+  fi
+  echo "VMs shut down cleanly when this host reboots"
+}
+
 harden_apply() {
-  local tsip socket_mode=0
+  local tsip="" socket_mode=0 locked=0
   need_tool nft
   need_tool tailscale
   need_tool jq
-  tsip=$(tailscale ip -4 2>/dev/null | head -n 1 || true)
-  [ -n "$tsip" ] || die "tailscale has no address on this server, hardening needs it"
-  harden_keys_or_tailscale_ssh || die "turn on tailscale ssh on the security tab first, or add an ssh key for a user. hardening turns off ssh passwords and you'd be locked out"
-  [ -e "$HARDEN_DIR/applied" ] && [ ! -e "$HARDEN_DIR/trial" ] && { echo "already hardened"; return 0; }
+  if [ -e "$HARDEN_DIR/applied" ] && [ ! -e "$HARDEN_DIR/trial" ]; then
+    locked=1
+  fi
+  if [ "$locked" -eq 0 ]; then
+    tsip=$(tailscale ip -4 2>/dev/null | head -n 1 || true)
+    [ -n "$tsip" ] || die "tailscale has no address on this server, hardening needs it"
+    harden_keys_or_tailscale_ssh || die "turn on tailscale ssh on the security tab first, or add an ssh key for a user. hardening turns off ssh passwords and you'd be locked out"
+  fi
 
-  mkdir -p /etc/sysctl.d /etc/systemd/journald.conf.d /etc/modules-load.d /var/log/journal "$(dirname "$NFT_FILE")"
-  modprobe br_netfilter 2>/dev/null || true
-  printf '%s\n' br_netfilter >"$MODULES_FILE"
-  cat >"$SYSCTL_FILE" <<'SYSCTL'
-net.ipv4.ip_forward = 0
-net.ipv4.conf.all.rp_filter = 1
-net.ipv4.conf.default.rp_filter = 1
-net.ipv4.conf.all.accept_redirects = 0
-net.ipv4.conf.default.accept_redirects = 0
-net.ipv4.conf.all.send_redirects = 0
-net.ipv6.conf.all.accept_redirects = 0
-net.ipv6.conf.default.accept_redirects = 0
-kernel.kptr_restrict = 2
-kernel.dmesg_restrict = 1
-kernel.unprivileged_bpf_disabled = 1
-net.bridge.bridge-nf-call-iptables = 0
-net.bridge.bridge-nf-call-ip6tables = 0
-net.bridge.bridge-nf-call-arptables = 0
-SYSCTL
-  sysctl -q -p "$SYSCTL_FILE" >/dev/null 2>&1 || true
-  printf '[Journal]\nStorage=persistent\nSystemMaxUse=2G\n' >"$JOURNAL_FILE"
-  systemctl restart systemd-journald || true
-  echo "kernel settings and logs are set"
+  install -d -m 0700 "$HARDEN_KEPT"
+  mkdir -p /etc/sysctl.d /etc/modules-load.d "$(dirname "$NFT_FILE")"
+  harden_sysctl
+  harden_journald
+  harden_patching
+  harden_time
+  harden_libvirt_guests
+
+  if [ "$locked" -eq 1 ]; then
+    echo "ssh and the firewall were already locked down, nothing to confirm"
+    return 0
+  fi
 
   rm -rf "$HARDEN_DIR"
   install -d -m 0700 "$HARDEN_DIR/previous"
@@ -943,10 +1234,10 @@ ListenAddress $tsip"
     sysctl -q -w net.ipv4.ip_nonlocal_bind=1 >/dev/null || true
   fi
   harden_rules >"$HARDEN_DIR/hotdish.nft"
-  nft -c -f "$HARDEN_DIR/hotdish.nft" || die "the firewall rules don't validate, nothing changed"
+  nft -c -f "$HARDEN_DIR/hotdish.nft" || die "nft rejected the new firewall rules, ssh and the firewall weren't touched"
 
   systemctl stop "$HARDEN_UNIT.timer" "$HARDEN_UNIT.service" >/dev/null 2>&1 || true
-  systemd-run --quiet --unit="$HARDEN_UNIT" --on-active="$HARDEN_SECONDS" /bin/sh "$HARDEN_DIR/rollback.sh" || die "couldn't set the automatic undo, nothing changed"
+  systemd-run --quiet --unit="$HARDEN_UNIT" --on-active="$HARDEN_SECONDS" /bin/sh "$HARDEN_DIR/rollback.sh" || die "couldn't set the automatic undo, ssh and the firewall weren't touched"
   touch "$HARDEN_DIR/trial"
 
   mkdir -p "$(dirname "$SSH_DROPIN")" /run/sshd
@@ -958,12 +1249,12 @@ ListenAddress $tsip"
   if ! sshd -t; then
     sh "$HARDEN_DIR/rollback.sh"
     systemctl stop "$HARDEN_UNIT.timer" >/dev/null 2>&1 || true
-    die "ssh rejected the new settings, put everything back"
+    die "ssh rejected the new settings, ssh and the firewall are back how they were"
   fi
   if ! nft -f "$HARDEN_DIR/hotdish.nft"; then
     sh "$HARDEN_DIR/rollback.sh"
     systemctl stop "$HARDEN_UNIT.timer" >/dev/null 2>&1 || true
-    die "the firewall wouldn't load, put everything back"
+    die "the firewall wouldn't load, ssh and the firewall are back how they were"
   fi
   ssh_restart
   echo "ssh now only answers on $tsip and only takes keys. the firewall only lets tailscale in"
@@ -971,7 +1262,13 @@ ListenAddress $tsip"
 }
 
 harden_confirm() {
-  [ -e "$HARDEN_DIR/trial" ] || die "there's no hardening trial running"
+  if [ ! -e "$HARDEN_DIR/trial" ]; then
+    if [ -e "$HARDEN_DIR/applied" ]; then
+      echo "already kept, nothing to confirm"
+      return 0
+    fi
+    die "there's no hardening trial running"
+  fi
   systemctl stop "$HARDEN_UNIT.timer" >/dev/null 2>&1 || true
   if [ "$(cat "$HARDEN_DIR/result" 2>/dev/null || true)" = rolled-back ]; then
     die "the trial already undid itself"
@@ -979,10 +1276,55 @@ harden_confirm() {
   install -m 0644 -o root -g root -T "$HARDEN_DIR/hotdish.nft" "$NFT_FILE"
   touch /etc/nftables.conf
   grep -qF "include \"$NFT_FILE\"" /etc/nftables.conf || printf '\ninclude "%s"\n' "$NFT_FILE" >>/etc/nftables.conf
+  remember_unit nftables.service
   systemctl enable nftables.service >/dev/null 2>&1 || true
   rm -f "$HARDEN_DIR/trial"
   touch "$HARDEN_DIR/applied"
   echo "kept, the hardening survives reboots"
+}
+
+undo_kept() {
+  local saved name target unit enabled active package line
+  if [ -d "$HARDEN_KEPT/files" ]; then
+    for saved in "$HARDEN_KEPT"/files/*; do
+      [ -e "$saved" ] || continue
+      name=${saved##*/}
+      if [ "${name%.absent}" != "$name" ]; then
+        target=${name%.absent}
+        rm -f "${target//%//}"
+      else
+        target=${name//%//}
+        cp -p "$saved" "$target"
+      fi
+    done
+  fi
+  if [ -s "$HARDEN_KEPT/units" ]; then
+    while read -r unit enabled active; do
+      [ -n "$unit" ] || continue
+      if [ "$enabled" != enabled ] && [ "$enabled" != static ]; then
+        systemctl disable "$unit" >/dev/null 2>&1 || true
+      fi
+      if [ "$active" != active ]; then
+        systemctl stop "$unit" >/dev/null 2>&1 || true
+      fi
+    done <"$HARDEN_KEPT/units"
+  fi
+  if [ -s "$HARDEN_KEPT/packages" ]; then
+    while read -r package; do
+      [ -n "$package" ] || continue
+      if DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=180 -qq -y remove "$package" >/dev/null 2>&1; then
+        echo "removed $package, hardening had installed it"
+      else
+        echo "couldn't remove $package, which hardening had installed"
+      fi
+    done <"$HARDEN_KEPT/packages"
+  fi
+  if [ -s "$HARDEN_KEPT/sysctl" ]; then
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      sysctl -q -w "$line" >/dev/null 2>&1 || true
+    done <"$HARDEN_KEPT/sysctl"
+  fi
 }
 
 harden_undo() {
@@ -991,12 +1333,18 @@ harden_undo() {
   if [ -f /etc/nftables.conf ]; then
     sed -i "\|include \"$NFT_FILE\"|d" /etc/nftables.conf
   fi
-  rm -f "$NFT_FILE" "$SSH_DROPIN" "$SSH_SOCKET_CONF" "$SYSCTL_FILE" "$SYSCTL_SSH_FILE" "$JOURNAL_FILE" "$MODULES_FILE"
-  rm -rf "$HARDEN_DIR"
+  rm -f "$NFT_FILE" "$SSH_DROPIN" "$SSH_SOCKET_CONF" "$SYSCTL_SSH_FILE"
+  if [ -d "$HARDEN_KEPT" ]; then
+    undo_kept
+  else
+    rm -f "$SYSCTL_FILE" "$JOURNAL_FILE"
+    [ -e "$VM_FIREWALL_SYSCTL" ] || rm -f "$MODULES_FILE"
+  fi
+  rm -rf "$HARDEN_DIR" "$HARDEN_KEPT"
   sysctl --system >/dev/null 2>&1 || true
   systemctl restart systemd-journald >/dev/null 2>&1 || true
   ssh_restart
-  echo "undone. ssh takes passwords on every address again and the hotdish firewall is gone"
+  echo "undone. ssh takes passwords on every address again, the hotdish firewall is gone and the other settings are back to how they were"
 }
 
 harden() {

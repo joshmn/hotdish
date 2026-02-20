@@ -210,7 +210,7 @@ module Hotdish
       hosts = [LocalHost.new(1_i64, "local").as(Host)] if hosts.empty? && config.host_driver != "fake"
       hosts.flat_map do |host|
         host.hardening.map do |check|
-          Result.new(check.ok ? Level::Ok : Level::Fail, check.label.downcase, check.detail)
+          Result.new(check.fix == "info" ? Level::Info : (check.ok ? Level::Ok : Level::Fail), check.label.downcase, check.detail)
         end
       rescue error
         [Result.new(Level::Fail, "host hardening", "couldn't run the hardening checks: #{error.message}")]

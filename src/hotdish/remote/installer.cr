@@ -3,6 +3,7 @@ require "./remote"
 require "./enrollment"
 require "./controller"
 require "../tailscale/tailscale"
+require "../host_hardening"
 require "./installer/request"
 require "./installer/files"
 require "./installer/network"
@@ -14,6 +15,9 @@ module Hotdish
   module Remote
     class Installer
       Log = ::Log.for("remote.installer")
+
+      class HardenFailed < Failure
+      end
 
       KIND         = "host.install"
       WAIT_LIMIT   = 2.minutes
@@ -32,6 +36,7 @@ module Hotdish
 
       @token_hash : String? = nil
       @stage : String? = nil
+      @installing : String? = nil
 
       def self.start(request : Request, actor : Audit::Actor, panel_url : String, pending_id : Int64? = nil) : Int64
         local_id = Hotdish.db.reader.query_one("SELECT id FROM hosts WHERE kind = 'local' LIMIT 1", as: Int64)
@@ -39,6 +44,9 @@ module Hotdish
           begin
             new(request, actor, panel_url, reporter).run
             pending_id.try { |id| Pending.delete(id) }
+          rescue error : HardenFailed
+            pending_id.try { |id| Pending.delete(id) }
+            raise error
           rescue error
             pending_id.try { |id| Pending.failed(id, error.message || error.class.name) }
             raise error
@@ -67,9 +75,10 @@ module Hotdish
       end
 
       def run : Nil
+        added = nil
         Ssh.open(request) do |ssh|
           begin
-            install(ssh)
+            added = install(ssh)
           rescue error
             discard_token
             raise error
@@ -78,9 +87,12 @@ module Hotdish
             clean_remote(ssh)
           end
         end
+        added.try { |(host_id, name)| lock_down(host_id, name) }
+      ensure
+        @installing.try { |name| HostHardening.done_installing(name) }
       end
 
-      def install(ssh : Ssh) : Nil
+      def install(ssh : Ssh) : {Int64, String}
         probe = connect_and_check(ssh)
         name = request.name || probe.suggested_name
         Enrollment.check_name(name)
@@ -101,6 +113,8 @@ module Hotdish
         else
           cancel_leftover_undo(ssh)
         end
+        HostHardening.start_installing(name)
+        @installing = name
         reporter.phase("making a one-time enrollment token")
         token = Enrollment.create_token(name, actor)
         @token_hash = Enrollment.hash(token)
@@ -108,9 +122,26 @@ module Hotdish
         write_env(ssh, token, tailscale_key, secrets)
         reporter.check_cancelled!
         run_install(ssh, bridge, secrets)
-        wait_for_host(name)
+        host_id = wait_for_host(name)
         Audit.record("host.install_done", actor, target: "host:#{name}", details: {"address" => request.address})
         reporter.log("#{name} is connected and showing on the hosts page")
+        {host_id, name}
+      end
+
+      def lock_down(host_id : Int64, name : String) : Nil
+        reporter.phase("locking #{name} down")
+        reporter.log("last step: ssh stops taking passwords and only answers on tailscale, a firewall keeps out everything but your tailnet, and security updates turn on")
+        reporter.log("if the panel can't reach #{name} afterwards, the changes undo themselves within a couple of minutes")
+        HostHardening.claim_automatic(host_id)
+        Audit.record("host.harden", actor, target: "host:#{name}", details: {"automatic" => "true", "during" => "install"})
+        begin
+          HostHardening.run_harden(host_id, name, reporter)
+        rescue error : Jobs::Cancelled
+          raise error
+        rescue error
+          raise HardenFailed.new("#{name} is added and connected, but locking it down didn't finish: #{error.message}. open #{name}, go to its Security tab and press Try again")
+        end
+        reporter.log("#{name} is locked down")
       end
 
       def connect_and_check(ssh : Ssh) : Probe
@@ -296,7 +327,7 @@ module Hotdish
         raise Failure.new("the install script on the server failed (exit code #{code}). the lines above say why") unless code == 0
       end
 
-      def wait_for_host(name : String) : Nil
+      def wait_for_host(name : String) : Int64
         reporter.phase("waiting for #{name} to connect to the panel")
         deadline = Time.instant + WAIT_LIMIT
         loop do
@@ -304,7 +335,7 @@ module Hotdish
           id = Hotdish.db.reader.query_one?("SELECT id FROM hosts WHERE name = ? AND kind = 'remote'", name, as: Int64)
           if id && Remote::Controller.registry.remote?(id).try(&.online?)
             Hotdish.db.writer.exec("UPDATE hosts SET address = ? WHERE id = ?", request.address, id)
-            return
+            return id
           end
           break if Time.instant > deadline
           sleep 2.seconds
