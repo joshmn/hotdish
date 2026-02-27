@@ -274,7 +274,7 @@ describe "add server route" do
   it "renders the form with the copy and no secrets echoed" do
     html = Hotdish::Web::Routes::Hosts.new_server(installer_context)
     html.should contain("Hotdish connects to your server over SSH once")
-    html.should contain("never saved")
+    html.should contain("then deleted")
     html.should contain("Install it yourself instead")
   end
 
