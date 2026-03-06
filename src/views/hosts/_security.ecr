@@ -21,21 +21,23 @@
   <div class="card-body d-flex flex-wrap align-items-center gap-3">
     <div class="me-auto">
       <h2 class="h5 mb-1"><%= h(summary.headline) %></h2>
-      <% if summary.locked_down? %>
-      <p class="text-body-secondary mb-0">Nobody on the internet can log in, only your tailnet can reach the server, and security updates install themselves.</p>
+      <% if summary.locked_down? && page.choices_changed %>
+      <p class="text-body-secondary mb-0">Your choices changed since this server was hardened. Apply puts them on, with the same automatic undo if the panel can't reach it afterwards.</p>
+      <% elsif summary.locked_down? %>
+      <p class="text-body-secondary mb-0">It matches your choices: <%= h(page.choices.summary) %>.</p>
       <% elsif summary.fixes.empty? %>
       <p class="text-body-secondary mb-0">Everything Harden can do is already done. The rest is listed below, with the steps.</p>
       <% else %>
       <p class="text-body-secondary mb-0">Harden makes all of these changes in one go. If the panel can't reach the server afterwards, everything undoes itself within about two and a half minutes. Your VMs keep running.</p>
-      <% if page.tailscale_ssh == "off" %>
+      <% if page.tailscale_ssh == "off" && page.choices.ssh_keys_only && page.choices.ssh_listen != "closed" %>
       <p class="small text-warning-emphasis mt-2 mb-0">Turn on Tailscale SSH below first, unless you already log in to this server with an SSH key. Harden turns off SSH passwords.</p>
       <% end %>
       <% end %>
     </div>
-    <% if !summary.fixes.empty? && connected && running.nil? %>
+    <% if (!summary.fixes.empty? || page.choices_changed) && connected && running.nil? %>
     <form method="post" action="/hosts/<%= row.id %>/harden">
       <%= csrf_field(env) %>
-      <button class="btn btn-primary" type="submit"><%= page.harden_error ? "Try again" : "Harden now" %></button>
+      <button class="btn btn-primary" type="submit"><%= page.harden_error ? "Try again" : (summary.fixes.empty? ? "Apply" : "Harden now") %></button>
     </form>
     <% end %>
   </div>
@@ -90,6 +92,18 @@
 </ul>
 <% end %>
 
+<% unless summary.turned_off.empty? %>
+<h2 class="h6 mb-2">Good to know: turned off by you</h2>
+<ul class="list-group mb-4">
+  <% summary.turned_off.each do |item| %>
+  <li class="list-group-item">
+    <div class="fw-medium"><%= h(item.title) %></div>
+    <div class="small"><%= h(item.why) %></div>
+  </li>
+  <% end %>
+</ul>
+<% end %>
+
 <% unless summary.fine.empty? %>
 <details class="mb-4">
   <summary class="text-body-secondary"><%= summary.fine.size %> <%= summary.fine.size == 1 ? "check" : "checks" %> already <%= summary.fine.size == 1 ? "passes" : "pass" %></summary>
@@ -133,6 +147,8 @@
     <% end %>
   </div>
 </div>
+
+<%= render "src/views/hosts/_choices.ecr" %>
 
 <% if connected %>
 <section class="border-top border-dark pt-3 mt-5">

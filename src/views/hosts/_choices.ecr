@@ -1,0 +1,54 @@
+<% policy = Hotdish::HostHardening::Policy %>
+<% choice_overrides = page.overrides %>
+<% editable = page.choices_supported %>
+<section class="border-top border-dark pt-3 mt-5" id="hardening-choices">
+  <h2 class="h4">Hardening choices for <%= h(row.name) %></h2>
+  <p class="text-body-secondary">What Harden does on this server. Anything left on panel default follows <a href="/system/defaults">Defaults</a>.<% if page.hardened %> Saving re-applies them right away, and undoes itself if the panel can't reach the server afterwards.<% end %></p>
+  <% if row.tailscale == false %>
+  <p class="small text-body-secondary">This server isn't on Tailscale, so Tailscale only for SSH means Anywhere, with keys only, unless you pick something here.</p>
+  <% end %>
+  <% unless editable %>
+  <div class="alert alert-warning small" role="alert"><%= connected ? "Update this server to change these. Its agent is older than the panel and only knows the standard hardening. Open the Agent tab and press Upgrade agent." : "This server isn't connected, so its choices can't be checked right now." %></div>
+  <% end %>
+  <form method="post" action="/hosts/<%= row.id %>/hardening-choices">
+    <%= csrf_field(env) %>
+    <fieldset<%= editable ? "" : " disabled" %>>
+      <div class="row">
+        <div class="col-lg-7">
+          <% Hotdish::HostHardening::Policy::LABELS.each do |key, label| %>
+          <% current = choice_overrides[key]? || "default" %>
+          <% panel = page.panel_values[key]? || "" %>
+          <div class="mb-3">
+            <label class="form-label" for="choice_<%= key %>"><%= h(label) %></label>
+            <select class="form-select" id="choice_<%= key %>" name="<%= key %>">
+              <option value="default"<%= selected(current == "default") %>>Panel default (<%= h(policy.describe(key, panel)) %>)</option>
+              <% if key == "ssh_listen" %>
+              <% Hotdish::HostHardening::Policy::SSH_LISTEN_LABELS.each do |value, text| %>
+              <option value="<%= value %>"<%= selected(current == value) %>><%= h(text) %></option>
+              <% end %>
+              <% elsif key == "firewall" %>
+              <% Hotdish::HostHardening::Policy::FIREWALL_LABELS.each do |value, text| %>
+              <option value="<%= value %>"<%= selected(current == value) %>><%= h(text) %></option>
+              <% end %>
+              <% else %>
+              <option value="true"<%= selected(current == "true") %>>On</option>
+              <option value="false"<%= selected(current == "false") %>>Off</option>
+              <% end %>
+            </select>
+            <% if key == "ssh_listen" %>
+            <div class="form-text">Nowhere closes SSH. The panel's Terminal still works because it goes through the agent, but if the agent stops you'll need your provider's console.</div>
+            <label class="form-label small mt-2" for="choice_ssh_allow">IPs that may use SSH, for Only from these IPs</label>
+            <textarea class="form-control font-monospace" id="choice_ssh_allow" name="ssh_allow" rows="2" spellcheck="false" placeholder="203.0.113.4"><%= h(choice_overrides["ssh_allow"]? || page.panel_values["ssh_allow"]? || "") %></textarea>
+            <% elsif key == "firewall" %>
+            <label class="form-label small mt-2" for="choice_firewall_allow">Also allow these, for Also allow these</label>
+            <textarea class="form-control font-monospace" id="choice_firewall_allow" name="firewall_allow" rows="2" spellcheck="false" placeholder="443"><%= h(choice_overrides["firewall_allow"]? || page.panel_values["firewall_allow"]? || "") %></textarea>
+            <div class="form-text">One per line: a port like 443, a port and protocol like 51820/udp, an address like 203.0.113.4, or both like 203.0.113.4 8080.</div>
+            <% end %>
+          </div>
+          <% end %>
+          <button class="btn btn-primary" type="submit"><%= page.hardened ? "Save and apply" : "Save choices" %></button>
+        </div>
+      </div>
+    </fieldset>
+  </form>
+</section>

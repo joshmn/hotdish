@@ -486,6 +486,31 @@ module Hotdish
         raise Host::Error.new(old_agent?(error) ? "update #{@name} first, its agent is too old to harden the host from the panel" : error.message)
       end
 
+      @hardening_choices = false
+
+      def harden_apply(choices : HostHardening::Choices) : String
+        call("harden_with", Protocol::Params::HardenWith.new(action: "apply", choices: choices), String)
+      rescue error : Host::Error
+        raise error unless old_agent?(error)
+        @hardening_choices = false
+        return harden("apply") if choices.factory?
+        raise Host::Error.new(HostHardening::Choices.update_message(@name))
+      end
+
+      def hardening(choices : HostHardening::Choices) : Array(HardeningCheck)
+        checks = call("hardening_with", Protocol::Params::HardeningWith.new(choices: choices), Array(HardeningCheck))
+        @hardening_choices = true
+        checks
+      rescue error : Host::Error
+        raise error unless old_agent?(error)
+        @hardening_choices = false
+        hardening
+      end
+
+      def hardening_choices? : Bool
+        @hardening_choices
+      end
+
       def tailscale_ssh : String
         call("tailscale_ssh", nil, String)
       rescue error : Host::Error

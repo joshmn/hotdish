@@ -34,6 +34,12 @@ module Hotdish
       property harden_job : Int64? = nil
       property tailscale_ssh : String? = nil
       property tailscale_ssh_error : String? = nil
+      property choices : Hotdish::HostHardening::Choices = Hotdish::HostHardening::Choices.new
+      property overrides : Hash(String, String) = {} of String => String
+      property panel_values : Hash(String, String) = {} of String => String
+      property choices_supported : Bool = false
+      property hardened : Bool = false
+      property choices_changed : Bool = false
       property updates : HostTypes::PendingUpdates? = nil
       property updates_error : String? = nil
       property restarting : Array(String) = [] of String
@@ -156,7 +162,13 @@ module Hotdish
           page.hardening = Hotdish::HostHardening.cached(id) || [] of HostTypes::HardeningCheck
           page.hardening_checked_at = Hotdish.db.reader.query_one?("SELECT hardening_checked_at FROM hosts WHERE id = ?", id, as: Int64?) unless page.hardening.empty?
         end
-        page.hardening_summary = Hotdish::HostHardening::Checklist.build(page.hardening) unless page.hardening.empty?
+        page.choices = Hotdish::HostHardening::Policy.effective(id)
+        page.overrides = Hotdish::HostHardening::Policy.overrides(id)
+        page.panel_values = Hotdish::HostHardening::Policy.defaults
+        page.choices_supported = Hotdish::HostHardening.choices_supported?(id)
+        page.hardened = Hotdish::HostHardening.hardened?(id)
+        page.choices_changed = Hotdish::HostHardening.choices_changed?(id)
+        page.hardening_summary = Hotdish::HostHardening::Checklist.build(page.hardening, page.choices) unless page.hardening.empty?
       end
 
       def self.load_tailscale_ssh(page : HostPage, live : Hotdish::Host?) : Nil

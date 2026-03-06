@@ -1,4 +1,5 @@
 require "./host/types"
+require "./host_hardening/choices"
 require "./jobs/reporter"
 
 module Hotdish
@@ -41,6 +42,19 @@ module Hotdish
 
     def harden(action : String) : String
       raise Error.new("#{@name} can't be hardened from the panel")
+    end
+
+    def harden_apply(choices : HostHardening::Choices) : String
+      return harden("apply") if choices.factory?
+      raise Error.new(HostHardening::Choices.update_message(@name))
+    end
+
+    def hardening(choices : HostHardening::Choices) : Array(HardeningCheck)
+      hardening
+    end
+
+    def hardening_choices? : Bool
+      false
     end
 
     def tailscale_ssh : String

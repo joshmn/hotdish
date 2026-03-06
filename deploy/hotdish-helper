@@ -155,7 +155,13 @@ check_ssh() {
   printf '%s\n' "$config" | grep -qi '^passwordauthentication no$' || bad="$bad PasswordAuthentication"
   printf '%s\n' "$config" | grep -qi '^kbdinteractiveauthentication no$' || bad="$bad KbdInteractiveAuthentication"
   printf '%s\n' "$config" | grep -Eqi '^permitrootlogin (prohibit-password|without-password|no)$' || bad="$bad PermitRootLogin"
-  if [ -z "$bad" ]; then
+  if [ "$OPT_KEYS_ONLY" = no ]; then
+    if grep -qx 'PasswordAuthentication no' "$SSH_DROPIN" 2>/dev/null; then
+      item ssh_key_only "SSH is key-only" false "$TURNED_OFF_PENDING" revert
+    else
+      item ssh_key_only "SSH is key-only" true "$TURNED_OFF" off
+    fi
+  elif [ -z "$bad" ]; then
     item ssh_key_only "SSH is key-only" true "password and keyboard-interactive logins are off, root needs a key" harden
   else
     item ssh_key_only "SSH is key-only" false "still allowed through:${bad}" harden
@@ -163,22 +169,71 @@ check_ssh() {
   port=$(printf '%s\n' "$config" | awk 'tolower($1) == "port" {print $2; exit}')
   port=${port:-22}
   listen=$(ss -H -ltn "sport = :$port" 2>/dev/null | awk '{print $4}' | sed 's/:[0-9]*$//; s/^\[//; s/\]$//' | sort -u)
-  if [ -z "$listen" ]; then
-    item ssh_tailscale_only "SSH listens only on Tailscale" false "nothing is listening on port $port" harden
-  elif printf '%s\n' "$listen" | grep -Evq '^(100\.|fd7a:)'; then
-    item ssh_tailscale_only "SSH listens only on Tailscale" false "listening on $(printf '%s\n' "$listen" | paste -sd ' ' -)" harden
+  case "$OPT_SSH_LISTEN" in
+    anywhere)
+      if [ -e "$SSH_SOCKET_CONF" ] || grep -q '^ListenAddress' "$SSH_DROPIN" 2>/dev/null; then
+        item ssh_tailscale_only "SSH listens only on Tailscale" false "$TURNED_OFF_PENDING" revert
+      else
+        item ssh_tailscale_only "SSH listens only on Tailscale" true "${TURNED_OFF}. ssh is listening on $(joined "$listen")" off
+      fi
+      ;;
+    allowlist)
+      if ssh_files_match && firewall_matches; then
+        item ssh_allowlist "SSH only answers the addresses you picked" true "ssh only answers ${OPT_SSH_ALLOW}" harden
+      else
+        item ssh_allowlist "SSH only answers the addresses you picked" false "not set up yet, ssh answers on $(joined "$listen") and the firewall isn't limiting it" harden
+      fi
+      ;;
+    closed)
+      if [ -z "$listen" ] || ! printf '%s\n' "$listen" | grep -Evq '^(127\.|::1$)'; then
+        item ssh_closed "SSH is closed" true "ssh only answers on this host itself, and the panel's terminal still works" harden
+      else
+        item ssh_closed "SSH is closed" false "ssh still answers on $(joined "$listen")" harden
+      fi
+      ;;
+    *)
+      if [ -z "$listen" ]; then
+        item ssh_tailscale_only "SSH listens only on Tailscale" false "nothing is listening on port $port" harden
+      elif printf '%s\n' "$listen" | grep -Evq '^(100\.|fd7a:)'; then
+        item ssh_tailscale_only "SSH listens only on Tailscale" false "listening on $(joined "$listen")" harden
+      else
+        item ssh_tailscale_only "SSH listens only on Tailscale" true "listening on $(joined "$listen")" harden
+      fi
+      ;;
+  esac
+}
+
+joined() {
+  if [ -n "$1" ]; then
+    printf '%s\n' "$1" | paste -sd ' ' -
   else
-    item ssh_tailscale_only "SSH listens only on Tailscale" true "listening on $(printf '%s\n' "$listen" | paste -sd ' ' -)" harden
+    echo nothing
   fi
 }
 
 check_firewall() {
   local rules
   rules=$(nft list chain inet hotdish input 2>/dev/null || true)
-  if printf '%s\n' "$rules" | grep -q 'policy drop'; then
-    item firewall "Firewall is active" true "nftables table inet hotdish is loaded, default drop" harden
-  else
+  if [ "$OPT_FIREWALL" = off ]; then
+    if [ -n "$rules" ] || [ -e "$NFT_FILE" ]; then
+      item firewall "Firewall is active" false "$TURNED_OFF_PENDING" revert
+    else
+      item firewall "Firewall is active" true "$TURNED_OFF" off
+    fi
+  elif ! printf '%s\n' "$rules" | grep -q 'policy drop'; then
     item firewall "Firewall is active" false "the hotdish nftables table (default drop) isn't loaded" harden
+  elif ! firewall_matches; then
+    item firewall "Firewall is active" false "the firewall is loaded but doesn't match your choices yet" harden
+  else
+    item firewall "Firewall is active" true "nftables table inet hotdish is loaded, default drop" harden
+  fi
+}
+
+check_tailscale() {
+  if [ -n "$TSIP" ]; then
+    item tailscale "On Tailscale" true "on your tailnet as $TSIP" info
+  else
+    item tailscale "On Tailscale" false "tailscale isn't running on this host" info
   fi
 }
 
@@ -317,6 +372,14 @@ SYSCTL
 
 check_sysctl() {
   local bad="" name want value reason note=""
+  if [ "$OPT_KERNEL" = no ]; then
+    if kernel_settings_applied; then
+      item sysctl "Kernel sysctls are hardened" false "$TURNED_OFF_PENDING" revert
+    else
+      item sysctl "Kernel sysctls are hardened" true "$TURNED_OFF" off
+    fi
+    return
+  fi
   while read -r name want; do
     value=$(sysctl_value "$name")
     if [ "$value" != "$want" ] && ! { [ "$name" = kernel.unprivileged_bpf_disabled ] && [ "$value" = 2 ]; }; then
@@ -335,6 +398,14 @@ check_sysctl() {
 
 check_patching() {
   local timer dump bad=""
+  if [ "$OPT_UPDATES" = no ]; then
+    if kept_file "$APT_PERIODIC" || kept_file "$APT_NO_REBOOT" || kept_unit apt-daily.timer || kept_unit apt-daily-upgrade.timer || kept_package unattended-upgrades; then
+      item unattended_upgrades "Unattended security upgrades are on" false "$TURNED_OFF_PENDING" revert
+    else
+      item unattended_upgrades "Unattended security upgrades are on" true "$TURNED_OFF" off
+    fi
+    return
+  fi
   if ! command -v apt-get >/dev/null 2>&1; then
     item unattended_upgrades "Unattended security upgrades are on" false "this host doesn't use apt" manual
     return
@@ -369,13 +440,25 @@ time_sync_unit() {
 
 check_time_and_logs() {
   local unit conf
-  if unit=$(time_sync_unit); then
+  if [ "$OPT_TIME_SYNC" = no ]; then
+    if kept_unit chrony.service || kept_unit systemd-timesyncd.service || kept_package chrony; then
+      item chrony "Time sync is running" false "$TURNED_OFF_PENDING" revert
+    else
+      item chrony "Time sync is running" true "$TURNED_OFF" off
+    fi
+  elif unit=$(time_sync_unit); then
     item chrony "Time sync is running" true "$unit is running" harden
   else
     item chrony "Time sync is running" false "no time sync service is running" harden
   fi
   conf=$(cat /etc/systemd/journald.conf /etc/systemd/journald.conf.d/*.conf 2>/dev/null | grep -E '^(Storage|SystemMaxUse)=' || true)
-  if [ -d /var/log/journal ] && printf '%s\n' "$conf" | grep -q '^Storage=persistent' && printf '%s\n' "$conf" | grep -q '^SystemMaxUse=2G'; then
+  if [ "$OPT_LOGS" = no ]; then
+    if kept_file "$JOURNAL_FILE"; then
+      item journald "Journal is persistent and capped at 2G" false "$TURNED_OFF_PENDING" revert
+    else
+      item journald "Journal is persistent and capped at 2G" true "$TURNED_OFF" off
+    fi
+  elif [ -d /var/log/journal ] && printf '%s\n' "$conf" | grep -q '^Storage=persistent' && printf '%s\n' "$conf" | grep -q '^SystemMaxUse=2G'; then
     item journald "Journal is persistent and capped at 2G" true "persistent storage, 2G cap" harden
   else
     item journald "Journal is persistent and capped at 2G" false "persistent storage or the 2G cap isn't set" harden
@@ -406,7 +489,13 @@ check_storage_and_accounts() {
   fi
   target=$(grep -E '^ON_SHUTDOWN=' "$LIBVIRT_GUESTS" 2>/dev/null | tail -n 1 || true)
   enabled=$(systemctl is-enabled libvirt-guests.service 2>/dev/null || true)
-  if [ "$target" = "ON_SHUTDOWN=shutdown" ] && [ "$enabled" = enabled ]; then
+  if [ "$OPT_GUESTS" = no ]; then
+    if kept_file "$LIBVIRT_GUESTS" || kept_unit libvirt-guests.service; then
+      item libvirt_guests "VMs shut down cleanly on reboot" false "$TURNED_OFF_PENDING" revert
+    else
+      item libvirt_guests "VMs shut down cleanly on reboot" true "$TURNED_OFF" off
+    fi
+  elif [ "$target" = "ON_SHUTDOWN=shutdown" ] && [ "$enabled" = enabled ]; then
     item libvirt_guests "VMs shut down cleanly on reboot" true "ON_SHUTDOWN=shutdown, libvirt-guests is enabled" harden
   elif [ "$target" = "ON_SHUTDOWN=shutdown" ]; then
     item libvirt_guests "VMs shut down cleanly on reboot" false "libvirt-guests is ${enabled:-missing}" harden
@@ -418,8 +507,12 @@ check_storage_and_accounts() {
 harden_check() {
   [ "$#" -eq 0 ] || usage
   need_tool jq
+  load_hardening_options
+  TSIP=$(tailscale_address)
+  plan_network
   check_ssh
   check_firewall
+  check_tailscale
   check_bridge_filtering
   check_libvirt
   check_apparmor
@@ -969,8 +1062,209 @@ VM_FIREWALL_SYSCTL=/etc/sysctl.d/91-hotdish-vm-firewall.conf
 APT_PERIODIC=/etc/apt/apt.conf.d/20auto-upgrades
 APT_NO_REBOOT=/etc/apt/apt.conf.d/52hotdish-no-reboot
 LIBVIRT_GUESTS=/etc/default/libvirt-guests
+HARDEN_OPTIONS="$HOST_DIR/hardening-options"
+MAX_OPTIONS_BYTES=16384
+MAX_OPTION_ENTRIES=64
+TURNED_OFF="turned off in your hardening choices, so hotdish leaves it alone"
+TURNED_OFF_PENDING="turned off in your hardening choices, so harden will put it back how it was before hardening"
+
+OPT_SSH_LISTEN=tailscale
+OPT_SSH_ALLOW=""
+OPT_KEYS_ONLY=yes
+OPT_FIREWALL=tailscale
+OPT_FIREWALL_ALLOW=""
+OPT_KERNEL=yes
+OPT_LOGS=yes
+OPT_UPDATES=yes
+OPT_TIME_SYNC=yes
+OPT_GUESTS=yes
+OPT_AGENT_PORT=0
+TSIP=""
+PLAN_SOCKET_MODE=0
+PLAN_SSH=""
+PLAN_SOCKET=""
+PLAN_SYSCTL=""
+PLAN_NFT=""
+
+address_family() {
+  local value=$1 address prefix="" part
+  address=${value%%/*}
+  if [ "$address" != "$value" ]; then
+    prefix=${value#*/}
+    [[ "$prefix" =~ ^(0|[1-9][0-9]{0,2})$ ]] || return 1
+  fi
+  if [[ "$address" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
+    for part in "${BASH_REMATCH[@]:1}"; do
+      [ "$part" -le 255 ] || return 1
+    done
+    if [ -n "$prefix" ] && [ "$prefix" -gt 32 ]; then
+      return 1
+    fi
+    echo ip
+    return 0
+  fi
+  if [[ "$address" =~ ^[0-9a-f:]{2,39}$ ]] && [[ "$address" == *:*:* ]]; then
+    if [ -n "$prefix" ] && [ "$prefix" -gt 128 ]; then
+      return 1
+    fi
+    echo ip6
+    return 0
+  fi
+  return 1
+}
+
+valid_port() {
+  local from to
+  [[ "$1" =~ ^([1-9][0-9]{0,4})(-([1-9][0-9]{0,4}))?$ ]] || return 1
+  from=${BASH_REMATCH[1]}
+  to=${BASH_REMATCH[3]:-$from}
+  [ "$from" -le 65535 ] && [ "$to" -le 65535 ] && [ "$from" -le "$to" ]
+}
+
+valid_firewall_entry() {
+  local source port proto extra
+  read -r source port proto extra <<<"$1"
+  [ -n "$proto" ] && [ -z "$extra" ] || return 1
+  if [ "$source" != any ]; then
+    address_family "$source" >/dev/null || return 1
+  fi
+  if [ "$port" = any ]; then
+    [ "$proto" = any ] && [ "$source" != any ]
+    return
+  fi
+  valid_port "$port" || return 1
+  case "$proto" in
+    tcp | udp | any) return 0 ;;
+  esac
+  return 1
+}
+
+option_flag() {
+  case "$2" in
+    yes | no) printf -v "$1" '%s' "$2" ;;
+    *) die "the hardening choices file has a bad value for $3" ;;
+  esac
+}
+
+parse_hardening_options() {
+  local line key value entry pattern='^([a-z_]{1,32})=([a-z0-9./:, -]*)$'
+  local -a list
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    [[ "$line" =~ $pattern ]] || die "the hardening choices file has a line hotdish doesn't understand"
+    key=${BASH_REMATCH[1]}
+    value=${BASH_REMATCH[2]}
+    [ "${#value}" -le 4000 ] || die "the hardening choices file has a value for $key that's too long"
+    case "$key" in
+      version) [ "$value" = 1 ] || die "the hardening choices file is newer than this helper understands, update the agent" ;;
+      ssh_listen)
+        case "$value" in
+          tailscale | allowlist | anywhere | closed) OPT_SSH_LISTEN=$value ;;
+          *) die "the hardening choices file has a bad value for ssh_listen" ;;
+        esac
+        ;;
+      ssh_allow)
+        read -ra list <<<"$value"
+        [ "${#list[@]}" -le "$MAX_OPTION_ENTRIES" ] || die "the ssh address list has more than $MAX_OPTION_ENTRIES entries"
+        for entry in "${list[@]}"; do
+          address_family "$entry" >/dev/null || die "$entry in the ssh address list isn't an ip address or range"
+        done
+        OPT_SSH_ALLOW="${list[*]}"
+        ;;
+      ssh_keys_only) option_flag OPT_KEYS_ONLY "$value" "$key" ;;
+      firewall)
+        case "$value" in
+          tailscale | extra | off) OPT_FIREWALL=$value ;;
+          *) die "the hardening choices file has a bad value for firewall" ;;
+        esac
+        ;;
+      firewall_allow)
+        IFS=, read -ra list <<<"$value"
+        [ "${#list[@]}" -le "$MAX_OPTION_ENTRIES" ] || die "the firewall list has more than $MAX_OPTION_ENTRIES entries"
+        for entry in "${list[@]}"; do
+          valid_firewall_entry "$entry" || die "hotdish doesn't understand the firewall entry $entry"
+        done
+        OPT_FIREWALL_ALLOW=$value
+        ;;
+      kernel) option_flag OPT_KERNEL "$value" "$key" ;;
+      logs) option_flag OPT_LOGS "$value" "$key" ;;
+      updates) option_flag OPT_UPDATES "$value" "$key" ;;
+      time_sync) option_flag OPT_TIME_SYNC "$value" "$key" ;;
+      libvirt_guests) option_flag OPT_GUESTS "$value" "$key" ;;
+      agent_port)
+        [[ "$value" =~ ^(0|[1-9][0-9]{0,4})$ ]] && [ "$value" -le 65535 ] || die "the hardening choices file has a bad agent port"
+        OPT_AGENT_PORT=$value
+        ;;
+      *) die "the hardening choices file has a setting hotdish doesn't know about: $key" ;;
+    esac
+  done <<<"$1"
+}
+
+load_hardening_options() {
+  local fd real info owner allowed size content
+  if [ ! -e "$HARDEN_OPTIONS" ] && [ ! -L "$HARDEN_OPTIONS" ]; then
+    return 0
+  fi
+  if ! { exec {fd}<"$HARDEN_OPTIONS"; } 2>/dev/null; then
+    die "couldn't read $HARDEN_OPTIONS"
+  fi
+  real=$(readlink "/proc/$$/fd/$fd" 2>/dev/null || true)
+  [ "$real" = "$HARDEN_OPTIONS" ] || die "$HARDEN_OPTIONS resolves somewhere else, not using it"
+  info=$(stat -L -c '%h|%F|%u|%s' "/proc/$$/fd/$fd")
+  case "$info" in
+    "1|regular file|"* | "1|regular empty file|"*) ;;
+    *) die "$HARDEN_OPTIONS isn't a plain file, not using it" ;;
+  esac
+  size=${info##*|}
+  owner=${info%|*}
+  owner=${owner##*|}
+  allowed=$(id -u hotdish 2>/dev/null || echo 0)
+  if [ "$owner" != 0 ] && [ "$owner" != "$allowed" ]; then
+    die "$HARDEN_OPTIONS is owned by someone other than root or hotdish, not using it"
+  fi
+  [ "$size" -le "$MAX_OPTIONS_BYTES" ] || die "$HARDEN_OPTIONS is too big, not using it"
+  content=$(head -c "$MAX_OPTIONS_BYTES" <&"$fd")
+  exec {fd}<&-
+  parse_hardening_options "$content"
+}
+
+options_text() {
+  printf 'version=1\nssh_listen=%s\nssh_allow=%s\nssh_keys_only=%s\nfirewall=%s\nfirewall_allow=%s\nkernel=%s\nlogs=%s\nupdates=%s\ntime_sync=%s\nlibvirt_guests=%s\nagent_port=%s\n' \
+    "$OPT_SSH_LISTEN" "$OPT_SSH_ALLOW" "$OPT_KEYS_ONLY" "$OPT_FIREWALL" "$OPT_FIREWALL_ALLOW" \
+    "$OPT_KERNEL" "$OPT_LOGS" "$OPT_UPDATES" "$OPT_TIME_SYNC" "$OPT_GUESTS" "$OPT_AGENT_PORT"
+}
+
+tailscale_address() {
+  command -v tailscale >/dev/null 2>&1 || return 0
+  tailscale ip -4 2>/dev/null | head -n 1 || true
+}
+
+ssh_ports() {
+  {
+    echo 22
+    sshd -T 2>/dev/null | awk 'tolower($1) == "port" {print $2}'
+    systemctl show -p Listen --value ssh.socket 2>/dev/null | tr ' ' '\n' | sed -n 's/.*:\([0-9][0-9]*\)$/\1/p'
+  } | grep -E '^[0-9]{1,5}$' | sort -un | paste -sd, - | sed 's/,/, /g'
+}
+
+firewall_entry_rule() {
+  local source port proto match=""
+  read -r source port proto <<<"$1"
+  if [ "$source" != any ]; then
+    match="$(address_family "$source") saddr $source "
+  fi
+  if [ "$port" = any ]; then
+    printf '    %saccept\n' "$match"
+  elif [ "$proto" = any ]; then
+    printf '    %smeta l4proto { tcp, udp } th dport %s accept\n' "$match" "$port"
+  else
+    printf '    %s%s dport %s accept\n' "$match" "$proto" "$port"
+  fi
+}
 
 harden_rules() {
+  local entry family ports v4="" v6=""
+  local -a list
   cat <<'NFT'
 table inet hotdish
 delete table inet hotdish
@@ -986,19 +1280,117 @@ table inet hotdish {
     icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, echo-request, nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
     udp sport 67 udp dport 68 accept
     udp sport 547 udp dport 546 accept
-  }
-}
 NFT
+  case "$OPT_SSH_LISTEN" in
+    anywhere)
+      printf '    tcp dport { %s } accept\n' "$(ssh_ports)"
+      ;;
+    allowlist)
+      ports=$(ssh_ports)
+      read -ra list <<<"$OPT_SSH_ALLOW"
+      for entry in "${list[@]}"; do
+        family=$(address_family "$entry")
+        if [ "$family" = ip ]; then
+          v4="${v4:+$v4, }$entry"
+        else
+          v6="${v6:+$v6, }$entry"
+        fi
+      done
+      if [ -n "$v4" ]; then
+        printf '    ip saddr { %s } tcp dport { %s } accept\n' "$v4" "$ports"
+      fi
+      if [ -n "$v6" ]; then
+        printf '    ip6 saddr { %s } tcp dport { %s } accept\n' "$v6" "$ports"
+      fi
+      ;;
+  esac
+  if [ "$OPT_AGENT_PORT" -gt 0 ]; then
+    printf '    tcp dport %s accept\n' "$OPT_AGENT_PORT"
+  fi
+  if [ "$OPT_FIREWALL" = extra ] && [ -n "$OPT_FIREWALL_ALLOW" ]; then
+    IFS=, read -ra list <<<"$OPT_FIREWALL_ALLOW"
+    for entry in "${list[@]}"; do
+      firewall_entry_rule "$entry"
+    done
+  fi
+  printf '  }\n}\n'
+}
+
+plan_network() {
+  local address=""
+  PLAN_SOCKET_MODE=0
+  PLAN_SSH=""
+  PLAN_SOCKET=""
+  PLAN_SYSCTL=""
+  PLAN_NFT=""
+  if systemctl is-enabled ssh.socket >/dev/null 2>&1; then
+    PLAN_SOCKET_MODE=1
+  fi
+  case "$OPT_SSH_LISTEN" in
+    tailscale) address=$TSIP ;;
+    closed) address=127.0.0.1 ;;
+  esac
+  if [ "$OPT_KEYS_ONLY" = yes ]; then
+    PLAN_SSH="PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password"
+  fi
+  if [ -n "$address" ]; then
+    if [ "$PLAN_SOCKET_MODE" -eq 1 ]; then
+      PLAN_SOCKET="[Socket]
+ListenStream=
+ListenStream=$address:22
+FreeBind=yes"
+    else
+      PLAN_SSH="${PLAN_SSH:+$PLAN_SSH
+}ListenAddress $address"
+      if [ "$OPT_SSH_LISTEN" = tailscale ]; then
+        PLAN_SYSCTL="net.ipv4.ip_nonlocal_bind = 1"
+      fi
+    fi
+  fi
+  if [ "$OPT_FIREWALL" != off ]; then
+    PLAN_NFT=$(harden_rules)
+  fi
+}
+
+same_content() {
+  [ "$(cat "$1" 2>/dev/null || true)" = "$2" ]
+}
+
+ssh_files_match() {
+  same_content "$SSH_DROPIN" "$PLAN_SSH" && same_content "$SSH_SOCKET_CONF" "$PLAN_SOCKET" && same_content "$SYSCTL_SSH_FILE" "$PLAN_SYSCTL"
+}
+
+firewall_matches() {
+  if [ -n "$PLAN_NFT" ]; then
+    same_content "$NFT_FILE" "$PLAN_NFT" && nft list table inet hotdish >/dev/null 2>&1
+  else
+    [ ! -e "$NFT_FILE" ] && ! nft list table inet hotdish >/dev/null 2>&1
+  fi
+}
+
+write_or_remove() {
+  local target=$1 content=$2
+  if [ -z "$content" ]; then
+    rm -f -- "$target"
+    return 0
+  fi
+  mkdir -p "$(dirname "$target")"
+  printf '%s\n' "$content" >"$target"
 }
 
 ssh_restart() {
   systemctl daemon-reload || true
+  systemctl reset-failed ssh.socket ssh.service sshd.service >/dev/null 2>&1 || true
   systemctl restart ssh.socket 2>/dev/null || true
   systemctl restart ssh.service 2>/dev/null || systemctl restart sshd.service 2>/dev/null || true
 }
 
 harden_keys_or_tailscale_ssh() {
-  [ "$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' 2>/dev/null)" = "true" ] && return 0
+  if command -v tailscale >/dev/null 2>&1 && [ "$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' 2>/dev/null || true)" = "true" ]; then
+    return 0
+  fi
   local home
   while IFS=: read -r _ _ uid _ _ home _; do
     [ "$uid" -eq 0 ] || [ "$uid" -ge 1000 ] || continue
@@ -1011,10 +1403,30 @@ kept_name() {
   printf '%s/files/%s' "$HARDEN_KEPT" "$(printf '%s' "$1" | sed 's|/|%|g')"
 }
 
+kept_file() {
+  local saved
+  saved=$(kept_name "$1")
+  [ -e "$saved" ] || [ -e "$saved.absent" ]
+}
+
+kept_unit() {
+  [ -s "$HARDEN_KEPT/units" ] && awk -v unit="$1" '$1 == unit {found = 1} END {exit !found}' "$HARDEN_KEPT/units"
+}
+
+kept_package() {
+  [ -s "$HARDEN_KEPT/packages" ] && grep -qxF "$1" "$HARDEN_KEPT/packages"
+}
+
+kernel_settings_applied() {
+  grep -q '^kernel\.kptr_restrict' "$SYSCTL_FILE" 2>/dev/null
+}
+
 remember_file() {
   local target=$1 saved
   saved=$(kept_name "$target")
-  [ -e "$saved" ] || [ -e "$saved.absent" ] && return 0
+  if [ -e "$saved" ] || [ -e "$saved.absent" ]; then
+    return 0
+  fi
   install -d -m 0700 "$HARDEN_KEPT/files"
   if [ -e "$target" ]; then
     cp -p "$target" "$saved"
@@ -1023,13 +1435,64 @@ remember_file() {
   fi
 }
 
+restore_file() {
+  local target=$1 saved
+  saved=$(kept_name "$target")
+  if [ -e "$saved.absent" ]; then
+    rm -f -- "$target" "$saved.absent"
+    return 0
+  fi
+  if [ -e "$saved" ]; then
+    cp -p "$saved" "$target"
+    rm -f -- "$saved"
+    return 0
+  fi
+  return 1
+}
+
 remember_unit() {
   local unit=$1 enabled active
   install -d -m 0700 "$HARDEN_KEPT"
-  awk -v unit="$unit" '$1 == unit {found = 1} END {exit !found}' "$HARDEN_KEPT/units" 2>/dev/null && return 0
+  if kept_unit "$unit"; then
+    return 0
+  fi
   enabled=$(systemctl is-enabled "$unit" 2>/dev/null || true)
   active=$(systemctl is-active "$unit" 2>/dev/null || true)
   printf '%s %s %s\n' "$unit" "${enabled:-unknown}" "${active:-inactive}" >>"$HARDEN_KEPT/units"
+}
+
+put_unit_back() {
+  local unit=$1 enabled=$2 active=$3
+  if [ "$enabled" != enabled ] && [ "$enabled" != static ]; then
+    systemctl disable "$unit" >/dev/null 2>&1 || true
+  fi
+  if [ "$active" != active ]; then
+    systemctl stop "$unit" >/dev/null 2>&1 || true
+  fi
+}
+
+restore_unit() {
+  local unit=$1 line enabled active
+  kept_unit "$unit" || return 1
+  line=$(awk -v unit="$unit" '$1 == unit {print; exit}' "$HARDEN_KEPT/units")
+  read -r _ enabled active _ <<<"$line"
+  put_unit_back "$unit" "$enabled" "$active"
+  awk -v unit="$unit" '$1 != unit' "$HARDEN_KEPT/units" >"$HARDEN_KEPT/units.new"
+  mv -f -- "$HARDEN_KEPT/units.new" "$HARDEN_KEPT/units"
+  return 0
+}
+
+remove_package() {
+  local package=$1
+  kept_package "$package" || return 1
+  if DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=180 -qq -y remove "$package" >/dev/null 2>&1; then
+    echo "removed $package, hardening had installed it"
+  else
+    echo "couldn't remove $package, which hardening had installed"
+  fi
+  grep -vxF "$package" "$HARDEN_KEPT/packages" >"$HARDEN_KEPT/packages.new" || true
+  mv -f -- "$HARDEN_KEPT/packages.new" "$HARDEN_KEPT/packages"
+  return 0
 }
 
 remember_sysctl() {
@@ -1064,8 +1527,18 @@ apt_install() {
   printf '%s\n' "$package" >>"$HARDEN_KEPT/packages"
 }
 
+wanted_sysctls() {
+  if [ "$OPT_KERNEL" = yes ]; then
+    sysctl_wanted
+  fi
+  bridge_wanted
+}
+
 harden_sysctl() {
-  local name want reason
+  local name want reason value names had=0
+  if [ "$OPT_KERNEL" = no ] && kernel_settings_applied; then
+    had=1
+  fi
   modprobe br_netfilter 2>/dev/null || true
   remember_sysctl
   if ! grep -qxF br_netfilter "$MODULES_FILE" 2>/dev/null; then
@@ -1076,12 +1549,27 @@ harden_sysctl() {
   {
     while read -r name want; do
       printf '%s = %s\n' "$name" "$want"
-    done < <(sysctl_wanted; bridge_wanted)
+    done < <(wanted_sysctls)
   } >"$SYSCTL_FILE"
   sysctl -q -p "$SYSCTL_FILE" >/dev/null 2>&1 || true
-  echo "set the kernel network settings"
-  if reason=$(forwarding_needed); then
-    echo "left packet forwarding on because $reason"
+  if [ "$OPT_KERNEL" = yes ]; then
+    echo "set the kernel network settings"
+    if reason=$(forwarding_needed); then
+      echo "left packet forwarding on because $reason"
+    fi
+  elif [ "$had" -eq 1 ]; then
+    if [ -s "$HARDEN_KEPT/sysctl" ]; then
+      names=$(sysctl_wanted | awk '{print $1}')
+      while IFS='=' read -r name value; do
+        [ -n "$name" ] || continue
+        if grep -qxF "$name" <<<"$names"; then
+          sysctl -q -w "$name=$value" >/dev/null 2>&1 || true
+        fi
+      done <"$HARDEN_KEPT/sysctl"
+    fi
+    echo "put the kernel network settings back how they were before hardening"
+  else
+    echo "left the kernel network settings alone, you turned that off"
   fi
   if [ ! -e "$VM_FIREWALL_SYSCTL" ] && reason=$(forward_drops); then
     echo "left VM firewalls off because ${reason}, turning them on would cut every VM off the network"
@@ -1090,6 +1578,15 @@ harden_sysctl() {
 
 harden_journald() {
   local content
+  if [ "$OPT_LOGS" = no ]; then
+    if restore_file "$JOURNAL_FILE"; then
+      systemctl restart systemd-journald || true
+      echo "put the log settings back how they were before hardening"
+    else
+      echo "left the log settings alone, you turned that off"
+    fi
+    return 0
+  fi
   content=$(printf '[Journal]\nStorage=persistent\nSystemMaxUse=2G')
   mkdir -p /var/log/journal
   if [ "$(cat "$JOURNAL_FILE" 2>/dev/null || true)" != "$content" ]; then
@@ -1101,8 +1598,35 @@ harden_journald() {
   echo "logs survive reboots and are capped at 2 GB"
 }
 
+revert_patching() {
+  local changed=0 timer
+  if restore_file "$APT_PERIODIC"; then
+    changed=1
+  fi
+  if restore_file "$APT_NO_REBOOT"; then
+    changed=1
+  fi
+  for timer in apt-daily.timer apt-daily-upgrade.timer; do
+    if restore_unit "$timer"; then
+      changed=1
+    fi
+  done
+  if remove_package unattended-upgrades; then
+    changed=1
+  fi
+  if [ "$changed" -eq 1 ]; then
+    echo "put automatic security updates back how they were before hardening"
+  else
+    echo "left automatic security updates alone, you turned that off"
+  fi
+}
+
 harden_patching() {
   local dump timer
+  if [ "$OPT_UPDATES" = no ]; then
+    revert_patching
+    return 0
+  fi
   if ! command -v apt-get >/dev/null 2>&1; then
     echo "this host doesn't use apt, so automatic security updates weren't set up"
     return 0
@@ -1130,8 +1654,29 @@ harden_patching() {
   echo "security updates install by themselves every day, without rebooting"
 }
 
+revert_time() {
+  local changed=0 unit
+  for unit in chrony.service systemd-timesyncd.service; do
+    if restore_unit "$unit"; then
+      changed=1
+    fi
+  done
+  if remove_package chrony; then
+    changed=1
+  fi
+  if [ "$changed" -eq 1 ]; then
+    echo "put clock sync back how it was before hardening"
+  else
+    echo "left clock sync alone, you turned that off"
+  fi
+}
+
 harden_time() {
   local unit
+  if [ "$OPT_TIME_SYNC" = no ]; then
+    revert_time
+    return 0
+  fi
   if unit=$(time_sync_unit); then
     echo "the clock is already kept in sync by $unit"
     return 0
@@ -1162,6 +1707,21 @@ harden_time() {
 }
 
 harden_libvirt_guests() {
+  local changed=0
+  if [ "$OPT_GUESTS" = no ]; then
+    if restore_file "$LIBVIRT_GUESTS"; then
+      changed=1
+    fi
+    if restore_unit libvirt-guests.service; then
+      changed=1
+    fi
+    if [ "$changed" -eq 1 ]; then
+      echo "put the VM shutdown setting back how it was before hardening"
+    else
+      echo "left the VM shutdown setting alone, you turned that off"
+    fi
+    return 0
+  fi
   [ -e "$LIBVIRT_GUESTS" ] || unit_known libvirt-guests.service || return 0
   if [ "$(grep -E '^ON_SHUTDOWN=' "$LIBVIRT_GUESTS" 2>/dev/null | tail -n 1 || true)" != "ON_SHUTDOWN=shutdown" ]; then
     remember_file "$LIBVIRT_GUESTS"
@@ -1178,18 +1738,113 @@ harden_libvirt_guests() {
   echo "VMs shut down cleanly when this host reboots"
 }
 
-harden_apply() {
-  local tsip="" socket_mode=0 locked=0
-  need_tool nft
-  need_tool tailscale
-  need_tool jq
-  if [ -e "$HARDEN_DIR/applied" ] && [ ! -e "$HARDEN_DIR/trial" ]; then
-    locked=1
+describe_network() {
+  local ssh firewall
+  case "$OPT_SSH_LISTEN" in
+    tailscale) ssh="ssh only answers on $TSIP" ;;
+    allowlist) ssh="ssh only answers $OPT_SSH_ALLOW" ;;
+    closed) ssh="ssh is closed, only the panel's terminal reaches this host" ;;
+    *) ssh="ssh answers on every address" ;;
+  esac
+  if [ "$OPT_SSH_LISTEN" != closed ]; then
+    if [ "$OPT_KEYS_ONLY" = yes ]; then
+      ssh="$ssh and only takes keys"
+    else
+      ssh="$ssh and still takes passwords"
+    fi
   fi
-  if [ "$locked" -eq 0 ]; then
-    tsip=$(tailscale ip -4 2>/dev/null | head -n 1 || true)
-    [ -n "$tsip" ] || die "tailscale has no address on this server, hardening needs it"
-    harden_keys_or_tailscale_ssh || die "turn on tailscale ssh on the security tab first, or add an ssh key for a user. hardening turns off ssh passwords and you'd be locked out"
+  local also=""
+  case "$OPT_SSH_LISTEN" in
+    anywhere | allowlist) also=", ssh" ;;
+  esac
+  if [ "$OPT_AGENT_PORT" != 0 ]; then
+    also="$also, port $OPT_AGENT_PORT for your hosts"
+  fi
+  case "$OPT_FIREWALL" in
+    off) firewall="the hotdish firewall is off" ;;
+    extra) firewall="the firewall lets in tailscale, replies$also and the extra addresses and ports you listed" ;;
+    *) firewall="the firewall only lets in tailscale, replies$also" ;;
+  esac
+  case "$firewall" in
+    *"tailscale, replies") firewall="the firewall only lets tailscale and replies in" ;;
+  esac
+  echo "$ssh. $firewall"
+}
+
+refuse_unreachable_ssh() {
+  case "$OPT_SSH_LISTEN" in
+    tailscale)
+      [ -n "$TSIP" ] || die "ssh is set to answer only on tailscale, but tailscale has no address on this host. turn tailscale on, or pick another choice for ssh under Security on the host's Maintenance tab"
+      ;;
+    allowlist)
+      [ -n "$OPT_SSH_ALLOW" ] || die "ssh is set to answer only some addresses, but the list is empty. add your own address, or pick another choice for ssh"
+      [ "$OPT_FIREWALL" != off ] || die "ssh from only some addresses needs the firewall. turn the firewall on, or let ssh answer anywhere"
+      ;;
+  esac
+}
+
+write_rollback() {
+  cat >"$HARDEN_DIR/rollback.sh" <<ROLLBACK
+#!/bin/sh
+if [ -e $HARDEN_DIR/previous/hotdish.nft ]; then nft -f $HARDEN_DIR/previous/hotdish.nft || nft delete table inet hotdish 2>/dev/null; else nft delete table inet hotdish 2>/dev/null; fi
+if [ -e $HARDEN_DIR/previous/sshd.conf ]; then cp -p $HARDEN_DIR/previous/sshd.conf $SSH_DROPIN; else rm -f $SSH_DROPIN; fi
+if [ -e $HARDEN_DIR/previous/socket.conf ]; then mkdir -p $(dirname "$SSH_SOCKET_CONF"); cp -p $HARDEN_DIR/previous/socket.conf $SSH_SOCKET_CONF; else rm -f $SSH_SOCKET_CONF; fi
+if [ -e $HARDEN_DIR/previous/sysctl-ssh.conf ]; then cp -p $HARDEN_DIR/previous/sysctl-ssh.conf $SYSCTL_SSH_FILE; else rm -f $SYSCTL_SSH_FILE; fi
+rm -f $HARDEN_DIR/trial $HARDEN_DIR/trial-options $HARDEN_DIR/hotdish.nft
+systemctl daemon-reload
+systemctl reset-failed ssh.socket ssh.service sshd.service >/dev/null 2>&1
+systemctl restart ssh.socket 2>/dev/null
+systemctl restart ssh.service 2>/dev/null || systemctl restart sshd.service 2>/dev/null
+echo rolled-back >$HARDEN_DIR/result
+ROLLBACK
+  chmod 0700 "$HARDEN_DIR/rollback.sh"
+}
+
+save_previous_network() {
+  rm -rf "$HARDEN_DIR/previous"
+  install -d -m 0700 "$HARDEN_DIR/previous"
+  if [ -e "$SSH_DROPIN" ]; then
+    cp -p "$SSH_DROPIN" "$HARDEN_DIR/previous/sshd.conf"
+  fi
+  if [ -e "$SSH_SOCKET_CONF" ]; then
+    cp -p "$SSH_SOCKET_CONF" "$HARDEN_DIR/previous/socket.conf"
+  fi
+  if [ -e "$SYSCTL_SSH_FILE" ]; then
+    cp -p "$SYSCTL_SSH_FILE" "$HARDEN_DIR/previous/sysctl-ssh.conf"
+  fi
+  if nft list table inet hotdish >/dev/null 2>&1; then
+    { printf 'table inet hotdish\ndelete table inet hotdish\n'; nft list table inet hotdish; } >"$HARDEN_DIR/previous/hotdish.nft" || die "couldn't save the current firewall, ssh and the firewall weren't touched"
+  fi
+}
+
+abandon_trial() {
+  sh "$HARDEN_DIR/rollback.sh" >/dev/null 2>&1 || true
+  systemctl stop "$HARDEN_UNIT.timer" "$HARDEN_UNIT.service" >/dev/null 2>&1 || true
+}
+
+harden_apply() {
+  local ssh_changed=0
+  need_tool nft
+  need_tool jq
+  load_hardening_options
+  TSIP=$(tailscale_address)
+  refuse_unreachable_ssh
+  if [ -e "$HARDEN_DIR/trial" ] && [ -x "$HARDEN_DIR/rollback.sh" ]; then
+    echo "an earlier trial was still running, undoing it first"
+    abandon_trial
+  fi
+
+  plan_network
+  if ! ssh_files_match; then
+    ssh_changed=1
+  fi
+  if [ "$ssh_changed" -eq 1 ] && [ "$OPT_KEYS_ONLY" = yes ] && [ "$OPT_SSH_LISTEN" != closed ] && ! grep -qx 'PasswordAuthentication no' "$SSH_DROPIN" 2>/dev/null; then
+    if ! harden_keys_or_tailscale_ssh; then
+      if [ -n "$TSIP" ]; then
+        die "turn on tailscale ssh under Security on the host's Maintenance tab first, or add an ssh key for a user. hardening turns off ssh passwords and you'd be locked out. nothing was changed"
+      fi
+      die "add an ssh key for a user first, or turn off ssh keys only under Security on the host's Maintenance tab. hardening turns off ssh passwords and you'd be locked out. nothing was changed"
+    fi
   fi
 
   install -d -m 0700 "$HARDEN_KEPT"
@@ -1200,64 +1855,50 @@ harden_apply() {
   harden_time
   harden_libvirt_guests
 
-  if [ "$locked" -eq 1 ]; then
-    echo "ssh and the firewall were already locked down, nothing to confirm"
+  install -d -m 0700 "$HARDEN_DIR"
+  if ssh_files_match && firewall_matches; then
+    options_text >"$HARDEN_DIR/options"
+    touch "$HARDEN_DIR/applied"
+    echo "ssh and the firewall already match your choices, nothing to confirm"
     return 0
   fi
 
-  rm -rf "$HARDEN_DIR"
-  install -d -m 0700 "$HARDEN_DIR/previous"
-  [ -e "$SSH_DROPIN" ] && cp -p "$SSH_DROPIN" "$HARDEN_DIR/previous/sshd.conf"
-  [ -e "$SSH_SOCKET_CONF" ] && cp -p "$SSH_SOCKET_CONF" "$HARDEN_DIR/previous/socket.conf"
-  cat >"$HARDEN_DIR/rollback.sh" <<ROLLBACK
-#!/bin/sh
-nft delete table inet hotdish 2>/dev/null
-if [ -e $HARDEN_DIR/previous/sshd.conf ]; then cp -p $HARDEN_DIR/previous/sshd.conf $SSH_DROPIN; else rm -f $SSH_DROPIN; fi
-if [ -e $HARDEN_DIR/previous/socket.conf ]; then cp -p $HARDEN_DIR/previous/socket.conf $SSH_SOCKET_CONF; else rm -f $SSH_SOCKET_CONF; fi
-rm -f $SYSCTL_SSH_FILE $HARDEN_DIR/applied $HARDEN_DIR/trial
-systemctl daemon-reload
-systemctl restart ssh.socket 2>/dev/null
-systemctl restart ssh.service 2>/dev/null || systemctl restart sshd.service 2>/dev/null
-echo rolled-back >$HARDEN_DIR/result
-ROLLBACK
-  chmod 0700 "$HARDEN_DIR/rollback.sh"
-
-  local ssh_content="PasswordAuthentication no
-KbdInteractiveAuthentication no
-PermitRootLogin prohibit-password"
-  if systemctl is-enabled ssh.socket >/dev/null 2>&1; then
-    socket_mode=1
-  else
-    ssh_content="$ssh_content
-ListenAddress $tsip"
-    printf 'net.ipv4.ip_nonlocal_bind = 1\n' >"$SYSCTL_SSH_FILE"
-    sysctl -q -w net.ipv4.ip_nonlocal_bind=1 >/dev/null || true
+  rm -f "$HARDEN_DIR/result" "$HARDEN_DIR/hotdish.nft" "$HARDEN_DIR/trial-options"
+  save_previous_network
+  write_rollback
+  options_text >"$HARDEN_DIR/trial-options"
+  if [ -n "$PLAN_NFT" ]; then
+    printf '%s\n' "$PLAN_NFT" >"$HARDEN_DIR/hotdish.nft"
+    nft -c -f "$HARDEN_DIR/hotdish.nft" || die "nft rejected the new firewall rules, ssh and the firewall weren't touched"
   fi
-  harden_rules >"$HARDEN_DIR/hotdish.nft"
-  nft -c -f "$HARDEN_DIR/hotdish.nft" || die "nft rejected the new firewall rules, ssh and the firewall weren't touched"
 
   systemctl stop "$HARDEN_UNIT.timer" "$HARDEN_UNIT.service" >/dev/null 2>&1 || true
   systemd-run --quiet --unit="$HARDEN_UNIT" --on-active="$HARDEN_SECONDS" /bin/sh "$HARDEN_DIR/rollback.sh" || die "couldn't set the automatic undo, ssh and the firewall weren't touched"
   touch "$HARDEN_DIR/trial"
 
-  mkdir -p "$(dirname "$SSH_DROPIN")" /run/sshd
-  printf '%s\n' "$ssh_content" >"$SSH_DROPIN"
-  if [ "$socket_mode" -eq 1 ]; then
-    mkdir -p "$(dirname "$SSH_SOCKET_CONF")"
-    printf '[Socket]\nListenStream=\nListenStream=%s:22\nFreeBind=yes\n' "$tsip" >"$SSH_SOCKET_CONF"
+  mkdir -p /run/sshd
+  write_or_remove "$SSH_DROPIN" "$PLAN_SSH"
+  write_or_remove "$SSH_SOCKET_CONF" "$PLAN_SOCKET"
+  write_or_remove "$SYSCTL_SSH_FILE" "$PLAN_SYSCTL"
+  if [ -n "$PLAN_SYSCTL" ]; then
+    sysctl -q -w net.ipv4.ip_nonlocal_bind=1 >/dev/null || true
   fi
   if ! sshd -t; then
-    sh "$HARDEN_DIR/rollback.sh"
-    systemctl stop "$HARDEN_UNIT.timer" >/dev/null 2>&1 || true
+    abandon_trial
     die "ssh rejected the new settings, ssh and the firewall are back how they were"
   fi
-  if ! nft -f "$HARDEN_DIR/hotdish.nft"; then
-    sh "$HARDEN_DIR/rollback.sh"
-    systemctl stop "$HARDEN_UNIT.timer" >/dev/null 2>&1 || true
-    die "the firewall wouldn't load, ssh and the firewall are back how they were"
+  if [ -n "$PLAN_NFT" ]; then
+    if ! nft -f "$HARDEN_DIR/hotdish.nft"; then
+      abandon_trial
+      die "the firewall wouldn't load, ssh and the firewall are back how they were"
+    fi
+  else
+    nft delete table inet hotdish 2>/dev/null || true
   fi
-  ssh_restart
-  echo "ssh now only answers on $tsip and only takes keys. the firewall only lets tailscale in"
+  if [ "$ssh_changed" -eq 1 ]; then
+    ssh_restart
+  fi
+  describe_network
   echo "trial: this undoes itself in $HARDEN_SECONDS seconds unless the panel confirms it can still reach this host"
 }
 
@@ -1273,12 +1914,24 @@ harden_confirm() {
   if [ "$(cat "$HARDEN_DIR/result" 2>/dev/null || true)" = rolled-back ]; then
     die "the trial already undid itself"
   fi
-  install -m 0644 -o root -g root -T "$HARDEN_DIR/hotdish.nft" "$NFT_FILE"
-  touch /etc/nftables.conf
-  grep -qF "include \"$NFT_FILE\"" /etc/nftables.conf || printf '\ninclude "%s"\n' "$NFT_FILE" >>/etc/nftables.conf
-  remember_unit nftables.service
-  systemctl enable nftables.service >/dev/null 2>&1 || true
-  rm -f "$HARDEN_DIR/trial"
+  if [ -e "$HARDEN_DIR/hotdish.nft" ]; then
+    install -m 0644 -o root -g root -T "$HARDEN_DIR/hotdish.nft" "$NFT_FILE"
+    install -d -m 0700 "$HARDEN_KEPT"
+    remember_file /etc/nftables.conf
+    touch /etc/nftables.conf
+    grep -qF "include \"$NFT_FILE\"" /etc/nftables.conf || printf '\ninclude "%s"\n' "$NFT_FILE" >>/etc/nftables.conf
+    remember_unit nftables.service
+    systemctl enable nftables.service >/dev/null 2>&1 || true
+  else
+    rm -f "$NFT_FILE"
+    if [ -f /etc/nftables.conf ]; then
+      sed -i "\|include \"$NFT_FILE\"|d" /etc/nftables.conf
+    fi
+  fi
+  if [ -e "$HARDEN_DIR/trial-options" ]; then
+    mv -f "$HARDEN_DIR/trial-options" "$HARDEN_DIR/options"
+  fi
+  rm -f "$HARDEN_DIR/trial" "$HARDEN_DIR/hotdish.nft"
   touch "$HARDEN_DIR/applied"
   echo "kept, the hardening survives reboots"
 }
@@ -1301,12 +1954,7 @@ undo_kept() {
   if [ -s "$HARDEN_KEPT/units" ]; then
     while read -r unit enabled active; do
       [ -n "$unit" ] || continue
-      if [ "$enabled" != enabled ] && [ "$enabled" != static ]; then
-        systemctl disable "$unit" >/dev/null 2>&1 || true
-      fi
-      if [ "$active" != active ]; then
-        systemctl stop "$unit" >/dev/null 2>&1 || true
-      fi
+      put_unit_back "$unit" "$enabled" "$active"
     done <"$HARDEN_KEPT/units"
   fi
   if [ -s "$HARDEN_KEPT/packages" ]; then
@@ -1341,6 +1989,7 @@ harden_undo() {
     [ -e "$VM_FIREWALL_SYSCTL" ] || rm -f "$MODULES_FILE"
   fi
   rm -rf "$HARDEN_DIR" "$HARDEN_KEPT"
+  rmdir "$(dirname "$NFT_FILE")" 2>/dev/null || true
   sysctl --system >/dev/null 2>&1 || true
   systemctl restart systemd-journald >/dev/null 2>&1 || true
   ssh_restart

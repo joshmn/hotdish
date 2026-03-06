@@ -502,6 +502,30 @@ module Hotdish
       "#{action} done"
     end
 
+    getter applied_choices : HostHardening::Choices? = nil
+
+    def harden_apply(choices : HostHardening::Choices) : String
+      choices.validate!
+      @applied_choices = choices
+      harden("apply")
+    rescue error : HostHardening::ChoiceError
+      raise Host::Error.new(error.message || "those hardening choices don't work together")
+    end
+
+    def hardening(choices : HostHardening::Choices) : Array(HostTypes::HardeningCheck)
+      hardening.map do |check|
+        if choices.turned_off?(check.key)
+          HostTypes::HardeningCheck.new(check.key, check.label, true, "turned off in your hardening choices, so hotdish leaves it alone", "off")
+        else
+          check
+        end
+      end
+    end
+
+    def hardening_choices? : Bool
+      true
+    end
+
     def tailscale_ssh : String
       @tailscale_ssh
     end

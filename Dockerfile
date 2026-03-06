@@ -14,6 +14,7 @@ RUN apk add --no-cache openssh-client openssh-keygen sshpass openssl tar zstd ag
   && chown -R 99:100 /var/lib/hotdish
 ENV HOTDISH_ETC=/var/lib/hotdish/controller/config
 ENV HOTDISH_LISTEN=0.0.0.0
+ENV HOTDISH_AGENT_LISTEN=0.0.0.0:8041
 USER hotdish
 VOLUME /var/lib/hotdish/controller
 EXPOSE 8040 8041

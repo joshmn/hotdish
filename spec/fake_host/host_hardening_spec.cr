@@ -24,3 +24,14 @@ describe Hotdish::HostHardening do
     end
   end
 end
+
+describe "fake host hardening choices" do
+  it "reports turned off items and keeps the choices it applied" do
+    host = Hotdish::FakeHost.new(43_i64, "fake")
+    choices = Hotdish::HostHardening::Choices.new(firewall: "off", logs: false)
+    host.hardening(choices).find { |check| check.key == "firewall" }.not_nil!.fix.should eq("off")
+    host.harden_apply(choices).should eq("apply done")
+    host.applied_choices.should eq(choices)
+    expect_raises(Hotdish::Host::Error, /add at least one address/) { host.harden_apply(Hotdish::HostHardening::Choices.new(ssh_listen: "allowlist")) }
+  end
+end

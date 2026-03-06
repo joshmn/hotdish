@@ -24,6 +24,8 @@ module Hotdish
       MAX_BODY        = 65536
 
       getter port : Int32 = 0
+      getter host : String
+      getter bind_port : Int32
       getter? closed : Bool = false
 
       @server : TCPServer? = nil
@@ -318,6 +320,7 @@ module Hotdish
         host, port = Remote.split_address(Remote.listen_address)
         context = TLS.server(PKI.server_cert_path, PKI.server_key_path, PKI.ca_path)
         @@listener = Listener.new(host, port, context, @@registry, @@liveness).start
+        Remote.listener_restart = -> { restart_listener }
         Runtime.every(5.seconds, "remote-liveness") { @@liveness.tick }
         Runtime.every(5.minutes, "remote-config-sync") { push_config_all }
       end
@@ -325,6 +328,22 @@ module Hotdish
       def self.stop : Nil
         @@listener.try(&.close)
         @@listener = nil
+      end
+
+      def self.restart_listener : String?
+        current = @@listener
+        return nil unless current
+        host, port = Remote.split_address(Remote.listen_address)
+        return nil if current.host == host && current.bind_port == port
+        context = TLS.server(PKI.server_cert_path, PKI.server_key_path, PKI.ca_path)
+        current.close
+        begin
+          @@listener = Listener.new(host, port, context, @@registry, @@liveness).start
+        rescue error : Socket::Error
+          @@listener = Listener.new(current.host, current.bind_port, context, @@registry, @@liveness).start
+          raise Error.new("couldn't listen for hosts on #{host}:#{port} (#{error.message}), still listening on #{current.host}:#{current.bind_port}")
+        end
+        "#{host}:#{port}"
       end
 
       def self.push_config_all : Nil

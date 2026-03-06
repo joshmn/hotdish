@@ -1,5 +1,6 @@
 require "json"
 require "../host/types"
+require "./choices"
 
 module Hotdish
   module HostHardening
@@ -9,7 +10,33 @@ module Hotdish
         You
         Info
         Fine
+        Off
       end
+
+      OFF_TITLES = {
+        "ssh_key_only"        => "SSH still takes passwords",
+        "ssh_tailscale_only"  => "SSH answers on every address",
+        "firewall"            => "No Hot Dish firewall",
+        "sysctl"              => "Kernel network settings are left alone",
+        "unattended_upgrades" => "Security updates are left alone",
+        "chrony"              => "Clock sync is left alone",
+        "journald"            => "Log settings are left alone",
+        "libvirt_guests"      => "VM shutdown on reboot is left alone",
+      }
+
+      REVERT_TITLES = {
+        "ssh_key_only"        => "Let SSH take passwords again",
+        "ssh_tailscale_only"  => "Let SSH answer on every address again",
+        "firewall"            => "Remove the Hot Dish firewall",
+        "sysctl"              => "Put the kernel network settings back",
+        "unattended_upgrades" => "Put security updates back how they were",
+        "chrony"              => "Put clock sync back how it was",
+        "journald"            => "Put the log settings back",
+        "libvirt_guests"      => "Put VM shutdown on reboot back how it was",
+      }
+
+      OFF_WHY    = "You turned this off in the hardening choices, so Hotdish leaves it alone."
+      REVERT_WHY = "You turned this off in the hardening choices. Harden puts it back the way it was before hardening."
 
       record Copy, title : String, why : String, todo : String? = nil, bad_title : String? = nil
 
@@ -18,6 +45,9 @@ module Hotdish
       DEFAULT_FIX = {
         "ssh_key_only"        => "harden",
         "ssh_tailscale_only"  => "harden",
+        "ssh_allowlist"       => "harden",
+        "ssh_closed"          => "harden",
+        "tailscale"           => "info",
         "firewall"            => "harden",
         "bridge_nf"           => "harden",
         "sysctl"              => "harden",
@@ -36,6 +66,18 @@ module Hotdish
         "ssh_tailscale_only" => Copy.new(
           "SSH only answers on your tailnet",
           "sshd listens on this host's Tailscale address only. Nobody on the internet can reach the login prompt, only devices on your tailnet."),
+        "ssh_allowlist" => Copy.new(
+          "SSH only answers the addresses you picked",
+          "The firewall lets only your listed addresses reach SSH. Everyone else can't reach the login prompt."),
+        "ssh_closed" => Copy.new(
+          "SSH is closed",
+          "sshd listens on 127.0.0.1 only, so nobody can log in over SSH from the network. The panel's Terminal still works because it goes through the agent. If the agent stops, you'll need your provider's console."),
+        "tailscale" => Copy.new(
+          "On your tailnet",
+          "This host is on Tailscale, so your own devices can reach it without opening anything to the internet."),
+        "tailscale:missing" => Copy.new(
+          "Not on Tailscale",
+          "That's fine. It means SSH and the firewall can't lean on your tailnet, so pick who may use SSH in the hardening choices below."),
         "firewall" => Copy.new(
           "A firewall keeps the internet out",
           "An nftables table named hotdish drops everything coming in to this host except Tailscale, replies to the host's own connections, ping, DHCP and anything you allowed. VM traffic passes through the host and isn't filtered by it."),
@@ -117,6 +159,10 @@ module Hotdish
           items.select(&.group.fine?)
         end
 
+        def turned_off : Array(Item)
+          items.select(&.group.off?)
+        end
+
         def problems : Int32
           fixes.size + needs_you.size
         end
@@ -127,7 +173,9 @@ module Hotdish
 
         def headline : String
           total = problems
-          return "This host is locked down." if total == 0
+          if total == 0
+            return turned_off.empty? ? "This host is locked down." : "Everything you turned on is in place."
+          end
           things = total == 1 ? "1 thing to fix" : "#{total} things to fix"
           fixable = fixes.size
           return "#{things}. Harden fixes #{total == 1 ? "it" : "all of them"}." if fixable == total
@@ -144,28 +192,38 @@ module Hotdish
         !checks.empty? && checks.all?(&.fix)
       end
 
-      def self.group_for(check : HostTypes::HardeningCheck) : Group
+      def self.group_for(check : HostTypes::HardeningCheck, choices : Choices? = nil) : Group
         fix = fix_for(check)
+        return Group::Off if fix == "off"
+        return Group::Harden if fix == "revert"
+        return Group::Off if choices && choices.turned_off?(check.key) && fix == "harden"
         return Group::Info if fix == "info"
         return Group::Fine if check.ok
         fix == "harden" ? Group::Harden : Group::You
       end
 
       def self.copy_for(check : HostTypes::HardeningCheck) : Copy
+        return COPY["tailscale:missing"] if check.key == "tailscale" && !check.ok
         COPY["#{check.key}:#{fix_for(check)}"]? || COPY[check.key]? || Copy.new(check.label, "")
       end
 
-      def self.item(check : HostTypes::HardeningCheck) : Item
+      def self.item(check : HostTypes::HardeningCheck, choices : Choices? = nil) : Item
+        group = group_for(check, choices)
+        if group.off?
+          return Item.new(check.key, OFF_TITLES[check.key]? || copy_for(check).title, OFF_WHY, nil, check.detail, check.ok, group)
+        end
+        if fix_for(check) == "revert"
+          return Item.new(check.key, REVERT_TITLES[check.key]? || copy_for(check).title, REVERT_WHY, nil, check.detail, check.ok, group)
+        end
         copy = copy_for(check)
-        group = group_for(check)
         title = !check.ok && (bad = copy.bad_title) ? bad : copy.title
         todo = copy.todo
         todo = STORAGE_ADVICE if check.key == "storage" && !check.ok
         Item.new(check.key, title, copy.why, todo, check.detail, check.ok, group)
       end
 
-      def self.build(checks : Array(HostTypes::HardeningCheck)) : Summary
-        Summary.new(checks.map { |check| item(check) }, current?(checks))
+      def self.build(checks : Array(HostTypes::HardeningCheck), choices : Choices? = nil) : Summary
+        Summary.new(checks.map { |check| item(check, choices) }, current?(checks))
       end
 
       def self.parse(json : String?) : Array(HostTypes::HardeningCheck)?
@@ -175,9 +233,18 @@ module Hotdish
         nil
       end
 
-      def self.needs_hardening?(json : String?) : Bool
+      def self.needs_hardening?(json : String?, choices : Choices? = nil) : Bool
         checks = parse(json) || return false
-        checks.any? { |check| group_for(check).harden? }
+        checks.any? { |check| fix_for(check) != "revert" && group_for(check, choices).harden? }
+      end
+
+      def self.tailscale?(checks : Array(HostTypes::HardeningCheck)) : Bool?
+        if item = checks.find { |check| check.key == "tailscale" }
+          return item.ok
+        end
+        listen = checks.find { |check| check.key == "ssh_tailscale_only" && check.ok }
+        return true if listen && listen.detail.matches?(/\b100\.\d+\.\d+\.\d+|fd7a:/)
+        nil
       end
     end
   end

@@ -12,6 +12,7 @@ module Hotdish
 
         LOGIN_COOKIE   = "hotdish_login"
         LOCKED_MESSAGE = "Too many failed attempts. Try again in a few minutes."
+        HTTPS_MESSAGE  = "This panel is marked as reachable from the internet, so it only signs you in over HTTPS. Open it at its HTTPS address."
         BUSY_MESSAGE   = "Too many sign-in attempts at once. Try again in a few seconds."
 
         def self.draw : Nil
@@ -74,11 +75,12 @@ module Hotdish
           existing = env.request.cookies[LOGIN_COOKIE]?.try(&.value)
           return existing if existing && existing.size == 43
           token = Random::Secure.urlsafe_base64(32, padding: false)
-          env.response.cookies << HTTP::Cookie.new(LOGIN_COOKIE, token, path: "/login", secure: Web.https?(env), http_only: true, samesite: HTTP::Cookie::SameSite::Lax)
+          env.response.cookies << HTTP::Cookie.new(LOGIN_COOKIE, token, path: "/login", secure: Web.secure_cookies?(env), http_only: true, samesite: HTTP::Cookie::SameSite::Lax)
           token
         end
 
         def self.login_page(env : HTTP::Server::Context, error : String? = nil, username : String = "") : String
+          error ||= HTTPS_MESSAGE if Web.insecure_sign_in?(env)
           title = "Sign in"
           login_csrf = login_token(env)
           render "src/views/auth/login.ecr", "src/views/bare.ecr"
@@ -102,6 +104,10 @@ module Hotdish
             return setup_page(env, "That form expired. Reload the page and try again.", username)
           end
           return redirect_to(env, "/login", 303) unless Hotdish::Auth.setup_needed?
+          if Web.insecure_sign_in?(env)
+            env.response.status_code = 403
+            return setup_page(env, HTTPS_MESSAGE, username)
+          end
           if password != confirmation
             env.response.status_code = 422
             return setup_page(env, "The passwords don't match.", username)
@@ -136,7 +142,11 @@ module Hotdish
             env.response.status_code = 400
             return login_page(env, "That form expired. Reload the page and try again.", username)
           end
-          if Hotdish::Auth::Lockout.locked?(username, ip)
+          if Web.insecure_sign_in?(env)
+            env.response.status_code = 403
+            return login_page(env, HTTPS_MESSAGE, username)
+          end
+          if Hotdish::Auth::Lockout.locked?(username, ip) || (Web.public_panel? && Hotdish::Auth::Lockout.source_locked?(ip))
             env.response.status_code = 429
             return login_page(env, LOCKED_MESSAGE, username)
           end
@@ -173,7 +183,7 @@ module Hotdish
           ip = Web.client_ip(env)
           who = Hotdish::Audit::Actor.new(user.username, ip)
           code = (env.params.body["code"]? || "").strip
-          if Hotdish::Auth::Lockout.locked?(user.username, ip)
+          if Hotdish::Auth::Lockout.locked?(user.username, ip) || (Web.public_panel? && Hotdish::Auth::Lockout.source_locked?(ip))
             env.response.status_code = 429
             return totp_page(env, LOCKED_MESSAGE)
           end

@@ -37,6 +37,7 @@ module Hotdish
       @token_hash : String? = nil
       @stage : String? = nil
       @installing : String? = nil
+      getter use_tailscale : Bool = true
 
       def self.start(request : Request, actor : Audit::Actor, panel_url : String, pending_id : Int64? = nil) : Int64
         local_id = Hotdish.db.reader.query_one("SELECT id FROM hosts WHERE kind = 'local' LIMIT 1", as: Int64)
@@ -123,14 +124,19 @@ module Hotdish
         reporter.check_cancelled!
         run_install(ssh, bridge, secrets)
         host_id = wait_for_host(name)
+        Hotdish.db.writer.exec("UPDATE hosts SET tailscale = ? WHERE id = ?", use_tailscale ? 1 : 0, host_id)
         Audit.record("host.install_done", actor, target: "host:#{name}", details: {"address" => request.address})
         reporter.log("#{name} is connected and showing on the hosts page")
         {host_id, name}
       end
 
       def lock_down(host_id : Int64, name : String) : Nil
+        unless HostHardening::Policy.auto?
+          reporter.log("automatic hardening is off in Defaults, so #{name} stays as it is. harden it from Security on its Maintenance tab when you want to")
+          return
+        end
         reporter.phase("locking #{name} down")
-        reporter.log("last step: ssh stops taking passwords and only answers on tailscale, a firewall keeps out everything but your tailnet, and security updates turn on")
+        reporter.log("last step, locking it down: #{HostHardening::Policy.effective(host_id).summary}")
         reporter.log("if the panel can't reach #{name} afterwards, the changes undo themselves within a couple of minutes")
         HostHardening.claim_automatic(host_id)
         Audit.record("host.harden", actor, target: "host:#{name}", details: {"automatic" => "true", "during" => "install"})
@@ -177,16 +183,46 @@ module Hotdish
         reporter.phase("checking tailscale")
         if ip = probe.tailscale_ip
           reporter.log("the host is already on tailscale at #{ip}")
+          @use_tailscale = true
+          return nil
+        end
+        unless request.tailscale
+          raise Failure.new(Installer.needs_public_message) unless Remote.public?
+          reporter.log("you picked not to use tailscale on this host, so it connects to the panel at #{panel_url}")
+          @use_tailscale = false
           return nil
         end
         key = begin
           Tailscale.auth_key_for(name)
         rescue error : Tailscale::Error
-          raise Failure.new("the host isn't on tailscale and the panel couldn't make a key for it: #{error.message}")
+          raise Failure.new("the host isn't on tailscale and the panel couldn't make a key for it: #{error.message}") unless Remote.public?
+          reporter.log("the panel couldn't make a tailscale key (#{error.message}), carrying on without tailscale")
+          nil
         end
-        raise Failure.new("this server isn't on tailscale yet. install tailscale on the server and log it in, then try again") unless key
+        unless key
+          raise Failure.new("this server isn't on tailscale yet. install tailscale on the server and log it in, then try again. or pick Don't use Tailscale on this server, after setting a public address for the panel under Defaults") unless Remote.public?
+          reporter.log("this server isn't on tailscale and there's no key for it, so it connects to the panel at #{panel_url} without tailscale")
+          @use_tailscale = false
+          return nil
+        end
         reporter.log("made a one-time tailscale key for the host")
+        @use_tailscale = true
         key
+      end
+
+      def self.needs_public_message : String
+        "this panel only takes servers over tailscale right now. to add a server without tailscale, open Defaults, set How servers reach this panel to a public address, then try again"
+      end
+
+      def install_flags : Array(String)
+        flags = [] of String
+        flags << "--no-tailscale" unless use_tailscale
+        flags << "--no-tailscale-ssh" unless HostHardening::Policy.tailscale_ssh?
+        choices = HostHardening::Policy.panel_choices
+        flags << "--no-auto-updates" unless choices.updates
+        flags << "--no-time-sync" unless choices.time_sync
+        flags << "--no-libvirt-guests" unless choices.libvirt_guests
+        flags
       end
 
       def stage(ssh : Ssh) : Nil
@@ -300,7 +336,7 @@ module Hotdish
         end.join
       end
 
-      def self.install_command(stage : String, username : String, panel_url : String, bridge : String) : String
+      def self.install_command(stage : String, username : String, panel_url : String, bridge : String, flags : Array(String) = [] of String) : String
         script = "set -a; . \"$1\"; set +a; shift; exec bash \"$@\""
         parts = [
           "bash", "-c", script, "hotdish-install",
@@ -311,7 +347,7 @@ module Hotdish
           "--panel", panel_url,
           "--bridge", bridge,
           "--no-harden",
-        ]
+        ] + flags
         quoted = parts.map { |part| Process.quote_posix(part) }.join(" ")
         username == "root" ? quoted : "sudo -n #{quoted}"
       end
@@ -319,7 +355,7 @@ module Hotdish
       def run_install(ssh : Ssh, bridge : String, secrets : Array(String)) : Nil
         stage = @stage || raise Failure.new("nothing was copied to the host yet")
         reporter.phase("installing on the host, this can take a few minutes")
-        command = Installer.install_command(stage, request.username, panel_url, bridge)
+        command = Installer.install_command(stage, request.username, panel_url, bridge, install_flags)
         code = ssh.stream(command, secrets) do |line|
           reporter.log(line) unless line.blank?
           reporter.check_cancelled!

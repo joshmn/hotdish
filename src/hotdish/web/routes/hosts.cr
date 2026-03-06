@@ -36,7 +36,8 @@ module Hotdish
           cert_not_after : Int64? = nil,
           address : String? = nil,
           connected_from : String? = nil,
-          needs_hardening : Bool = false do
+          needs_hardening : Bool = false,
+          tailscale : Bool? = nil do
           def local? : Bool
             kind == "local"
           end
@@ -131,6 +132,10 @@ module Hotdish
             harden(env, undo: true)
           end
 
+          post "/hosts/:id/hardening-choices" do |env|
+            save_choices(env)
+          end
+
           get "/api/v1/hosts" do |env|
             env.response.content_type = "application/json"
             {hosts: rows.map(&.to_json_hash)}.to_json
@@ -156,11 +161,12 @@ module Hotdish
         end
 
         def self.rows : Array(Row)
+          defaults = Hotdish::HostHardening::Policy.defaults
           Hotdish.db.reader.query_all(<<-SQL) do |rs|
             SELECT h.id, h.name, h.kind, h.status, h.agent_version, h.arch, h.last_seen_at, h.behind_events,
               (SELECT COUNT(*) FROM vms WHERE vms.host_id = h.id), h.outdated,
               (h.s3_access_key IS NOT NULL AND h.s3_secret_key IS NOT NULL), COALESCE(h.s3_prefix, ''), h.cert_not_after, h.address, h.connected_from,
-              h.hardening_checks
+              h.hardening_checks, h.tailscale, h.hardening_overrides
             FROM hosts h ORDER BY h.id
             SQL
             id = rs.read(Int64)
@@ -178,8 +184,16 @@ module Hotdish
             expires = rs.read(Int64?)
             address = rs.read(String?)
             connected_from = rs.read(String?)
-            needs_hardening = Hotdish::HostHardening::Checklist.needs_hardening?(rs.read(String?))
-            Row.new(id, name, kind, status, version, arch, seen, behind, vms, Remote::Controller.registry.remote?(id).try(&.online?) || false, flagged, custom, prefix, expires, address, connected_from, needs_hardening)
+            checks = rs.read(String?)
+            tailscale = rs.read(Int64?).try { |value| value == 1 }
+            overrides = Hotdish::HostHardening::Policy.parse_overrides(rs.read(String?))
+            choices = begin
+              Hotdish::HostHardening::Policy.resolve(defaults, overrides, tailscale, kind == "local" ? Hotdish::HostHardening::Policy.agent_port_for_local : 0)
+            rescue Hotdish::HostHardening::ChoiceError
+              nil
+            end
+            needs_hardening = Hotdish::HostHardening::Checklist.needs_hardening?(checks, choices)
+            Row.new(id, name, kind, status, version, arch, seen, behind, vms, Remote::Controller.registry.remote?(id).try(&.online?) || false, flagged, custom, prefix, expires, address, connected_from, needs_hardening, tailscale)
           end
         end
 
@@ -289,6 +303,10 @@ module Hotdish
           name = Remote::Installer::Request.field(fields, "name")
           bridge = Remote::Installer::Request.field(fields, "bridge")
           create_bridge = fields.empty? || Remote::Installer::Request.flag(fields, "create_bridge")
+          public_mode = Remote.public?
+          use_tailscale = fields.empty? ? !public_mode : Remote::Installer::Request.wants_tailscale?(fields)
+          auto_harden = Hotdish::HostHardening::Policy.auto?
+          harden_summary = Hotdish::HostHardening::Policy.panel_choices.summary
           render "src/views/hosts/new.ecr", "src/views/layout.ecr"
         end
 
@@ -307,6 +325,9 @@ module Hotdish
           fields = Params.from_form(env.params.body)
           begin
             request = Remote::Installer::Request.from_fields(fields)
+            if !request.tailscale && !Remote.public?
+              raise Remote::Installer::ValidationError.new(Remote::Installer.needs_public_message)
+            end
             url = install_panel_url(env) || raise Remote::Installer::ValidationError.new("this panel doesn't know its own address for servers to call back. set agent.public_url in settings, like https://panel.your-tailnet.ts.net:8041")
             pending_id = Remote::Installer::Pending.save(request)
             job_id = Remote::Installer.start(request, actor(env), url, pending_id)
@@ -427,8 +448,52 @@ module Hotdish
           if !undo && (checks = Hotdish::HostHardening.cached(row.id)) && !Hotdish::HostHardening::Checklist.current?(checks)
             return redirect_with(env, path, "error", VMPresenter.sentence(Hotdish::HostHardening.outdated_message(row.name)))
           end
+          if !undo && !Hotdish::HostHardening::Policy.effective(row.id).factory? && !Hotdish::HostHardening.choices_supported?(row.id)
+            return redirect_with(env, path, "error", VMPresenter.sentence(Hotdish::HostHardening::Choices.update_message(row.name)))
+          end
           job_id = undo ? Hotdish::HostHardening.undo(row.id, row.name, actor(env)) : Hotdish::HostHardening.harden(row.id, row.name, actor(env))
           redirect_with(env, "/jobs/#{job_id}", "success", undo ? "Undoing the hardening on #{row.name}." : "Hardening #{row.name}. Follow along below.")
+        end
+
+        def self.choice_overrides(body : HTTP::Params) : Hash(String, String)
+          policy = Hotdish::HostHardening::Policy
+          overrides = {} of String => String
+          Hotdish::HostHardening::Policy::SETTINGS.each_key do |key|
+            next if key.in?("ssh_allow", "firewall_allow")
+            value = (body[key]? || "default").strip
+            next if value.empty? || value == "default"
+            overrides[key] = policy.normalize(key, value)
+          end
+          if overrides["ssh_listen"]? == "allowlist"
+            overrides["ssh_allow"] = policy.normalize("ssh_allow", body["ssh_allow"]? || "")
+          end
+          if overrides["firewall"]? == "extra"
+            overrides["firewall_allow"] = policy.normalize("firewall_allow", body["firewall_allow"]? || "")
+          end
+          overrides
+        end
+
+        def self.save_choices(env : HTTP::Server::Context) : String?
+          row = find(env)
+          return redirect_with(env, "/hosts", "error", "That host doesn't exist.") unless row
+          path = HostPresenter.path(row.id, "security")
+          policy = Hotdish::HostHardening::Policy
+          begin
+            overrides = choice_overrides(env.params.body)
+            choices = policy.resolve(policy.defaults, overrides, row.tailscale, row.local? ? policy.agent_port_for_local : 0)
+            choices.validate!(row.tailscale)
+          rescue error : Hotdish::HostHardening::ChoiceError
+            return redirect_with(env, path, "error", VMPresenter.sentence(error.message || "Those choices conflict with each other."))
+          end
+          unless choices.factory? || Hotdish::HostHardening.choices_supported?(row.id)
+            return redirect_with(env, path, "error", VMPresenter.sentence(Hotdish::HostHardening::Choices.update_message(row.name)))
+          end
+          job_id = Hotdish::HostHardening.save_choices(row.id, row.name, overrides, actor(env))
+          if job_id
+            redirect_with(env, "/jobs/#{job_id}", "success", "Saved. Applying the new choices to #{row.name}. If the panel can't reach the host afterwards, the change rolls back on its own.")
+          else
+            redirect_with(env, path, "success", Hotdish::HostHardening.hardened?(row.id) ? "Saved. Press Apply to push the new choices to #{row.name}." : "Saved. Harden will use these choices on #{row.name}.")
+          end
         end
 
         def self.tailscale_ssh(env : HTTP::Server::Context) : String?

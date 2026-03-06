@@ -1,4 +1,5 @@
 require "./remote"
+require "../host_hardening/choices"
 
 module Hotdish
   module Remote
@@ -98,7 +99,7 @@ module Hotdish
         "list_domains", "domain", "agent_ping", "guest_interfaces", "host_stats", "domain_stats",
         "capacity", "console_log", "console_read", "pending_updates", "smart", "hardening",
         "journal", "adopt_info", "cancel_job", "replay", "config_sync", "stream_open", "renew",
-        "list_snapshots", "tailscale_ssh", "set_tailscale_ssh", "harden", "call_status",
+        "list_snapshots", "tailscale_ssh", "set_tailscale_ssh", "harden", "call_status", "hardening_with", "harden_with",
       }
 
       AGENT_RESTARTED = "agent_restarted"
@@ -128,6 +129,8 @@ module Hotdish
         "hardening"            => 1.minute,
         "tailscale_ssh"        => 1.minute,
         "harden"               => 12.minutes,
+        "harden_with"          => 12.minutes,
+        "hardening_with"       => 1.minute,
         "set_tailscale_ssh"    => 1.minute,
         "ensure_vlan_bridge"   => 4.minutes,
         "remove_vlan_bridge"   => 4.minutes,
@@ -178,6 +181,8 @@ module Hotdish
         alias Journal = NamedTuple(lines: Int32)
         alias TailscaleSsh = NamedTuple(on: Bool)
         alias Harden = NamedTuple(action: String)
+        alias HardenWith = NamedTuple(action: String, choices: HostHardening::Choices)
+        alias HardeningWith = NamedTuple(choices: HostHardening::Choices)
         alias VlanBridge = NamedTuple(bridge: String, vlan: Int32)
         alias VlanRemove = NamedTuple(vlan: Int32)
         alias Replay = NamedTuple(from_seq: Int64)

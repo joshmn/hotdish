@@ -1,6 +1,8 @@
 require "./jobs/runner"
 require "./audit"
 require "./hosts"
+require "./host_hardening/choices"
+require "./host_hardening/policy"
 require "./host_hardening/checklist"
 
 module Hotdish
@@ -26,7 +28,7 @@ module Hotdish
 
     def self.undo(host_id : Int64, name : String, actor : Audit::Actor) : Int64
       Audit.record("host.unharden", actor, target: "host:#{name}")
-      Hotdish.db.writer.exec("UPDATE hosts SET unhardened_at = unixepoch(), harden_error = NULL WHERE id = ?", host_id)
+      Hotdish.db.writer.exec("UPDATE hosts SET unhardened_at = unixepoch(), harden_error = NULL, hardened_choices = NULL WHERE id = ?", host_id)
       Jobs.enqueue("host.unharden", host_id: host_id, actor: actor.name) do |reporter|
         reporter.phase("undoing the hardening on #{name}")
         live(host_id, name).harden("undo").each_line { |line| reporter.log(line) }
@@ -36,13 +38,18 @@ module Hotdish
 
     def self.run_harden(host_id : Int64, name : String, reporter : Jobs::Reporter) : Nil
       reporter.phase("checking #{name}")
+      choices = Policy.effective(host_id)
       checks = refresh(host_id, live(host_id, name))
       raise Host::Error.new(outdated_message(name)) unless Checklist.current?(checks)
+      unless choices.factory? || choices_supported?(host_id)
+        raise Host::Error.new(Choices.update_message(name))
+      end
       reporter.phase("hardening #{name}")
-      output = live(host_id, name).harden("apply")
+      reporter.log("applying your choices: #{choices.summary}")
+      output = live(host_id, name).harden_apply(choices)
       output.each_line { |line| reporter.log(line) }
       confirm(host_id, name, reporter) unless output.includes?(NOTHING_TO_CONFIRM)
-      Hotdish.db.writer.exec("UPDATE hosts SET hardened_at = unixepoch(), harden_error = NULL WHERE id = ?", host_id)
+      Hotdish.db.writer.exec("UPDATE hosts SET hardened_at = unixepoch(), harden_error = NULL, hardened_choices = ? WHERE id = ?", choices.to_json, host_id)
       refresh_quietly(host_id)
     rescue error
       Hotdish.db.writer.exec("UPDATE hosts SET harden_error = ? WHERE id = ?", (error.message || error.class.name)[0, 1000], host_id)
@@ -75,8 +82,8 @@ module Hotdish
     end
 
     def self.refresh(host_id : Int64, live : Host) : Array(HostTypes::HardeningCheck)
-      checks = live.hardening
-      store(host_id, checks)
+      checks = live.hardening(Policy.effective(host_id))
+      store(host_id, checks, live.hardening_choices?)
       checks
     end
 
@@ -87,8 +94,10 @@ module Hotdish
       Log.debug { "couldn't refresh the hardening checks for host #{host_id}: #{error.message}" }
     end
 
-    def self.store(host_id : Int64, checks : Array(HostTypes::HardeningCheck)) : Nil
-      Hotdish.db.writer.exec("UPDATE hosts SET hardening_checks = ?, hardening_checked_at = unixepoch() WHERE id = ?", checks.to_json, host_id)
+    def self.store(host_id : Int64, checks : Array(HostTypes::HardeningCheck), choices_ok : Bool = false) : Nil
+      Hotdish.db.writer.exec("UPDATE hosts SET hardening_checks = ?, hardening_checked_at = unixepoch(), hardening_choices_ok = ? WHERE id = ?", checks.to_json, choices_ok ? 1 : 0, host_id)
+      tailscale = Checklist.tailscale?(checks)
+      Hotdish.db.writer.exec("UPDATE hosts SET tailscale = ? WHERE id = ?", tailscale ? 1 : 0, host_id) unless tailscale.nil?
     end
 
     def self.cached(host_id : Int64) : Array(HostTypes::HardeningCheck)?
@@ -97,6 +106,46 @@ module Hotdish
 
     def self.last_error(host_id : Int64) : String?
       Hotdish.db.reader.query_one?("SELECT harden_error FROM hosts WHERE id = ?", host_id, as: String?)
+    end
+
+    def self.choices_supported?(host_id : Int64) : Bool
+      row = Hotdish.db.reader.query_one?("SELECT kind, hardening_choices_ok FROM hosts WHERE id = ?", host_id, as: {String, Int64})
+      return false unless row
+      row[0] == "local" || row[1] == 1
+    end
+
+    def self.hardened?(host_id : Int64) : Bool
+      row = Hotdish.db.reader.query_one?("SELECT hardened_at, unhardened_at FROM hosts WHERE id = ?", host_id, as: {Int64?, Int64?})
+      return false unless row
+      hardened, unhardened = row
+      !hardened.nil? && (unhardened.nil? || hardened >= unhardened)
+    end
+
+    def self.applied_choices(host_id : Int64) : Choices?
+      raw = Hotdish.db.reader.query_one?("SELECT hardened_choices FROM hosts WHERE id = ?", host_id, as: String?)
+      raw.try { |json| Choices.from_json(json) }
+    rescue JSON::ParseException | JSON::SerializableError
+      nil
+    end
+
+    def self.choices_changed?(host_id : Int64) : Bool
+      return false unless hardened?(host_id)
+      applied = applied_choices(host_id) || Choices.new
+      !applied.same_as?(Policy.effective(host_id))
+    end
+
+    def self.save_choices(host_id : Int64, name : String, overrides : Hash(String, String), actor : Audit::Actor) : Int64?
+      before = Policy.effective(host_id)
+      Policy.save_overrides(host_id, overrides)
+      after = Policy.effective(host_id)
+      Audit.record("host.hardening_choices", actor, target: "host:#{name}", details: overrides)
+      return nil if before.same_as?(after) && !choices_changed?(host_id)
+      return nil unless hardened?(host_id) && Hosts.get?(host_id) && running_job(host_id).nil?
+      Audit.record("host.harden", actor, target: "host:#{name}", details: {"reason" => "choices changed"})
+      Jobs.enqueue("host.harden", host_id: host_id, actor: actor.name) do |reporter|
+        reporter.log("your hardening choices for #{name} changed, so the panel is applying them now. if it can't reach #{name} afterwards, the host rolls the change back by itself")
+        run_harden(host_id, name, reporter)
+      end
     end
 
     def self.running_job(host_id : Int64) : Int64?
@@ -141,11 +190,14 @@ module Hotdish
         Log.info { "couldn't read the hardening checks on #{name}: #{error.message}" }
         return nil
       end
+      return nil unless Policy.auto?
       return nil unless kind == "remote" && hardened.nil? && unhardened.nil? && automatic.nil?
       return nil if installing?(name) || undone_before?(name) || running_job(host_id)
       return nil unless Checklist.current?(checks)
+      choices = Policy.effective(host_id)
+      return nil unless choices.factory? || choices_supported?(host_id)
       return nil unless claim_automatic(host_id)
-      return nil if Checklist.build(checks).fixes.empty?
+      return nil if Checklist.build(checks, choices).fixes.empty?
       Audit.record("host.harden", Audit::Actor.system, target: "host:#{name}", details: {"automatic" => "true"})
       Jobs.enqueue("host.harden", host_id: host_id, actor: Audit::Actor.system.name) do |reporter|
         reporter.log("#{name} hasn't been hardened yet, so the panel is hardening it now, once. it won't do this again on its own, and you can undo it from the Security section on #{name}'s Maintenance tab")

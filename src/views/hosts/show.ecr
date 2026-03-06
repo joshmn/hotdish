@@ -24,6 +24,7 @@
   <% else %>
   <% if address = row.address %><span>IP <span class="font-monospace user-select-all"><%= h(address) %></span></span><% end %>
   <% if from = row.connected_from %><% if from != row.address %><span><%= from.starts_with?("100.") ? "Tailscale IP" : "Connects from" %> <span class="font-monospace user-select-all"><%= h(from) %></span></span><% end %><% end %>
+  <% if row.tailscale == false %><span>No Tailscale</span><% elsif row.tailscale %><span>On Tailscale</span><% end %>
   <span>Version <%= h(row.agent_version || "-") %></span>
   <span>Last seen <%= h(time_ago(row.last_seen_at)) %></span>
   <% end %>

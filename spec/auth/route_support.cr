@@ -56,6 +56,7 @@ class RouteBrowser
 
   getter jar = {} of String => String
   property extra_headers = {} of String => String
+  property remote : Socket::IPAddress? = nil
 
   def get(path : String, headers : Hash(String, String) = {} of String => String) : Reply
     send("GET", path, nil, headers)
@@ -77,6 +78,7 @@ class RouteBrowser
     http_headers["Content-Length"] = body.bytesize.to_s if body
     http_headers["Host"] = "panel.test"
     request = HTTP::Request.new(method, path, http_headers, body)
+    remote.try { |address| request.remote_address = address }
     io = IO::Memory.new
     response = HTTP::Server::Response.new(io)
     context = HTTP::Server::Context.new(request, response)

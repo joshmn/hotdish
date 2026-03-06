@@ -2,6 +2,8 @@ require "kemal"
 require "uri"
 require "../helpers"
 require "../auth_handler"
+require "../../host_hardening/policy"
+require "../../remote/remote"
 
 module Hotdish
   module Web
@@ -28,7 +30,7 @@ module Hotdish
         end
       end
 
-      record Card, id : String, title : String, intro : String, fields : Array(Field), test_label : String? = nil
+      record Card, id : String, title : String, intro : String, fields : Array(Field), test_label : String? = nil, notes : Array(String) = [] of String, warning : String? = nil
 
       record Result, changes : Hash(String, {String, String}), errors : Array(String) do
         def ok? : Bool
@@ -178,6 +180,25 @@ module Hotdish
           raw.matches?(/\A[A-Za-z0-9.@_-]+\z/) ? {raw, nil} : {raw, "use a tailnet name, or - for the default"}
         when "host"
           raw.empty? || raw.matches?(/\A[A-Za-z0-9._:\[\]-]+\z/) ? {raw, nil} : {raw, "enter a host name"}
+        when "ip_list"
+          begin
+            {Hotdish::HostHardening::Policy.normalize("ssh_allow", raw), nil}
+          rescue error : Hotdish::HostHardening::ChoiceError
+            {raw, error.message.to_s}
+          end
+        when "firewall_list"
+          begin
+            {Hotdish::HostHardening::Policy.normalize("firewall_allow", raw), nil}
+          rescue error : Hotdish::HostHardening::ChoiceError
+            {raw, error.message.to_s}
+          end
+        when "agent_url"
+          return {raw, nil} if raw.empty?
+          begin
+            {Hotdish::Remote.public_url_for(raw), nil}
+          rescue error : Hotdish::Remote::Error
+            {raw, error.message.to_s}
+          end
         else
           raw.size > 500 ? {raw, "is too long (500 characters at most)"} : {raw, nil}
         end

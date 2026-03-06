@@ -1,11 +1,22 @@
 require "kemal"
 require "./integrations"
+require "../../host_hardening/policy"
+require "../../remote/remote"
 
 module Hotdish
   module Web
     module Routes
       module Defaults
         extend Helpers
+
+        CONNECT_OPTIONS = [
+          SettingsForm::Option.new("tailscale", "Over Tailscale (recommended)"),
+          SettingsForm::Option.new("public", "Over a public address"),
+        ]
+
+        SSH_OPTIONS = HostHardening::Policy::SSH_LISTEN_LABELS.map { |value, label| SettingsForm::Option.new(value, label) }
+
+        FIREWALL_OPTIONS = HostHardening::Policy::FIREWALL_LABELS.map { |value, label| SettingsForm::Option.new(value, label) }
 
         def self.groups : Array(SettingsForm::Card)
           images = Hotdish.db.reader.query_all("SELECT name FROM images WHERE enabled = 1 ORDER BY name", as: String)
@@ -34,7 +45,60 @@ module Hotdish
               SettingsForm::Field.new("terminal.recording_retention_days", "Terminal recordings (days)", "int", min: 1, max: 3650),
               SettingsForm::Field.new("terminal.idle_minutes", "Close idle terminals after (minutes)", "int", min: 1, max: 1440),
             ]),
+            servers_card,
+            hardening_card,
+            panel_card,
           ]
+        end
+
+        def self.servers_card : SettingsForm::Card
+          _, port = Remote.split_address(Remote.listen_address) rescue {"", Remote::DEFAULT_PORT}
+          SettingsForm::Card.new("servers", "How hosts reach this panel",
+            "Every host you add runs an agent that calls this panel on port #{port}. With Tailscale, that traffic stays on your tailnet. A public address works without Tailscale.",
+            [
+              SettingsForm::Field.new("agent.connect", "Hosts connect", "select", options: CONNECT_OPTIONS),
+              SettingsForm::Field.new("agent.public_url", "Public address", "text", help: "The IP address or name your hosts use to reach this panel, like 203.0.113.10 or panel.example.com. Use the IP your provider gave the panel's machine.", rule: "agent_url", placeholder: "203.0.113.10"),
+            ],
+            notes: [
+              "Port #{port} is safe to open to the internet. Every server connection needs a certificate this panel issued, and the only things it answers without one are its public certificate and enrollment, which needs a one-time token that expires in an hour.",
+              "The web panel on port 8040 is a separate decision. Opening #{port} doesn't open the panel itself. See Opening the panel to the internet below.",
+              "Servers you already added keep the address they were set up with. Switching to Tailscale only takes servers that connect from the public address offline until you add them again.",
+            ])
+        end
+
+        def self.hardening_card : SettingsForm::Card
+          SettingsForm::Card.new("hardening", "Host hardening",
+            "What Harden changes on your hosts. Each host can override them under Security on its Maintenance tab. Hosts that are already hardened keep their current settings until you press Save and apply under Security on their Maintenance tab.",
+            [
+              SettingsForm::Field.new("hardening.auto", "Harden new hosts automatically", "bool", help: "Runs once, right after a new host connects for the first time."),
+              SettingsForm::Field.new("hardening.ssh_listen", "SSH listens on", "select", options: SSH_OPTIONS, help: "Tailscale only falls back to Anywhere, with keys only, on servers that aren't on Tailscale. Nowhere closes SSH. The panel's Terminal still works, but if the agent stops you'll need your provider's console."),
+              SettingsForm::Field.new("hardening.ssh_allow", "IPs allowed to use SSH", "textarea", help: "Used with Only from these IPs. One per line, like 203.0.113.4 or 203.0.113.0/24.", rule: "ip_list", placeholder: "203.0.113.4"),
+              SettingsForm::Field.new("hardening.ssh_keys_only", "SSH keys only", "bool", help: "Turns off SSH passwords. Bots guess passwords all day, and they can't guess a key."),
+              SettingsForm::Field.new("hardening.firewall", "Host firewall", "select", options: FIREWALL_OPTIONS, help: "Replies to connections the host makes always get through, so the agent keeps working. SSH is let in the way you picked above."),
+              SettingsForm::Field.new("hardening.firewall_allow", "Extra ports and addresses", "textarea", help: "Used with Also allow these. One per line: a port like 443, a port and protocol like 51820/udp, an address like 203.0.113.4, or both like 203.0.113.4 8080.", rule: "firewall_list", placeholder: "443"),
+              SettingsForm::Field.new("hardening.kernel", "Kernel network settings", "bool"),
+              SettingsForm::Field.new("hardening.logs", "Keep logs, capped at 2 GB", "bool"),
+              SettingsForm::Field.new("hardening.updates", "Automatic security updates", "bool"),
+              SettingsForm::Field.new("hardening.time_sync", "Time sync", "bool"),
+              SettingsForm::Field.new("hardening.libvirt_guests", "Shut VMs down cleanly on reboot", "bool"),
+              SettingsForm::Field.new("hardening.tailscale_ssh", "Turn on Tailscale SSH at install", "bool", help: "Lets you SSH in from your tailnet without a key. Only applies to hosts on Tailscale."),
+            ])
+        end
+
+        def self.panel_card : SettingsForm::Card
+          SettingsForm::Card.new("panel", "Opening the panel to the internet",
+            "The panel is private by default: it listens on 127.0.0.1 and you reach it through Tailscale or an SSH tunnel. If you put it behind a reverse proxy with HTTPS on a public address, turn this on first.",
+            [
+              SettingsForm::Field.new("panel.public", "This panel is reachable from the internet", "bool", help: "Sign-in only works over HTTPS, cookies only go out over HTTPS, and repeated failed sign-ins from one address get blocked. Two-factor is already required for every account."),
+            ],
+            warning: "Turning this on doesn't open anything. Opening the panel is done by your reverse proxy, see the README for a Caddy example. Never expose port 8040 directly, it has no HTTPS.")
+        end
+
+        def self.sentence(message : String?) : String
+          text = (message || "that didn't work").strip
+          return text if text.empty?
+          text = text[0].upcase + text[1..]
+          text.ends_with?('.') ? text : "#{text}."
         end
 
         def self.fields : Array(SettingsForm::Field)
@@ -62,15 +126,60 @@ module Hotdish
           render "src/views/system/defaults.ecr", "src/views/layout.ecr"
         end
 
+        def self.cross_check(all : Array(SettingsForm::Field), params : Hash(String, String)) : Array(String)
+          submitted = SettingsForm.submitted_values(all, params)
+          errors = [] of String
+          if submitted["agent.connect"]? == "public" && submitted["agent.public_url"]?.to_s.strip.empty?
+            errors << "Public address: enter the address your hosts should use to reach this panel."
+          end
+          values = HostHardening::Policy::SETTINGS.to_h { |key, setting| {key, submitted[setting]? || Settings.string(setting)} }
+          begin
+            values["ssh_allow"] = HostHardening::Policy.normalize("ssh_allow", values["ssh_allow"])
+            values["firewall_allow"] = HostHardening::Policy.normalize("firewall_allow", values["firewall_allow"])
+            HostHardening::Policy.validate(values).each { |message| errors << "Host hardening: #{sentence(message)}" }
+          rescue HostHardening::ChoiceError
+          end
+          errors
+        end
+
         def self.save(env : HTTP::Server::Context) : String?
           all = fields
           params = SettingsForm.params_hash(env.params.body)
+          problems = cross_check(all, params)
+          unless problems.empty?
+            env.response.status_code = 422
+            return page(env, problems, SettingsForm.submitted_values(all, params))
+          end
           result = SettingsForm.apply(all, params, actor(env), "defaults", record_values: true)
           unless result.ok?
             env.response.status_code = 422
             return page(env, result.errors, SettingsForm.submitted_values(all, params))
           end
-          redirect_with(env, "/system/defaults", "success", result.changes.empty? ? "Nothing changed." : "Saved defaults.")
+          notes = after_save(result.changed)
+          message = result.changes.empty? ? "Nothing changed." : (["Saved defaults."] + notes).join(" ")
+          redirect_with(env, "/system/defaults", "success", message)
+        rescue error : Remote::Error
+          redirect_with(env, "/system/defaults", "error", sentence(error.message || "The agent listener couldn't move."))
+        end
+
+        def self.after_save(changed : Array(String)) : Array(String)
+          notes = [] of String
+          if changed.includes?("agent.public_url") || changed.includes?("agent.connect")
+            url = Settings.string("agent.public_url").strip
+            Remote.remember_public_name(url) unless url.empty?
+          end
+          if changed.includes?("agent.connect")
+            if moved = Remote.listener_restart.call
+              notes << "Hosts now connect on #{moved}."
+            end
+          end
+          if changed.any?(&.starts_with?("hardening.")) && !changed.all?(&.in?("hardening.auto", "hardening.tailscale_ssh"))
+            count = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM hosts WHERE hardened_at IS NOT NULL AND (unhardened_at IS NULL OR hardened_at >= unhardened_at)", as: Int64)
+            if count > 0
+              notes << "#{count} hardened #{count == 1 ? "host keeps" : "hosts keep"} #{count == 1 ? "its" : "their"} current settings until you press Save and apply under Security on #{count == 1 ? "its" : "each one's"} Maintenance tab."
+            end
+          end
+          notes
         end
       end
     end

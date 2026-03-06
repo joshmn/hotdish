@@ -1,5 +1,7 @@
 require "json"
 require "log"
+require "uri"
+require "socket"
 require "../core"
 
 module Hotdish
@@ -44,8 +46,51 @@ module Hotdish
       result.stdout.match(/inet (\d+\.\d+\.\d+\.\d+)/).try(&.[1])
     end
 
-    def self.default_listen : String
-      "#{tailscale_address || "127.0.0.1"}:#{DEFAULT_PORT}"
+    class_property listener_restart : Proc(String?) = -> { nil.as(String?) }
+
+    def self.remember_public_name(url : String) : Nil
+      host = URI.parse(url).hostname || return
+      names = Settings.list("agent.tls_names")
+      return if names.includes?(host)
+      Settings.set("agent.tls_names", (names + [host]).join(", "))
+    end
+
+    def self.public? : Bool
+      Settings.string("agent.connect") == "public"
+    end
+
+    def self.default_listen(tailscale : String? = tailscale_address, environment : String? = ENV["HOTDISH_AGENT_LISTEN"]?, public : Bool = public?) : String
+      if value = environment.try(&.strip).presence
+        has_port = value.matches?(/:\d+\z/) && (value.count(':') == 1 || value.starts_with?('['))
+        return value if has_port
+        return "[#{value}]:#{DEFAULT_PORT}" if value.includes?(':') && !value.starts_with?('[')
+        return "#{value}:#{DEFAULT_PORT}"
+      end
+      return "0.0.0.0:#{DEFAULT_PORT}" if public
+      "#{tailscale || "127.0.0.1"}:#{DEFAULT_PORT}"
+    end
+
+    def self.public_url_for(text : String, port : Int32 = DEFAULT_PORT) : String
+      value = text.strip
+      raise Error.new("enter the address your hosts should use to reach this panel, like 203.0.113.10 or panel.example.com") if value.empty?
+      value = value.lchop("https://").lchop("http://").rstrip('/')
+      raise Error.new("enter only the address, with no path") if value.includes?('/')
+      host = value
+      chosen = port
+      if value.starts_with?('[')
+        close = value.index(']') || raise Error.new("that address opens with [ but never closes with ]")
+        host = value[1...close]
+        rest = value[close + 1..]
+        chosen = rest.lchop(':').to_i? || raise Error.new("the port after the address isn't a number") unless rest.empty?
+      elsif value.count(':') == 1
+        host, _, number = value.partition(':')
+        chosen = number.to_i? || raise Error.new("the port after the address isn't a number")
+      end
+      raise Error.new("the port has to be between 1 and 65535") unless 1 <= chosen <= 65535
+      unless Socket::IPAddress.valid?(host) || host.matches?(/\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*\z/)
+        raise Error.new("#{host.size > 60 ? "that" : host} doesn't look like an IP address or a DNS name")
+      end
+      "https://#{host_for_url(host)}:#{chosen}"
     end
 
     def self.listen_configured? : Bool

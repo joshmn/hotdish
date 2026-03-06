@@ -547,6 +547,38 @@ module Hotdish
       result.stdout.strip
     end
 
+    def harden_apply(choices : HostHardening::Choices) : String
+      write_hardening_options(choices)
+      harden("apply")
+    end
+
+    def hardening(choices : HostHardening::Choices) : Array(HostTypes::HardeningCheck)
+      write_hardening_options(choices)
+      hardening
+    end
+
+    def hardening_choices? : Bool
+      true
+    end
+
+    def self.hardening_options_path : String
+      File.join(Paths.host, "hardening-options")
+    end
+
+    private def write_hardening_options(choices : HostHardening::Choices) : Nil
+      choices.validate!
+      path = LocalHost.hardening_options_path
+      staged = "#{path}.new"
+      Dir.mkdir_p(Paths.host)
+      File.delete?(staged)
+      File.write(staged, choices.to_options, perm: 0o644)
+      File.rename(staged, path)
+    rescue error : HostHardening::ChoiceError
+      raise Error.new(error.message || "those hardening choices don't work together")
+    rescue error : File::Error
+      raise Error.new("couldn't save the hardening choices for the helper: #{error.message}")
+    end
+
     private def tailscale_ssh_helper(action : String) : String
       command, args = privileged(["tailscale-ssh", action])
       result = Shell.run(command, args, timeout: HELPER_TIMEOUT)

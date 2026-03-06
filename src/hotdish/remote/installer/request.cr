@@ -18,7 +18,8 @@ module Hotdish
         private_key : String?,
         name : String?,
         bridge : String?,
-        create_bridge : Bool = false do
+        create_bridge : Bool = false,
+        tailscale : Bool = true do
         HOSTNAME  = /\A[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?\z/
         IPV6      = /\A[0-9A-Fa-f:.]{2,45}\z/
         USERNAME  = /\A[A-Za-z_][A-Za-z0-9_.-]{0,31}\z/
@@ -47,11 +48,11 @@ module Hotdish
           if password.empty?
             normalized = normalize_key(key)
             name = optional_name(fields)
-            return new(address, port, username, nil, normalized, name, optional_bridge(fields), flag(fields, "create_bridge"))
+            return new(address, port, username, nil, normalized, name, optional_bridge(fields), flag(fields, "create_bridge"), wants_tailscale?(fields))
           end
           raise ValidationError.new("that password is too long") if password.bytesize > MAX_PASS
           raise ValidationError.new("the password can't have line breaks in it") if password.includes?('\n') || password.includes?('\r') || password.includes?('\0')
-          new(address, port, username, password, nil, optional_name(fields), optional_bridge(fields), flag(fields, "create_bridge"))
+          new(address, port, username, password, nil, optional_name(fields), optional_bridge(fields), flag(fields, "create_bridge"), wants_tailscale?(fields))
         end
 
         def self.normalize_key(text : String) : String
@@ -83,6 +84,10 @@ module Hotdish
           field(fields, key).strip.downcase.in?("1", "on", "true", "yes")
         end
 
+        def self.wants_tailscale?(fields : Hash(String, String | Array(String))) : Bool
+          field(fields, "tailscale").strip.downcase != "no"
+        end
+
         def self.field(fields : Hash(String, String | Array(String)), key : String) : String
           value = fields[key]?
           value.is_a?(String) ? value : ""
@@ -101,6 +106,7 @@ module Hotdish
             "name"          => name || "",
             "bridge"        => bridge || "",
             "create_bridge" => create_bridge.to_s,
+            "tailscale"     => tailscale.to_s,
           }
         end
       end

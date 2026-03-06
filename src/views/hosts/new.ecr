@@ -6,7 +6,11 @@
 </nav>
 <h1 class="mb-3">Add server</h1>
 <p class="text-body-secondary">Hotdish connects to your server over SSH once, installs what it needs, and then the server talks to this panel on its own. Your password or key is kept encrypted only until the install finishes, so you can retry, and then it is deleted.</p>
-<p class="text-body-secondary">The last step locks the server down: SSH stops taking passwords and only answers on your tailnet, a firewall keeps the internet out, and security updates install themselves. Use Tailscale SSH or an SSH key to log in afterwards. Your VMs are not affected.</p>
+<% if auto_harden %>
+<p class="text-body-secondary">The last step locks the server down the way you set it under <a href="/system/defaults">Defaults</a>: <%= h(harden_summary) %>. Your VMs are not affected.</p>
+<% else %>
+<p class="text-body-secondary">Automatic hardening is off under <a href="/system/defaults">Defaults</a>, so the server is left as it is. You can harden it from its Security tab later.</p>
+<% end %>
 
 <% if error %>
 <div class="alert alert-danger" role="alert"><%= h(error) %></div>
@@ -57,6 +61,23 @@
         <label class="form-check-label" for="server_create_bridge">Create a network bridge if the server doesn't have one</label>
         <div class="form-text">Virtual machines need a bridge to get their own addresses on your network. Hotdish moves the server's current network settings onto a new one called br0, and undoes the change by itself after 3 minutes if the server doesn't come back.</div>
       </div>
+      <fieldset class="mb-3">
+        <legend class="form-label fs-6">Tailscale</legend>
+        <div class="form-check">
+          <input class="form-check-input" id="server_tailscale_yes" name="tailscale" type="radio" value="yes"<%= use_tailscale ? " checked" : "" %>>
+          <label class="form-check-label" for="server_tailscale_yes">Use Tailscale on this server (recommended)</label>
+          <div class="form-text">The server talks to the panel over your private tailnet and SSH can be closed to the internet. If it isn't on Tailscale yet, Hotdish adds it with the key from Integrations.</div>
+        </div>
+        <div class="form-check mt-2">
+          <input class="form-check-input" id="server_tailscale_no" name="tailscale" type="radio" value="no"<%= use_tailscale ? "" : " checked" %><%= public_mode ? "" : " disabled" %>>
+          <label class="form-check-label" for="server_tailscale_no">Don't use Tailscale on this server</label>
+          <% if public_mode %>
+          <div class="form-text">The server connects to this panel's public address instead. That connection is still encrypted and needs a certificate only this panel can issue. SSH stays reachable from the internet, with keys only, unless you pick who may use it under Defaults.</div>
+          <% else %>
+          <div class="form-text">Servers reach this panel over Tailscale right now. To add one without it, set How servers reach this panel to a public address under <a href="/system/defaults">Defaults</a> first.</div>
+          <% end %>
+        </div>
+      </fieldset>
       <button class="btn btn-primary" type="submit">Install</button>
       <a class="btn btn-outline-secondary" href="/hosts">Cancel</a>
     </form>

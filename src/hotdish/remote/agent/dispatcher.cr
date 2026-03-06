@@ -146,6 +146,12 @@ module Hotdish
           when "tailscale_ssh" then @host.tailscale_ssh.to_json
           when "harden"
             @host.harden(params(request, Protocol::Params::Harden)[:action]).to_json
+          when "harden_with"
+            p = params(request, Protocol::Params::HardenWith)
+            raise Host::Error.new("unknown hardening step #{p[:action]}") unless p[:action] == "apply"
+            @host.harden_apply(p[:choices]).to_json
+          when "hardening_with"
+            @host.hardening(params(request, Protocol::Params::HardeningWith)[:choices]).to_json
           when "set_tailscale_ssh"
             @host.set_tailscale_ssh(params(request, Protocol::Params::TailscaleSsh)[:on]).to_json
           when "ensure_vlan_bridge"

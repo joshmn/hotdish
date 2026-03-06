@@ -69,7 +69,7 @@
     <tbody>
       <% hosts.each do |host| %>
       <tr>
-        <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/hosts/<%= host.id %>"><%= h(host.name) %></a><% if ip = host.address %><div class="small text-body-secondary font-monospace"><%= h(ip) %></div><% end %><% if from = host.connected_from %><% if from != host.address %><div class="small text-body-secondary font-monospace"><%= h(from) %></div><% end %><% end %></td>
+        <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/hosts/<%= host.id %>"><%= h(host.name) %></a><% if ip = host.address %><div class="small text-body-secondary font-monospace"><%= h(ip) %></div><% end %><% if from = host.connected_from %><% if from != host.address %><div class="small text-body-secondary font-monospace"><%= h(from) %></div><% end %><% end %><% if host.tailscale == false %><div class="small text-body-secondary">No Tailscale</div><% end %></td>
         <td class="text-body-secondary"><%= h(host.kind) %></td>
         <td>
           <%= state_badge(host.status) %>

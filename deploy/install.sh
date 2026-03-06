@@ -39,6 +39,17 @@ ENROLL_TOKEN="${HOTDISH_ENROLL_TOKEN:-}"
 TS_AUTH_KEY="${TS_AUTHKEY:-}"
 LISTEN="127.0.0.1"
 PORT=8040
+USE_TAILSCALE=1
+TAILSCALE_SSH=1
+AUTO_UPDATES=1
+TIME_SYNC=1
+GUESTS_SHUTDOWN=1
+if [ "${HOTDISH_NO_TAILSCALE:-0}" = 1 ]; then
+  USE_TAILSCALE=0
+fi
+if [ "${HOTDISH_NO_TAILSCALE_SSH:-0}" = 1 ]; then
+  TAILSCALE_SSH=0
+fi
 
 WORK_DIR=""
 ARCH=""
@@ -75,6 +86,12 @@ usage: install.sh [options]
   --no-harden                   skip ssh lockdown, firewall, sysctl and journald changes
                                 agents get the ssh lockdown and firewall from the panel once they connect
   --confirm-oob                 you have ipmi or a rescue console, so skip the question
+  --no-tailscale                don't install or join tailscale, the agent dials the --panel address as given
+                                same as HOTDISH_NO_TAILSCALE=1
+  --no-tailscale-ssh            don't turn on tailscale ssh, same as HOTDISH_NO_TAILSCALE_SSH=1
+  --no-auto-updates             don't turn on automatic security updates
+  --no-time-sync                don't install or turn on chrony
+  --no-libvirt-guests           don't change how vms shut down when the host reboots
   --import file                 panel: restore a hotdish export
   --import-from-s3              panel: restore the latest nightly database backup
   --recovery-kit file           recovery kit for --import-from-s3
@@ -124,6 +141,11 @@ parse_args() {
     case "$1" in
       --role) ROLE=${2:-}; shift 2 ;;
       --no-harden) HARDEN=0; shift ;;
+      --no-tailscale) USE_TAILSCALE=0; shift ;;
+      --no-tailscale-ssh) TAILSCALE_SSH=0; shift ;;
+      --no-auto-updates) AUTO_UPDATES=0; shift ;;
+      --no-time-sync) TIME_SYNC=0; shift ;;
+      --no-libvirt-guests) GUESTS_SHUTDOWN=0; shift ;;
       --import) IMPORT_FILE=${2:-}; shift 2 ;;
       --import-from-s3) IMPORT_S3=1; shift ;;
       --recovery-kit) RECOVERY_KIT=${2:-}; shift 2 ;;
@@ -215,7 +237,13 @@ install_packages() {
   local -a missing=()
   local package
   if runs_host; then
-    wanted+=(libvirt-daemon-system libvirt-clients virtinst qemu-utils cloud-image-utils xorriso libguestfs-tools smartmontools unattended-upgrades chrony iptables ebtables dnsmasq-base apparmor ubuntu-cloudimage-keyring)
+    wanted+=(libvirt-daemon-system libvirt-clients virtinst qemu-utils cloud-image-utils xorriso libguestfs-tools smartmontools iptables ebtables dnsmasq-base apparmor ubuntu-cloudimage-keyring)
+    if [ "$AUTO_UPDATES" -eq 1 ]; then
+      wanted+=(unattended-upgrades)
+    fi
+    if [ "$TIME_SYNC" -eq 1 ]; then
+      wanted+=(chrony)
+    fi
     if [ "$ARCH" = arm64 ]; then
       wanted+=(qemu-system-arm qemu-efi-aarch64)
     else
@@ -534,6 +562,12 @@ set_key_value() {
 
 configure_libvirt_and_patching() {
   local line key value changed=0 before
+  if [ "$GUESTS_SHUTDOWN" -eq 0 ]; then
+    log "leaving how vms shut down on reboot alone, like you asked"
+    systemctl enable --now libvirtd.service >/dev/null 2>&1 || systemctl enable --now libvirtd.socket >/dev/null 2>&1 || true
+    configure_patching
+    return
+  fi
   before=$(cksum /etc/default/libvirt-guests 2>/dev/null || true)
   while IFS= read -r line; do
     [ -n "$line" ] || continue
@@ -547,7 +581,23 @@ configure_libvirt_and_patching() {
   [ "$changed" -eq 0 ] || log "set libvirt-guests to shut vms down cleanly on reboot"
   systemctl enable libvirt-guests.service >/dev/null 2>&1 || true
   systemctl enable --now libvirtd.service >/dev/null 2>&1 || systemctl enable --now libvirtd.socket >/dev/null 2>&1 || true
+  configure_patching
+}
 
+configure_patching() {
+  if [ "$AUTO_UPDATES" -eq 1 ]; then
+    configure_auto_updates
+  else
+    log "leaving automatic security updates alone, like you asked"
+  fi
+  if [ "$TIME_SYNC" -eq 1 ]; then
+    systemctl enable --now chrony.service >/dev/null 2>&1 || true
+  else
+    log "leaving clock sync alone, like you asked"
+  fi
+}
+
+configure_auto_updates() {
   local auto=/etc/apt/apt.conf.d/20auto-upgrades
   local auto_content='APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";'
@@ -556,7 +606,6 @@ APT::Periodic::Unattended-Upgrade "1";'
     log "turned on unattended security upgrades"
   fi
   systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true
-  systemctl enable --now chrony.service >/dev/null 2>&1 || true
 }
 
 detect_bridges() {
@@ -644,6 +693,10 @@ tailscale_running() {
 }
 
 enable_tailscale_ssh() {
+  if [ "$TAILSCALE_SSH" -eq 0 ]; then
+    log "left tailscale ssh off, like you asked"
+    return
+  fi
   if tailscale set --ssh --accept-risk=lose-ssh >/dev/null 2>&1 || tailscale set --ssh >/dev/null 2>&1; then
     log "turned on tailscale ssh, so you can ssh root@$(tailscale ip -4 2>/dev/null | head -n 1) from your tailnet without a password"
   else
@@ -652,6 +705,10 @@ enable_tailscale_ssh() {
 }
 
 join_tailscale() {
+  if [ "$USE_TAILSCALE" -eq 0 ]; then
+    log "skipping tailscale, like you asked"
+    return
+  fi
   if tailscale_running; then
     log "tailscale is up, ip $(tailscale ip -4 2>/dev/null | head -n 1)"
     enable_tailscale_ssh
@@ -1152,7 +1209,7 @@ harden() {
     log "skipping hardening, run this again without --no-harden when you're ready"
     return
   fi
-  if ! tailscale_running; then
+  if [ "$USE_TAILSCALE" -eq 1 ] && ! tailscale_running; then
     warn "tailscale isn't running, skipping hardening because the lockdown only lets tailscale in"
     return
   fi
@@ -1165,6 +1222,10 @@ harden() {
     log "the panel locks ssh and the firewall down once this host connects, and undoes it by itself if it can't reach the host afterwards"
     return
   fi
+  if [ "$USE_TAILSCALE" -eq 0 ]; then
+    log "without tailscale the ssh lockdown and firewall are up to you. open the panel, go to this server's security tab, pick who may use ssh and press harden"
+    return
+  fi
   if ! confirm_out_of_band; then
     warn "no out of band access confirmed, so the ssh lockdown and firewall are skipped. rerun with --confirm-oob once you have ipmi or a rescue console"
     return
@@ -1175,7 +1236,11 @@ harden() {
 finish() {
   log "done, hotdish is installed and running"
   if [ "$ROLE" != agent ]; then
-    log "the panel listens on $LISTEN:$PORT. reach it with tailscale serve or an ssh tunnel"
+    if [ "$USE_TAILSCALE" -eq 1 ]; then
+      log "the panel listens on $LISTEN:$PORT. reach it with tailscale serve or an ssh tunnel"
+    else
+      log "the panel listens on $LISTEN:$PORT. reach it with an ssh tunnel, or put a reverse proxy with https in front of it (see the readme)"
+    fi
     if [ -z "$IMPORT_FILE" ] && [ "$IMPORT_S3" -eq 0 ]; then
       log "open that address in a browser and create your account. the first visit gets to claim the panel, so do it before anyone else can reach the port"
     fi

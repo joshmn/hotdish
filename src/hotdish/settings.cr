@@ -43,6 +43,20 @@ module Hotdish
       "images.refresh_hour"               => "4",
       "db_backup.hour"                    => "2",
       "db_backup.keep"                    => "14",
+      "agent.connect"                     => "tailscale",
+      "panel.public"                      => "false",
+      "hardening.auto"                    => "true",
+      "hardening.ssh_listen"              => "tailscale",
+      "hardening.ssh_allow"               => "",
+      "hardening.ssh_keys_only"           => "true",
+      "hardening.firewall"                => "tailscale",
+      "hardening.firewall_allow"          => "",
+      "hardening.kernel"                  => "true",
+      "hardening.logs"                    => "true",
+      "hardening.updates"                 => "true",
+      "hardening.time_sync"               => "true",
+      "hardening.libvirt_guests"          => "true",
+      "hardening.tailscale_ssh"           => "true",
     }
 
     SECRETS = Set{

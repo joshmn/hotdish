@@ -15,13 +15,30 @@ module Hotdish
       forwarded == "https"
     end
 
+    def self.public_panel? : Bool
+      Settings.bool("panel.public")
+    end
+
+    def self.direct_local?(env : HTTP::Server::Context) : Bool
+      peer = env.request.remote_address.as?(::Socket::IPAddress).try(&.address)
+      !peer.nil? && Web.loopback?(peer) && !env.request.headers.has_key?("X-Forwarded-For")
+    end
+
+    def self.secure_cookies?(env : HTTP::Server::Context) : Bool
+      https?(env) || (public_panel? && !direct_local?(env))
+    end
+
+    def self.insecure_sign_in?(env : HTTP::Server::Context) : Bool
+      public_panel? && !https?(env) && !direct_local?(env)
+    end
+
     def self.set_session_cookie(env : HTTP::Server::Context, token : String) : Nil
       expires = Time.utc + Auth::Sessions::ABSOLUTE_LIFETIME
-      env.response.cookies << HTTP::Cookie.new(SESSION_COOKIE, Auth::CookieSigner.sign(token), path: "/", expires: expires, secure: https?(env), http_only: true, samesite: HTTP::Cookie::SameSite::Lax)
+      env.response.cookies << HTTP::Cookie.new(SESSION_COOKIE, Auth::CookieSigner.sign(token), path: "/", expires: expires, secure: secure_cookies?(env), http_only: true, samesite: HTTP::Cookie::SameSite::Lax)
     end
 
     def self.clear_session_cookie(env : HTTP::Server::Context) : Nil
-      env.response.cookies << HTTP::Cookie.new(SESSION_COOKIE, "", path: "/", expires: Time.unix(0), secure: https?(env), http_only: true, samesite: HTTP::Cookie::SameSite::Lax)
+      env.response.cookies << HTTP::Cookie.new(SESSION_COOKIE, "", path: "/", expires: Time.unix(0), secure: secure_cookies?(env), http_only: true, samesite: HTTP::Cookie::SameSite::Lax)
     end
 
     def self.session_token(env : HTTP::Server::Context) : String?

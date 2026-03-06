@@ -37,24 +37,24 @@ module Hotdish
         def self.save(request : Request) : Int64
           auth = request.password ? "password" : "key"
           secret = Hotdish.secret_box.encrypt(request.password || request.private_key || "")
-          Hotdish.db.writer.exec(<<-SQL, request.address, request.port, request.username, request.name, request.bridge, request.create_bridge ? 1 : 0, auth, secret)
-            INSERT INTO host_installs (address, port, username, name, bridge, create_bridge, auth, secret, status, error, job_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'installing', NULL, NULL)
+          Hotdish.db.writer.exec(<<-SQL, request.address, request.port, request.username, request.name, request.bridge, request.create_bridge ? 1 : 0, auth, secret, request.tailscale ? 1 : 0)
+            INSERT INTO host_installs (address, port, username, name, bridge, create_bridge, auth, secret, tailscale, status, error, job_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'installing', NULL, NULL)
             ON CONFLICT (address, port) DO UPDATE SET username = excluded.username, name = excluded.name, bridge = excluded.bridge,
-              create_bridge = excluded.create_bridge, auth = excluded.auth, secret = excluded.secret, status = 'installing', error = NULL,
+              create_bridge = excluded.create_bridge, auth = excluded.auth, secret = excluded.secret, tailscale = excluded.tailscale, status = 'installing', error = NULL,
               job_id = NULL, updated_at = unixepoch()
             SQL
           Hotdish.db.reader.query_one("SELECT id FROM host_installs WHERE address = ? AND port = ?", request.address, request.port, as: Int64)
         end
 
         def self.request_for(id : Int64) : Request?
-          row = Hotdish.db.reader.query_one?("SELECT address, port, username, name, bridge, create_bridge, auth, secret FROM host_installs WHERE id = ?", id, as: {String, Int32, String, String?, String?, Int64, String, String})
+          row = Hotdish.db.reader.query_one?("SELECT address, port, username, name, bridge, create_bridge, auth, secret, tailscale FROM host_installs WHERE id = ?", id, as: {String, Int32, String, String?, String?, Int64, String, String, Int64})
           return nil unless row
-          address, port, username, name, bridge, create_bridge, auth, secret = row
+          address, port, username, name, bridge, create_bridge, auth, secret, tailscale = row
           plain = Hotdish.secret_box.decrypt(secret)
           password = auth == "password" ? plain : nil
           key = auth == "key" ? plain : nil
-          Request.new(address, port, username, password, key, name, bridge, create_bridge == 1)
+          Request.new(address, port, username, password, key, name, bridge, create_bridge == 1, tailscale == 1)
         end
 
         def self.started(id : Int64, job_id : Int64) : Nil
