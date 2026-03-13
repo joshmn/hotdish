@@ -33,7 +33,7 @@
       <div class="mb-3">
         <label class="form-label" for="server_username">Username</label>
         <input class="form-control" id="server_username" name="username" type="text" value="<%= h(username) %>" autocomplete="off" spellcheck="false" required>
-        <div class="form-text">Use root, or a user that can run sudo without being asked for a password.</div>
+        <div class="form-text">Use root, or any user that can run sudo. If sudo asks for a password, log in with the password and Hotdish uses it for the install.</div>
       </div>
       <div class="mb-3">
         <label class="form-label" for="server_password">Password</label>

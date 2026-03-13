@@ -20,7 +20,7 @@ describe "snapshot routes" do
       body.should contain("2 MB")
       body.should contain("Take snapshot")
       body.should contain("The guest agent is answering")
-      body.should contain("web01 will shut down and come back as it was at")
+      body.should contain("If web01 is running, it's powered off without a clean shutdown and started again as it was at")
       body.should contain("Anything changed since is lost.")
       body.should contain("id=\"modal_revert_#{SnapshotSpec::FIRST}\"")
       body.should contain("data-confirm-name=\"web01\"")

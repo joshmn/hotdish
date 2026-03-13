@@ -1,7 +1,7 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <h1 class="mb-0">Logs</h1>
 </div>
-<p class="text-body-secondary">The last <%= LINES %> lines of the system journal.</p>
+<p class="text-body-secondary">The last <%= LINES %> lines of the hotdish journal on the selected host (journalctl -u hotdish).</p>
 
 <% if hosts.size > 1 %>
 <form class="row g-2 align-items-end mb-3" method="get" action="/system/logs">

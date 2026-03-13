@@ -2,7 +2,7 @@
   <h1 class="mb-0">Firewalls</h1>
   <a class="btn btn-primary ms-auto" href="/network/firewalls/new">New firewall</a>
 </div>
-<p class="text-body-secondary">A firewall is a list of what may reach a VM from outside. Pick one or more on a VM's Settings tab. Everything else coming in is blocked, while outgoing traffic, replies and Tailscale always work.</p>
+<p class="text-body-secondary">A firewall is a list of what may reach a VM from outside. Pick one or more on a VM's Network tab. Everything else coming in is blocked, while outgoing traffic, replies and Tailscale always work.</p>
 <p class="small text-body-secondary">The host enforces these rules, so nothing inside a VM can turn them off. Traffic inside Tailscale is encrypted, so it isn't filtered here.</p>
 
 <% if rows.empty? %>

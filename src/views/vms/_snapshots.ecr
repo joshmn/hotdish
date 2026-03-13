@@ -86,7 +86,7 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <p><%= h(vm.name) %> will shut down and come back as it was at <%= h(timestamp(snapshot.created_at)) %>. Anything changed since is lost.</p>
+        <p>If <%= h(vm.name) %> is running, it's powered off without a clean shutdown and started again as it was at <%= h(timestamp(snapshot.created_at)) %>. Anything changed since is lost.</p>
         <% if newer > 0 %>
         <p><%= newer == 1 ? "The newer snapshot is" : "The #{newer} newer snapshots are" %> deleted as well.</p>
         <% end %>

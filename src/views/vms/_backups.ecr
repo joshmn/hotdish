@@ -74,7 +74,7 @@
               <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#restore-new-modal" data-backup-action="/backups/<%= h(backup.id) %>/restore" data-backup-label="<%= h(label) %>" data-backup-host="<%= h(backup.host_id) %>"<%= ready ? "" : " disabled" %>>Restore as new VM</button></li>
               <% if vm.protected %>
               <li><button class="dropdown-item" type="button" disabled>Restore in place</button></li>
-              <li><span class="dropdown-item-text small text-body-secondary">Turn off protection in Settings to restore in place.</span></li>
+              <li><span class="dropdown-item-text small text-body-secondary">Turn off protection on the Overview tab to restore in place.</span></li>
               <% else %>
               <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#restore-in-place-modal" data-backup-action="/backups/<%= h(backup.id) %>/restore" data-backup-label="<%= h(label) %>"<%= ready ? "" : " disabled" %>>Restore in place</button></li>
               <% end %>

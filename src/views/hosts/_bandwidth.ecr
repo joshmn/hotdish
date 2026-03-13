@@ -40,7 +40,7 @@
     <span class="d-inline-flex align-items-center gap-1"><span class="chart__swatch" data-swatch="1"></span>Out <span class="fw-medium text-body" data-bandwidth-value="2" data-total="<%= h(bytes(bw.month_total.tx)) %>"><%= h(bytes(bw.month_total.tx)) %></span></span>
   </div>
   <div class="chart" data-bandwidth-chart data-days="<%= h(bw.days_json) %>"></div>
-  <p class="form-text mb-0">Days are UTC. Days older than 7 days are added up from hourly averages.</p>
+  <p class="form-text mb-0">Days are in UTC. Totals are summed from 1-minute averages.</p>
 </section>
 
 <section>
