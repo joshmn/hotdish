@@ -45,6 +45,7 @@ module Hotdish
       "db_backup.keep"                    => "14",
       "agent.connect"                     => "tailscale",
       "panel.public"                      => "false",
+      "panel.trusted_proxies"             => "",
       "hardening.auto"                    => "true",
       "hardening.ssh_listen"              => "tailscale",
       "hardening.ssh_allow"               => "",

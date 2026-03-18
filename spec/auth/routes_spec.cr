@@ -137,6 +137,7 @@ describe "session cookie attributes" do
   it "adds secure behind an https proxy" do
     Hotdish::Auth.create_user("admin", "correct horse battery")
     browser = RouteBrowser.new
+    browser.remote = Socket::IPAddress.new("127.0.0.1", 40000)
     browser.extra_headers = {"X-Forwarded-Proto" => "https"}
     reply = browser.sign_in("admin", "correct horse battery")
     reply.cookie("hotdish_session").as(HTTP::Cookie).secure.should be_true

@@ -11,6 +11,7 @@ module Hotdish
     SESSION_COOKIE = "hotdish_session"
 
     def self.https?(env : HTTP::Server::Context) : Bool
+      return false unless trusted_proxy?(env)
       forwarded = env.request.headers["X-Forwarded-Proto"]?.try(&.split(',').first.strip.downcase)
       forwarded == "https"
     end

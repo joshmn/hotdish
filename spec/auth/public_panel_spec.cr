@@ -2,8 +2,12 @@ require "./route_support"
 
 def public_browser(address : String = "203.0.113.7", https : Bool = true) : RouteBrowser
   browser = RouteBrowser.new
-  browser.remote = Socket::IPAddress.new(address, 40000)
-  browser.extra_headers = {"X-Forwarded-Proto" => "https"} if https
+  if https
+    browser.remote = Socket::IPAddress.new("127.0.0.1", 40000)
+    browser.extra_headers = {"X-Forwarded-Proto" => "https", "X-Forwarded-For" => address}
+  else
+    browser.remote = Socket::IPAddress.new(address, 40000)
+  end
   browser
 end
 
@@ -28,6 +32,24 @@ describe "a panel marked as reachable from the internet" do
     reply = browser.sign_in("admin", "correct horse battery")
     reply.status.should eq(303)
     reply.cookie("hotdish_session").as(HTTP::Cookie).secure.should be_false
+  end
+
+  it "ignores a forwarded https header sent straight from another machine" do
+    browser = public_browser(https: false)
+    browser.extra_headers = {"X-Forwarded-Proto" => "https"}
+    reply = browser.sign_in("admin", "correct horse battery")
+    reply.status.should eq(403)
+    reply.cookie("hotdish_session").should be_nil
+  end
+
+  it "trusts a proxy listed in panel.trusted_proxies, like a docker gateway" do
+    Hotdish::Settings.set("panel.trusted_proxies", "172.16.0.0/12")
+    browser = public_browser(https: false)
+    browser.remote = Socket::IPAddress.new("172.17.0.1", 40000)
+    browser.extra_headers = {"X-Forwarded-Proto" => "https", "X-Forwarded-For" => "198.51.100.9"}
+    reply = browser.sign_in("admin", "correct horse battery")
+    reply.status.should eq(303)
+    reply.cookie("hotdish_session").as(HTTP::Cookie).secure.should be_true
   end
 
   it "marks every session cookie secure behind the https proxy" do
