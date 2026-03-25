@@ -78,6 +78,8 @@ module Hotdish
       Hotdish.secret_box = SecretBox.load
       Keys.ensure!
       register_local_host(config) if role.all?
+      Remote.panel_role = role
+      converge_local(config)
       install_resumers
       Remote::Hooks.host_connected = ->(host_id : Int64) { HostHardening.on_connect(host_id) }
       spawn(name: "hardening-local") { HostHardening.refresh_quietly(1_i64) } if role.all?
@@ -117,6 +119,12 @@ module Hotdish
       VMs::Service.install_resumers
       Backups::Resumers.install
       Remote::Controller.install_resumers
+    end
+
+    def self.converge_local(config : Config) : Bool
+      return false unless config.role.all? && config.host_driver == "local"
+      spawn(name: "converge") { Converge.run_once(keep_tailscale_ssh: true) }
+      true
     end
 
     def self.register_local_host(config : Config) : Nil

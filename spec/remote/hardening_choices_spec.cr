@@ -296,13 +296,12 @@ describe "servers reaching the panel without tailscale" do
     Hotdish::Remote::Installer.install_command("/tmp/hotdish-install.abcdef", "root", "https://203.0.113.10:8041", "br0", flags).should contain("--no-harden --no-tailscale --no-tailscale-ssh --no-auto-updates")
   end
 
-  it "carries on without tailscale in public mode when no key can be made" do
+  it "stops in public mode when you picked tailscale and no key can be made" do
     Hotdish::Settings.set("agent.connect", "public")
     request = Hotdish::Remote::Installer::Request.new("203.0.113.9", 22, "root", "pw", nil, nil, nil, true, true)
     installer = Hotdish::Remote::Installer.new(request, Hotdish::Audit::Actor.new("josh"), "https://203.0.113.10:8041", Hotdish::Jobs::MemoryReporter.new)
     probe = Hotdish::Remote::Installer::Probe.parse("os_id=ubuntu\nos_version=24.04\narch=x86_64\nhostname=x\nuid=0\nkvm=yes\nsudo=root\ntailscale_ip=\n")
-    installer.tailscale_key_for(probe, "x").should be_nil
-    installer.use_tailscale.should be_false
+    expect_raises(Hotdish::Remote::Installer::Failure, /you picked Use Tailscale on this host/) { installer.tailscale_key_for(probe, "x") }
   end
 
   it "refuses a server without tailscale while the panel only takes tailscale" do
@@ -321,5 +320,46 @@ describe "servers reaching the panel without tailscale" do
     Hotdish::Remote::Installer::Pending.request_for(id).not_nil!.tailscale.should be_false
     fields.delete("tailscale")
     Hotdish::Remote::Installer::Request.from_fields(fields).tailscale.should be_true
+  end
+end
+
+describe "old agents and your hardening choices" do
+  it "logs a job once per agent version instead of skipping an old agent silently" do
+    id, host = choice_host("elder", knows: false)
+    Hotdish.db.writer.exec("UPDATE hosts SET agent_version = '0.1.1' WHERE id = ?", id)
+    Hotdish::Settings.set("hardening.updates", "false")
+    job_id = Hotdish::HostHardening.automatic(id).not_nil!
+    SpecSupport.eventually(5.seconds) { Hotdish::Jobs.find(job_id).try(&.finished?) }
+    job = Hotdish::Jobs.find(job_id).not_nil!
+    job.status.should eq("failed")
+    job.error.to_s.should start_with("update elder to change these")
+    Hotdish.db.reader.query_one("SELECT log FROM jobs WHERE id = ?", job_id, as: String).should contain("left elder alone")
+    Hotdish::HostHardening.automatic(id).should be_nil
+    host.actions.should be_empty
+    Hotdish.db.reader.query_one("SELECT auto_hardened_at FROM hosts WHERE id = ?", id, as: Int64?).should be_nil
+    row = Hotdish::Web::Routes::Hosts.rows.find { |candidate| candidate.id == id }.not_nil!
+    row.choices_blocked.should be_true
+    Hotdish.db.writer.exec("UPDATE hosts SET hardening_choices_ok = 1 WHERE id = ?", id)
+    Hotdish::Web::Routes::Hosts.rows.find { |candidate| candidate.id == id }.not_nil!.choices_blocked.should be_false
+  ensure
+    Hotdish::Hosts.unregister(id) if id
+  end
+end
+
+describe "a panel-only machine in public mode" do
+  it "warns when the installer's firewall here still blocks the agent port" do
+    path = File.join(SpecSupport.tmpdir, "hotdish.nft")
+    File.write(path, "table inet hotdish {\n  chain input {\n    type filter hook input priority 0; policy drop;\n    iifname \"tailscale0\" accept\n  }\n}\n")
+    Hotdish::Remote.panel_role = Hotdish::Role::Controller
+    Hotdish::Settings.set("agent.connect", "public")
+    Hotdish::Remote.firewall_blocks_agent_port?(8041, path).should be_true
+    File.write(path, File.read(path).sub("iifname", "tcp dport 8041 accept\n    iifname"))
+    Hotdish::Remote.firewall_blocks_agent_port?(8041, path).should be_false
+    Hotdish::Remote.firewall_blocks_agent_port?(8041, File.join(SpecSupport.tmpdir, "missing")).should be_false
+    Hotdish::Remote.panel_role = Hotdish::Role::All
+    File.write(path, "policy drop;")
+    Hotdish::Remote.firewall_blocks_agent_port?(8041, path).should be_false
+  ensure
+    Hotdish::Remote.panel_role = Hotdish::Role::All
   end
 end

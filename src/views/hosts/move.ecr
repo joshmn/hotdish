@@ -1,0 +1,75 @@
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb mb-2">
+    <li class="breadcrumb-item"><a href="/hosts">Hosts</a></li>
+    <li class="breadcrumb-item active" aria-current="page">Move the panel</li>
+  </ol>
+</nav>
+<h1 class="mb-3">Move the panel</h1>
+<p class="text-body-secondary">Moving this panel to another machine, or giving it a new address? Tell your servers first, while they're still connected. They keep the current address as a backup, so nothing changes until the panel actually moves.</p>
+
+<% if error %>
+<div class="alert alert-danger" role="alert"><%= h(error) %></div>
+<% end %>
+
+<% if outcomes && url %>
+<div class="alert alert-success" role="alert">Servers now look for the panel at <span class="font-monospace"><%= h(url) %></span>. New servers you add get this address too.</div>
+<% if outcomes.empty? %>
+<p class="text-body-secondary">There are no other servers to tell.</p>
+<% else %>
+<div class="table-responsive mb-4">
+  <table class="table align-middle">
+    <thead class="small">
+      <tr>
+        <th class="ps-0 text-body-secondary">Server</th>
+        <th class="text-body-secondary">Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% outcomes.each do |outcome| %>
+      <tr>
+        <td class="ps-0"><a class="fw-medium" href="/hosts/<%= outcome.host_id %>"><%= h(outcome.name) %></a></td>
+        <td>
+          <% if outcome.state == Hotdish::Remote::Move::MOVED %>
+          <span class="badge text-bg-success">Told</span>
+          <% elsif outcome.state == Hotdish::Remote::Move::UPDATE %>
+          <span class="badge text-bg-warning">Needs an update</span>
+          <% elsif outcome.state == Hotdish::Remote::Move::OFFLINE %>
+          <span class="badge text-bg-secondary">Not connected</span>
+          <% else %>
+          <span class="badge text-bg-danger">Didn't take it</span>
+          <% end %>
+          <div class="small text-body-secondary mt-1"><%= h(outcome.message) %></div>
+          <% if outcome.state == Hotdish::Remote::Move::UPDATE %>
+          <a class="small" href="<%= Hotdish::Web::HostPresenter.path(outcome.host_id, "agent") %>">Update <%= h(outcome.name) %></a>
+          <% elsif outcome.state != Hotdish::Remote::Move::MOVED %>
+          <code class="d-block user-select-all text-break mt-1"><%= h(Hotdish::Remote::Move.command(url)) %></code>
+          <% end %>
+        </td>
+      </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
+<% end %>
+<% end %>
+
+<div class="row">
+  <div class="col-lg-7">
+    <ol class="mb-4">
+      <li class="mb-2">Enter the address your servers should use to reach the panel after the move, and press Tell servers.</li>
+      <li class="mb-2">Make an export on this machine: <code class="user-select-all">sudo hotdish export --out hotdish.tar.age</code>. It carries the panel's certificate, so your servers trust the new machine without being added again. Keep the file as safe as the panel itself.</li>
+      <li class="mb-2">Install Hotdish on the new machine with <code class="user-select-all">--import hotdish.tar.age</code>.</li>
+      <li class="mb-2">Turn the old panel off with <code class="user-select-all">sudo systemctl stop hotdish</code>, so your servers only have one panel to talk to.</li>
+      <li>Any server that wasn't told needs one command run on it after the move. It's shown above once you press Tell servers.</li>
+    </ol>
+    <form method="post" action="/hosts/move" autocomplete="off">
+      <%= csrf_field(env) %>
+      <div class="mb-3">
+        <label class="form-label" for="move_address">New address for servers</label>
+        <input class="form-control font-monospace" id="move_address" name="address" type="text" value="<%= h(address) %>" placeholder="203.0.113.10" autocomplete="off" spellcheck="false" required>
+        <div class="form-text">An IP address or name, like 203.0.113.10 or panel.example.com. Add :port if servers reach it on a port other than 8041.<% if current %> Right now new servers get <span class="font-monospace"><%= h(current) %></span>.<% end %></div>
+      </div>
+      <button class="btn btn-primary" type="submit">Tell servers</button>
+    </form>
+  </div>
+</div>

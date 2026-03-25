@@ -77,7 +77,7 @@ module Hotdish
           "This host is on Tailscale, so your own devices can reach it without opening anything to the internet."),
         "tailscale:missing" => Copy.new(
           "Not on Tailscale",
-          "That's fine. It means SSH and the firewall can't lean on your tailnet, so pick who may use SSH in the hardening choices below."),
+          "SSH can't be limited to your tailnet on this host. Unless you pick something else in the hardening choices below, it answers on every address and only takes keys."),
         "firewall" => Copy.new(
           "A firewall keeps the internet out",
           "An nftables table named hotdish drops everything coming in to this host except Tailscale, replies to the host's own connections, ping, DHCP and anything you allowed. VM traffic passes through the host and isn't filtered by it."),

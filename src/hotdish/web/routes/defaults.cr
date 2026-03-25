@@ -62,8 +62,13 @@ module Hotdish
             notes: [
               "Port #{port} is safe to open to the internet. Every server connection needs a certificate this panel issued, and the only things it answers without one are its public certificate and enrollment, which needs a one-time token that expires in an hour.",
               "The web panel on port 8040 is a separate decision. Opening #{port} doesn't open the panel itself. See Opening the panel to the internet below.",
-              "Servers you already added keep the address they were set up with. Switching to Tailscale only takes servers that connect from the public address offline until you add them again.",
-            ])
+              "Servers you already added keep the address they were set up with. To give them a new one, use Move panel on the Hosts page. Switching to Tailscale only takes servers that connect from the public address offline until you add them again.",
+            ],
+            warning: Remote.firewall_blocks_agent_port?(port || Remote::DEFAULT_PORT) ? firewall_warning(port || Remote::DEFAULT_PORT) : nil)
+        end
+
+        def self.firewall_warning(port : Int32) : String
+          "This machine only runs the panel, so it has no Security tab, and the installer's firewall here only lets in Tailscale. Servers can't reach port #{port} until you open it. On this machine, run: sudo nft add rule inet hotdish input tcp dport #{port} accept. To keep it after a reboot, add the line tcp dport #{port} accept inside the input chain in /etc/hotdish/hotdish.nft."
         end
 
         def self.hardening_card : SettingsForm::Card
@@ -172,6 +177,8 @@ module Hotdish
             if moved = Remote.listener_restart.call
               notes << "Hosts now connect on #{moved}."
             end
+            port = Remote.split_address(Remote.listen_address)[1] rescue Remote::DEFAULT_PORT
+            notes << "This machine's firewall still blocks port #{port}, see How servers reach this panel below." if Remote.firewall_blocks_agent_port?(port)
           end
           if changed.any?(&.starts_with?("hardening.")) && !changed.all?(&.in?("hardening.auto", "hardening.tailscale_ssh"))
             count = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM hosts WHERE hardened_at IS NOT NULL AND (unhardened_at IS NULL OR hardened_at >= unhardened_at)", as: Int64)

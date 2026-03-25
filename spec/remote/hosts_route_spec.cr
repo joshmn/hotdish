@@ -1,4 +1,4 @@
-require "./remote_helper"
+require "./rigs"
 require "kemal"
 require "../../src/hotdish/web/helpers"
 require "../../src/hotdish/web/routes/hosts"
@@ -194,5 +194,59 @@ describe "tailscale ssh switch" do
     row = Hotdish::Web::Routes::Hosts.rows.first
     html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("security"), row)
     html.should contain("Tailscale SSH")
+  end
+end
+
+describe "the outdated agent badge" do
+  it "compares with the panel's own version, and keeps too old for agents below the minimum" do
+    Hotdish::Remote.behind_panel?("0.1.0", "0.1.22").should be_true
+    Hotdish::Remote.behind_panel?("0.1.22", "0.1.22").should be_false
+    Hotdish::Remote.behind_panel?("v0.2.0", "0.1.22").should be_false
+    Hotdish::Remote.behind_panel?(nil).should be_false
+    Hotdish::Remote.behind_panel?("").should be_false
+    id = SpecSupport.add_remote_host("rack", "aa" * 32, "online")
+    Hotdish.db.writer.exec("UPDATE hosts SET agent_version = '0.0.1' WHERE id = ?", id)
+    old = Hotdish::Web::Routes::Hosts.rows.last
+    old.too_old?.should be_true
+    old.outdated?.should be_true
+    Hotdish.db.writer.exec("UPDATE hosts SET agent_version = '0.1.0' WHERE id = ?", id)
+    behind = Hotdish::Web::Routes::Hosts.rows.last
+    behind.too_old?.should be_false
+    behind.behind_panel?.should eq(Hotdish::Remote.behind_panel?("0.1.0"))
+    Hotdish.db.writer.exec("UPDATE hosts SET agent_version = ? WHERE id = ?", Hotdish::VERSION, id)
+    current = Hotdish::Web::Routes::Hosts.rows.last
+    current.outdated?.should be_false
+    Hotdish::Web::Routes::Hosts.rows.first.outdated?.should be_false
+  end
+
+  it "shows Older than the panel with an Update button for a connected host" do
+    rig = MtlsRig.new
+    begin
+      rig.start_agent
+      SpecSupport.eventually(10.seconds) { Hotdish::Remote::Controller.registry.remote?(rig.host_id).try(&.online?) }
+      Hotdish.db.writer.exec("UPDATE hosts SET agent_version = '0.1.0' WHERE id = ?", rig.host_id)
+      html = Hotdish::Web::Routes::Hosts.page(host_context)
+      html.should contain("Behind the panel")
+      html.should contain(%(action="/hosts/#{rig.host_id}/upgrade"))
+      html.should contain(">Update</button>")
+      Hotdish.db.writer.exec("UPDATE hosts SET agent_version = ? WHERE id = ?", Hotdish::VERSION, rig.host_id)
+      Hotdish::Web::Routes::Hosts.page(host_context).should_not contain("Behind the panel")
+    ensure
+      rig.finish
+    end
+  end
+end
+
+describe "move the panel page" do
+  it "shows the form, and the result with a repoint command for servers that weren't told" do
+    html = Hotdish::Web::Routes::Hosts.move_page(host_context)
+    html.should contain("New address for servers")
+    html.should contain("Tell servers")
+    SpecSupport.add_remote_host("shelf")
+    url, outcomes = Hotdish::Remote::Move.run("203.0.113.10", Hotdish::Audit::Actor.new("josh"))
+    html = Hotdish::Web::Routes::Hosts.move_page(host_context, nil, "203.0.113.10", url, outcomes)
+    html.should contain("Not connected")
+    html.should contain("sudo hotdish agent repoint https://203.0.113.10:8041")
+    Hotdish::Web::Routes::Hosts.page(host_context).should contain(%(href="/hosts/move"))
   end
 end

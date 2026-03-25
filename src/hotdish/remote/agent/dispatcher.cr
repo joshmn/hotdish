@@ -1,6 +1,7 @@
 require "../remote"
 require "../protocol"
 require "./reporter"
+require "./link"
 
 module Hotdish
   module Remote
@@ -11,6 +12,7 @@ module Hotdish
         property upgrade : Proc(String, Nil) = ->(_version : String) { }
         property open_stream : Proc(Protocol::Params::StreamOpen, Nil) = ->(_params : Protocol::Params::StreamOpen) { }
         property call_status : Proc(String, Protocol::CallState) = ->(_id : String) { Protocol::CallState.new("unknown") }
+        property repoint : Proc(String, Link) = ->(_url : String) { raise Host::Error.new("this agent can't be pointed at a new panel address"); Link.new("", 0_i64, "") }
 
         @jobs = {} of Int64 => JobReporter
         @mutex = Mutex.new
@@ -171,6 +173,9 @@ module Hotdish
           when "config_sync"
             @config_sync.call(params(request, AgentConfig))
             "null"
+          when "set_panel_url"
+            link = @repoint.call(params(request, Protocol::Params::PanelUrl)[:url])
+            Protocol::PanelUrlResult.new(link.panel_url, link.fallback_urls).to_json
           when "self_upgrade"
             p = params(request, Protocol::Params::SelfUpgrade)
             busy = running_job_names

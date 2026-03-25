@@ -13,6 +13,7 @@ module Hotdish
       record Serve, role : Role?, host_driver : String?, config_path : String?
       record Admin, action : String, username : String, password_stdin : Bool
       record Enroll, token : String?, panel : String, token_stdin : Bool
+      record Repoint, url : String, restart : Bool
       record Export, path : String, passphrase_stdin : Bool
       record Import, path : String?, from_s3 : Bool, recovery_kit : String?, passphrase_stdin : Bool, force : Bool
       record Setting, key : String, value : String?
@@ -106,6 +107,15 @@ module Hotdish
         end
         raise UsageError.new("usage: hotdish #{banner}") unless parsed.after.empty? && parsed.positional.size == (stdin ? 0 : 1)
         panel.try { |address| Enroll.new(parsed.positional.first?, address, stdin) } || raise UsageError.new("--panel is required. use the panel's agent address from the hosts page")
+      end
+
+      def self.repoint(argv : Array(String)) : Repoint
+        banner = "agent repoint <panel-url>"
+        no_restart = false
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--no-restart", "save the new address, but leave hotdish running as it is") { no_restart = true }
+        end
+        Repoint.new(exactly(parsed, 1, banner).first, !no_restart)
       end
 
       def self.export(argv : Array(String)) : Export

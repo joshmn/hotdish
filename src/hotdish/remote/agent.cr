@@ -65,19 +65,35 @@ module Hotdish
         client = Client.new(host, link, events, commands, configs, watch, connector)
         watch.emit_alert = ->(event : Protocol::AlertEvent) { client.emit("alert", event); nil }
         client.dispatcher.upgrade = ->(version : String) { schedule_upgrade(version) }
+        client.dispatcher.repoint = ->(url : String) { repoint(url) }
         @@configs = configs
         client
       end
 
       @@connector : TLSConnector? = nil
-      @@panel_url : String? = nil
+      @@configured_url : String? = nil
 
       def self.release_source : Upgrade::Source
-        if (connector = @@connector) && (url = @@panel_url)
-          Upgrade::PanelSource.new(url, connector.context)
+        if connector = @@connector
+          Upgrade::PanelSource.new(connector.current_url, connector.context)
         else
           Upgrade::GitHubSource.from_etc
         end
+      end
+
+      def self.connector=(value : TLSConnector?) : Nil
+        @@connector = value
+      end
+
+      def self.repoint(text : String, connector : TLSConnector? = @@connector, configured : String? = @@configured_url) : Link
+        url = Remote.public_url_for(text)
+        link = Files.load_link || raise Error.new("this host isn't enrolled with a panel yet")
+        updated = link.repoint(url, connector.try(&.current_url))
+        Files.save_link(updated)
+        connector.try { |live| live.urls = updated.dial_urls(configured) }
+        fallback = updated.fallback_urls
+        Log.info { fallback.empty? ? "the panel moved, dialing #{url} from now on" : "the panel moved, dialing #{url} from now on, then #{fallback.join(", ")} if that fails" }
+        updated
       end
 
       UPGRADE_BUSY = Protocol::UPGRADE_BUSY
@@ -125,9 +141,10 @@ module Hotdish
         box = SecretBox.load(Files.secret)
         database = open_database
         host = Hotdish::LocalHost.new(link.host_id, link.host_name)
-        connector = TLSConnector.new(config.panel_url || link.panel_url)
+        urls = link.dial_urls(config.panel_url)
+        connector = TLSConnector.new(urls)
         @@connector = connector
-        @@panel_url = config.panel_url || link.panel_url
+        @@configured_url = config.panel_url
         client = build(host, link, database, box, connector)
         @@client = client
         client.commands.interrupt_pending
@@ -139,7 +156,7 @@ module Hotdish
           client.events.purge
           client.commands.purge
         end
-        Log.info { "agent #{link.host_name} is up, dialing #{config.panel_url || link.panel_url}" }
+        Log.info { "agent for #{link.host_name} is up, dialing #{urls.join(", then ")}" }
         client.run
       ensure
         @@client = nil

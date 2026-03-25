@@ -452,16 +452,18 @@ describe "host export tar handling" do
     fake.calls.first.args.first(2).should eq(["--no-same-owner", "--no-same-permissions"])
   end
 
-  it "drops the controller server certificate on import so agents must re-enroll" do
+  it "keeps the controller server certificate on import so agents that pin it reconnect" do
     Hotdish::Remote::PKI.ensure_server
-    File.exists?(Hotdish::Remote::PKI.server_cert_path).should be_true
+    pinned = File.read(Hotdish::Remote::PKI.server_cert_path)
     bundle = File.join(SpecSupport.tmpdir, "hotdish.tar.age")
     Hotdish::Remote::Export.write(bundle, "pw")
     destination = SpecSupport.tmpdir
     manifest = Hotdish::Remote::Export.import(bundle, "pw", destination)
     manifest.files.should contain("controller/keys/#{File.basename(Hotdish::Remote::PKI.server_cert_path)}")
-    File.exists?(File.join(destination, "controller/keys", File.basename(Hotdish::Remote::PKI.server_cert_path))).should be_false
+    File.read(File.join(destination, "controller/keys", File.basename(Hotdish::Remote::PKI.server_cert_path))).should eq(pinned)
+    File.exists?(File.join(destination, "controller/keys", File.basename(Hotdish::Remote::PKI.server_key_path))).should be_true
     File.exists?(File.join(destination, "controller/keys", File.basename(Hotdish::Remote::PKI.ca_path))).should be_true
+    Hotdish::Remote::Export.panel_identity?(destination).should be_true
   end
 end
 

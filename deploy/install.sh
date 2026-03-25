@@ -19,7 +19,9 @@ LOCKDOWN_LOCK=/run/hotdish-lockdown.lock
 LOCKDOWN_DECISION=/run/hotdish-lockdown.decision
 TRIAL_DIR=/run/hotdish-trial
 ROLLBACK_DIR=/var/lib/hotdish/rollback
-TRIAL_SECONDS=110
+TRIAL_SECONDS=140
+ROLLBACK_SECONDS=150
+AGENT_PORT=8041
 IMAGE_BASE="https://cloud-images.ubuntu.com/noble/current"
 
 ROLE=all
@@ -446,6 +448,17 @@ create_user_and_dirs() {
     fi
   fi
   write_config
+}
+
+keep_tailscale_ssh_choice() {
+  [ "$TAILSCALE_SSH" -eq 0 ] || return 0
+  local state="$STATE_DIR/converge-done"
+  refuse_symlink "$state"
+  if ! grep -qxF 001-tailscale-ssh "$state" 2>/dev/null; then
+    printf '001-tailscale-ssh\n' >>"$state"
+    chmod 0644 "$state"
+    log "later agent updates will leave tailscale ssh off too"
+  fi
 }
 
 write_config() {
@@ -970,6 +983,11 @@ table inet hotdish {
     icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, echo-request, nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
     udp sport 67 udp dport 68 accept
     udp sport 547 udp dport 546 accept
+NFT
+  if [ "$ROLE" != agent ]; then
+    printf '    tcp dport %s accept\n' "$AGENT_PORT"
+  fi
+  cat <<'NFT'
   }
 }
 NFT
@@ -992,7 +1010,7 @@ write_rollback_script() {
   cat >"$script" <<ROLLBACK
 #!/usr/bin/env bash
 if [ "\${1:-}" != now ]; then
-  sleep 120
+  sleep $ROLLBACK_SECONDS
 fi
 exec 9>$LOCKDOWN_LOCK
 flock 9
@@ -1160,7 +1178,7 @@ ListenAddress $tsip"
   else
     log "now open a second terminal, connect over tailscale and run: ssh -t $user@$tsip sudo touch $CONFIRM_FILE"
   fi
-  log "if it works, the lockdown stays. if you can't connect, do nothing and it undoes itself in about 2 minutes"
+  log "if that works, the lockdown stays. if you can't connect, do nothing and it undoes itself in about two and a half minutes"
   local waited=0
   while [ "$waited" -lt "$TRIAL_SECONDS" ]; do
     if [ -e "$CONFIRM_FILE" ]; then
@@ -1223,7 +1241,12 @@ harden() {
     return
   fi
   if [ "$USE_TAILSCALE" -eq 0 ]; then
-    log "without tailscale the ssh lockdown and firewall are up to you. open the panel, go to this server's security tab, pick who may use ssh and press harden"
+    if [ "$ROLE" = all ]; then
+      log "without tailscale the ssh lockdown and firewall are up to you. open the panel, go to Hosts, open local, then Maintenance and Security, pick who may use ssh and press Harden this host"
+    else
+      log "without tailscale the ssh lockdown and firewall on this machine are up to you. the panel only hardens the hosts it manages"
+      log "keep ssh to keys only, and let in only ssh, port $AGENT_PORT for your hosts, and whatever your reverse proxy needs"
+    fi
     return
   fi
   if ! confirm_out_of_band; then
@@ -1266,6 +1289,7 @@ main() {
   install_packages
   fetch_release
   create_user_and_dirs
+  keep_tailscale_ssh_choice
   save_token
   if runs_host; then
     install_helper

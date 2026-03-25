@@ -92,17 +92,15 @@ module Hotdish
           verify_manifest(unpacked, manifest)
           Dir.mkdir_p(destination_root)
           Shell.run!("cp", ["-Rp", "#{unpacked}/.", destination_root])
-          rotate_server(destination_root)
           manifest
         ensure
           FileUtils.rm_rf(work)
         end
       end
 
-      def self.rotate_server(destination_root : String) : Nil
-        keys = File.join(destination_root, "controller", "keys")
-        File.delete?(File.join(keys, File.basename(PKI.server_cert_path)))
-        File.delete?(File.join(keys, File.basename(PKI.server_key_path)))
+      def self.panel_identity?(root : String) : Bool
+        keys = File.join(root, "controller", "keys")
+        {PKI::CA_CERT, PKI::CA_KEY, PKI::SERVER_CERT, PKI::SERVER_KEY}.all? { |name| File.file?(File.join(keys, name)) }
       end
 
       def self.verify_manifest(root : String, manifest : Manifest) : Nil

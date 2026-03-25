@@ -64,9 +64,20 @@ module Hotdish
         "age_identity"    => age_identity,
         "ssh_private_key" => read(ssh_private_key_path),
         "ssh_public_key"  => ssh_public_key,
-      }
+      } of String => String | Int32 | Int64
+      PANEL_IDENTITY.each do |field, name|
+        path = File.join(Paths.keys, name)
+        payload[field] = File.read(path) if File.file?(path)
+      end
       Kit.seal(payload.to_json.to_slice, passphrase)
     end
+
+    PANEL_IDENTITY = {
+      "panel_ca"          => "ca.pem",
+      "panel_ca_key"      => "ca.key",
+      "panel_server_cert" => "server.pem",
+      "panel_server_key"  => "server.key",
+    }
 
     private def self.read(path : String) : String
       raise Error.new("#{path} doesn't exist yet, run hotdish setup first") unless File.exists?(path)

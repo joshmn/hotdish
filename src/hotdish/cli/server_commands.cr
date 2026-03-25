@@ -2,6 +2,7 @@ require "./args"
 require "./prompt"
 require "./upgrade"
 require "./importer"
+require "./repoint"
 require "../paths"
 require "../config"
 require "../database"
@@ -44,6 +45,10 @@ module Hotdish
         puts "enrolled as #{result.host_name} (host #{result.host_id}), panel fingerprint #{result.controller_fingerprint}"
         puts "start the service and the host comes online"
         0
+      end
+
+      def self.repoint(options : Args::Repoint) : Int32
+        Repoint.run(options)
       end
 
       def self.export(options : Args::Export) : Int32

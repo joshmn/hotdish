@@ -1,6 +1,7 @@
 require "file_utils"
 require "json"
 require "../paths"
+require "../config"
 require "../shell"
 require "../kit"
 require "./errors"
@@ -14,6 +15,12 @@ module Hotdish
         begin
           Remote::Export.import(path, passphrase, staging)
           place(staging)
+          if Remote::Export.panel_identity?(staging)
+            puts "kept the panel's certificate, so your hosts reconnect on their own once they can reach this panel"
+          else
+            puts "this export has no panel certificate, so your hosts have to be added again"
+          end
+          config_notes(File.join(staging, "etc", "config.yml")).each { |line| puts line }
         rescue error : Remote::Export::Error | Kit::Error
           raise Failure.new(error.message || "couldn't open the export")
         ensure
@@ -38,6 +45,35 @@ module Hotdish
         File.chmod(Paths.keys, 0o700)
       end
 
+      def self.config_notes(exported : String, current_path : String = Paths.config_file) : Array(String)
+        return [] of String unless File.file?(exported)
+        old = begin
+          Config.load(exported)
+        rescue YAML::Error
+          return ["couldn't read the export's config.yml, so it was left out"]
+        end
+        unless File.exists?(current_path)
+          begin
+            File.write(current_path, File.read(exported), perm: 0o640)
+            return ["no config.yml here yet, so the export's was copied in"]
+          rescue File::Error
+          end
+        end
+        current = File.exists?(current_path) ? Config.load(current_path) : Config.new
+        differences = [] of String
+        differences << "listen was #{old.listen}, now #{current.listen}" if old.listen != current.listen
+        differences << "port was #{old.port}, now #{current.port}" if old.port != current.port
+        differences << "role was #{old.role.to_s.downcase}, now #{current.role.to_s.downcase}" if old.role != current.role
+        differences << "host_driver was #{old.host_driver}, now #{current.host_driver}" if old.host_driver != current.host_driver
+        return [] of String if differences.empty?
+        notes = ["config.yml here differs from the old panel's: #{differences.join(", ")}"]
+        notes << "the old panel ran vms too, and this one won't until role is all" if old.role.all? && !current.role.all?
+        notes << "to go back to the old settings, edit #{current_path} as root and restart hotdish"
+        notes
+      rescue error : YAML::Error
+        ["couldn't compare config.yml with the old panel's: #{error.message}"]
+      end
+
       def self.from_s3(kit_path : String, passphrase : String) : Nil
         kit = begin
           JSON.parse(String.new(Kit.open(File.open(kit_path, "rb", &.getb_to_end), passphrase)))
@@ -50,6 +86,12 @@ module Hotdish
         write_secret(Keys.age_identity_path, kit["age_identity"].as_s)
         write_secret(Keys.ssh_private_key_path, kit["ssh_private_key"].as_s)
         write_secret(Keys.ssh_public_key_path, kit["ssh_public_key"].as_s + "\n")
+        if Keys::PANEL_IDENTITY.keys.all? { |field| kit[field]?.try(&.as_s?) }
+          Keys::PANEL_IDENTITY.each { |field, name| write_secret(File.join(Paths.keys, name), kit[field].as_s) }
+          puts "kept the panel's certificate, so your hosts reconnect on their own once they can reach this panel"
+        else
+          puts "this recovery kit has no panel certificate, so your hosts have to be added again. if the old panel still runs, download a new recovery kit from it and import with that instead"
+        end
         target = s3_target
         client = S3::Client.new(target)
         keys = client.list(Backups::Naming.db_prefix(target.prefix)).select(&.ends_with?(".db.zst.age"))

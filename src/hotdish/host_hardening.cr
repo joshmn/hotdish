@@ -195,13 +195,26 @@ module Hotdish
       return nil if installing?(name) || undone_before?(name) || running_job(host_id)
       return nil unless Checklist.current?(checks)
       choices = Policy.effective(host_id)
-      return nil unless choices.factory? || choices_supported?(host_id)
+      return skipped_for_choices(host_id, name) unless choices.factory? || choices_supported?(host_id)
       return nil unless claim_automatic(host_id)
       return nil if Checklist.build(checks, choices).fixes.empty?
       Audit.record("host.harden", Audit::Actor.system, target: "host:#{name}", details: {"automatic" => "true"})
       Jobs.enqueue("host.harden", host_id: host_id, actor: Audit::Actor.system.name) do |reporter|
         reporter.log("#{name} hasn't been hardened yet, so the panel is hardening it now, once. it won't do this again on its own, and you can undo it from the Security section on #{name}'s Maintenance tab")
         run_harden(host_id, name, reporter)
+      end
+    end
+
+    def self.skipped_for_choices(host_id : Int64, name : String) : Int64?
+      version = Hotdish.db.reader.query_one?("SELECT agent_version FROM hosts WHERE id = ?", host_id, as: String?) || "unknown"
+      params = {"skipped_for" => version}
+      Log.info { "not hardening #{name} automatically, its agent (#{version}) can't use your hardening choices" }
+      seen = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE host_id = ? AND kind = 'host.harden' AND params = ?", host_id, params.to_json, as: Int64)
+      return nil if seen > 0
+      Jobs.enqueue("host.harden", host_id: host_id, actor: Audit::Actor.system.name, params: params) do |reporter|
+        reporter.log("#{name} hasn't been hardened yet, but its agent (#{version}) is older than the panel and only knows the standard hardening, and your hardening choices aren't the standard ones")
+        reporter.log("so the panel left #{name} alone. upgrade the agent from the Agent section on #{name}'s Maintenance tab, and the panel hardens it with your choices once it reconnects")
+        raise Host::Error.new(Choices.update_message(name))
       end
     end
 

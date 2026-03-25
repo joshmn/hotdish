@@ -3,8 +3,21 @@ require "../remote"
 module Hotdish
   module Remote
     module Agent
-      record Link, panel_url : String, host_id : Int64, host_name : String do
+      record Link, panel_url : String, host_id : Int64, host_name : String, fallback_urls : Array(String) = [] of String, moved : Bool = false do
         include JSON::Serializable
+
+        MAX_FALLBACKS = 3
+
+        def dial_urls(configured : String? = nil) : Array(String)
+          urls = moved ? [panel_url] + fallback_urls + [configured] : [configured, panel_url] + fallback_urls
+          urls.compact.map(&.strip).reject(&.empty?).uniq
+        end
+
+        def repoint(url : String, dialed : String? = nil) : Link
+          previous = [dialed, panel_url].compact + fallback_urls
+          kept = previous.map(&.strip).reject { |entry| entry.empty? || entry == url }.uniq.first(MAX_FALLBACKS)
+          Link.new(url, host_id, host_name, kept, true)
+        end
       end
 
       module Files
@@ -49,7 +62,9 @@ module Hotdish
 
         def self.save_link(value : Link) : Nil
           Dir.mkdir_p(dir)
-          File.write(link, value.to_json, perm: 0o600)
+          staged = "#{link}.new"
+          File.write(staged, value.to_json, perm: 0o600)
+          File.rename(staged, link)
         end
       end
     end

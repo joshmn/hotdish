@@ -16,6 +16,9 @@ module Hotdish
       class CallLost < Exception
       end
 
+      class OutdatedAgent < Host::Error
+      end
+
       alias Outcome = Protocol::Response | Protocol::ErrorFrame | Dropped
 
       STATS_FRESH = 10
@@ -555,6 +558,13 @@ module Hotdish
 
       def config_sync(config : JSON::Serializable) : Nil
         call("config_sync", config, Nil)
+      end
+
+      def set_panel_url(url : String) : Protocol::PanelUrlResult
+        call("set_panel_url", Protocol::Params::PanelUrl.new(url: url), Protocol::PanelUrlResult)
+      rescue error : Host::Error
+        raise OutdatedAgent.new("update #{@name} first, its agent is too old to be told where the panel moved") if old_agent?(error)
+        raise error
       end
     end
   end

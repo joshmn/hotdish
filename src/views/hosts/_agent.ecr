@@ -19,7 +19,14 @@
       <dt class="col-sm-4 fw-normal text-body-secondary">Version</dt>
       <dd class="col-sm-8">
         <%= h(row.agent_version || "-") %> <span class="text-body-secondary">(panel is <%= h(Hotdish::VERSION) %>)</span>
-        <% if row.outdated? %><span class="badge bg-warning-subtle text-warning-emphasis">Outdated, needs <%= h(min_version) %></span><% end %>
+        <% if row.too_old? %><span class="badge bg-warning-subtle text-warning-emphasis">Too old to connect, needs <%= h(min_version) %></span><% elsif row.behind_panel? %><span class="badge bg-warning-subtle text-warning-emphasis">Older than the panel</span><% end %>
+        <% if row.outdated? && row.connected %>
+        <form class="d-inline" method="post" action="/hosts/<%= row.id %>/upgrade">
+          <%= csrf_field(env) %>
+          <input type="hidden" name="back" value="host">
+          <button class="btn btn-link btn-sm p-0 align-baseline" type="submit">Update</button>
+        </form>
+        <% end %>
       </dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Certificate</dt><dd class="col-sm-8">
         <% if expires = row.cert_not_after %>

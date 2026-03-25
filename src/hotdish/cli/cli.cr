@@ -18,6 +18,7 @@ module Hotdish
         serve --role all|controller|agent [--host-driver local|fake] [--config path]
         admin create|passwd [username] [--password-stdin]
         agent enroll --token-stdin --panel <url>
+        agent repoint <panel-url>
         export --out hotdish.tar.age
         import <file> | import --from-s3 --recovery-kit <file>
         setting set <key> [value]
@@ -137,7 +138,10 @@ module Hotdish
     end
 
     def self.agent(rest : Array(String)) : Int32
-      raise UsageError.new("usage: hotdish agent enroll --token-stdin --panel <url>") unless rest.first? == "enroll"
+      if rest.first? == "repoint"
+        return ServerCommands.repoint(Args.repoint(rest[1..]))
+      end
+      raise UsageError.new("usage: hotdish agent enroll --token-stdin --panel <url> | hotdish agent repoint <panel-url>") unless rest.first? == "enroll"
       options = Args.enroll(rest[1..])
       Privilege.run_as_hotdish("agent", rest)
       ServerCommands.enroll(options)

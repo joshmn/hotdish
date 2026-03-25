@@ -47,6 +47,24 @@ module Hotdish
     end
 
     class_property listener_restart : Proc(String?) = -> { nil.as(String?) }
+    class_property panel_role : Role = Role::All
+    class_property panel_firewall : String = "/etc/hotdish/hotdish.nft"
+
+    def self.behind_panel?(version : String?, panel : String = Hotdish::VERSION) : Bool
+      return false if version.nil? || version.strip.empty?
+      !version_at_least?(version, panel)
+    end
+
+    def self.firewall_blocks_agent_port?(port : Int32, path : String = panel_firewall) : Bool
+      return false unless panel_role == Role::Controller && public?
+      text = begin
+        File.read(path)
+      rescue File::Error
+        return false
+      end
+      return false unless text.includes?("policy drop")
+      !text.matches?(/tcp dport (?:\{[^}]*\b#{port}\b[^}]*\}|#{port}\b) accept/)
+    end
 
     def self.remember_public_name(url : String) : Nil
       host = URI.parse(url).hostname || return

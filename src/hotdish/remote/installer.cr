@@ -195,15 +195,12 @@ module Hotdish
         key = begin
           Tailscale.auth_key_for(name)
         rescue error : Tailscale::Error
-          raise Failure.new("the host isn't on tailscale and the panel couldn't make a key for it: #{error.message}") unless Remote.public?
-          reporter.log("the panel couldn't make a tailscale key (#{error.message}), carrying on without tailscale")
-          nil
+          raise Failure.new("you picked Use Tailscale on this server, but the server isn't on tailscale and the panel couldn't make a key for it: #{error.message}. fix Tailscale under System, Integrations, or log the server in to tailscale yourself, or pick Don't use Tailscale on this server and try again") if Remote.public?
+          raise Failure.new("the host isn't on tailscale and the panel couldn't make a key for it: #{error.message}")
         end
         unless key
-          raise Failure.new("this server isn't on tailscale yet. install tailscale on the server and log it in, then try again. or pick Don't use Tailscale on this server, after setting a public address for the panel under Defaults") unless Remote.public?
-          reporter.log("this server isn't on tailscale and there's no key for it, so it connects to the panel at #{panel_url} without tailscale")
-          @use_tailscale = false
-          return nil
+          raise Failure.new("you picked Use Tailscale on this server, but the server isn't on tailscale and the panel can't make a key for it. set up Tailscale under System, Integrations, or log the server in to tailscale yourself, or pick Don't use Tailscale on this server and try again") if Remote.public?
+          raise Failure.new("this server isn't on tailscale yet. install tailscale on the server and log it in, then try again. or pick Don't use Tailscale on this server, after setting a public address for the panel under Defaults")
         end
         reporter.log("made a one-time tailscale key for the host")
         @use_tailscale = true

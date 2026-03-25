@@ -1,6 +1,7 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <h1 class="mb-0">Hosts</h1>
-  <a class="btn btn-primary ms-auto" href="/hosts/new">Add server</a>
+  <a class="btn btn-outline-secondary ms-auto" href="/hosts/move">Move panel</a>
+  <a class="btn btn-primary" href="/hosts/new">Add server</a>
 </div>
 <p class="text-body-secondary">The panel and every hypervisor it manages. Agents dial the panel, so a host behind NAT works as long as it can reach this one.</p>
 
@@ -76,6 +77,9 @@
           <% if host.needs_hardening %>
           <a class="badge text-bg-warning text-decoration-none" href="/hosts/<%= host.id %>?tab=security">Not hardened</a>
           <% end %>
+          <% if host.choices_blocked %>
+          <a class="badge text-bg-warning text-decoration-none" href="/hosts/<%= host.id %>?tab=security">Update this server to apply your hardening choices</a>
+          <% end %>
           <% if host.status == "catching_up" && host.behind_events > 0 %>
           <span class="small text-body-secondary"><%= h(host.behind_events) %> events behind</span>
           <% end %>
@@ -85,8 +89,16 @@
         </td>
         <td class="d-none d-md-table-cell">
           <%= h(host.agent_version || "-") %>
-          <% if host.outdated? %>
-          <span class="badge bg-warning-subtle text-warning-emphasis">outdated, needs <%= h(min_version) %></span>
+          <% if host.too_old? %>
+          <span class="badge bg-warning-subtle text-warning-emphasis">Too old to connect, needs <%= h(min_version) %></span>
+          <% elsif host.behind_panel? %>
+          <span class="badge bg-warning-subtle text-warning-emphasis">Older than the panel</span>
+          <% end %>
+          <% if host.outdated? && host.connected %>
+          <form class="d-inline" method="post" action="/hosts/<%= host.id %>/upgrade">
+            <%= csrf_field(env) %>
+            <button class="btn btn-link btn-sm p-0 align-baseline" type="submit">Update</button>
+          </form>
           <% end %>
         </td>
         <td class="d-none d-md-table-cell text-body-secondary"><%= h(host.local? ? "this machine" : time_ago(host.last_seen_at)) %></td>

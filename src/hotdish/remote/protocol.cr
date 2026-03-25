@@ -99,7 +99,7 @@ module Hotdish
         "list_domains", "domain", "agent_ping", "guest_interfaces", "host_stats", "domain_stats",
         "capacity", "console_log", "console_read", "pending_updates", "smart", "hardening",
         "journal", "adopt_info", "cancel_job", "replay", "config_sync", "stream_open", "renew",
-        "list_snapshots", "tailscale_ssh", "set_tailscale_ssh", "harden", "call_status", "hardening_with", "harden_with",
+        "list_snapshots", "tailscale_ssh", "set_tailscale_ssh", "harden", "call_status", "hardening_with", "harden_with", "set_panel_url",
       }
 
       AGENT_RESTARTED = "agent_restarted"
@@ -195,9 +195,14 @@ module Hotdish
         alias SnapshotJob = NamedTuple(job_id: Int64, name: String, snapshot: String)
         alias SnapshotsJob = NamedTuple(job_id: Int64, name: String)
         alias CallStatus = NamedTuple(id: String)
+        alias PanelUrl = NamedTuple(url: String)
       end
 
       record CallState, state : String, response : String? = nil do
+        include JSON::Serializable
+      end
+
+      record PanelUrlResult, url : String, fallbacks : Array(String) do
         include JSON::Serializable
       end
 

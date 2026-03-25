@@ -8,6 +8,10 @@
 <div class="alert alert-warning" role="alert"><%= h(message) %><% if checked = page.hardening_checked_at %> This is the last check, from <%= h(time_ago(checked)) %> ago.<% end %></div>
 <% end %>
 
+<% if row.choices_blocked && summary.try(&.current) %>
+<div class="alert alert-warning" role="alert">Update this server to apply your hardening choices. Its agent is older than the panel and only knows the standard hardening, so Hotdish doesn't harden it with your choices. Open the Agent tab and press Upgrade agent.</div>
+<% end %>
+
 <% if summary %>
 <% if !summary.current %>
 <div class="card mb-4">

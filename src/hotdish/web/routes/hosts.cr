@@ -5,6 +5,7 @@ require "../../remote/enrollment"
 require "../../remote/controller"
 require "../../host_hardening"
 require "../../remote/installer"
+require "../../remote/move"
 require "../presenters/params"
 require "../presenters/vm_presenter"
 require "../presenters/api"
@@ -37,14 +38,23 @@ module Hotdish
           address : String? = nil,
           connected_from : String? = nil,
           needs_hardening : Bool = false,
-          tailscale : Bool? = nil do
+          tailscale : Bool? = nil,
+          choices_blocked : Bool = false do
           def local? : Bool
             kind == "local"
           end
 
-          def outdated? : Bool
+          def too_old? : Bool
             version = agent_version
             !local? && (flagged_outdated || (!version.nil? && !Remote.version_at_least?(version)))
+          end
+
+          def behind_panel? : Bool
+            !local? && Remote.behind_panel?(agent_version)
+          end
+
+          def outdated? : Bool
+            too_old? || behind_panel?
           end
 
           def to_json_hash
@@ -60,6 +70,7 @@ module Hotdish
               vm_count:      vm_count,
               connected:     connected,
               outdated:      outdated?,
+              too_old:       too_old?,
               hardened:      !needs_hardening,
               s3_custom:     s3_custom,
             }
@@ -77,6 +88,14 @@ module Hotdish
 
           get "/hosts/new" do |env|
             new_server(env)
+          end
+
+          get "/hosts/move" do |env|
+            move_page(env)
+          end
+
+          post "/hosts/move" do |env|
+            move(env)
           end
 
           post "/hosts/install" do |env|
@@ -166,7 +185,7 @@ module Hotdish
             SELECT h.id, h.name, h.kind, h.status, h.agent_version, h.arch, h.last_seen_at, h.behind_events,
               (SELECT COUNT(*) FROM vms WHERE vms.host_id = h.id), h.outdated,
               (h.s3_access_key IS NOT NULL AND h.s3_secret_key IS NOT NULL), COALESCE(h.s3_prefix, ''), h.cert_not_after, h.address, h.connected_from,
-              h.hardening_checks, h.tailscale, h.hardening_overrides
+              h.hardening_checks, h.tailscale, h.hardening_overrides, h.hardening_choices_ok
             FROM hosts h ORDER BY h.id
             SQL
             id = rs.read(Int64)
@@ -187,13 +206,15 @@ module Hotdish
             checks = rs.read(String?)
             tailscale = rs.read(Int64?).try { |value| value == 1 }
             overrides = Hotdish::HostHardening::Policy.parse_overrides(rs.read(String?))
+            choices_ok = rs.read(Int64) == 1
             choices = begin
               Hotdish::HostHardening::Policy.resolve(defaults, overrides, tailscale, kind == "local" ? Hotdish::HostHardening::Policy.agent_port_for_local : 0)
             rescue Hotdish::HostHardening::ChoiceError
               nil
             end
             needs_hardening = Hotdish::HostHardening::Checklist.needs_hardening?(checks, choices)
-            Row.new(id, name, kind, status, version, arch, seen, behind, vms, Remote::Controller.registry.remote?(id).try(&.online?) || false, flagged, custom, prefix, expires, address, connected_from, needs_hardening, tailscale)
+            blocked = kind == "remote" && !checks.nil? && !choices_ok && !choices.nil? && !choices.factory?
+            Row.new(id, name, kind, status, version, arch, seen, behind, vms, Remote::Controller.registry.remote?(id).try(&.online?) || false, flagged, custom, prefix, expires, address, connected_from, needs_hardening, tailscale, blocked)
           end
         end
 
@@ -310,6 +331,22 @@ module Hotdish
           render "src/views/hosts/new.ecr", "src/views/layout.ecr"
         end
 
+        def self.move_page(env : HTTP::Server::Context, error : String? = nil, address : String = "", url : String? = nil, outcomes : Array(Remote::Move::Outcome)? = nil) : String
+          title = "Move the panel"
+          nav = "hosts"
+          current = Remote::Installer.panel_url
+          render "src/views/hosts/move.ecr", "src/views/layout.ecr"
+        end
+
+        def self.move(env : HTTP::Server::Context) : String
+          address = (env.params.body["address"]? || "").strip
+          url, outcomes = Remote::Move.run(address, actor(env))
+          move_page(env, nil, address, url, outcomes)
+        rescue error : Remote::Error
+          env.response.status_code = 422
+          move_page(env, VMPresenter.sentence(error.message), address || "")
+        end
+
         def self.install_panel_url(env : HTTP::Server::Context) : String?
           header = env.request.headers["Host"]? || ""
           host = Remote.url_host(header)
@@ -328,7 +365,7 @@ module Hotdish
             if !request.tailscale && !Remote.public?
               raise Remote::Installer::ValidationError.new(Remote::Installer.needs_public_message)
             end
-            url = install_panel_url(env) || raise Remote::Installer::ValidationError.new("this panel doesn't know its own address for servers to call back. set agent.public_url in settings, like https://panel.your-tailnet.ts.net:8041")
+            url = install_panel_url(env) || raise Remote::Installer::ValidationError.new("this panel doesn't know its own address for servers to call back. enter it under System, Defaults, Public address, like 203.0.113.10 or panel.your-tailnet.ts.net")
             pending_id = Remote::Installer::Pending.save(request)
             job_id = Remote::Installer.start(request, actor(env), url, pending_id)
             redirect_with(env, "/jobs/#{job_id}", "success", "Installing on #{request.address}. The log is below. If it fails, retry it from the Hosts page.")
@@ -346,7 +383,7 @@ module Hotdish
           return redirect_with(env, "/hosts", "error", "That install is already gone.") unless pending
           return redirect_with(env, "/jobs/#{pending.job_id}", "info", "#{pending.label} is already being installed.") if !pending.failed? && pending.job_id
           request = Remote::Installer::Pending.request_for(pending.id) || return redirect_with(env, "/hosts", "error", "That install is already gone.")
-          url = install_panel_url(env) || return redirect_with(env, "/hosts", "error", "This panel doesn't know its own address for servers to call back. Set agent.public_url in settings.")
+          url = install_panel_url(env) || return redirect_with(env, "/hosts", "error", "The panel doesn't know what address hosts should use to reach it. Set Public address under Settings, Defaults.")
           job_id = Remote::Installer.start(request, actor(env), url, pending.id)
           redirect_with(env, "/jobs/#{job_id}", "success", "Retrying the install on #{pending.label}.")
         end
