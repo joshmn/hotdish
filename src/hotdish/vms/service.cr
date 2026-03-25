@@ -1,4 +1,5 @@
 require "./errors"
+require "./names"
 require "./vm"
 require "./ip_pool"
 require "./capacity"
@@ -14,7 +15,7 @@ require "../firewalls"
 module Hotdish
   module VMs
     module Service
-      NAME_PATTERN = /\A[a-z][a-z0-9-]{0,62}\z/
+      NAME_PATTERN = Names::PATTERN
       MIN_RAM_MB   = 256_i64
       MIN_DISK_GB  =   5_i64
       MAX_VCPUS    =     256
@@ -177,7 +178,7 @@ module Hotdish
 
       private def self.create_checked(params : CreateParams, actor : Audit::Actor) : {VM, Int64}
         name = params.name.strip
-        raise ValidationError.new("names start with a lowercase letter and use only lowercase letters, numbers and hyphens, up to 63 characters") unless name.matches?(NAME_PATTERN)
+        raise ValidationError.new(Names::RULES) unless Names.valid?(name)
         raise ValidationError.new("there's already a VM named #{name}") if Repo.find_by_name?(name)
         validate_sizes(params)
         scripts = startup_scripts(params)

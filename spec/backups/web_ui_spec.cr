@@ -193,6 +193,35 @@ describe "backups presenter" do
     Hotdish::Backups::Service.valid_name?(long).should be_true
   end
 
+  it "keeps every suggestion within 63 characters, up to -restored-99" do
+    RouteSupport.setup
+    source = "w" + "x" * 62
+    first = Hotdish::Web::BackupsPresenter.restore_name(source)
+    first.should eq("w" + "x" * 50 + "-restored")
+    taken = [first] + (2..98).map { |number| "#{first}-#{number}" }
+    taken.each_with_index do |name, index|
+      Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, mac, image_id, vcpus, ram_mb, disk_gb) VALUES (1, ?, ?, 1, 1, 512, 5)", name, "52:54:00:7e:00:#{index.to_s(16).rjust(2, '0')}")
+    end
+    last = Hotdish::Web::BackupsPresenter.restore_name(source)
+    last.should eq("#{first}-99")
+    last.size.should eq(63)
+    Hotdish::VMs::Names.valid?(last).should be_true
+  end
+
+  it "suggests a name that starts with a letter even for an old vm whose name doesn't" do
+    RouteSupport.setup
+    suggestion = Hotdish::Web::BackupsPresenter.restore_name("9lives")
+    suggestion.should eq("vm-9lives-restored")
+    Hotdish::VMs::Names.valid?(suggestion).should be_true
+  end
+
+  it "restricts the restore name field the same way as the new vm form" do
+    Hotdish::Web::BackupsPresenter::NAME_LIMIT.should eq(63)
+    form = File.read("src/views/vms/_backups.ecr")
+    form.should contain(%(pattern="[a-z][a-z0-9\\-]*"))
+    File.read("src/views/vms/new.ecr").should contain(%(pattern="[a-z][a-z0-9\\-]*"))
+  end
+
   it "lists a running scheduled backup with no row yet, then the stored ones" do
     RouteSupport.setup
     vm_id = BackupSpecSupport.add_vm("web01")

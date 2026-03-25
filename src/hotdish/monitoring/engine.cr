@@ -292,14 +292,23 @@ module Hotdish
       end
 
       def self.host_offline(rule : Rule, now : Int64) : Findings
-        limit = (rule.threshold || DEFAULT_OFFLINE).to_i64
         findings = Findings.new
-        rows = Hotdish.db.reader.query_all("SELECT id, name, last_seen_at FROM hosts WHERE kind = 'remote' AND last_seen_at IS NOT NULL") { |rs| {rs.read(Int64), rs.read(String), rs.read(Int64)} }
-        rows.each do |(id, name, last_seen)|
-          silent = now - last_seen
-          findings.add("host:#{name}", "no heartbeat from #{name} for #{Monitoring.span_text(silent)}", id) if silent > limit
+        quiet_hosts(now, offline_limit(rule)).each do |(id, name, silent)|
+          findings.add("host:#{name}", "no heartbeat from #{name} for #{Monitoring.span_text(silent)}", id)
         end
         findings
+      end
+
+      def self.offline_limit(rule : Rule? = Rules.find("host_offline")) : Int64
+        (rule.try(&.threshold) || DEFAULT_OFFLINE).to_i64
+      end
+
+      def self.quiet_hosts(now : Int64, limit : Int64 = offline_limit) : Array({Int64, String, Int64})
+        rows = Hotdish.db.reader.query_all("SELECT id, name, last_seen_at FROM hosts WHERE kind = 'remote' AND last_seen_at IS NOT NULL ORDER BY id") { |rs| {rs.read(Int64), rs.read(String), rs.read(Int64)} }
+        rows.compact_map do |(id, name, last_seen)|
+          silent = now - last_seen
+          {id, name, silent} if silent > limit
+        end
       end
     end
   end

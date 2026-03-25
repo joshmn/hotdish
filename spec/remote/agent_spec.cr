@@ -2,15 +2,26 @@ require "./remote_helper"
 
 alias AProtocol = Hotdish::Remote::Protocol
 
-def watch_rig(host_id : Int64 = 2_i64)
+def watch_rig(host_id : Int64 = 2_i64, deadman : String = "https://hc.example/ping")
   rig = SpecSupport::AgentRig.new(host_id)
   config = Hotdish::Remote::AgentConfig.new(
     [] of Hotdish::Remote::AgentSchedule, nil, "", [Hotdish::Remote::AgentChannel.new("ops", "webhook", "generic", "https://hooks.example/x")], nil,
-    Hotdish::Remote::AgentDeadMan.new("https://hc.example/ping", 60),
+    Hotdish::Remote::AgentDeadMan.new(deadman, 60),
     [Hotdish::Remote::AgentRule.new("host_disk", 85.0, 0, true), Hotdish::Remote::AgentRule.new("panel_unreachable", 24.0, 0, true)],
     [Hotdish::Remote::AgentHostRef.new(2_i64, "rack"), Hotdish::Remote::AgentHostRef.new(3_i64, "shelf")], 1, 6)
   rig.client.configs.save(config)
   {rig, rig.client.watch}
+end
+
+def agent_answer(controller : Hotdish::Remote::Transport, id : String) : AProtocol::Response | AProtocol::ErrorFrame
+  10.times do
+    frame = SpecSupport.read_frame(controller)
+    case frame
+    when AProtocol::Response   then return frame if frame.id == id
+    when AProtocol::ErrorFrame then return frame if frame.id == id
+    end
+  end
+  raise "no answer for #{id}"
 end
 
 describe Hotdish::Remote::Agent do
@@ -65,6 +76,28 @@ describe Hotdish::Remote::Agent do
       SpecSupport.read_frame(controller)
       controller.send(AProtocol::Ping.new(5_i64))
       SpecSupport.read_frame(controller).as(AProtocol::Pong).ts.should eq(5)
+    end
+
+    it "says it can restore from links and runs restore_urls only with links and no keys" do
+      rig = SpecSupport::AgentRig.new
+      controller = rig.connect
+      SpecSupport.read_frame(controller)
+      controller.send(AProtocol.request("restore_urls_ready", nil, "ready"))
+      SpecSupport.read_frame(controller).as(AProtocol::Response).result.as_bool.should be_true
+      urls = Hotdish::HostTypes::RestoreUrls.new({"manifest.json" => "https://bkt.example/m?X-Amz-Signature=abc"}, 1_i64)
+      keys = Hotdish::HostTypes::S3Target.new("e", "r", "b", "p", "a", "s", false)
+      base = Hotdish::HostTypes::RestoreRequest.new(Hotdish::HostTypes::RestoreMode::AsNew, "web01", "web02", "p/", nil, "AGE", nil, 1, 512_i64, "x", "kvm", "abc", 10_i64, 20_i64, 30_i64)
+      [base, base.copy_with(s3: keys, urls: urls)].each_with_index do |bad, index|
+        controller.send(AProtocol.request("restore_urls", {job_id: 40_i64 + index, request: bad}, "bad#{index}"))
+        frame = agent_answer(controller, "bad#{index}").as(AProtocol::ErrorFrame)
+        frame.message.should contain("without download links")
+      end
+      rig.host.restores.should be_empty
+      controller.send(AProtocol.request("restore_urls", {job_id: 50_i64, request: base.copy_with(urls: urls)}, "good"))
+      agent_answer(controller, "good").should be_a(AProtocol::Response)
+      rig.host.restores.size.should eq(1)
+      rig.host.restores.first.urls.should eq(urls)
+      rig.host.restores.first.s3.should be_nil
     end
   end
 
@@ -256,12 +289,31 @@ describe Hotdish::Remote::Agent do
       rig.notifier.sent.should be_empty
     end
 
-    it "pings the synced dead man url on its interval" do
-      rig, watch = watch_rig
-      watch.tick(1000_i64)
-      watch.tick(1030_i64)
-      watch.tick(1061_i64)
-      rig.pinger.urls.should eq(["https://hc.example/ping", "https://hc.example/ping"])
+    it "never pings a dead man url, even one an old panel synced" do
+      hits = 0
+      server = HTTP::Server.new { |context| hits += 1; context.response.print "ok" }
+      address = server.bind_tcp("127.0.0.1", 0)
+      spawn { server.listen }
+      Fiber.yield
+      begin
+        rig, watch = watch_rig(deadman: "http://127.0.0.1:#{address.port}/ping")
+        watch.tick(1000_i64)
+        watch.tick(1061_i64)
+        watch.tick(1122_i64)
+        sleep 50.milliseconds
+        hits.should eq(0)
+        rig.notifier.sent.should be_empty
+      ensure
+        server.close
+      end
+    end
+
+    it "still warns about an unreachable panel when the synced dead man url is empty" do
+      rig, watch = watch_rig(deadman: "")
+      watch.disconnected!(1_000_000_i64)
+      watch.tick(1_000_000_i64 + 25 * 3600)
+      rig.notifier.sent.size.should eq(1)
+      rig.notifier.sent.first[0].should contain("Panel unreachable")
     end
 
     it "raises critical host alerts as events and resolves them" do

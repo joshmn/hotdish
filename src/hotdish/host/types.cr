@@ -1,4 +1,5 @@
 require "json"
+require "uri"
 
 module Hotdish
   module HostTypes
@@ -220,12 +221,29 @@ module Hotdish
       Drill
     end
 
+    record RestoreUrls,
+      objects : Hash(String, String),
+      expires_at : Int64 do
+      include JSON::Serializable
+
+      def secrets : Array(String)
+        found = [] of String
+        objects.each_value do |url|
+          found << url
+          uri = URI.parse(url)
+          uri.query.try { |query| found << query }
+          uri.query_params["X-Amz-Signature"]?.try { |signature| found << signature }
+        end
+        found.reject(&.empty?).uniq.sort_by! { |text| -text.size }
+      end
+    end
+
     record RestoreRequest,
       mode : RestoreMode,
       source_vm_name : String,
       target_vm_name : String,
       object_prefix : String,
-      s3 : S3Target,
+      s3 : S3Target?,
       age_identity : String,
       network : NetworkSpec?,
       vcpus : Int32,
@@ -235,7 +253,8 @@ module Hotdish
       expected_sha256 : String,
       expected_size_bytes : Int64,
       expected_virtual_size : Int64,
-      expected_source_bytes : Int64 do
+      expected_source_bytes : Int64,
+      urls : RestoreUrls? = nil do
       include JSON::Serializable
     end
 

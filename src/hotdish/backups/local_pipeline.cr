@@ -89,7 +89,7 @@ module Hotdish
         raise Error.new("#{prefix.inspect} isn't a valid backup prefix, not restoring from it") unless Naming.valid_prefix?(prefix)
         raise Error.new("no recorded checksum for #{prefix}, not restoring data the panel can't verify") if request.expected_sha256.empty? || request.expected_size_bytes <= 0
         Dir.mkdir_p(Paths.scratch)
-        client = S3::Client.new(request.s3)
+        client = restore_source(request, reporter)
         reporter.phase("checking backup")
         client.head(prefix + Naming::MANIFEST_OBJECT) || raise NotFound.new("#{prefix} has no manifest, so the backup never finished")
         identity = write_identity(request.age_identity)
@@ -101,6 +101,19 @@ module Hotdish
           end
         ensure
           File.delete?(identity)
+        end
+      end
+
+      def self.restore_source(request : HostTypes::RestoreRequest, reporter : Jobs::Reporter) : S3::Client | S3::UrlReader
+        if urls = request.urls
+          missing = Naming::RESTORE_OBJECTS.reject { |name| urls.objects.has_key?(name) }
+          raise Error.new("the panel didn't send download links for these objects: #{missing.join(", ")}") unless missing.empty?
+          reporter.log("downloading through links from the panel, good until #{Time.unix(urls.expires_at).to_s("%Y-%m-%d %H:%M UTC")}")
+          S3::UrlReader.new(urls, request.object_prefix)
+        elsif target = request.s3
+          S3::Client.new(target)
+        else
+          raise Error.new("the panel didn't say where to download this backup from, it sent neither download links nor bucket details")
         end
       end
 
@@ -241,7 +254,7 @@ module Hotdish
         path
       end
 
-      private def self.fetch_disk(client : S3::Client, request : HostTypes::RestoreRequest, identity : String, destination : String, reporter : Jobs::Reporter) : String
+      private def self.fetch_disk(client : S3::Client | S3::UrlReader, request : HostTypes::RestoreRequest, identity : String, destination : String, reporter : Jobs::Reporter) : String
         directory = File.dirname(destination)
         Dir.mkdir_p(directory)
         needed = (request.expected_source_bytes * 1.1).to_i64
@@ -270,7 +283,7 @@ module Hotdish
         end
       end
 
-      private def self.restore_in_place(request : HostTypes::RestoreRequest, client : S3::Client, identity : String, reporter : Jobs::Reporter) : Nil
+      private def self.restore_in_place(request : HostTypes::RestoreRequest, client : S3::Client | S3::UrlReader, identity : String, reporter : Jobs::Reporter) : Nil
         name = request.target_vm_name
         disk = DomainXml.primary_disk(Virsh.dumpxml(name), Paths.disk(name))
         path = disk.source || raise Error.new("#{name} has no disk file to restore over")
@@ -313,7 +326,7 @@ module Hotdish
         reporter.log("the old disk is back and #{name} started again")
       end
 
-      private def self.restore_as_new(request : HostTypes::RestoreRequest, client : S3::Client, identity : String, reporter : Jobs::Reporter) : Nil
+      private def self.restore_as_new(request : HostTypes::RestoreRequest, client : S3::Client | S3::UrlReader, identity : String, reporter : Jobs::Reporter) : Nil
         network = request.network || raise Error.new("restoring as a new VM needs a network")
         name = request.target_vm_name
         disk = Paths.disk(name)
@@ -336,7 +349,7 @@ module Hotdish
         end
       end
 
-      private def self.restore_drill(request : HostTypes::RestoreRequest, client : S3::Client, identity : String, reporter : Jobs::Reporter) : Nil
+      private def self.restore_drill(request : HostTypes::RestoreRequest, client : S3::Client | S3::UrlReader, identity : String, reporter : Jobs::Reporter) : Nil
         name = request.target_vm_name
         disk = Paths.disk(name)
         refuse_existing(name, disk)
@@ -378,7 +391,7 @@ module Hotdish
         end
       end
 
-      private def self.define_and_start(request : HostTypes::RestoreRequest, client : S3::Client, mac : String, interface : DomainXml::Interface, persistent : Bool, reporter : Jobs::Reporter) : Nil
+      private def self.define_and_start(request : HostTypes::RestoreRequest, client : S3::Client | S3::UrlReader, mac : String, interface : DomainXml::Interface, persistent : Bool, reporter : Jobs::Reporter) : Nil
         name = request.target_vm_name
         source = client.get(request.object_prefix + Naming::DOMAIN_OBJECT, 1_i64 * 1024 * 1024)
         Dir.mkdir_p(Paths.console_logs)

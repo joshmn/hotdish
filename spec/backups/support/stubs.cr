@@ -206,6 +206,8 @@ module BackupSpecSupport
     getter restores = [] of RestoreRequest
     property backup_error : Exception? = nil
     property restore_error : Exception? = nil
+    property urls_ready : Bool = true
+    getter urls_checks = 0
     property backup_delay : Time::Span = 0.seconds
     property execs = [] of Array(String)
     getter written = [] of {String, String, Int32}
@@ -230,6 +232,11 @@ module BackupSpecSupport
     def ensure_vlan_bridge(bridge : String, vlan : Int32) : String
       @vlans << {bridge, vlan}
       "hdbr#{vlan}"
+    end
+
+    def restores_from_urls? : Bool
+      @urls_checks += 1
+      @urls_ready
     end
 
     def restore(request : RestoreRequest, reporter : Hotdish::Jobs::Reporter) : Nil

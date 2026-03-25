@@ -15,6 +15,13 @@ describe Hotdish::VMs::Service do
       vm_count.should eq(0)
     end
 
+    it "shares its name rules with restore as a new vm" do
+      VMSpec.setup
+      VMSpec.seed_pool
+      Hotdish::VMs::Service::NAME_PATTERN.should eq(Hotdish::VMs::Names::PATTERN)
+      expect_raises(Hotdish::VMs::ValidationError, Hotdish::VMs::Names::RULES) { Hotdish::VMs::Service.create(VMSpec.params("9lives"), VMSpec.actor) }
+    end
+
     it "accepts the longest allowed name" do
       VMSpec.setup
       VMSpec.seed_pool

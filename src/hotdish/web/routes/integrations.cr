@@ -265,8 +265,8 @@ module Hotdish
           SettingsForm::Card.new("github", "Updates", "The panel downloads new Hotdish versions from GitHub with this token and hands them to your servers, so the servers never need one. A fine-grained token with read access to the repository's contents is enough.", [
             SettingsForm::Field.new("github.token", "GitHub token", "secret"),
           ]),
-          SettingsForm::Card.new("deadman", "Dead man's switch", "Each host pings this URL every interval, so something outside the box notices if it dies.", [
-            SettingsForm::Field.new("deadman.url", "Ping URL", "text", rule: "url"),
+          SettingsForm::Card.new("deadman", "Dead man's switch", "The panel pings this URL every interval, as long as it's running and every host is checking in. If the panel goes down or a host goes quiet, the pings stop, and the service watching this URL can tell you.", [
+            SettingsForm::Field.new("deadman.url", "Ping URL", "text", help: "Only the panel sends these pings. A host you turned off on purpose stops them too, until you remove it from Hosts or it comes back.", rule: "url"),
             SettingsForm::Field.new("deadman.interval_seconds", "Interval (seconds)", "int", min: 10, max: 86400),
           ]),
         ]

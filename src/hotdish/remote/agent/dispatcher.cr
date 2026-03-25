@@ -120,6 +120,12 @@ module Hotdish
             p = params(request, Protocol::Params::Restore)
             job(p[:job_id], "restore", p[:request].target_vm_name) { |reporter| @host.restore(p[:request], reporter) }
             "null"
+          when "restore_urls"
+            p = params(request, Protocol::Params::Restore)
+            raise Host::Error.new("the panel sent this restore without download links") unless p[:request].urls && p[:request].s3.nil?
+            job(p[:job_id], "restore", p[:request].target_vm_name) { |reporter| @host.restore(p[:request], reporter) }
+            "null"
+          when "restore_urls_ready" then "true"
           when "cancel_domain_job"
             @host.cancel_domain_job(params(request, Protocol::Params::Name)[:name])
             "null"

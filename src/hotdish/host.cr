@@ -57,6 +57,10 @@ module Hotdish
       false
     end
 
+    def restores_from_urls? : Bool
+      true
+    end
+
     def tailscale_ssh : String
       raise Error.new("#{@name} can't change Tailscale SSH")
     end

@@ -57,11 +57,11 @@ module Hotdish
         end
       end
 
-      def self.build(host : Host, link : Link, database : Database, box : SecretBox, connector : Connector, notifier : Notifier = ChannelNotifier.new, pinger : Pinger = HTTPPinger.new) : Client
+      def self.build(host : Host, link : Link, database : Database, box : SecretBox, connector : Connector, notifier : Notifier = ChannelNotifier.new) : Client
         events = EventStore.new(database)
         commands = CommandStore.new(database)
         configs = ConfigStore.new(database, box)
-        watch = Watch.new(database, configs, link, notifier, pinger)
+        watch = Watch.new(database, configs, link, notifier)
         client = Client.new(host, link, events, commands, configs, watch, connector)
         watch.emit_alert = ->(event : Protocol::AlertEvent) { client.emit("alert", event); nil }
         client.dispatcher.upgrade = ->(version : String) { schedule_upgrade(version) }

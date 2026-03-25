@@ -229,9 +229,73 @@ describe Hotdish::Monitoring::DeadMan do
     methods.should eq ["GET /ping/abc"]
   end
 
-  it "only runs on controllers that have a local host" do
-    Hotdish::Settings.set("deadman.url", "http://127.0.0.1:1/ping")
-    Hotdish::Monitoring::DeadMan.tick(clock.now).should be_false
+  it "pings with no hosts at all, since the panel itself is up" do
+    count = 0
+    handler = ->(context : HTTP::Server::Context) do
+      count += 1
+      nil
+    end
+    MonitoringSpec.with_server(handler) do |port|
+      Hotdish.db.writer.exec("DELETE FROM hosts")
+      Hotdish::Settings.set("deadman.url", "http://127.0.0.1:#{port}/")
+      Hotdish::Monitoring::DeadMan.healthy?(clock.now).should be_true
+      Hotdish::Monitoring::DeadMan.tick(clock.now).should be_true
+    end
+    count.should eq 1
+  end
+
+  it "pings while every remote host is checking in" do
+    count = 0
+    handler = ->(context : HTTP::Server::Context) do
+      count += 1
+      nil
+    end
+    MonitoringSpec.with_server(handler) do |port|
+      Hotdish.db.writer.exec("INSERT INTO hosts (id, name, kind, status, last_seen_at) VALUES (2, 'rack2', 'remote', 'online', ?)", clock.now - 30)
+      Hotdish.db.writer.exec("INSERT INTO hosts (id, name, kind, status, last_seen_at) VALUES (3, 'rack3', 'remote', 'online', ?)", clock.now - 5)
+      Hotdish::Settings.set("deadman.url", "http://127.0.0.1:#{port}/")
+      Hotdish::Monitoring::DeadMan.tick(clock.now).should be_true
+    end
+    count.should eq 1
+  end
+
+  it "stops pinging while a host is quiet and starts again once it checks in" do
+    count = 0
+    handler = ->(context : HTTP::Server::Context) do
+      count += 1
+      nil
+    end
+    MonitoringSpec.with_server(handler) do |port|
+      Hotdish.db.writer.exec("INSERT INTO hosts (id, name, kind, status, last_seen_at) VALUES (2, 'rack2', 'remote', 'online', ?)", clock.now)
+      Hotdish.db.writer.exec("INSERT INTO hosts (id, name, kind, status, last_seen_at) VALUES (3, 'rack3', 'remote', 'offline', ?)", clock.now - 121)
+      Hotdish::Settings.set("deadman.url", "http://127.0.0.1:#{port}/")
+      Hotdish::Settings.set("deadman.interval_seconds", "60")
+      Hotdish::Monitoring::DeadMan.quiet_hosts(clock.now).should eq ["rack3"]
+      Hotdish::Monitoring::DeadMan.tick(clock.now).should be_false
+      clock.advance(60)
+      Hotdish::Monitoring::DeadMan.tick(clock.now).should be_false
+      Hotdish.db.writer.exec("UPDATE hosts SET last_seen_at = ? WHERE id IN (2, 3)", clock.now)
+      clock.advance(5)
+      Hotdish::Monitoring::DeadMan.tick(clock.now).should be_true
+    end
+    count.should eq 1
+  end
+
+  it "uses the host offline threshold to decide a host has gone quiet" do
+    Hotdish.db.writer.exec("INSERT INTO hosts (id, name, kind, status, last_seen_at) VALUES (2, 'rack2', 'remote', 'online', ?)", clock.now - 200)
+    Hotdish::Monitoring::DeadMan.healthy?(clock.now).should be_false
+    MonitoringSpec.set_rule("host_offline", threshold: 300.0)
+    Hotdish::Monitoring::DeadMan.healthy?(clock.now).should be_true
+    MonitoringSpec.set_rule("host_offline", threshold: 300.0, enabled: false)
+    Hotdish::Monitoring::DeadMan.healthy?(clock.now).should be_true
+    clock.advance(200)
+    Hotdish::Monitoring::DeadMan.healthy?(clock.now).should be_false
+  end
+
+  it "doesn't count the local host or a host that never connected" do
+    Hotdish.db.writer.exec("UPDATE hosts SET last_seen_at = ? WHERE kind = 'local'", clock.now - 99999)
+    Hotdish.db.writer.exec("INSERT INTO hosts (id, name, kind, status, last_seen_at) VALUES (4, 'fresh', 'remote', 'offline', NULL)")
+    Hotdish::Monitoring::DeadMan.healthy?(clock.now).should be_true
   end
 
   it "pings an explicit url for the remote agent" do

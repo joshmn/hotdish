@@ -99,12 +99,12 @@ describe "panel s3 operations on a host with its own keys" do
     backup_id = finished_backup(rack, vm_id, "web01", "rack-prefix/web01/20260101T000000Z-1/")
     Hotdish::Backups::Service.restore(backup_id, "in_place", "web01", nil, actor)
     BackupSpecSupport.wait_idle
-    host.restores.first.s3.access_key.should eq("RACKKEY")
-    host.restores.first.s3.prefix.should eq("rack-prefix")
+    host.restores.first.s3.not_nil!.access_key.should eq("RACKKEY")
+    host.restores.first.s3.not_nil!.prefix.should eq("rack-prefix")
     Hotdish::Backups::Service.run_drill(Hotdish::VMs::Repo.find?(vm_id).not_nil!)
     BackupSpecSupport.wait_idle
     host.restores.last.mode.should eq(Hotdish::HostTypes::RestoreMode::Drill)
-    host.restores.last.s3.access_key.should eq("RACKKEY")
+    host.restores.last.s3.not_nil!.access_key.should eq("RACKKEY")
   end
 
   it "restores a backup with no source vm using the osinfo in its manifest" do

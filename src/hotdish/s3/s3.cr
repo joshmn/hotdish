@@ -1,6 +1,8 @@
 require "digest/sha256"
 require "../core"
 require "./client"
+require "./presign"
+require "./url_reader"
 
 module Hotdish
   module S3

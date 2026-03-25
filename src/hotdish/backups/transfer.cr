@@ -70,7 +70,7 @@ module Hotdish
         end
       end
 
-      def self.download_file(client : S3::Client, key : String, destination : String, identity_file : String, reporter : Jobs::Reporter, phase : String = "download") : Downloaded
+      def self.download_file(client : S3::Client | S3::UrlReader, key : String, destination : String, identity_file : String, reporter : Jobs::Reporter, phase : String = "download") : Downloaded
         output = File.open(destination, "w", perm: 0o640)
         age = begin
           Child.new("age", Tools.age, ["-d", "-i", identity_file], Process::Redirect::Pipe, Process::Redirect::Pipe)

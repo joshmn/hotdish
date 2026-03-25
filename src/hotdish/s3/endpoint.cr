@@ -7,12 +7,18 @@ require "./resolved"
 module Hotdish
   module S3
     module Endpoint
-      def self.resolve(target : HostTypes::S3Target) : Resolved
+      def self.base(target : HostTypes::S3Target) : URI
         raw = target.endpoint.strip
         raw = "https://s3.#{target.region}.amazonaws.com" if raw.empty?
         raw = "https://#{raw}" unless raw.includes?("://")
         uri = URI.parse(raw.rstrip('/'))
-        host = uri.host || raise Error.new("s3 endpoint #{target.endpoint.inspect} has no host")
+        uri.host || raise Error.new("s3 endpoint #{target.endpoint.inspect} has no host")
+        uri
+      end
+
+      def self.resolve(target : HostTypes::S3Target) : Resolved
+        uri = base(target)
+        host = uri.host.not_nil!
         virtual = !target.path_style && !address_host?(host) && !target.bucket.includes?('.')
         return Resolved.new(uri, false) unless virtual
         bucket_uri = uri.dup

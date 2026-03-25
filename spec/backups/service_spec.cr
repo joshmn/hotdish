@@ -260,11 +260,26 @@ describe Hotdish::Backups::Service do
       setup_env
       vm_id = BackupSpecSupport.add_vm("web01")
       backup_id = make_backup(vm_id)
-      ["", "  ", "Bad Name", "-lead", "trail-", "a_b", "x" * 41].each do |name|
+      ["", "  ", "Bad Name", "-lead", "a_b", "x" * 64, "9lives", "1"].each do |name|
         expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Service.restore(backup_id, "new", nil, name, actor) }
       end
       expect_raises(Hotdish::Backups::ValidationError, /already exists/) { Hotdish::Backups::Service.restore(backup_id, "new", nil, "web01", actor) }
       expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Service.restore(backup_id, "new", nil, nil, actor) }
+    end
+
+    it "accepts exactly the names vm create accepts" do
+      setup_env
+      vm_id = BackupSpecSupport.add_vm("web01")
+      backup_id = make_backup(vm_id)
+      expect_raises(Hotdish::Backups::ValidationError, Hotdish::VMs::Names::RULES) { Hotdish::Backups::Service.restore(backup_id, "new", nil, "9lives", actor) }
+      Hotdish::Backups::Service::NAME_PATTERN.should eq(Hotdish::VMs::Names::PATTERN)
+      ["9lives", "web-01", "a", "a" + "b" * 62, "a" + "b" * 63, "trail-", "-lead", "UPPER"].each do |name|
+        Hotdish::Backups::Service.valid_name?(name).should eq(name.matches?(Hotdish::VMs::Names::PATTERN))
+      end
+      long = "a" + "b" * 62
+      Hotdish::Backups::Service.restore(backup_id, "new", nil, long, actor)
+      BackupSpecSupport.wait_idle
+      Hotdish::VMs::Repo.find_by_name?(long).should_not be_nil
     end
 
     it "releases the vm row when the pool is empty" do

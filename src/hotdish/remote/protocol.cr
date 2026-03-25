@@ -99,18 +99,19 @@ module Hotdish
         "list_domains", "domain", "agent_ping", "guest_interfaces", "host_stats", "domain_stats",
         "capacity", "console_log", "console_read", "pending_updates", "smart", "hardening",
         "journal", "adopt_info", "cancel_job", "replay", "config_sync", "stream_open", "renew",
-        "list_snapshots", "tailscale_ssh", "set_tailscale_ssh", "harden", "call_status", "hardening_with", "harden_with", "set_panel_url",
+        "list_snapshots", "tailscale_ssh", "set_tailscale_ssh", "harden", "call_status", "hardening_with", "harden_with", "set_panel_url", "restore_urls_ready",
       }
 
       AGENT_RESTARTED = "agent_restarted"
       UPGRADE_BUSY    = "an update is already in progress on this host"
 
-      LONG = Set{"provision", "backup", "restore", "refresh_image", "apt_upgrade", "revert_snapshot", "delete_snapshot", "delete_all_snapshots"}
+      LONG = Set{"provision", "backup", "restore", "restore_urls", "refresh_image", "apt_upgrade", "revert_snapshot", "delete_snapshot", "delete_all_snapshots"}
 
       TIMEOUTS = {
         "provision"            => 4.hours,
         "backup"               => 24.hours,
         "restore"              => 24.hours,
+        "restore_urls"         => 24.hours,
         "refresh_image"        => 2.hours,
         "apt_upgrade"          => 2.hours,
         "exec"                 => 10.minutes,

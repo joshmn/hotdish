@@ -32,6 +32,49 @@ describe Hotdish::Remote::RemoteHost do
     got.should eq({"a" => "answer to a", "b" => "answer to b", "c" => "answer to c"})
   end
 
+  it "sends a restore with links as restore_urls, without keys, and tells you to update an old agent" do
+    host = Hotdish::Remote::RemoteHost.new(2_i64, "rack")
+    local, remote = Hotdish::Remote::MemoryTransport.pair
+    host.attach(local)
+    spawn do
+      while text = local.receive
+        frame = RProtocol.parse(text)
+        host.complete(frame) if frame.is_a?(RProtocol::Response) || frame.is_a?(RProtocol::ErrorFrame)
+      end
+    end
+    seen = Channel(RProtocol::Request).new(8)
+    spawn do
+      request = read_request(remote)
+      seen.send(request)
+      remote.send(RProtocol::ErrorFrame.new("error", "unknown method restore_urls", request.id))
+      request = read_request(remote)
+      seen.send(request)
+      remote.send(RProtocol::Response.new(request.id, JSON.parse("null")))
+      request = read_request(remote)
+      seen.send(request)
+      remote.send(RProtocol::ErrorFrame.new("error", "unknown method restore_urls_ready", request.id))
+      request = read_request(remote)
+      seen.send(request)
+      remote.send(RProtocol::Response.new(request.id, JSON.parse("true")))
+    end
+    urls = Hotdish::HostTypes::RestoreUrls.new({"manifest.json" => "https://bkt.example/p/manifest.json?X-Amz-Signature=abc"}, 1_i64)
+    keyed = Hotdish::HostTypes::RestoreRequest.new(Hotdish::HostTypes::RestoreMode::AsNew, "web01", "web02", "p/", Hotdish::HostTypes::S3Target.new("e", "r", "b", "p", "AK", "SK", false), "AGE", nil, 1, 512_i64, "x", "kvm", "abc", 10_i64, 20_i64, 30_i64)
+    linked = keyed.copy_with(s3: nil, urls: urls)
+    expect_raises(Hotdish::Host::Error, "update rack first, its agent is too old to restore a backup from another host") do
+      host.restore(linked, Hotdish::Jobs::MemoryReporter.new)
+    end
+    sent = seen.receive
+    sent.method.should eq("restore_urls")
+    sent.params["request"]["s3"]?.should be_nil
+    sent.params["request"]["urls"]["objects"]["manifest.json"].as_s.should contain("X-Amz-Signature")
+    sent.params.to_json.should_not contain("SK")
+    host.restore(keyed, Hotdish::Jobs::MemoryReporter.new)
+    seen.receive.method.should eq("restore")
+    host.restores_from_urls?.should be_false
+    seen.receive.method.should eq("restore_urls_ready")
+    host.restores_from_urls?.should be_true
+  end
+
   it "raises AgentUnavailable straight away when offline" do
     host = Hotdish::Remote::RemoteHost.new(2_i64, "rack")
     host.online?.should be_false

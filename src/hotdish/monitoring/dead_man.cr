@@ -8,6 +8,7 @@ module Hotdish
       MIN_INTERVAL = 10
 
       @@last_ping : Int64 = 0
+      @@holding : Array(String) = [] of String
 
       def self.configured? : Bool
         Webhook.valid_url?(Settings.string("deadman.url"))
@@ -17,21 +18,33 @@ module Hotdish
         Runtime.every(5.seconds, "monitoring-deadman") { tick }
       end
 
-      def self.local_host? : Bool
-        ids = Hotdish.db.reader.query_all("SELECT id FROM hosts WHERE kind = 'local'", as: Int64)
-        Hosts.all.any? { |host| ids.includes?(host.id) }
+      def self.quiet_hosts(now : Int64 = Monitoring.now_unix) : Array(String)
+        Engine.quiet_hosts(now).map { |(_id, name, _silent)| name }
+      end
+
+      def self.healthy?(now : Int64 = Monitoring.now_unix) : Bool
+        quiet_hosts(now).empty?
       end
 
       def self.tick(now : Int64 = Monitoring.now_unix) : Bool
-        return false unless configured? && local_host?
+        return false unless configured?
         interval = {Settings.int("deadman.interval_seconds"), MIN_INTERVAL}.max
         return false if now - @@last_ping < interval
+        quiet = quiet_hosts(now)
+        unless quiet.empty?
+          Log.warn { "dead man's switch is holding its pings, #{quiet.join(", ")} stopped checking in" } unless quiet == @@holding
+          @@holding = quiet
+          return false
+        end
+        Log.info { "dead man's switch pinging again, all hosts are checking in" } unless @@holding.empty?
+        @@holding = [] of String
         @@last_ping = now
         ping
       end
 
       def self.reset! : Nil
         @@last_ping = 0
+        @@holding = [] of String
       end
 
       def self.ping : Bool

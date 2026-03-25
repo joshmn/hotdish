@@ -252,6 +252,30 @@ describe "controller and agent over an in-memory transport" do
     config.rule("host_disk").not_nil!.threshold.should eq(85.0)
   end
 
+  it "pushes an empty dead man url so agents from before the panel took over stop pinging" do
+    host_id = SpecSupport.add_remote_host("rack")
+    Hotdish::Settings.set("deadman.url", "https://hc-ping.com/abc")
+    Hotdish::Settings.set("deadman.interval_seconds", "90")
+    config = Hotdish::Remote::ConfigBuilder.build(host_id)
+    deadman = config.deadman.not_nil!
+    deadman.url.should eq("")
+    deadman.interval_seconds.should eq(90)
+    json = config.to_json
+    json.should contain(%("deadman":{"url":"","interval_seconds":90}))
+    json.should_not contain("hc-ping.com")
+    Hotdish::Settings.set("deadman.url", "")
+    Hotdish::Remote::ConfigBuilder.build(host_id).deadman.not_nil!.url.should eq("")
+  end
+
+  it "syncs the empty dead man url to a connected agent" do
+    Hotdish::Settings.set("deadman.url", "https://hc-ping.com/abc")
+    rig = LoopRig.new
+    rig.start
+    rig.settle
+    SpecSupport.eventually { !rig.agent.client.configs.load.nil? }
+    rig.agent.client.configs.load.not_nil!.deadman.not_nil!.url.should eq("")
+  end
+
   it "refuses to run an agent that was never enrolled" do
     SpecSupport.remote_paths
     expect_raises(Hotdish::Remote::Error, /enrolled/) { Hotdish::Remote::Agent.run(Hotdish::Config.new) }

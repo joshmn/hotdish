@@ -4,6 +4,14 @@ require "../../src/hotdish/backups/scheduler"
 require "./support/fake_s3"
 require "./support/stubs"
 
+class FailingWithUrlHost < BackupSpecSupport::StubHost
+  def restore(request : Hotdish::HostTypes::RestoreRequest, reporter : Hotdish::Jobs::Reporter) : Nil
+    super
+    url = request.urls.not_nil!.objects["disk.qcow2.zst.age"]
+    raise Hotdish::Host::Error.new("couldn't fetch #{url} (signature #{URI.parse(url).query_params["X-Amz-Signature"]})")
+  end
+end
+
 module CrossHostSupport
   def self.actor : Hotdish::Audit::Actor
     Hotdish::Audit::Actor.new("josh", "127.0.0.1")
@@ -42,7 +50,7 @@ module CrossHostSupport
 end
 
 describe "restoring a backup as a new vm on another host" do
-  it "sends the restore to the picked host with the source's s3 target" do
+  it "sends the restore to the picked host with download links instead of the source's keys" do
     local, rack = CrossHostSupport.setup
     BackupSpecSupport.custom_s3(1_i64, "LOCALKEY", "localsecret", "local-prefix")
     Hotdish.db.writer.exec("UPDATE hosts SET bridge = 'br9' WHERE id = ?", rack.id)
@@ -51,10 +59,19 @@ describe "restoring a backup as a new vm on another host" do
     BackupSpecSupport.wait_idle
     local.restores.should be_empty
     rack.restores.size.should eq(1)
+    rack.urls_checks.should eq(1)
     request = rack.restores.first
-    request.s3.access_key.should eq("LOCALKEY")
-    request.s3.secret_key.should eq("localsecret")
-    request.s3.prefix.should eq("local-prefix")
+    request.s3.should be_nil
+    request.to_json.should_not contain("localsecret")
+    request.to_json.should_not contain(%("secret_key"))
+    urls = request.urls.not_nil!
+    urls.objects.keys.sort.should eq(["disk.qcow2.zst.age", "domain.xml", "manifest.json"])
+    urls.objects.each do |name, url|
+      url.should start_with("http://127.0.0.1:9/bkt/hotdish/web01/20260101T000000Z-#{backup_id}/#{name}?")
+      url.should contain("X-Amz-Credential=LOCALKEY%2F")
+      url.should contain("X-Amz-Signature=")
+    end
+    (urls.expires_at - Time.utc.to_unix).should be_close(6 * 3600, 60)
     network = request.network.not_nil!
     network.bridge.should eq("br9")
     network.address.should start_with("192.168.#{rack.id}0.")
@@ -71,6 +88,60 @@ describe "restoring a backup as a new vm on another host" do
     details["source_host"].as_s.should eq("local")
     details["target_host"].as_s.should eq("rack")
     Hotdish.db.reader.query_all("SELECT details FROM audit_log", as: String).join.should_not contain("localsecret")
+    signatures = urls.objects.values.map { |url| URI.parse(url).query_params["X-Amz-Signature"] }
+    stored = [job.log, job.params, Hotdish.db.reader.query_all("SELECT details FROM audit_log", as: String).join]
+    stored.each do |text|
+      text.should_not contain("X-Amz-")
+      signatures.each { |signature| text.should_not contain(signature) }
+    end
+    job.log.should contain("made download links for the backup, good for 6 hours")
+  end
+
+  it "keeps using the host's own keys and no links when restoring on the same host" do
+    local, _ = CrossHostSupport.setup
+    BackupSpecSupport.custom_s3(1_i64, "LOCALKEY", "localsecret", "local-prefix")
+    backup_id = CrossHostSupport.backup(BackupSpecSupport.add_vm("web01"))
+    Hotdish::Backups::Service.restore(backup_id, "new", nil, "web01-copy", CrossHostSupport.actor)
+    BackupSpecSupport.wait_idle
+    request = local.restores.first
+    request.urls.should be_nil
+    request.s3.not_nil!.access_key.should eq("LOCALKEY")
+    local.urls_checks.should eq(0)
+  end
+
+  it "refuses before making anything when the target's agent can't use download links" do
+    _, rack = CrossHostSupport.setup
+    rack.urls_ready = false
+    backup_id = CrossHostSupport.backup(BackupSpecSupport.add_vm("web01"))
+    expect_raises(Hotdish::Backups::Unavailable, "update rack first, its agent is too old to restore a backup from another host") do
+      Hotdish::Backups::Service.restore(backup_id, "new", nil, "web01-copy", CrossHostSupport.actor, rack.id)
+    end
+    Hotdish::VMs::Repo.find_by_name?("web01-copy").should be_nil
+    Hotdish::VMs::IpPool.reserved.should be_empty
+    rack.restores.should be_empty
+    Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE kind = 'restore'", as: Int64).should eq(0)
+  end
+
+  it "scrubs download links out of a failed restore's job log and audit row" do
+    _, rack = CrossHostSupport.setup
+    backup_id = CrossHostSupport.backup(BackupSpecSupport.add_vm("web01"))
+    failing = FailingWithUrlHost.new(rack.id, "rack")
+    failing.arch = rack.arch
+    Hotdish::Hosts.register(failing)
+    job_id = Hotdish::Backups::Service.restore(backup_id, "new", nil, "web01-copy", CrossHostSupport.actor, rack.id)
+    BackupSpecSupport.wait_idle
+    job = Hotdish::Jobs.find(job_id).not_nil!
+    job.status.should eq("failed")
+    url = failing.restores.first.urls.not_nil!.objects["disk.qcow2.zst.age"]
+    signature = URI.parse(url).query_params["X-Amz-Signature"]
+    texts = [job.log, job.error.to_s, job.params, Hotdish.db.reader.query_all("SELECT details FROM audit_log", as: String).join]
+    texts.each do |text|
+      text.should_not contain(signature)
+      text.should_not contain("X-Amz-Credential")
+    end
+    job.error.to_s.should contain("[redacted]")
+    CrossHostSupport.audit_details("backup.restored")["error"].as_s.should contain("[redacted]")
+    Hotdish::VMs::Repo.find_by_name?("web01-copy").not_nil!.status.should eq("failed")
   end
 
   it "uses the address that was picked" do

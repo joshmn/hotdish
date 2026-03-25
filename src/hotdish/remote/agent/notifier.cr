@@ -82,28 +82,6 @@ module Hotdish
           client.start { send(message) }
         end
       end
-
-      abstract class Pinger
-        abstract def ping(url : String) : Bool
-      end
-
-      class HTTPPinger < Pinger
-        def ping(url : String) : Bool
-          uri = URI.parse(url)
-          return false unless uri.host && uri.scheme.in?("http", "https")
-          client = HTTP::Client.new(uri)
-          client.connect_timeout = 10.seconds
-          client.read_timeout = 10.seconds
-          begin
-            client.get(uri.request_target).status_code < 400
-          ensure
-            client.close
-          end
-        rescue error
-          Log.warn { "dead man's switch ping failed: #{error.message}" }
-          false
-        end
-      end
     end
   end
 end

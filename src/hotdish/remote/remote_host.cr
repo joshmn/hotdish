@@ -409,7 +409,22 @@ module Hotdish
       end
 
       def restore(request : RestoreRequest, reporter : Jobs::Reporter) : Nil
-        job_call(reporter, "restore", Nil) { |job_id| Protocol::Params::Restore.new(job_id: job_id, request: request) }
+        method = request.urls ? "restore_urls" : "restore"
+        job_call(reporter, method, Nil) { |job_id| Protocol::Params::Restore.new(job_id: job_id, request: request) }
+      rescue error : Host::Error
+        raise error unless method == "restore_urls" && old_agent?(error)
+        raise Host::Error.new(too_old_for_urls)
+      end
+
+      def restores_from_urls? : Bool
+        call("restore_urls_ready", nil, Bool)
+      rescue error : Host::Error
+        raise error unless old_agent?(error)
+        false
+      end
+
+      def too_old_for_urls : String
+        "update #{@name} first, its agent is too old to restore a backup from another host"
       end
 
       def cancel_domain_job(name : String) : Nil

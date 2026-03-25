@@ -123,8 +123,8 @@
         <p>Makes a new VM from the backup taken <span class="fw-medium" data-backup-label></span>. <%= h(vm.name) %> keeps running and isn't touched.</p>
         <div class="mb-3">
           <label class="form-label" for="restore_name">Name</label>
-          <input class="form-control" id="restore_name" name="name" type="text" maxlength="<%= Hotdish::Web::BackupsPresenter::NAME_LIMIT %>" pattern="[a-z0-9][a-z0-9\-]*" autocomplete="off" spellcheck="false" value="<%= h(tab.restore_name) %>" data-default="<%= h(tab.restore_name) %>" required data-backup-required>
-          <div class="form-text">Lowercase letters, numbers and hyphens, up to <%= Hotdish::Web::BackupsPresenter::NAME_LIMIT %> characters.</div>
+          <input class="form-control" id="restore_name" name="name" type="text" maxlength="<%= Hotdish::Web::BackupsPresenter::NAME_LIMIT %>" pattern="[a-z][a-z0-9\-]*" autocomplete="off" spellcheck="false" value="<%= h(tab.restore_name) %>" data-default="<%= h(tab.restore_name) %>" required data-backup-required>
+          <div class="form-text">Lowercase letters, numbers and hyphens, starting with a letter, up to <%= Hotdish::Web::BackupsPresenter::NAME_LIMIT %> characters.</div>
         </div>
         <div class="mb-3">
           <label class="form-label" for="restore_host">Host</label>

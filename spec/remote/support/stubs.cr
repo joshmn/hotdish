@@ -238,7 +238,10 @@ module SpecSupport
       Hotdish::HostTypes::BackupResult.new(request.object_prefix, 10_i64, "abc", 5_i64, "{}")
     end
 
+    getter restores = [] of Hotdish::HostTypes::RestoreRequest
+
     def restore(request : Hotdish::HostTypes::RestoreRequest, reporter : Hotdish::Jobs::Reporter) : Nil
+      @restores << request
     end
 
     def cancel_domain_job(name : String) : Nil
@@ -295,15 +298,6 @@ module SpecSupport
       @rules << rule
       @sent << {title, body, status}
       1
-    end
-  end
-
-  class RecordingPinger < Hotdish::Remote::Agent::Pinger
-    getter urls = [] of String
-
-    def ping(url : String) : Bool
-      @urls << url
-      true
     end
   end
 end

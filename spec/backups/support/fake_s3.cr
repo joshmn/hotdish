@@ -2,6 +2,9 @@ require "http/server"
 require "xml"
 require "digest/md5"
 require "base64"
+require "digest/sha256"
+require "openssl"
+require "uri"
 
 class FakeS3
   getter objects = {} of String => Bytes
@@ -23,6 +26,10 @@ class FakeS3
   property ignore_range : Bool = false
   property require_auth : Bool = true
   property virtual_host : Bool = false
+  property clock_offset : Time::Span = Time::Span.zero
+  property expire_after : Int32? = nil
+  getter presigned = [] of String
+  getter keys = {"AKIATEST" => "secret"}
   getter bucket : String
   @server : HTTP::Server
   @port : Int32 = 0
@@ -53,7 +60,16 @@ class FakeS3
     @hosts << (request.headers["Host"]? || "")
     request.headers["Authorization"]?.try { |header| header[/Credential=([^\/]+)\//, 1]?.try { |key| @credentials << key } }
     @requests << "#{request.method} #{request.resource}"
-    if @require_auth && !request.headers["Authorization"]?.try(&.starts_with?("AWS4-HMAC-SHA256"))
+    if request.query_params.has_key?("X-Amz-Signature")
+      @presigned << "#{request.method} #{request.path}"
+      if problem = FakeS3.presign_problem(request.method, request.headers["Host"]? || "", request.path, request.query || "", @keys, Time.utc + @clock_offset)
+        return error(response, 403, problem[0], problem[1])
+      end
+      if (allowed = @expire_after) && @presigned.size > allowed
+        return error(response, 403, "AccessDenied", "Request has expired")
+      end
+      request.query_params["X-Amz-Credential"]?.try { |credential| @credentials << credential.split('/').first }
+    elsif @require_auth && !request.headers["Authorization"]?.try(&.starts_with?("AWS4-HMAC-SHA256"))
       return error(response, 403, "AccessDenied", "missing signature")
     end
     if @fail_next > 0 && !request.query_params.has_key?("uploads")
@@ -197,6 +213,50 @@ class FakeS3
     end
     response.content_type = "application/xml"
     response.print xml
+  end
+
+  def self.presign_problem(method : String, host : String, path : String, query : String, keys : Hash(String, String), now : Time) : {String, String}?
+    params = URI::Params.parse(query)
+    signature = params["X-Amz-Signature"]? || return {"AccessDenied", "no signature"}
+    return {"AuthorizationQueryParametersError", "wrong algorithm"} unless params["X-Amz-Algorithm"]? == "AWS4-HMAC-SHA256"
+    credential = params["X-Amz-Credential"]? || return {"AuthorizationQueryParametersError", "no credential"}
+    key_id, date, region, service, terminal = credential.split('/', 5)
+    return {"AuthorizationQueryParametersError", "bad credential scope"} unless service == "s3" && terminal == "aws4_request"
+    secret = keys[key_id]? || return {"InvalidAccessKeyId", "unknown access key"}
+    amz_date = params["X-Amz-Date"]? || return {"AuthorizationQueryParametersError", "no date"}
+    signed_at = Time.parse_utc(amz_date, "%Y%m%dT%H%M%SZ")
+    return {"AuthorizationQueryParametersError", "date and scope disagree"} unless amz_date.starts_with?(date)
+    expires = params["X-Amz-Expires"]?.try(&.to_i?) || return {"AuthorizationQueryParametersError", "no expiry"}
+    return {"AuthorizationQueryParametersError", "expiry over 7 days"} if expires > 604_800
+    return {"AccessDenied", "Request has expired"} if now > signed_at + expires.seconds
+    signed_headers = params["X-Amz-SignedHeaders"]? || return {"AuthorizationQueryParametersError", "no signed headers"}
+    return {"AuthorizationQueryParametersError", "only host may be signed here"} unless signed_headers == "host"
+    pairs = [] of {String, String}
+    params.each { |name, value| pairs << {aws_encode(name), aws_encode(value)} unless name == "X-Amz-Signature" }
+    canonical_query = pairs.sort.map { |(name, value)| "#{name}=#{value}" }.join("&")
+    canonical = [method, aws_encode(URI.decode(path), keep_slash: true), canonical_query, "host:#{host.strip}\n", signed_headers, "UNSIGNED-PAYLOAD"].join("\n")
+    scope = "#{date}/#{region}/#{service}/aws4_request"
+    to_sign = ["AWS4-HMAC-SHA256", amz_date, scope, Digest::SHA256.hexdigest(canonical)].join("\n")
+    signing = OpenSSL::HMAC.digest(:sha256, "AWS4#{secret}", date)
+    signing = OpenSSL::HMAC.digest(:sha256, signing, region)
+    signing = OpenSSL::HMAC.digest(:sha256, signing, service)
+    signing = OpenSSL::HMAC.digest(:sha256, signing, "aws4_request")
+    expected = OpenSSL::HMAC.hexdigest(:sha256, signing, to_sign)
+    return {"SignatureDoesNotMatch", "signature does not match"} unless expected == signature
+    nil
+  end
+
+  def self.aws_encode(text : String, keep_slash : Bool = false) : String
+    String.build do |io|
+      text.each_byte do |byte|
+        char = byte.unsafe_chr
+        if char.ascii_alphanumeric? || char.in?('-', '_', '.', '~') || (keep_slash && char == '/')
+          io << char
+        else
+          io << '%' << byte.to_s(16, upcase: true).rjust(2, '0')
+        end
+      end
+    end
   end
 
   private def error(response : HTTP::Server::Response, status : Int32, code : String, message : String) : Nil

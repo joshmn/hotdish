@@ -8,7 +8,7 @@ module Hotdish
     module BackupsPresenter
       alias BK = ::Hotdish::Backups
 
-      NAME_LIMIT     = 40
+      NAME_LIMIT     = ::Hotdish::VMs::Names::LIMIT
       RESTORE_SUFFIX = "-restored"
 
       record Readiness, s3 : Bool, s3_unreadable : Bool, key : Bool, host_id : Int64? = nil do
@@ -167,7 +167,8 @@ module Hotdish
       end
 
       def self.restore_name(vm_name : String) : String
-        base = vm_name[0, NAME_LIMIT - RESTORE_SUFFIX.size - 3].rstrip('-')
+        base = vm_name.matches?(/\A[a-z]/) ? vm_name : "vm-#{vm_name}"
+        base = base[0, NAME_LIMIT - RESTORE_SUFFIX.size - 3].rstrip('-')
         candidate = "#{base}#{RESTORE_SUFFIX}"
         (2..99).each do |number|
           break unless name_taken?(candidate)

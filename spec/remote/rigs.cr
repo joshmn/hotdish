@@ -77,7 +77,7 @@ class MtlsRig
   def start_agent : SpecSupport::AgentRig
     rig = SpecSupport::AgentRig.new(@host_id, "rack")
     connector = Hotdish::Remote::Agent::TLSConnector.new(@panel_url)
-    client = Hotdish::Remote::Agent.build(rig.host, @link, rig.database, rig.box, connector, rig.notifier, rig.pinger)
+    client = Hotdish::Remote::Agent.build(rig.host, @link, rig.database, rig.box, connector, rig.notifier)
     spawn { client.serve(connector.control) }
     @agent = rig
     @client = client

@@ -12,11 +12,12 @@ require "./netplan"
 require "./mac"
 require "./pruner"
 require "../vms/vlans"
+require "../vms/names"
 
 module Hotdish
   module Backups
     module Service
-      NAME_PATTERN = /\A[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?\z/
+      NAME_PATTERN = VMs::Names::PATTERN
 
       def self.backup_now(vm : VMs::VM, actor : Audit::Actor, kind : String = "manual") : Int64
         target, host = begin
@@ -152,7 +153,7 @@ module Hotdish
       end
 
       def self.valid_name?(name : String) : Bool
-        name.matches?(NAME_PATTERN)
+        VMs::Names.valid?(name)
       end
 
       private def self.preflight(vm : VMs::VM) : {HostTypes::S3Target, Host}
@@ -327,7 +328,7 @@ module Hotdish
       private def self.restore_as_new(backup : Backup, source : VMs::VM?, target : HostTypes::S3Target, new_name : String?, actor : Audit::Actor, host_id : Int64, picked : String?) : Int64
         name = (new_name || "").strip.downcase
         raise ValidationError.new("give the new VM a name") if name.empty?
-        raise ValidationError.new("vm names are lowercase letters, numbers and dashes, up to 40 characters") unless valid_name?(name)
+        raise ValidationError.new(VMs::Names::RULES) unless valid_name?(name)
         raise ValidationError.new("a VM named #{name} already exists") if VMs::Repo.find_by_name?(name)
         manifest = backup.manifest.try { |text| Manifest.parse(text) } || raise Error.new("backup #{backup.id} has no manifest")
         raise ValidationError.new("there's no host with id #{host_id}") unless host_name?(host_id)
@@ -341,6 +342,10 @@ module Hotdish
         check_arch(backup, known_image, source_host, host) unless host_id == backup.host_id
         reasons = VMs::Capacity.check(host, vcpus, ram_mb, disk_gb)
         raise CapacityError.new(reasons.join(", ")) unless reasons.empty?
+        cross = host_id != backup.host_id
+        if cross && !host.restores_from_urls?
+          raise Unavailable.new("update #{host.name} first, its agent is too old to restore a backup from another host")
+        end
         mac = fresh_mac
         notes = "restored from #{backup.vm_name} backup #{Naming.timestamp(backup.started_time)}"
         vm_id = Hotdish.db.writer.exec(<<-SQL, host_id, name, mac, image_id, source.try(&.script_id), source.try { |vm| vm.baseline ? 1 : 0 } || 1, source.try { |vm| vm.protected ? 1 : 0 } || 1, vcpus, ram_mb, disk_gb, notes).last_insert_id
@@ -364,13 +369,34 @@ module Hotdish
         end
         bridge = Hotdish.db.reader.query_one?("SELECT bridge FROM hosts WHERE id = ?", host_id, as: String?).try(&.presence) || Settings.string("host.bridge")
         network = HostTypes::NetworkSpec.new(bridge, mac, address.address, address.prefix.to_i, address.gateway, address.dns, address.on_link)
-        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, name, backup.object_prefix, target, Keys.age_identity, network, vcpus, ram_mb, restore_osinfo(source, manifest, image_id), Settings.string("host.virt_type"), *expected(backup))
+        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, name, backup.object_prefix, cross ? nil : target, Keys.age_identity, network, vcpus, ram_mb, restore_osinfo(source, manifest, image_id), Settings.string("host.virt_type"), *expected(backup))
         hosts = {"source_host" => source_host, "target_host" => host.name}
         Audit.record("backup.restore", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name, "ip" => address.address}.merge(hosts))
         address_id = address.id
+        links_from = cross ? target : nil
         Jobs.enqueue("restore", host_id: host_id, actor: actor.name, vm_id: vm_id, vm_name: name, params: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name}.merge(hosts)) do |reporter|
-          run_restore_new(vm_id, name, address_id, host, request, backup, actor, reporter)
+          run_restore_new(vm_id, name, address_id, host, request, backup, actor, reporter, links_from)
         end
+      end
+
+      def self.with_urls(request : HostTypes::RestoreRequest, source : HostTypes::S3Target, size_bytes : Int64, reporter : Jobs::Reporter) : HostTypes::RestoreRequest
+        ttl = S3::Presign.ttl_for(size_bytes)
+        urls = S3::Presign.restore_urls(source, request.object_prefix, Naming::RESTORE_OBJECTS, ttl)
+        reporter.log("made download links for the backup, good for #{ttl.total_hours.round.to_i} hours, so the target host never gets the bucket keys")
+        request.copy_with(s3: nil, urls: urls)
+      end
+
+      def self.redacting(request : HostTypes::RestoreRequest, &)
+        yield
+      rescue ex : Jobs::Cancelled
+        raise ex
+      rescue ex
+        urls = request.urls
+        raise ex unless urls
+        message = ex.message.to_s
+        clean = Shell.redact(message, urls.secrets)
+        raise ex if clean == message
+        raise Error.new(clean)
       end
 
       private def self.host_name?(host_id : Int64) : String?
@@ -403,14 +429,16 @@ module Hotdish
         request.copy_with(network: network.copy_with(bridge: bridge))
       end
 
-      private def self.run_restore_new(vm_id : Int64, name : String, address_id : Int64, host : Host, request : HostTypes::RestoreRequest, backup : Backup, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+      private def self.run_restore_new(vm_id : Int64, name : String, address_id : Int64, host : Host, request : HostTypes::RestoreRequest, backup : Backup, actor : Audit::Actor, reporter : Jobs::Reporter, links_from : HostTypes::S3Target? = nil) : Nil
         gate = Gate.for(host.id)
         acquired = false
         begin
           settle_restore_new(vm_id, name, address_id, host, backup.id, actor, reporter) do
             gate.acquire(reporter)
             acquired = true
-            host.restore(on_vlan(host, request, vm_id, reporter), reporter)
+            ready = on_vlan(host, request, vm_id, reporter)
+            ready = with_urls(ready, links_from, ready.expected_size_bytes, reporter) if links_from
+            redacting(ready) { host.restore(ready, reporter) }
           end
         ensure
           gate.release if acquired

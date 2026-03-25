@@ -123,9 +123,7 @@ module Hotdish
       end
 
       def self.deadman : AgentDeadMan?
-        url = Settings.string("deadman.url").strip
-        return nil if url.empty?
-        AgentDeadMan.new(url, Settings.int("deadman.interval_seconds"))
+        AgentDeadMan.new("", Settings.int("deadman.interval_seconds"))
       end
 
       def self.rules : Array(AgentRule)

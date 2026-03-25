@@ -73,7 +73,6 @@ module SpecSupport
     getter client : Hotdish::Remote::Agent::Client
     getter connector = MemoryConnector.new
     getter notifier = RecordingNotifier.new
-    getter pinger = RecordingPinger.new
     getter box : Hotdish::SecretBox
 
     def initialize(host_id : Int64 = 2_i64, name : String = "rack")
@@ -81,7 +80,7 @@ module SpecSupport
       @database = SpecSupport.agent_database
       @box = Hotdish::SecretBox.new(Random::Secure.random_bytes(32))
       link = Hotdish::Remote::Agent::Link.new("https://panel:8041", host_id, name)
-      @client = Hotdish::Remote::Agent.build(@host, link, @database, @box, @connector, @notifier, @pinger)
+      @client = Hotdish::Remote::Agent.build(@host, link, @database, @box, @connector, @notifier)
     end
 
     def connect : Hotdish::Remote::Transport

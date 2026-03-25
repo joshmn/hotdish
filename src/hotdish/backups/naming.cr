@@ -8,6 +8,7 @@ module Hotdish
       DISK_OBJECT       = "disk.qcow2.zst.age"
       DOMAIN_OBJECT     = "domain.xml"
       MANIFEST_OBJECT   = "manifest.json"
+      RESTORE_OBJECTS   = [MANIFEST_OBJECT, DOMAIN_OBJECT, DISK_OBJECT]
 
       def self.timestamp(time : Time) : String
         time.to_utc.to_s(TIMESTAMP_FORMAT)

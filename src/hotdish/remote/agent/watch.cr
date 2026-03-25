@@ -17,11 +17,10 @@ module Hotdish
 
         @last_connected : Int64
         @persisted_at : Int64 = 0_i64
-        @deadman_at : Int64 = 0_i64
         @firing : Set(String)
         @since = {} of String => Int64
 
-        def initialize(@db : Database, @configs : ConfigStore, @link : Link, @notifier : Notifier, @pinger : Pinger, now : Int64 = Remote.now)
+        def initialize(@db : Database, @configs : ConfigStore, @link : Link, @notifier : Notifier, now : Int64 = Remote.now)
           @last_connected = State.get_int(@db, "last_connected") || now
           @firing = (State.get(@db, "firing") || "").split(',').reject(&.empty?).to_set
         end
@@ -55,7 +54,6 @@ module Hotdish
           config = @configs.load
           return unless config
           unreachable(config, now)
-          dead_man(config, now)
         end
 
         def unreachable(config : AgentConfig, now : Int64) : Nil
@@ -76,14 +74,6 @@ module Hotdish
           State.delete(@db, "unreachable_notified_at")
           config = @configs.load || return
           @notifier.deliver(config, "[resolved] Panel unreachable", "#{@link.host_name} can reach the Hotdish panel again.", "resolved", "panel_unreachable")
-        end
-
-        def dead_man(config : AgentConfig, now : Int64) : Nil
-          target = config.deadman || return
-          interval = {target.interval_seconds, 10}.max
-          return if now - @deadman_at < interval
-          @deadman_at = now
-          @pinger.ping(target.url)
         end
 
         def evaluate(stats : HostTypes::HostStats, now : Int64 = Remote.now) : Nil

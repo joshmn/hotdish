@@ -413,6 +413,69 @@ describe Hotdish::Backups::LocalPipeline do
       fake.close
     end
 
+    it "restores as a new vm through download links alone, with no keys", tags: "pipeline" do
+      pending!("zstd and qemu-img are needed") unless HAVE_TOOLS
+      fake = FakeS3.new
+      runner = prepare
+      runner.on("virt-customize", [] of String)
+      runner.on("virsh", ["define"])
+      runner.on("virsh", ["start"])
+      runner.on("virsh", ["autostart"])
+      backup_into(fake)
+      before = fake.requests.size
+      keyed = restore_request(fake, Hotdish::HostTypes::RestoreMode::AsNew, "web02", network)
+      urls = Hotdish::S3::Presign.restore_urls(fake.target, keyed.object_prefix, Hotdish::Backups::Naming::RESTORE_OBJECTS, 6.hours)
+      request = keyed.copy_with(s3: nil, urls: urls)
+      request.to_json.should_not contain("secret_key")
+      reporter = Hotdish::Jobs::MemoryReporter.new
+      Hotdish::Backups::LocalPipeline.restore(request, reporter)
+      File.exists?(Hotdish::Paths.disk("web02")).should be_true
+      Process.run("qemu-img", ["check", Hotdish::Paths.disk("web02")], output: Process::Redirect::Close).success?.should be_true
+      used = fake.requests[before..]
+      used.size.should eq(3)
+      fake.presigned.size.should eq(3)
+      fake.presigned.map(&.split('/').last).sort.should eq(["disk.qcow2.zst.age", "domain.xml", "manifest.json"])
+      reporter.lines.join("\n").should_not contain("X-Amz-")
+      fake.close
+    end
+
+    it "removes the half made vm and says the links ran out when they expire partway", tags: "pipeline" do
+      pending!("zstd and qemu-img are needed") unless HAVE_TOOLS
+      fake = FakeS3.new
+      runner = prepare
+      runner.on("virt-customize", [] of String)
+      runner.on("virsh", ["define"])
+      runner.on("virsh", ["start"])
+      runner.on("virsh", ["autostart"])
+      runner.on("virsh", ["destroy"])
+      runner.on("virsh", ["undefine"])
+      backup_into(fake)
+      keyed = restore_request(fake, Hotdish::HostTypes::RestoreMode::AsNew, "web02", network)
+      urls = Hotdish::S3::Presign.restore_urls(fake.target, keyed.object_prefix, Hotdish::Backups::Naming::RESTORE_OBJECTS, 6.hours)
+      fake.reset_get_after = 64_i64
+      fake.expire_after = 2
+      source_objects = fake.objects.transform_values(&.dup)
+      error = expect_raises(Hotdish::S3::Expired) do
+        Hotdish::Backups::LocalPipeline.restore(keyed.copy_with(s3: nil, urls: urls), Hotdish::Jobs::MemoryReporter.new)
+      end
+      error.message.to_s.should eq("the download links for this backup ran out before the restore finished. the backup and the vm it came from weren't touched, start the restore again")
+      File.exists?(Hotdish::Paths.disk("web02")).should be_false
+      File.exists?(Hotdish::Paths.disk("web02") + ".restoring").should be_false
+      runner.ran?("virsh", "define").should be_false
+      fake.objects.should eq(source_objects)
+      fake.close
+    end
+
+    it "refuses a request that carries neither keys nor links" do
+      fake = FakeS3.new
+      prepare
+      request = restore_request(fake, Hotdish::HostTypes::RestoreMode::AsNew, "web02", network, sha256: "0" * 64, size_bytes: 1_i64).copy_with(s3: nil)
+      expect_raises(Hotdish::Backups::Error, /didn't say where to download this backup from/) do
+        Hotdish::Backups::LocalPipeline.restore(request, Hotdish::Jobs::MemoryReporter.new)
+      end
+      fake.close
+    end
+
     it "writes the identity file privately and removes it afterwards", tags: "pipeline" do
       pending!("zstd and qemu-img are needed") unless HAVE_TOOLS
       fake = FakeS3.new
