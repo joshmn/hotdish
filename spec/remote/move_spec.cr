@@ -221,7 +221,7 @@ describe "agents and the panel's certificate" do
       link = AgentFiles.load_link.not_nil!
       agent = SpecSupport::AgentRig.new(link.host_id, "rack")
       connector = Hotdish::Remote::Agent::TLSConnector.new(["https://127.0.0.1:#{listener.port}"])
-      client = Hotdish::Remote::Agent.build(agent.host, link, agent.database, agent.box, connector, agent.notifier, agent.pinger)
+      client = Hotdish::Remote::Agent.build(agent.host, link, agent.database, agent.box, connector, agent.notifier)
       spawn { client.serve(connector.control) }
       SpecSupport.eventually(10.seconds) { online_count == 1 }
       Hotdish::Hosts.get(link.host_id).list_domains.first.name.should eq("web01")

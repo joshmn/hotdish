@@ -47,6 +47,12 @@ describe Hotdish::Backups::Naming do
   it "names drill vms by source and date" do
     Hotdish::Backups::Naming.drill_name("web01", Time.utc(2026, 12, 1, 8)).should eq("drill-web01-20261201")
   end
+
+  it "keeps drill names within 63 characters for long vm names" do
+    name = Hotdish::Backups::Naming.drill_name("a" * 47 + "-" + "b" * 15, Time.utc(2026, 12, 1, 8))
+    name.size.should be <= 63
+    name.should eq("drill-#{"a" * 47}-20261201")
+  end
 end
 
 describe Hotdish::Backups::Manifest do

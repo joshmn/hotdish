@@ -47,7 +47,7 @@ module Hotdish
       end
 
       def self.drill_name(vm_name : String, time : Time) : String
-        "drill-#{vm_name}-#{time.to_utc.to_s("%Y%m%d")}"
+        "drill-#{vm_name[0, 48].rstrip('-')}-#{time.to_utc.to_s("%Y%m%d")}"
       end
 
       def self.scratch_file(vm_name : String, time : Time) : String
