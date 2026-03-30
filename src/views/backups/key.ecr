@@ -52,7 +52,7 @@
 
     <section class="border-top border-dark pt-3 mt-5">
       <h2 class="h4">Recovery kit</h2>
-      <p class="text-body-secondary">One file with the backup key, the secrets key and the SSH keypair, sealed with a passphrase. It's what you need to rebuild the panel from S3 if this box is gone. It's never stored in S3.</p>
+      <p class="text-body-secondary">One file with the backup key, the secrets key, the SSH keypair and the panel's certificate, sealed with a passphrase. It's what you need to rebuild the panel from S3 if this box is gone, and because it has the certificate, your servers reconnect to the rebuilt panel without being added again. Anyone with the kit and its passphrase can pose as this panel to your servers, so keep it like a password. It's never stored in S3.</p>
       <form method="post" action="/backups/key/kit">
         <%= csrf_field(env) %>
         <div class="mb-3">
