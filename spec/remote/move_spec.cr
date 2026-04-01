@@ -116,7 +116,7 @@ describe "moving the panel" do
     outcomes = Hotdish::Remote::Move.push("https://203.0.113.10:8041", rig.registry)
     outcomes.size.should eq(1)
     outcomes.first.state.should eq(Hotdish::Remote::Move::UPDATE)
-    outcomes.first.message.should contain("Update it on its Agent tab")
+    outcomes.first.message.should contain("Press Upgrade agent under Agent on its Maintenance tab")
     expect_raises(Hotdish::Remote::RemoteHost::OutdatedAgent, /update rack first/) { rig.remote.set_panel_url("https://x:8041") }
   end
 

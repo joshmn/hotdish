@@ -228,7 +228,7 @@ describe "the outdated agent badge" do
       html = Hotdish::Web::Routes::Hosts.page(host_context)
       html.should contain("Behind the panel")
       html.should contain(%(action="/hosts/#{rig.host_id}/upgrade"))
-      html.should contain(">Update</button>")
+      html.should contain(">Upgrade agent</button>")
       Hotdish.db.writer.exec("UPDATE hosts SET agent_version = ? WHERE id = ?", Hotdish::VERSION, rig.host_id)
       Hotdish::Web::Routes::Hosts.page(host_context).should_not contain("Behind the panel")
     ensure

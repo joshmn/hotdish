@@ -58,7 +58,7 @@
     <ol class="mb-4">
       <li class="mb-2">Enter the address your servers should use to reach the panel after the move, and press Tell servers.</li>
       <li class="mb-2">Make an export on this machine: <code class="user-select-all">sudo hotdish export --out hotdish.tar.age</code>. It carries the panel's certificate, so your servers trust the new machine without being added again. Keep the file as safe as the panel itself.</li>
-      <li class="mb-2">Install Hotdish on the new machine with <code class="user-select-all">--import hotdish.tar.age</code>.</li>
+      <li class="mb-2">Install Hotdish on the new machine with <code class="user-select-all">install.sh --role controller --import hotdish.tar.age</code>, or <code>--role all</code> if it also runs VMs.</li>
       <li class="mb-2">Turn the old panel off with <code class="user-select-all">sudo systemctl stop hotdish</code>, so your servers only have one panel to talk to.</li>
       <li>Any server that wasn't told needs one command run on it after the move. It's shown above once you press Tell servers.</li>
     </ol>

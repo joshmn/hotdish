@@ -97,7 +97,7 @@
           <% if host.outdated? && host.connected %>
           <form class="d-inline" method="post" action="/hosts/<%= host.id %>/upgrade">
             <%= csrf_field(env) %>
-            <button class="btn btn-link btn-sm p-0 align-baseline" type="submit">Update</button>
+            <button class="btn btn-link btn-sm p-0 align-baseline" type="submit">Upgrade agent</button>
           </form>
           <% end %>
         </td>

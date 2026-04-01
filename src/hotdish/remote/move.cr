@@ -52,7 +52,7 @@ module Hotdish
         result = remote.set_panel_url(url)
         Outcome.new(id, name, MOVED, "#{name} dials #{result.url} from now on, and falls back to the old address if that doesn't answer.")
       rescue error : RemoteHost::OutdatedAgent
-        Outcome.new(id, name, UPDATE, "#{name} runs an older agent that can't be told. Update it on its Agent tab, then press Tell servers again.")
+        Outcome.new(id, name, UPDATE, "#{name} runs an older agent that can't be told. Press Upgrade agent under Agent on its Maintenance tab, then press Tell hosts again.")
       rescue error
         Outcome.new(id, name, FAILED, "#{name} didn't take the new address (#{error.message}). Run this on #{name} once the panel has moved:")
       end

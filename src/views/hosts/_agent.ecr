@@ -24,7 +24,7 @@
         <form class="d-inline" method="post" action="/hosts/<%= row.id %>/upgrade">
           <%= csrf_field(env) %>
           <input type="hidden" name="back" value="host">
-          <button class="btn btn-link btn-sm p-0 align-baseline" type="submit">Update</button>
+          <button class="btn btn-link btn-sm p-0 align-baseline" type="submit">Upgrade agent</button>
         </form>
         <% end %>
       </dd>
