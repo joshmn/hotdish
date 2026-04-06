@@ -358,6 +358,8 @@ describe "a panel-only machine in public mode" do
     Hotdish::Remote.firewall_blocks_agent_port?(8041, File.join(SpecSupport.tmpdir, "missing")).should be_false
     Hotdish::Remote.panel_role = Hotdish::Role::All
     File.write(path, "policy drop;")
+    Hotdish::Remote.firewall_blocks_agent_port?(8041, path).should be_true
+    Hotdish::Remote.panel_role = Hotdish::Role::Agent
     Hotdish::Remote.firewall_blocks_agent_port?(8041, path).should be_false
   ensure
     Hotdish::Remote.panel_role = Hotdish::Role::All

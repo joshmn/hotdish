@@ -10,6 +10,8 @@ module Hotdish
       OFFLINE = "offline"
       FAILED  = "failed"
 
+      TELL_TIMEOUT = 10.seconds
+
       record Outcome, host_id : Int64, name : String, state : String, message : String
 
       def self.url_for(text : String) : String
@@ -41,7 +43,25 @@ module Hotdish
         hosts.each do |(id, name)|
           spawn(name: "panel-move-#{id}") { results.send(tell(id, name, url, registry)) }
         end
-        Array.new(hosts.size) { results.receive }.sort_by(&.name)
+        names = hosts.to_h
+        outcomes = [] of Outcome
+        deadline = Time.instant + TELL_TIMEOUT
+        while outcomes.size < hosts.size
+          remaining = deadline - Time.instant
+          break if remaining <= Time::Span.zero
+          select
+          when outcome = results.receive
+            outcomes << outcome
+          when timeout(remaining)
+            break
+          end
+        end
+        answered = outcomes.map(&.host_id).to_set
+        names.each do |id, name|
+          next if answered.includes?(id)
+          outcomes << Outcome.new(id, name, FAILED, "#{name} didn't answer within #{TELL_TIMEOUT.total_seconds.to_i} seconds. It may still take the new address. To be sure, run this on #{name} once the panel has moved:")
+        end
+        outcomes.sort_by(&.name)
       end
 
       def self.tell(id : Int64, name : String, url : String, registry : SessionRegistry) : Outcome

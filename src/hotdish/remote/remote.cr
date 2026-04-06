@@ -56,7 +56,7 @@ module Hotdish
     end
 
     def self.firewall_blocks_agent_port?(port : Int32, path : String = panel_firewall) : Bool
-      return false unless panel_role == Role::Controller && public?
+      return false unless panel_role.in?(Role::Controller, Role::All) && public?
       text = begin
         File.read(path)
       rescue File::Error

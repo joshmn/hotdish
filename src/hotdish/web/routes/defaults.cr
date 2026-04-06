@@ -68,7 +68,12 @@ module Hotdish
         end
 
         def self.firewall_warning(port : Int32) : String
-          "This machine only runs the panel, so it has no Security tab, and the installer's firewall here only lets in Tailscale. Servers can't reach port #{port} until you open it. On this machine, run: sudo nft add rule inet hotdish input tcp dport #{port} accept. To keep it after a reboot, add the line tcp dport #{port} accept inside the input chain in /etc/hotdish/hotdish.nft."
+          manual = "On the panel's machine, run: sudo nft add rule inet hotdish input tcp dport #{port} accept. To keep it after a reboot, add the line tcp dport #{port} accept inside the input chain in /etc/hotdish/hotdish.nft."
+          if Remote.panel_role == Role::All
+            "The firewall on the panel's machine only lets in Tailscale, so hosts can't reach port #{port} yet. Press Harden under Security on that machine's Maintenance tab (Hosts, local) to open it, or open it by hand. #{manual}"
+          else
+            "The panel's machine only runs the panel, so it has no hardening section, and the installer's firewall on it only lets in Tailscale. Hosts can't reach port #{port} until you open it. #{manual}"
+          end
         end
 
         def self.hardening_card : SettingsForm::Card
