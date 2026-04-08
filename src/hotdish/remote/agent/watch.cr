@@ -64,7 +64,7 @@ module Hotdish
           last = State.get_int(@db, "unreachable_notified_at")
           return if last && now - last < REPEAT_EVERY
           hours = (now - @last_connected) // 3600
-          body = "#{@link.host_name} hasn't been able to reach the Hotdish panel for #{hours} hours. VMs, backups and local alerts keep running."
+          body = "#{@link.host_name} hasn't been able to reach the Hot Dish panel for #{hours} hours. VMs, backups and local alerts keep running."
           @notifier.deliver(config, "[firing] Panel unreachable", body, "firing", "panel_unreachable")
           State.set(@db, "unreachable_notified_at", now.to_s)
         end
@@ -73,7 +73,7 @@ module Hotdish
           return unless State.get(@db, "unreachable_notified_at")
           State.delete(@db, "unreachable_notified_at")
           config = @configs.load || return
-          @notifier.deliver(config, "[resolved] Panel unreachable", "#{@link.host_name} can reach the Hotdish panel again.", "resolved", "panel_unreachable")
+          @notifier.deliver(config, "[resolved] Panel unreachable", "#{@link.host_name} can reach the Hot Dish panel again.", "resolved", "panel_unreachable")
         end
 
         def evaluate(stats : HostTypes::HostStats, now : Int64 = Remote.now) : Nil

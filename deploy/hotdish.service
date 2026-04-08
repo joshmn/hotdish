@@ -1,5 +1,5 @@
 [Unit]
-Description=Hotdish
+Description=Hot Dish
 Documentation=https://github.com/joshmn/hotdish
 After=network-online.target libvirtd.service tailscaled.service
 Wants=network-online.target

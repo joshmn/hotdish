@@ -35,7 +35,7 @@ module Hotdish
         "libvirt_guests"      => "Put VM shutdown on reboot back how it was",
       }
 
-      OFF_WHY    = "You turned this off in the hardening choices, so Hotdish leaves it alone."
+      OFF_WHY    = "You turned this off in the hardening choices, so Hot Dish leaves it alone."
       REVERT_WHY = "You turned this off in the hardening choices. Harden puts it back the way it was before hardening."
 
       record Copy, title : String, why : String, todo : String? = nil, bad_title : String? = nil

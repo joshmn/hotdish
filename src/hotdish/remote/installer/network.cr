@@ -87,7 +87,7 @@ module Hotdish
           candidates = routes.select { |route| route["dst"]?.try(&.as_s?) == "default" && route["dev"]?.try(&.as_s?) }
           best = candidates.min_by? { |route| route["metric"]?.try(&.as_i?) || 0 }
           nic = best.try { |route| route["dev"].as_s }
-          raise Failure.new("this server has no default network route, so Hotdish can't tell which network card to move onto a bridge") unless nic
+          raise Failure.new("this host has no default network route, so Hot Dish can't tell which network card to move onto a bridge") unless nic
           nic
         rescue JSON::ParseException
           raise Failure.new("couldn't read the host's network routes")
@@ -131,9 +131,9 @@ module Hotdish
           parts = sections(output)
           link = parse_array(parts["addr"]? || "", "the network card's addresses").first? || raise Failure.new("couldn't read #{nic}'s addresses")
           mac = link["address"]?.try(&.as_s?).try(&.downcase) || raise Failure.new("#{nic} has no hardware address, so it can't be moved onto a bridge")
-          raise Failure.new("#{nic} isn't a plain ethernet card (it's #{link["link_type"]?.try(&.as_s?) || "something else"}), so Hotdish can't move it onto a bridge safely") unless link["link_type"]?.try(&.as_s?) == "ether"
+          raise Failure.new("#{nic} isn't a plain ethernet card (it's #{link["link_type"]?.try(&.as_s?) || "something else"}), so Hot Dish can't move it onto a bridge safely") unless link["link_type"]?.try(&.as_s?) == "ether"
           if kind = link["linkinfo"]?.try(&.["info_kind"]?).try(&.as_s?)
-            raise Failure.new("#{nic} is a #{kind} device, not a plain network card. Hotdish can't move it onto a bridge safely, create the bridge yourself")
+            raise Failure.new("#{nic} is a #{kind} device, not a plain network card. Hot Dish can't move it onto a bridge safely. Create the bridge yourself")
           end
           infos = link["addr_info"]?.try(&.as_a?) || [] of JSON::Any
           addresses = [] of String
@@ -146,15 +146,15 @@ module Hotdish
           end
           has_dynamic = infos.any? { |info| info["family"]?.try(&.as_s?) == "inet" && info["dynamic"]?.try(&.as_bool?) }
           plan = netplan_for(nic, mac, netplan_files(output.partition("@@netplan\n")[2]? || ""))
-          raise Failure.new("couldn't find a netplan file that sets up #{nic}, so this server's network isn't managed the way Hotdish expects. create the bridge yourself") if plan.files.empty?
+          raise Failure.new("couldn't find a netplan file that sets up #{nic}, so this server's network isn't managed the way Hot Dish expects. create the bridge yourself") if plan.files.empty?
           original_ip = infos.find { |info| info["family"]?.try(&.as_s?) == "inet" && info["scope"]?.try(&.as_s?) == "global" }.try(&.["local"]?).try(&.as_s?)
           dhcp4 = plan.dhcp4.nil? ? has_dynamic : plan.dhcp4.not_nil!
           if !dhcp4 && addresses.empty?
-            raise Failure.new("#{nic} has no fixed address and isn't set to use DHCP, so Hotdish doesn't know what to copy onto the bridge")
+            raise Failure.new("#{nic} has no fixed address and isn't set to use DHCP, so Hot Dish doesn't know what to copy onto the bridge")
           end
           routes = dhcp4 ? [] of Route : static_routes(nic, addresses, parts)
           if !dhcp4 && routes.none? { |route| route.to.in?("0.0.0.0/0", "::/0") }
-            raise Failure.new("#{nic} has fixed addresses but no default route, so Hotdish can't safely copy it onto a bridge")
+            raise Failure.new("#{nic} has fixed addresses but no default route, so Hot Dish can't safely copy it onto a bridge")
           end
           nameservers, search = dhcp4 ? {[] of String, [] of String} : dns(parts)
           State.new(nic, mac, dhcp4, plan.dhcp6, plan.dhcp_identifier, original_ip, addresses, routes, nameservers, search, plan.files)
@@ -173,7 +173,7 @@ module Hotdish
             document = begin
               YAML.parse(content)
             rescue YAML::ParseException
-              raise Failure.new("couldn't read #{path}, so Hotdish can't tell whether it sets up #{nic}")
+              raise Failure.new("couldn't read #{path}, so Hot Dish can't tell whether it sets up #{nic}")
             end
             network = yget(document, "network").try(&.as_h?) || next
             ethernets = yget(network, "ethernets").try(&.as_h?) || {} of YAML::Any => YAML::Any
@@ -194,15 +194,15 @@ module Hotdish
             ["bridges", "bonds"].each do |kind|
               (yget(network, kind).try(&.as_h?) || {} of YAML::Any => YAML::Any).each do |name, entry|
                 members = yget(entry, "interfaces").try(&.as_a?).try(&.map(&.to_s)) || [] of String
-                raise Failure.new("#{nic} is already part of #{name} in #{path}. Hotdish can't change that safely") if members.includes?(nic)
+                raise Failure.new("#{nic} is already part of #{name} in #{path}. Hot Dish can't change that safely") if members.includes?(nic)
               end
             end
             (yget(network, "vlans").try(&.as_h?) || {} of YAML::Any => YAML::Any).each do |name, entry|
-              raise Failure.new("#{nic} carries the vlan #{name} in #{path}. Hotdish can't change that safely") if yget(entry, "link").try(&.as_s?) == nic
+              raise Failure.new("#{nic} carries the vlan #{name} in #{path}. Hot Dish can't change that safely") if yget(entry, "link").try(&.as_s?) == nic
             end
             next unless matched
             if others
-              raise Failure.new("#{path} sets up #{nic} and other network cards too. Hotdish can't split it safely, so create the bridge yourself")
+              raise Failure.new("#{path} sets up #{nic} and other network cards too. Hot Dish can't split it safely, so create the bridge yourself")
             end
             moving << base
           end

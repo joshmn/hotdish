@@ -193,16 +193,16 @@ describe "pages inside the layout" do
     Hotdish::Monitoring::Alerts.firing_alerts = [Hotdish::Monitoring::Alert.new(1_i64, "host_disk", "host:1", "Disk is at 91%", 1_700_000_000_i64, nil)]
 
     dashboard = Hotdish::Web::Routes::Dashboard.page(WebSpec.env)
-    dashboard.should contain("<title>Dashboard - Hotdish</title>")
+    dashboard.should contain("<title>Dashboard - Hot Dish</title>")
     dashboard.should contain("Disk is at 91%")
     dashboard.should contain(%(data-vm-row="web01"))
     dashboard.should contain("/assets/js/dashboard.js")
 
     new_page = Hotdish::Web::Routes::VMs.new_page(WebSpec.env)
-    new_page.should contain("<title>New VM - Hotdish</title>")
+    new_page.should contain("<title>New VM - Hot Dish</title>")
     new_page.should contain("/assets/js/vms.js")
 
-    Hotdish::Web::Routes::Jobs.index(WebSpec.env).should contain("<title>Jobs - Hotdish</title>")
+    Hotdish::Web::Routes::Jobs.index(WebSpec.env).should contain("<title>Jobs - Hot Dish</title>")
     Hotdish::Web::Routes::Scripts.index(WebSpec.env).should contain("Guest baseline")
     Hotdish::Web::Routes::Scripts.form_page(WebSpec.env, nil).should contain("New startup script")
     Hotdish::Web::Routes::Network.page(WebSpec.env).should contain("Add a subnet")

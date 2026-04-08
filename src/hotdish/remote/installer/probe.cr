@@ -105,7 +105,7 @@ module Hotdish
 
         def problems(request : Request, panel_arch : String = Probe.panel_arch) : Array(String)
           list = [] of String
-          list << "this server runs #{os_id == "unknown" ? "an unknown system" : "#{os_id} #{os_version}"}. Hotdish needs Ubuntu 24.04 or newer" unless ubuntu_ok?
+          list << "this server runs #{os_id == "unknown" ? "an unknown system" : "#{os_id} #{os_version}"}. Hot Dish needs Ubuntu 24.04 or newer" unless ubuntu_ok?
           list << "this server has no /dev/kvm, so it can't run fast virtual machines. turn on virtualization (VT-x or AMD-V) in its BIOS, or this server can't be used" unless kvm
           if sudo == "no"
             list << "#{request.username} can't run sudo without a password on this server. log in as root, or on the server run: echo '#{request.username} ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/hotdish-install"
@@ -116,9 +116,9 @@ module Hotdish
           wanted = request.bridge
           if usable_bridges.empty?
             if !request.create_bridge
-              list << "this server has no network bridge yet. tick the box to have Hotdish create one, or create one (br0) yourself and try again"
+              list << "this server has no network bridge yet. tick the box to have Hot Dish create one, or create one (br0) yourself and try again"
             elsif wanted && wanted != Network::BRIDGE_NAME
-              list << "this server has no bridge called #{wanted}. leave the bridge blank and Hotdish will create #{Network::BRIDGE_NAME}"
+              list << "this server has no bridge called #{wanted}. leave the bridge blank and Hot Dish will create #{Network::BRIDGE_NAME}"
             end
           elsif wanted && !usable_bridges.includes?(wanted)
             list << "this server has no bridge called #{wanted}. it has: #{usable_bridges.join(", ")}"

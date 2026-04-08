@@ -262,7 +262,7 @@ module Hotdish
             SettingsForm::Field.new("tailscale.tags", "Tags", "text", help: "Applied to minted keys. Comma-separated.", rule: "tags"),
             SettingsForm::Field.new("tailscale.auth_key", "Static auth key", "secret", help: "Only used when there's no OAuth client."),
           ], "Test Tailscale"),
-          SettingsForm::Card.new("github", "Updates", "The panel downloads new Hotdish versions from GitHub with this token and hands them to your servers, so the servers never need one. A fine-grained token with read access to the repository's contents is enough.", [
+          SettingsForm::Card.new("github", "Updates", "The panel uses this token to download new Hot Dish versions from GitHub and hands them to your hosts, so the hosts never need a token. A fine-grained token with read access to the repository's contents is enough.", [
             SettingsForm::Field.new("github.token", "GitHub token", "secret"),
           ]),
           SettingsForm::Card.new("deadman", "Dead man's switch", "The panel pings this URL every interval, as long as it's running and every host is checking in. If the panel goes down or a host goes quiet, the pings stop, and the service watching this URL can tell you.", [
@@ -394,7 +394,7 @@ module Hotdish
           when "s3"
             {true, Hotdish::S3.test}
           when "smtp"
-            {true, Hotdish::Mailer.deliver("Hotdish test email", "This is a test email from Hotdish. If you can read it, alert email works.")}
+            {true, Hotdish::Mailer.deliver("Hot Dish test email", "This is a test email from Hot Dish. If you can read it, alert email works.")}
           when "tailscale"
             Hotdish::Tailscale.check
           else

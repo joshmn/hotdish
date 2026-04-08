@@ -9,7 +9,7 @@
   </form>
   <% end %>
 </div>
-<p class="text-body-secondary">Where libvirt and Hotdish's records disagree. The panel checks on a schedule and raises an alert when something has drifted.<% if single && (checked = drifts.first.checked_at) %> Last checked <%= h(timestamp(checked)) %>.<% end %></p>
+<p class="text-body-secondary">Where libvirt and Hot Dish's records disagree. The panel checks on a schedule and raises an alert when something has drifted.<% if single && (checked = drifts.first.checked_at) %> Last checked <%= h(timestamp(checked)) %>.<% end %></p>
 
 <% drifts.each do |drift| %>
 <% report = drift.report %>
@@ -46,7 +46,7 @@
 <% else %>
 <% unless report.unknown_domains.empty? %>
 <section class="<%= single ? "border-top border-dark pt-3 mt-5" : "mb-4" %>">
-  <h2 class="<%= single ? "h4 mb-3" : "h6 text-body-secondary" %>">Domains Hotdish doesn't know about</h2>
+  <h2 class="<%= single ? "h4 mb-3" : "h6 text-body-secondary" %>">Domains Hot Dish doesn't know about</h2>
   <div class="table-responsive">
     <table class="table table-hover align-middle">
       <thead class="small">

@@ -157,7 +157,7 @@ describe Hotdish::Monitoring::AlertChannels do
     end
     parsed = JSON.parse(requests[0].body)
     parsed["rule"].as_s.should eq "test"
-    parsed["message"].as_s.should eq "This is a sample alert from Hotdish."
+    parsed["message"].as_s.should eq "This is a sample alert from Hot Dish."
   end
 
   it "reports a failing test and audits it" do

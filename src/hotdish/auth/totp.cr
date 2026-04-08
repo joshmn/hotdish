@@ -11,7 +11,7 @@ module Hotdish
       DIGITS         =  6
       SECRET_BYTES   = 20
       BLOCK_SIZE     = 64
-      DEFAULT_ISSUER = "Hotdish"
+      DEFAULT_ISSUER = "Hot Dish"
 
       def self.generate_secret : String
         Base32.encode(Random::Secure.random_bytes(SECRET_BYTES))
@@ -66,7 +66,7 @@ module Hotdish
 
       def self.otpauth_uri(secret : String, account : String, issuer : String = DEFAULT_ISSUER) : String
         label = URI.encode_path_segment("#{issuer}:#{account}")
-        "otpauth://totp/#{label}?secret=#{secret}&issuer=#{URI.encode_www_form(issuer)}"
+        "otpauth://totp/#{label}?secret=#{secret}&issuer=#{URI.encode_path_segment(issuer)}"
       end
     end
   end

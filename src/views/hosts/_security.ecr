@@ -9,7 +9,7 @@
 <% end %>
 
 <% if row.choices_blocked && summary.try(&.current) %>
-<div class="alert alert-warning" role="alert">Update this server to apply your hardening choices. Its agent is older than the panel and only knows the standard hardening, so Hotdish doesn't harden it with your choices. Open the Agent tab and press Upgrade agent.</div>
+<div class="alert alert-warning" role="alert">Update this server to apply your hardening choices. Its agent is older than the panel and only knows the standard hardening, so Hot Dish doesn't harden it with your choices. Open the Agent tab and press Upgrade agent.</div>
 <% end %>
 
 <% if summary %>
@@ -17,7 +17,7 @@
 <div class="card mb-4">
   <div class="card-body">
     <h2 class="h5 mb-1">Update this server first</h2>
-    <p class="text-body-secondary mb-0">Its agent is older than the panel, so it can't run the newer checks or Harden. Open the Agent tab and press Upgrade agent, then come back here. Hotdish hardens it once by itself after the update.</p>
+    <p class="text-body-secondary mb-0">Its agent is older than the panel, so it can't run the newer checks or Harden. Open the Agent tab and press Upgrade agent, then come back here. Hot Dish hardens it once by itself after the update.</p>
   </div>
 </div>
 <% else %>
@@ -157,7 +157,7 @@
 <% if connected %>
 <section class="border-top border-dark pt-3 mt-5">
   <h2 class="h4">Undo hardening</h2>
-  <p class="text-body-secondary">Only if you really need to. SSH takes passwords again on every address, the firewall goes away, and the other settings go back to how they were before Harden. Hotdish won't harden this server again by itself after this.</p>
+  <p class="text-body-secondary">Only if you really need to. SSH takes passwords again on every address, the firewall goes away, and the other settings go back to how they were before Harden. Hot Dish won't harden this server again by itself after this.</p>
   <form method="post" action="/hosts/<%= row.id %>/harden/undo" data-confirm-name="<%= h(row.name) %>" class="d-flex flex-wrap align-items-end gap-2">
     <%= csrf_field(env) %>
     <div>

@@ -5,7 +5,7 @@
   </ol>
 </nav>
 <h1 class="mb-3">Add server</h1>
-<p class="text-body-secondary">Hotdish connects to your server over SSH once, installs what it needs, and then the server talks to this panel on its own. Your password or key is kept encrypted only until the install finishes, so you can retry, and then it is deleted.</p>
+<p class="text-body-secondary">Hot Dish connects to your server over SSH once, installs what it needs, and then the server talks to this panel on its own. Your password or key is kept encrypted only until the install finishes, so you can retry, and then it is deleted.</p>
 <% if auto_harden %>
 <p class="text-body-secondary">The last step locks the server down the way you set it under <a href="/system/defaults">Defaults</a>: <%= h(harden_summary) %>. Your VMs are not affected.</p>
 <% else %>
@@ -33,7 +33,7 @@
       <div class="mb-3">
         <label class="form-label" for="server_username">Username</label>
         <input class="form-control" id="server_username" name="username" type="text" value="<%= h(username) %>" autocomplete="off" spellcheck="false" required>
-        <div class="form-text">Use root, or any user that can run sudo. If sudo asks for a password, log in with the password and Hotdish uses it for the install.</div>
+        <div class="form-text">Root, or any user that can run sudo. If sudo needs a password, fill in the password below and Hot Dish uses it for the install.</div>
       </div>
       <div class="mb-3">
         <label class="form-label" for="server_password">Password</label>
@@ -59,14 +59,14 @@
       <div class="form-check mb-3">
         <input class="form-check-input" id="server_create_bridge" name="create_bridge" type="checkbox" value="1"<%= create_bridge ? " checked" : "" %>>
         <label class="form-check-label" for="server_create_bridge">Create a network bridge if the server doesn't have one</label>
-        <div class="form-text">Virtual machines need a bridge to get their own addresses on your network. Hotdish moves the server's current network settings onto a new one called br0, and undoes the change by itself after 3 minutes if the server doesn't come back.</div>
+        <div class="form-text">Virtual machines need a bridge to get their own addresses on your network. Hot Dish moves the server's current network settings onto a new one called br0, and undoes the change by itself after 3 minutes if the server doesn't come back.</div>
       </div>
       <fieldset class="mb-3">
         <legend class="form-label fs-6">Tailscale</legend>
         <div class="form-check">
           <input class="form-check-input" id="server_tailscale_yes" name="tailscale" type="radio" value="yes"<%= use_tailscale ? " checked" : "" %>>
           <label class="form-check-label" for="server_tailscale_yes">Use Tailscale on this server (recommended)</label>
-          <div class="form-text">The server talks to the panel over your private tailnet and SSH can be closed to the internet. If it isn't on Tailscale yet, Hotdish adds it with the key from Integrations.</div>
+          <div class="form-text">The server talks to the panel over your private tailnet and SSH can be closed to the internet. If it isn't on Tailscale yet, Hot Dish adds it with the key from Integrations.</div>
         </div>
         <div class="form-check mt-2">
           <input class="form-check-input" id="server_tailscale_no" name="tailscale" type="radio" value="no"<%= use_tailscale ? "" : " checked" %><%= public_mode ? "" : " disabled" %>>

@@ -82,9 +82,9 @@ describe Hotdish::Auth::TOTP do
 
   it "builds an otpauth uri" do
     uri = Hotdish::Auth::TOTP.otpauth_uri("ABCDEFGH", "ad min@example.com")
-    uri.should start_with("otpauth://totp/Hotdish")
+    uri.should start_with("otpauth://totp/Hot%20Dish")
     uri.should contain("secret=ABCDEFGH")
-    uri.should contain("issuer=Hotdish")
+    uri.should contain("issuer=Hot%20Dish")
     uri.should_not contain(" ")
   end
 

@@ -83,7 +83,7 @@
   };
 
   const rememberVisit = () => {
-    const title = document.title.replace(/ - Hotdish$/, "");
+    const title = document.title.replace(/ - Hot Dish$/, "");
     const others = readRecent().filter((entry) => entry.url !== here);
     try {
       localStorage.setItem(RECENT_KEY, JSON.stringify([{ title, url: here }, ...others].slice(0, RECENT_MAX)));

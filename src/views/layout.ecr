@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="csrf-token" content="<%= h(csrf_token(env)) %>">
-<title><%= h(title) %> - Hotdish</title>
+<title><%= h(title) %> - Hot Dish</title>
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="/assets/vendor/bootstrap.min.css">
 <link rel="stylesheet" href="/assets/theme.css">
@@ -16,7 +16,7 @@
 <body>
 <nav class="navbar bg-body border-bottom d-lg-none">
   <div class="container-fluid">
-    <a class="navbar-brand fw-semibold" href="/">Hotdish</a>
+    <a class="navbar-brand fw-semibold" href="/">Hot Dish</a>
     <button class="btn btn-sm btn-outline-secondary ms-auto me-2" type="button" data-palette-open>Search</button>
     <button class="navbar-toggler" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-controls="sidebar" aria-label="Toggle navigation"><span class="navbar-toggler-icon"></span></button>
   </div>
@@ -26,13 +26,13 @@
     <div class="col-lg-3 col-xl-2 border-end px-0">
       <div class="offcanvas-lg offcanvas-start sticky-lg-top vh-100 overflow-auto" tabindex="-1" id="sidebar" aria-label="Navigation">
         <div class="offcanvas-header">
-          <span class="offcanvas-title fw-semibold">Hotdish</span>
+          <span class="offcanvas-title fw-semibold">Hot Dish</span>
           <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#sidebar" aria-label="Close"></button>
         </div>
         <div class="offcanvas-body flex-column p-3">
           <div class="dropdown mb-3">
             <button class="btn btn-light w-100 text-start dropdown-toggle d-flex align-items-center justify-content-between" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-              <span><span class="d-block fw-semibold">Hotdish</span><span class="d-block small text-body-secondary"><%= h(current_user(env).try(&.username) || "") %></span></span>
+              <span><span class="d-block fw-semibold">Hot Dish</span><span class="d-block small text-body-secondary"><%= h(current_user(env).try(&.username) || "") %></span></span>
             </button>
             <ul class="dropdown-menu w-100">
               <li><a class="dropdown-item" href="/account">Account and 2FA</a></li>

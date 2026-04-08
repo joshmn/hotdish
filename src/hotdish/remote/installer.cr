@@ -251,13 +251,13 @@ module Hotdish
         return unless pending.success?
         reporter.log("an automatic network undo from an earlier try is still waiting. the bridge is already working, so cancelling the undo")
         stopped = ssh.exec(Installer.as_root(request.username, ["sh", "-c", Network.stop_rollback_command]), timeout: 30.seconds)
-        raise Failure.new("an automatic network undo from an earlier try is still waiting and Hotdish couldn't cancel it. wait 3 minutes and try again") unless stopped.success?
+        raise Failure.new("an automatic network undo from an earlier try is still waiting and Hot Dish couldn't cancel it. wait 3 minutes and try again") unless stopped.success?
       end
 
       def create_bridge(ssh : Ssh) : Network::State
         stage = @stage || raise Failure.new("nothing was copied to the host yet")
         reporter.phase("moving the host's network onto a bridge")
-        reporter.log("this server has no bridge yet, so Hotdish is making #{Network::BRIDGE_NAME}. the server's connection drops for a few seconds while that happens")
+        reporter.log("this host has no bridge yet, so Hot Dish is making #{Network::BRIDGE_NAME}. the host's connection drops for a few seconds while that happens")
         nic = Network.default_nic(ssh.exec!(Network::ROUTE_COMMAND).stdout)
         reporter.log("the network card carrying the host's internet connection is #{nic}")
         state = Network.read(nic, ssh.exec!(Network.read_command(nic)).stdout)
@@ -285,7 +285,7 @@ module Hotdish
         reporter.log("the host is back on #{Network::BRIDGE_NAME} with its old address and route, cancelling the automatic undo")
         stopped = ssh.exec(Installer.as_root(request.username, ["sh", "-c", Network.stop_rollback_command]), timeout: 30.seconds)
         unless stopped.success?
-          raise Failure.new("the bridge works, but Hotdish couldn't cancel the automatic undo, which will put the old network back within 3 minutes. use your provider's console to check, then try again")
+          raise Failure.new("the bridge works, but Hot Dish couldn't cancel the automatic undo, which will put the old network back within 3 minutes. use your provider's console to check, then try again")
         end
         reporter.log("the network now runs on #{Network::BRIDGE_NAME}, and the old files are in #{Network.backup_dir(timestamp)}")
         state
