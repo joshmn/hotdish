@@ -1,0 +1,5 @@
+<ul class="nav nav-underline border-bottom mb-3 flex-nowrap overflow-x-auto text-nowrap tabs-scroll" data-tabs-scroll aria-label="<%= h(tabs_label) %>">
+  <% tabs.each do |(label, href, active)| %>
+  <%= tab_link(label, href, active) %>
+  <% end %>
+</ul>

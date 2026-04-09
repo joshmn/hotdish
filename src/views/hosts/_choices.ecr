@@ -3,7 +3,7 @@
 <% editable = page.choices_supported %>
 <section class="border-top border-dark pt-3 mt-5" id="hardening-choices">
   <h2 class="h4">Hardening choices for <%= h(row.name) %></h2>
-  <p class="text-body-secondary">What Harden does on this server. Anything left on panel default follows <a href="/system/defaults">Defaults</a>.<% if page.hardened %> Saving re-applies them right away, and undoes itself if the panel can't reach the server afterwards.<% end %></p>
+  <p class="text-body-secondary">What Harden does on this server. Anything left on panel default follows <a href="/system/defaults/hardening">Defaults</a>.<% if page.hardened %> Saving re-applies them right away, and undoes itself if the panel can't reach the server afterwards.<% end %></p>
   <% if row.tailscale == false %>
   <p class="small text-body-secondary">This server isn't on Tailscale, so Tailscale only for SSH means Anywhere, with keys only, unless you pick something here.</p>
   <% end %>

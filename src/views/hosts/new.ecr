@@ -7,9 +7,9 @@
 <h1 class="mb-3">Add server</h1>
 <p class="text-body-secondary">Hot Dish connects to your server over SSH once, installs what it needs, and then the server talks to this panel on its own. Your password or key is kept encrypted only until the install finishes, so you can retry, and then it is deleted.</p>
 <% if auto_harden %>
-<p class="text-body-secondary">The last step locks the server down the way you set it under <a href="/system/defaults">Defaults</a>: <%= h(harden_summary) %>. Your VMs are not affected.</p>
+<p class="text-body-secondary">The last step locks the server down the way you set it under <a href="/system/defaults/hardening">Defaults</a>: <%= h(harden_summary) %>. Your VMs are not affected.</p>
 <% else %>
-<p class="text-body-secondary">Automatic hardening is off under <a href="/system/defaults">Defaults</a>, so the server is left as it is. You can harden it from its Security tab later.</p>
+<p class="text-body-secondary">Automatic hardening is off under <a href="/system/defaults/hardening">Defaults</a>, so the server is left as it is. You can harden it from its Security tab later.</p>
 <% end %>
 
 <% if error %>
@@ -74,7 +74,7 @@
           <% if public_mode %>
           <div class="form-text">The server connects to this panel's public address instead. That connection is still encrypted and needs a certificate only this panel can issue. SSH stays reachable from the internet, with keys only, unless you pick who may use it under Defaults.</div>
           <% else %>
-          <div class="form-text">Servers reach this panel over Tailscale right now. To add one without it, set How servers reach this panel to a public address under <a href="/system/defaults">Defaults</a> first.</div>
+          <div class="form-text">Servers reach this panel over Tailscale right now. To add one without it, set How servers reach this panel to a public address under <a href="/system/defaults/servers">Defaults</a> first.</div>
           <% end %>
         </div>
       </fieldset>

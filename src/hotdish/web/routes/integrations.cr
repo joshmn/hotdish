@@ -326,6 +326,7 @@ module Hotdish
           secret_state = {} of String => Bool
           card.fields.each { |field| secret_state[field.key] = Settings.secret_set?(field.key) if field.secret? }
           env.set "scripts", "js/system.js"
+          tabs = CARDS.map { |item| {item.title, path(item), item.id == card.id} }
           render "src/views/system/integration.ecr", "src/views/layout.ecr"
         end
 

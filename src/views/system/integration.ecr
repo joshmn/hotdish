@@ -7,6 +7,9 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <h1 class="mb-0"><%= h(card.title) %></h1>
 </div>
+<% tabs_label = "Integrations" %>
+<%= render "src/views/system/_section_tabs.ecr" %>
+
 <p class="text-body-secondary"><%= h(card.intro) %></p>
 
 <div class="row">

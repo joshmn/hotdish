@@ -19,7 +19,10 @@ describe "defaults page hardening and server settings" do
     page.should contain("How hosts reach this panel")
     page.should contain("Host hardening")
     page.should contain("Opening the panel to the internet")
-    page.should contain("safe to open to the internet")
+    servers = browser.get("/system/defaults/servers").body
+    servers.should contain("safe to open to the internet")
+    servers.should contain(%(href="/system/defaults/hardening"))
+    browser.get("/system/defaults/nope").status.should eq(404)
     browser.post("/system/defaults", full_defaults(browser)).status.should eq(302)
     Hotdish::HostHardening::Policy.panel_choices.factory?.should be_true
     Hotdish::Settings.string("agent.connect").should eq("tailscale")
@@ -58,5 +61,19 @@ describe "defaults page hardening and server settings" do
     Hotdish::Settings.string("agent.public_url").should eq("https://203.0.113.10:8041")
     Hotdish::Settings.list("agent.tls_names").should contain("203.0.113.10")
     Hotdish::Remote.public?.should be_true
+  end
+
+  it "saves one section without touching the others" do
+    browser = signed_in_browser
+    Hotdish::Settings.set("hardening.updates", "false")
+    reply = browser.post("/system/defaults/retention", {"_csrf" => browser.csrf, "audit.retention_days" => "120", "terminal.recording_retention_days" => "30", "terminal.idle_minutes" => "60"})
+    reply.status.should eq(302)
+    reply.location.should eq("/system/defaults/retention")
+    Hotdish::Settings.string("audit.retention_days").should eq("120")
+    Hotdish::Settings.bool("hardening.updates").should be_false
+    form = full_defaults(browser, {"hardening.ssh_listen" => "allowlist", "hardening.ssh_allow" => ""}).select { |key, _| key == "_csrf" || key.starts_with?("hardening.") }
+    bad = browser.post("/system/defaults/hardening", form)
+    bad.status.should eq(422)
+    bad.body.should contain("Add at least one address")
   end
 end

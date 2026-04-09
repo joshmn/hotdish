@@ -1,11 +1,11 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <h1 class="mb-0">Defaults</h1>
 </div>
-<p class="text-body-secondary">Starting values for new VMs, the capacity checks, how long Hot Dish keeps things, how servers reach the panel and how they are hardened. Changes apply right away. VMs and servers that already exist keep their settings.</p>
+<p class="text-body-secondary">Starting values for new VMs and servers, and how the panel is reached. Changes apply right away. VMs and servers that already exist keep their settings.</p>
 
 <div class="row">
-  <div class="col-lg-7">
-    <% if errors.any? %>
+  <div class="col-lg-8">
+    <% unless errors.empty? %>
     <div class="alert alert-danger" role="alert">
       <ul class="mb-0">
         <% errors.each do |message| %>
@@ -14,24 +14,18 @@
       </ul>
     </div>
     <% end %>
-    <form method="post" action="/system/defaults">
-      <%= csrf_field(env) %>
-      <% cards.each_with_index do |card, index| %>
-      <section class="border-top border-dark pt-3 <%= index == 0 ? "mt-4" : "mt-5" %>">
-        <h2 class="h4"><%= h(card.title) %></h2>
-        <p class="text-body-secondary"><%= h(card.intro) %></p>
-        <% card.notes.each do |note| %>
-        <p class="small text-body-secondary"><%= h(note) %></p>
+    <div class="list-group">
+      <% cards.each do |(card, state)| %>
+      <a class="list-group-item list-group-item-action d-flex align-items-start gap-3 py-3" href="<%= h(Hotdish::Web::Routes::Defaults.path(card)) %>">
+        <div class="flex-grow-1">
+          <div class="fw-medium"><%= h(card.title) %></div>
+          <div class="small text-body-secondary"><%= h(card.intro) %></div>
+        </div>
+        <% if state %>
+        <span class="badge <%= state[1] ? "bg-warning-subtle text-warning-emphasis" : "bg-body-secondary text-body-secondary" %> flex-shrink-0"><%= h(state[0]) %><%= state[1] ? ", needs attention" : "" %></span>
         <% end %>
-        <% if warning = card.warning %>
-        <div class="alert alert-warning small" role="alert"><%= h(warning) %></div>
-        <% end %>
-        <% card.fields.each do |field| %>
-        <%= render "src/views/system/_field.ecr" %>
-        <% end %>
-      </section>
+      </a>
       <% end %>
-      <button class="btn btn-primary" type="submit">Save defaults</button>
-    </form>
+    </div>
   </div>
 </div>

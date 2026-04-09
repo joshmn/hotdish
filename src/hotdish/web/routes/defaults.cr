@@ -61,7 +61,7 @@ module Hotdish
             ],
             notes: [
               "Port #{port} is safe to open to the internet. Every server connection needs a certificate this panel issued, and the only things it answers without one are its public certificate and enrollment, which needs a one-time token that expires in an hour.",
-              "The web panel on port 8040 is a separate decision. Opening #{port} doesn't open the panel itself. See Opening the panel to the internet below.",
+              "The web panel on port 8040 is a separate decision. Opening #{port} doesn't open the panel itself. See the Public panel tab.",
               "Servers you already added keep the address they were set up with. To give them a new one, use Move panel on the Hosts page. Switching to Tailscale only takes servers that connect from the public address offline until you add them again.",
             ],
             warning: Remote.firewall_blocks_agent_port?(port || Remote::DEFAULT_PORT) ? firewall_warning(port || Remote::DEFAULT_PORT) : nil)
@@ -115,33 +115,83 @@ module Hotdish
           groups.flat_map(&.fields)
         end
 
+        TAB_LABELS = {
+          "vm"        => "New VMs",
+          "capacity"  => "Capacity",
+          "retention" => "Retention",
+          "servers"   => "Host connection",
+          "hardening" => "Hardening",
+          "panel"     => "Public panel",
+        }
+
         def self.draw : Nil
           get "/system/defaults" do |env|
-            page(env)
+            index(env)
           end
 
           post "/system/defaults" do |env|
-            save(env)
+            save(env, groups)
+          end
+
+          get "/system/defaults/:card" do |env|
+            card = find_card(env.params.url["card"]?)
+            card ? page(env, card) : Integrations.not_found(env)
+          end
+
+          post "/system/defaults/:card" do |env|
+            card = find_card(env.params.url["card"]?)
+            card ? save(env, [card]) : Integrations.not_found(env)
           end
         end
 
-        def self.page(env : HTTP::Server::Context, errors : Array(String) = [] of String, submitted : Hash(String, String) = {} of String => String) : String
+        def self.find_card(id : String?) : SettingsForm::Card?
+          groups.find { |card| card.id == id }
+        end
+
+        def self.path(card : SettingsForm::Card) : String
+          "/system/defaults/#{card.id}"
+        end
+
+        def self.tabs(current : String?) : Array({String, String, Bool})
+          groups.map { |card| {TAB_LABELS[card.id]? || card.title, path(card), card.id == current} }
+        end
+
+        def self.status(card : SettingsForm::Card) : {String, Bool}?
+          case card.id
+          when "servers"
+            {Remote.public? ? "Public address" : "Tailscale", !card.warning.nil?}
+          when "hardening"
+            {Settings.bool("hardening.auto") ? "Automatic" : "Manual", false}
+          when "panel"
+            {Settings.bool("panel.public") ? "Public" : "Private", false}
+          end
+        end
+
+        def self.index(env : HTTP::Server::Context, errors : Array(String) = [] of String) : String
           title = "Defaults"
           nav = "defaults"
-          cards = groups
-          values = {} of String => String
-          cards.each { |card| values.merge!(SettingsForm.current_values(card.fields)) }
+          cards = groups.map { |card| {card, status(card)} }
+          render "src/views/system/defaults.ecr", "src/views/layout.ecr"
+        end
+
+        def self.page(env : HTTP::Server::Context, card : SettingsForm::Card, errors : Array(String) = [] of String, submitted : Hash(String, String) = {} of String => String) : String
+          title = card.title
+          nav = "defaults"
+          values = SettingsForm.current_values(card.fields)
           values.merge!(submitted)
           secret_state = {} of String => Bool
-          render "src/views/system/defaults.ecr", "src/views/layout.ecr"
+          tabs = tabs(card.id)
+          render "src/views/system/default.ecr", "src/views/layout.ecr"
         end
 
         def self.cross_check(all : Array(SettingsForm::Field), params : Hash(String, String)) : Array(String)
           submitted = SettingsForm.submitted_values(all, params)
           errors = [] of String
-          if submitted["agent.connect"]? == "public" && submitted["agent.public_url"]?.to_s.strip.empty?
+          keys = all.map(&.key)
+          if keys.includes?("agent.connect") && submitted["agent.connect"]? == "public" && submitted["agent.public_url"]?.to_s.strip.empty?
             errors << "Public address: enter the address your hosts should use to reach this panel."
           end
+          return errors unless keys.any?(&.starts_with?("hardening."))
           values = HostHardening::Policy::SETTINGS.to_h { |key, setting| {key, submitted[setting]? || Settings.string(setting)} }
           begin
             values["ssh_allow"] = HostHardening::Policy.normalize("ssh_allow", values["ssh_allow"])
@@ -152,24 +202,26 @@ module Hotdish
           errors
         end
 
-        def self.save(env : HTTP::Server::Context) : String?
-          all = fields
+        def self.save(env : HTTP::Server::Context, cards : Array(SettingsForm::Card)) : String?
+          all = cards.flat_map(&.fields)
+          back = cards.size == 1 ? path(cards.first) : "/system/defaults"
           params = SettingsForm.params_hash(env.params.body)
           problems = cross_check(all, params)
+          if problems.empty?
+            result = SettingsForm.apply(all, params, actor(env), "defaults", record_values: true)
+            problems = result.errors unless result.ok?
+          end
           unless problems.empty?
             env.response.status_code = 422
-            return page(env, problems, SettingsForm.submitted_values(all, params))
+            return page(env, cards.first, problems, SettingsForm.submitted_values(all, params)) if cards.size == 1
+            return index(env, problems)
           end
-          result = SettingsForm.apply(all, params, actor(env), "defaults", record_values: true)
-          unless result.ok?
-            env.response.status_code = 422
-            return page(env, result.errors, SettingsForm.submitted_values(all, params))
-          end
+          result = result.not_nil!
           notes = after_save(result.changed)
-          message = result.changes.empty? ? "Nothing changed." : (["Saved defaults."] + notes).join(" ")
-          redirect_with(env, "/system/defaults", "success", message)
+          message = result.changes.empty? ? "Nothing changed." : (["Saved."] + notes).join(" ")
+          redirect_with(env, back, "success", message)
         rescue error : Remote::Error
-          redirect_with(env, "/system/defaults", "error", sentence(error.message || "The agent listener couldn't move."))
+          redirect_with(env, back || "/system/defaults", "error", sentence(error.message || "The agent listener couldn't move."))
         end
 
         def self.after_save(changed : Array(String)) : Array(String)
@@ -183,7 +235,7 @@ module Hotdish
               notes << "Hosts now connect on #{moved}."
             end
             port = Remote.split_address(Remote.listen_address)[1] rescue Remote::DEFAULT_PORT
-            notes << "This machine's firewall still blocks port #{port}, see How servers reach this panel below." if Remote.firewall_blocks_agent_port?(port)
+            notes << "The firewall on the panel's machine still blocks port #{port}, see the Host connection tab." if Remote.firewall_blocks_agent_port?(port)
           end
           if changed.any?(&.starts_with?("hardening.")) && !changed.all?(&.in?("hardening.auto", "hardening.tailscale_ssh"))
             count = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM hosts WHERE hardened_at IS NOT NULL AND (unhardened_at IS NULL OR hardened_at >= unhardened_at)", as: Int64)

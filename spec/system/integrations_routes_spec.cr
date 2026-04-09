@@ -126,7 +126,7 @@ describe "defaults page" do
   it "shows the effective vm username and does not store it when untouched" do
     browser = signed_in_browser
     Hotdish.db.writer.exec("UPDATE images SET default_username = 'debian' WHERE name = 'ubuntu-24.04'")
-    browser.get("/system/defaults").body.should contain(%(name="vm.username" type="text" autocomplete="off" spellcheck="false" value="debian"))
+    browser.get("/system/defaults/vm").body.should contain(%(name="vm.username" type="text" autocomplete="off" spellcheck="false" value="debian"))
     reply = browser.post("/system/defaults", defaults_form(browser))
     reply.status.should eq(302)
     Hotdish::Settings.stored?("vm.username").should be_false
