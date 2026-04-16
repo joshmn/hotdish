@@ -54,7 +54,10 @@ describe "sign in flow" do
     good.headers["Cache-Control"].should eq("no-store")
     codes = good.body.scan(/user-select-all">([0-9a-f]{5}-[0-9a-f]{5})</).map(&.[1])
     codes.size.should eq(10)
-    browser.get("/account").status.should eq(200)
+    account = browser.get("/account")
+    account.status.should eq(200)
+    account.body.should contain(%(id="theme_dark"))
+    account.body.should contain("Hot Dish #{Hotdish::VERSION}")
 
     out = browser.post("/logout", {"_csrf" => browser.csrf})
     out.location.should eq("/login")

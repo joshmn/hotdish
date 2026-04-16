@@ -71,12 +71,6 @@
             <%= nav_link("Logs", "/system/logs", nav, "logs") %>
             <%= nav_link("API tokens", "/system/tokens", nav, "tokens") %>
           </ul>
-          <h2 class="small fw-normal text-body-tertiary px-3 mt-4 mb-2">Theme</h2>
-          <div class="btn-group btn-group-sm w-100" role="group" aria-label="Theme">
-            <input class="btn-check" type="radio" name="theme" id="theme_light" value="light" autocomplete="off"><label class="btn btn-outline-secondary" for="theme_light">Light</label>
-            <input class="btn-check" type="radio" name="theme" id="theme_dark" value="dark" autocomplete="off"><label class="btn btn-outline-secondary" for="theme_dark">Dark</label>
-            <input class="btn-check" type="radio" name="theme" id="theme_auto" value="auto" autocomplete="off"><label class="btn btn-outline-secondary" for="theme_auto">System</label>
-          </div>
         </div>
       </div>
     </div>
@@ -94,6 +88,7 @@
       </div>
       <% end %>
       <%= content %>
+      <footer class="border-top mt-5 pt-3 small text-body-tertiary">Hot Dish <%= h(Hotdish::VERSION) %></footer>
     </main>
   </div>
 </div>

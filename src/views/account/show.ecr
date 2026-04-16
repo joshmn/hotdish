@@ -8,6 +8,16 @@
     </dl>
 
     <section class="border-top border-dark pt-3 mt-5">
+      <h2 class="h4 mb-3">Appearance</h2>
+      <p class="text-body-secondary">Saved in this browser. System follows your device's light or dark setting.</p>
+      <div class="btn-group" role="group" aria-label="Theme">
+        <input class="btn-check" type="radio" name="theme" id="theme_light" value="light" autocomplete="off"><label class="btn btn-outline-secondary" for="theme_light">Light</label>
+        <input class="btn-check" type="radio" name="theme" id="theme_dark" value="dark" autocomplete="off"><label class="btn btn-outline-secondary" for="theme_dark">Dark</label>
+        <input class="btn-check" type="radio" name="theme" id="theme_auto" value="auto" autocomplete="off"><label class="btn btn-outline-secondary" for="theme_auto">System</label>
+      </div>
+    </section>
+
+    <section class="border-top border-dark pt-3 mt-5">
       <h2 class="h4 mb-3">Password</h2>
       <p class="text-body-secondary">Changing it signs out your other sessions.</p>
       <% if error && error_form == "password" %>
