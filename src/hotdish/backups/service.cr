@@ -13,6 +13,7 @@ require "./mac"
 require "./pruner"
 require "../vms/vlans"
 require "../vms/names"
+require "../vms/created_with"
 
 module Hotdish
   module Backups
@@ -354,6 +355,7 @@ module Hotdish
           SQL
         username = source.try(&.username).presence || VMs::Images.find?(image_id).try { |image| VMs::Images.username_for(image) } || Settings.string("vm.username")
         Hotdish.db.writer.exec("UPDATE vms SET username = ? WHERE id = ?", username, vm_id)
+        Hotdish.db.writer.exec("UPDATE vms SET created_with = ? WHERE id = ?", VMs::CreatedWith.snapshot, vm_id)
         if source
           Hotdish.db.writer.exec("INSERT INTO vm_scripts (vm_id, script_id, position) SELECT ?, script_id, position FROM vm_scripts WHERE vm_id = ?", vm_id, source.id)
         end

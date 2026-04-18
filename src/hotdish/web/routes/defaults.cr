@@ -24,7 +24,7 @@ module Hotdish
           images << configured unless configured.empty? || images.includes?(configured)
           image_options = images.map { |name| SettingsForm::Option.new(name, name) }
           [
-            SettingsForm::Card.new("vm", "New VM defaults", "Pre-filled on the new VM form.", [
+            SettingsForm::Card.new("vm", "New VM defaults", "Pre-filled on the New VM form. VMs you already have keep what they have, so use Resize on a VM to change it. Each new VM keeps a copy of these values on its Overview tab.", [
               SettingsForm::Field.new("vm.username", "Username", "text", rule: "username"),
               SettingsForm::Field.new("vm.image", "Base image", "select", options: image_options),
               SettingsForm::Field.new("vm.vcpus", "vCPUs", "int", min: 1, max: 256),
@@ -33,7 +33,7 @@ module Hotdish
               SettingsForm::Field.new("vm.dns", "DNS servers", "text", help: "IP addresses, separated by commas.", rule: "dns"),
               SettingsForm::Field.new("vm.baseline_default", "Apply the guest baseline to new VMs", "bool"),
             ]),
-            SettingsForm::Card.new("capacity", "Capacity", "Creating or resizing a VM is refused when it would break these limits.", [
+            SettingsForm::Card.new("capacity", "Capacity", "Creating or resizing a VM is refused when it would break these limits. They're only checked then, so changing them never touches VMs that are already running.", [
               SettingsForm::Field.new("capacity.disk_overcommit", "Disk overcommit ratio", "float", help: "Virtual disk size allowed per byte of real space. qcow2 is sparse, so above 1 is normal.", min: 1, max: 10),
               SettingsForm::Field.new("capacity.disk_min_free_percent", "Minimum free disk (%)", "int", help: "Real free space has to stay above this after the change.", min: 1, max: 90),
               SettingsForm::Field.new("capacity.ram_reserve_mb", "RAM reserved for the host (MB)", "int", min: 0, max: 1_048_576),

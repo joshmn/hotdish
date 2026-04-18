@@ -1,0 +1,42 @@
+require "json"
+require "../settings"
+require "../version"
+
+module Hotdish
+  module VMs
+    module CreatedWith
+      LABELS = {
+        "vm.username"                    => "Username",
+        "vm.image"                       => "Base image",
+        "vm.vcpus"                       => "vCPUs",
+        "vm.ram_mb"                      => "RAM (MB)",
+        "vm.disk_gb"                     => "Disk (GB)",
+        "vm.dns"                         => "DNS servers",
+        "vm.baseline_default"            => "Apply the guest baseline by default",
+        "capacity.disk_overcommit"       => "Disk overcommit ratio",
+        "capacity.disk_min_free_percent" => "Minimum free disk (%)",
+        "capacity.ram_reserve_mb"        => "RAM reserved for the host (MB)",
+        "capacity.ram_overcommit"        => "RAM overcommit ratio",
+        "capacity.vcpu_ratio"            => "vCPU to core ratio",
+      }
+
+      def self.snapshot : String
+        values = LABELS.keys.to_h { |key| {key, Settings.string(key)} }
+        values["version"] = VERSION
+        values.to_json
+      end
+
+      def self.record(conn : DB::Connection, vm_id : Int64) : Nil
+        conn.exec("UPDATE vms SET created_with = ? WHERE id = ?", snapshot, vm_id)
+      end
+
+      def self.for(vm_id : Int64) : Hash(String, String)?
+        text = Hotdish.db.reader.query_one?("SELECT created_with FROM vms WHERE id = ?", vm_id, as: String?)
+        return nil if text.nil? || text.empty?
+        Hash(String, String).from_json(text)
+      rescue JSON::ParseException
+        nil
+      end
+    end
+  end
+end

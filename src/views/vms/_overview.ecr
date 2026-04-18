@@ -14,6 +14,21 @@
         <%= h(([vm.baseline? ? "Guest baseline" : "No baseline"] + page.script_names).join(", ")) %>
       </dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Created</dt><dd class="col-sm-8"><%= h(timestamp(vm.created_at)) %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Defaults at creation</dt>
+      <dd class="col-sm-8">
+        <% if created_with = Hotdish::VMs::CreatedWith.for(vm.id) %>
+        <details>
+          <summary class="text-body-secondary">Defaults as they were when this VM was made<%= created_with["version"]? ? ", Hot Dish #{h(created_with["version"])}" : "" %></summary>
+          <dl class="row small mt-2 mb-0">
+            <% Hotdish::VMs::CreatedWith::LABELS.each do |key, label| %>
+            <dt class="col-7 fw-normal text-body-secondary"><%= h(label) %></dt><dd class="col-5 mb-1"><%= h(created_with[key]?.presence || "-") %></dd>
+            <% end %>
+          </dl>
+        </details>
+        <% else %>
+        <span class="text-body-secondary">Not recorded. This VM was made before Hot Dish kept a copy, or it was adopted.</span>
+        <% end %>
+      </dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Protection</dt>
       <dd class="col-sm-8">
         <% if vm.protected? %>

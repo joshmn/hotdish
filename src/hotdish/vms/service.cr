@@ -5,6 +5,7 @@ require "./ip_pool"
 require "./capacity"
 require "./images"
 require "./scripts"
+require "./created_with"
 require "./locks"
 require "./vlans"
 require "../private_networks"
@@ -271,6 +272,7 @@ module Hotdish
             INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, username)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 'provisioning', ?)
             SQL
+          CreatedWith.record(conn, id)
           Scripts.assign(conn, id, scripts)
           Firewalls::Repo.assign(conn, id, firewalls.map(&.id))
           reserved = IpPool.assign(conn, row_id, id, true)

@@ -30,6 +30,22 @@ describe Hotdish::VMs::Service do
       VMSpec.wait_idle
     end
 
+    it "keeps a copy of the defaults it was made with" do
+      VMSpec.setup
+      VMSpec.seed_pool
+      Hotdish::Settings.set("vm.vcpus", "3")
+      Hotdish::Settings.set("capacity.vcpu_ratio", "6")
+      vm, _ = Hotdish::VMs::Service.create(VMSpec.params("web01"), VMSpec.actor)
+      VMSpec.wait_idle
+      Hotdish::Settings.set("vm.vcpus", "8")
+      kept = Hotdish::VMs::CreatedWith.for(vm.id).as(Hash(String, String))
+      kept["vm.vcpus"].should eq("3")
+      kept["capacity.vcpu_ratio"].should eq("6")
+      kept["version"].should eq(Hotdish::VERSION)
+      Hotdish.db.writer.exec("UPDATE vms SET created_with = NULL WHERE id = ?", vm.id)
+      Hotdish::VMs::CreatedWith.for(vm.id).should be_nil
+    end
+
     it "enforces global uniqueness" do
       VMSpec.setup
       VMSpec.seed_pool
