@@ -13,6 +13,13 @@
 <div class="alert alert-warning" role="alert"><%= h(page.snapshot_error) %></div>
 <% end %>
 
+<% if failure = page.snapshot_failure %>
+<div class="alert alert-danger alert-dismissible" role="alert">
+  <%= h(failure.headline) %><% unless failure.error.empty? %> <%= h(Hotdish::Web::VMPresenter.sentence(failure.error)) %><% end %> <a class="alert-link" href="/jobs/<%= failure.job_id %>">Open job</a>
+  <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+</div>
+<% end %>
+
 <form class="row g-2 align-items-end" method="post" action="<%= h(base) %>/snapshots">
   <%= csrf_field(env) %>
   <input type="hidden" name="tab" value="snapshots">
@@ -45,23 +52,53 @@
   <div class="table-responsive">
     <table class="table table-hover align-middle">
       <thead class="small">
-        <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary">Taken</th><th class="text-body-secondary d-none d-md-table-cell">Description</th><th class="text-body-secondary d-none d-md-table-cell">Disk used</th><th class="pe-0"></th></tr>
+        <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary">Taken</th><th class="text-body-secondary">State</th><th class="text-body-secondary d-none d-md-table-cell">Description</th><th class="text-body-secondary d-none d-md-table-cell">Disk used</th><th class="pe-0"><span class="visually-hidden">Actions</span></th></tr>
       </thead>
       <tbody>
-        <% if page.snapshots.empty? %>
-        <tr><td class="ps-0 text-body-secondary" colspan="5">No snapshots yet.</td></tr>
+        <% if page.snapshot_rows.empty? %>
+        <tr><td class="ps-0 text-body-secondary" colspan="6">No snapshots yet.</td></tr>
         <% end %>
-        <% page.snapshots.each do |snapshot| %>
-        <tr>
-          <td class="ps-0 font-monospace small"><%= h(snapshot.name) %></td>
-          <td><%= h(timestamp(snapshot.created_at)) %> <span class="text-body-secondary small"><%= h(time_ago(snapshot.created_at)) %></span></td>
-          <td class="d-none d-md-table-cell text-break"><% if snapshot.description.empty? %><span class="text-body-secondary">None</span><% else %><%= h(snapshot.description) %><% end %></td>
-          <td class="d-none d-md-table-cell"><%= h(bytes(snapshot.disk_bytes)) %></td>
+        <% page.snapshot_rows.each do |row| %>
+        <% snapshot = row.snapshot %>
+        <% activity = row.busy %>
+        <% taken_at = snapshot ? snapshot.created_at : activity.try(&.created_at) %>
+        <% description = snapshot ? snapshot.description : activity.try(&.description) || "" %>
+        <tr<% if activity %> data-job-id="<%= activity.job_id %>"<% end %>>
+          <td class="ps-0 font-monospace small"><%= h(row.name) %></td>
+          <td><%= h(timestamp(taken_at)) %> <span class="text-body-secondary small"><%= h(time_ago(taken_at)) %></span></td>
+          <td class="w-25">
+            <% if activity %>
+            <div class="d-flex align-items-center gap-2 mb-1">
+              <span class="badge bg-warning-subtle text-warning-emphasis"><%= h(activity.label) %></span>
+              <span class="small text-body-secondary" data-job-percent><%= activity.percent ? h(percent(activity.percent)) : "" %></span>
+            </div>
+            <% if activity.percent %>
+            <div class="progress" style="height: 4px" role="progressbar" aria-label="<%= h(activity.label) %> <%= h(row.name) %>" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= activity.percent_done.round.to_i %>" data-job-progress>
+              <div class="progress-bar" style="width: <%= activity.percent_done.round(1) %>%"></div>
+            </div>
+            <% else %>
+            <div class="progress" style="height: 4px" role="progressbar" aria-label="<%= h(activity.label) %> <%= h(row.name) %>" aria-valuemin="0" aria-valuemax="100" data-job-progress>
+              <div class="progress-bar progress-bar-striped progress-bar-animated" style="width: 100%"></div>
+            </div>
+            <% end %>
+            <% else %>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <% if row.current %>
+              <span class="badge bg-primary-subtle text-primary-emphasis">Current</span>
+              <% end %>
+              <span class="small text-body-secondary"><%= h(row.state_text) %></span>
+            </div>
+            <% end %>
+          </td>
+          <td class="d-none d-md-table-cell text-break"><% if description.empty? %><span class="text-body-secondary">None</span><% else %><%= h(description) %><% end %></td>
+          <td class="d-none d-md-table-cell"><%= snapshot ? h(bytes(snapshot.disk_bytes)) : "-" %></td>
           <td class="pe-0 text-end">
+            <% if snapshot %>
             <div class="d-inline-flex gap-1">
               <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_revert_<%= h(snapshot.name) %>"<%= busy || vm.protected? ? " disabled" : "" %>>Roll back</button>
               <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_delete_snapshot_<%= h(snapshot.name) %>"<%= busy ? " disabled" : "" %>>Delete</button>
             </div>
+            <% end %>
           </td>
         </tr>
         <% end %>

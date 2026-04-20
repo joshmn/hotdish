@@ -1,6 +1,7 @@
 require "./records"
 require "./bandwidth_presenter"
 require "./backups_presenter"
+require "./snapshots_presenter"
 require "../../ssh_keys"
 require "../../vms/ip_pool"
 require "../../private_networks"
@@ -40,6 +41,8 @@ module Hotdish
       property private_choices : Array(PrivateChoice) = [] of PrivateChoice
       property vlan : Int32? = nil
       property snapshots : Array(HostTypes::SnapshotInfo) = [] of HostTypes::SnapshotInfo
+      property snapshot_rows : Array(SnapshotsPresenter::Row) = [] of SnapshotsPresenter::Row
+      property snapshot_failure : SnapshotsPresenter::Failure? = nil
       property snapshot_error : String? = nil
       property snapshots_frozen : Bool = false
       property firewalls : Array(Hotdish::Firewalls::Firewall) = [] of Hotdish::Firewalls::Firewall

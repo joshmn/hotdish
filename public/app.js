@@ -185,6 +185,7 @@
     const bar = container.classList.contains("progress-bar") ? container : container.querySelector(".progress-bar");
     if (!bar) return;
     const value = Math.max(0, Math.min(100, Number(percent) || 0));
+    bar.classList.remove("progress-bar-striped", "progress-bar-animated");
     bar.style.width = `${value}%`;
     bar.setAttribute("aria-valuenow", String(Math.round(value)));
     if (bar.parentElement && bar.parentElement.classList.contains("progress")) {
@@ -204,12 +205,15 @@
     const progress = element.querySelector("[data-job-progress]");
     const status = element.querySelector("[data-job-status]");
     const phase = element.querySelector("[data-job-phase]");
+    const percentText = element.querySelector("[data-job-percent]");
     const handler = (message) => {
       const data = message.data || {};
       if (message.type === "log" && log && typeof data.line === "string") {
         appendLog(log, data.line);
       } else if (message.type === "progress") {
-        if (progress && data.percent !== null && data.percent !== undefined) setProgress(progress, data.percent);
+        const known = data.percent !== null && data.percent !== undefined && Number.isFinite(Number(data.percent));
+        if (progress && known) setProgress(progress, data.percent);
+        if (percentText && known) percentText.textContent = formatValue(Math.max(0, Math.min(100, Number(data.percent))), "percent");
         if (phase && data.phase) phase.textContent = data.phase;
       } else if (message.type === "status") {
         const value = String(data.status || "");

@@ -49,7 +49,7 @@ module Hotdish
           check_room!(current, existing)
           name = generated_name(existing.map(&.name))
           details["snapshot"] = name
-          queued = VMs::Service.enqueue_claimed("snapshot.create", host, current.id, current.name, actor, {"snapshot" => name}) do |reporter|
+          queued = VMs::Service.enqueue_claimed("snapshot.create", host, current.id, current.name, actor, {"snapshot" => name, "description" => text}) do |reporter|
             run_create(host, current, name, text, actor, reporter, done)
           end
           Audit.record("snapshot.create", actor, current.name, details.merge({"job_id" => queued.to_s}))
