@@ -31,8 +31,9 @@ module Hotdish
       end
 
       class Client
-        RECEIVE_TIMEOUT = 45.seconds
-        PAGE            = 200
+        BEFORE_SYNC_TIMEOUT = Checkins.missed_after(Checkins::HEARTBEAT_MAX)
+        RECEIVE_POLL        = 1.second
+        PAGE                = 200
 
         getter events : EventStore
         getter commands : CommandStore
@@ -49,15 +50,31 @@ module Hotdish
         @replay_runs = 0
         @waiting = {} of String => Channel(Protocol::Frame)
         @renew_checked_at = 0_i64
+        @synced = Atomic(Bool).new(false)
         property? renew_enabled : Bool = true
 
         def initialize(@host : Host, @link : Link, @events : EventStore, @commands : CommandStore, @configs : ConfigStore, @watch : Watch, @connector : Connector, @version : String = Hotdish::VERSION)
           @dispatcher = Dispatcher.new(@host, ->(event : Protocol::JobEvent) { emit_live("job", event) }, ->(event : Protocol::JobEvent) { emit("job", event) })
           @pump = StreamPump.new(@host, @connector)
           @dispatcher.replay = ->(from_seq : Int64) { replay(from_seq) }
-          @dispatcher.config_sync = ->(config : AgentConfig) { @configs.save(config) }
+          @dispatcher.config_sync = ->(config : AgentConfig) { synced(config) }
           @dispatcher.call_status = ->(id : String) { @commands.state(id) }
           @dispatcher.open_stream = ->(stream : Protocol::Params::StreamOpen) { @pump.open(stream[:kind], stream[:vm], stream[:token], stream[:cols], stream[:rows]) }
+        end
+
+        def synced(config : AgentConfig) : Nil
+          @configs.save(config)
+          @synced.set(true)
+        end
+
+        def receive_timeout : Time::Span
+          return BEFORE_SYNC_TIMEOUT unless @synced.get
+          heartbeat = @configs.load.try(&.heartbeat_seconds) || Checkins::HEARTBEAT_DEFAULT
+          Checkins.missed_after(heartbeat)
+        end
+
+        def sample_interval : Time::Span
+          @configs.load.try(&.sample) || Checkins::SAMPLE_DEFAULT.seconds
         end
 
         def connected? : Bool
@@ -108,10 +125,20 @@ module Hotdish
             @transport = transport
             @replaying = true
           end
-          transport.send(Protocol::Hello.new(@version, @link.host_id, @link.host_name, @events.last_acked_seq, @host.arch, @events.pending_count, @events.epoch))
+          @synced.set(false)
+          transport.send(Protocol::Hello.new(@version, @link.host_id, @link.host_name, @events.last_acked_seq, @host.arch, @events.pending_count, @events.epoch, checkins: true))
           @watch.connected!
           check_renewal
-          while (text = transport.receive(RECEIVE_TIMEOUT))
+          heard = Time.instant
+          loop do
+            text = begin
+              transport.receive(RECEIVE_POLL)
+            rescue Transport::Timeout
+              raise Transport::Timeout.new("receive timed out") if Time.instant - heard >= receive_timeout
+              next
+            end
+            break unless text
+            heard = Time.instant
             frame = begin
               Protocol.parse(text)
             rescue ProtocolError

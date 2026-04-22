@@ -207,16 +207,15 @@ describe "liveness and removal" do
   end
 
   it "closes a live connection when its certificate stops matching a host" do
-    previous = Hotdish::Remote::Session.heartbeat_interval
-    Hotdish::Remote::Session.heartbeat_interval = 200.milliseconds
+    Hotdish::Settings.set("agent.heartbeat_seconds", "2")
     rig = MtlsRig.new
     begin
       rig.start_agent
       SpecSupport.eventually(10.seconds) { Hotdish::Remote::Controller.registry.get?(rig.host_id) != nil }
       Hotdish.db.writer.exec("UPDATE hosts SET cert_fingerprint = 'gone', cert_fingerprint_previous = NULL WHERE id = ?", rig.host_id)
+      Hotdish::Remote::Controller.registry.all.each(&.wake)
       SpecSupport.eventually(10.seconds) { Hotdish::Remote::Controller.registry.get?(rig.host_id).nil? }
     ensure
-      Hotdish::Remote::Session.heartbeat_interval = previous
       rig.finish
     end
   end

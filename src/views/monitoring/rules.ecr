@@ -26,6 +26,9 @@
               <input class="form-control" type="number" step="any" min="0" name="threshold_<%= h(rule.key) %>" value="<%= h(threshold_value) %>" aria-label="Threshold for <%= h(rule.name) %>">
               <span class="input-group-text"><%= h(rule_unit(rule)) %></span>
             </div>
+            <% if rule.key == "host_offline" %>
+            <div class="form-text">At least <%= h(Hotdish::Checkins.least_offline_seconds.to_s) %>, 3 times how often servers check in.</div>
+            <% end %>
             <% else %>
             <span class="text-body-tertiary">None</span>
             <% end %>

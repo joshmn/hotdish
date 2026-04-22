@@ -40,6 +40,10 @@ module Hotdish
         @mutex.synchronize { @remotes[host_id]? }
       end
 
+      def all : Array(Session)
+        @mutex.synchronize { @sessions.values }
+      end
+
       def forget(host_id : Int64) : Nil
         session, remote = @mutex.synchronize { {@sessions.delete(host_id), @remotes.delete(host_id)} }
         remote.try(&.disconnect)
@@ -50,19 +54,18 @@ module Hotdish
     end
 
     class Session
-      HEARTBEAT  = 15.seconds
-      DEAD_AFTER = 45
-
-      class_property heartbeat_interval : Time::Span = HEARTBEAT
+      LEGACY_HEARTBEAT = Checkins::HEARTBEAT_DEFAULT.seconds
 
       getter host_id : Int64
       getter host_name : String
       getter transport : Transport
       getter remote : RemoteHost
       getter? outdated : Bool = false
+      getter? follows_checkins : Bool = false
 
       @last_frame : Int64
       @applier : EventApplier
+      @wake = Channel(Nil).new(1)
 
       def initialize(@host_id : Int64, @host_name : String, @transport : Transport, @remote : RemoteHost, @liveness : Liveness, @registry : SessionRegistry)
         @last_frame = Remote.now
@@ -74,6 +77,13 @@ module Hotdish
         @transport.close
       end
 
+      def wake : Nil
+        select
+        when @wake.send(nil)
+        else
+        end
+      end
+
       def run : Nil
         hello = read_hello
         return unless hello
@@ -83,6 +93,7 @@ module Hotdish
           return
         end
         @remote.arch = hello.arch
+        @follows_checkins = hello.checkins
         if Remote.version_at_least?(hello.version)
           admit(hello)
         else
@@ -161,6 +172,11 @@ module Hotdish
         Log.warn { "config sync to #{@host_name} failed: #{error.message}" }
       end
 
+      def heartbeat_interval : Time::Span
+        interval = Checkins.heartbeat
+        follows_checkins? ? interval : {interval, LEGACY_HEARTBEAT}.min
+      end
+
       private def credentials_valid? : Bool
         fingerprint = @fingerprint
         return true unless fingerprint
@@ -169,14 +185,17 @@ module Hotdish
 
       private def heartbeat : Nil
         until @transport.closed?
-          sleep Session.heartbeat_interval
+          select
+          when @wake.receive
+          when timeout(heartbeat_interval)
+          end
           break if @transport.closed?
           unless credentials_valid?
             Log.warn { "#{@host_name} no longer has a valid certificate, closing its connection" }
             @transport.close
             break
           end
-          if Remote.now - @last_frame > DEAD_AFTER
+          if Remote.now - @last_frame > Checkins.dead_after
             Log.warn { "#{@host_name} went quiet, closing its connection" }
             @transport.close
             break

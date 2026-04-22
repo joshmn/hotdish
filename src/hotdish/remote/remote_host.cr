@@ -23,6 +23,10 @@ module Hotdish
 
       STATS_FRESH = 10
 
+      def self.stats_fresh : Int64
+        {STATS_FRESH.to_i64, Checkins.sample_seconds.to_i64 * 2}.max
+      end
+
       class_property await_poll : Time::Span = 30.seconds
 
       getter agent_version : String = ""
@@ -391,12 +395,12 @@ module Hotdish
       end
 
       def host_stats : HostStats
-        fresh = @mutex.synchronize { @latest_host if @clock.call - @latest_at <= STATS_FRESH }
+        fresh = @mutex.synchronize { @latest_host if @clock.call - @latest_at <= RemoteHost.stats_fresh }
         fresh || call("host_stats", nil, HostStats)
       end
 
       def domain_stats : Array(DomainStats)
-        fresh = @mutex.synchronize { @latest_domains if @latest_host && @clock.call - @latest_at <= STATS_FRESH }
+        fresh = @mutex.synchronize { @latest_domains if @latest_host && @clock.call - @latest_at <= RemoteHost.stats_fresh }
         fresh || call("domain_stats", nil, Array(DomainStats))
       end
 

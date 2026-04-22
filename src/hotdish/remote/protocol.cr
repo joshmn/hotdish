@@ -12,6 +12,7 @@ module Hotdish
         arch : String = "amd64",
         pending_events : Int64 = 0_i64,
         epoch : String = "",
+        checkins : Bool = false,
         protocol : Int32 = PROTOCOL_VERSION,
         type : String = "hello" do
         include JSON::Serializable

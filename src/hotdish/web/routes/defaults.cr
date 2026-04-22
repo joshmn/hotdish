@@ -46,6 +46,7 @@ module Hotdish
               SettingsForm::Field.new("terminal.idle_minutes", "Close idle terminals after (minutes)", "int", min: 1, max: 1440),
             ]),
             servers_card,
+            checkins_card,
             hardening_card,
             panel_card,
           ]
@@ -65,6 +66,22 @@ module Hotdish
               "Servers you already added keep the address they were set up with. To give them a new one, use Move panel on the Hosts page. Switching to Tailscale only takes servers that connect from the public address offline until you add them again.",
             ],
             warning: Remote.firewall_blocks_agent_port?(port || Remote::DEFAULT_PORT) ? firewall_warning(port || Remote::DEFAULT_PORT) : nil)
+        end
+
+        def self.checkins_card : SettingsForm::Card
+          SettingsForm::Card.new("checkins", "Host check-ins",
+            "How often your hosts check in with this panel and record numbers for the charts. Connected hosts pick up changes right away, no restart needed.",
+            [
+              SettingsForm::Field.new(Checkins::HEARTBEAT_KEY, "Check in every (seconds)", "int",
+                help: "Checking in more often spots a dead host sooner, at the cost of a little more traffic. A host that misses 3 check-ins in a row shows as offline. The Host stopped checking in rule (Monitoring, then Rules) has to wait at least 3 times this long, so if you need a bigger number, raise that rule first. #{Checkins::HEARTBEAT_MIN} to #{Checkins::HEARTBEAT_MAX}, #{Checkins::HEARTBEAT_DEFAULT} by default.",
+                min: Checkins::HEARTBEAT_MIN.to_f, max: Checkins::HEARTBEAT_MAX.to_f),
+              SettingsForm::Field.new(Checkins::SAMPLE_KEY, "Record chart samples every (seconds)", "int",
+                help: "How often each host, and the panel's machine, records CPU, memory, disk and network use for the live charts. Lower makes smoother charts, higher means less traffic and less work. Charts older than an hour use per-minute numbers either way. #{Checkins::SAMPLE_MIN} to #{Checkins::SAMPLE_MAX}, #{Checkins::SAMPLE_DEFAULT} by default.",
+                min: Checkins::SAMPLE_MIN.to_f, max: Checkins::SAMPLE_MAX.to_f),
+            ],
+            notes: [
+              "Hosts running an older agent than this panel check in at least every #{Checkins::HEARTBEAT_DEFAULT} seconds and record every #{Checkins::SAMPLE_DEFAULT} seconds until you update them.",
+            ])
         end
 
         def self.firewall_warning(port : Int32) : String
@@ -120,6 +137,7 @@ module Hotdish
           "capacity"  => "Capacity",
           "retention" => "Retention",
           "servers"   => "Host connection",
+          "checkins"  => "Check-ins",
           "hardening" => "Hardening",
           "panel"     => "Public panel",
         }
@@ -160,6 +178,8 @@ module Hotdish
           case card.id
           when "servers"
             {Remote.public? ? "Public address" : "Tailscale", !card.warning.nil?}
+          when "checkins"
+            {"Every #{Checkins.heartbeat_seconds} seconds", false}
           when "hardening"
             {Settings.bool("hardening.auto") ? "Automatic" : "Manual", false}
           when "panel"
@@ -191,6 +211,13 @@ module Hotdish
           if keys.includes?("agent.connect") && submitted["agent.connect"]? == "public" && submitted["agent.public_url"]?.to_s.strip.empty?
             errors << "Public address: enter the address your hosts should use to reach this panel."
           end
+          if keys.includes?(Checkins::HEARTBEAT_KEY)
+            heartbeat = submitted[Checkins::HEARTBEAT_KEY]?.try(&.to_i?)
+            offline = Checkins.offline_seconds
+            if heartbeat && heartbeat.to_i64 * Checkins::MISSED > offline
+              errors << "Check in every: the Host stopped checking in rule waits #{offline} seconds, and it has to be at least 3 times the check-in time. Pick #{Checkins.most_heartbeat_for(offline)} seconds or less, or raise that rule under Monitoring, then Rules first."
+            end
+          end
           return errors unless keys.any?(&.starts_with?("hardening."))
           values = HostHardening::Policy::SETTINGS.to_h { |key, setting| {key, submitted[setting]? || Settings.string(setting)} }
           begin
@@ -217,15 +244,20 @@ module Hotdish
             return index(env, problems)
           end
           result = result.not_nil!
-          notes = after_save(result.changed)
+          notes = after_save(result.changed, result.changes)
           message = result.changes.empty? ? "Nothing changed." : (["Saved."] + notes).join(" ")
           redirect_with(env, back, "success", message)
         rescue error : Remote::Error
           redirect_with(env, back || "/system/defaults", "error", sentence(error.message || "The agent listener couldn't move."))
         end
 
-        def self.after_save(changed : Array(String)) : Array(String)
+        def self.after_save(changed : Array(String), changes : Hash(String, {String, String}) = {} of String => {String, String}) : Array(String)
           notes = [] of String
+          if changed.includes?(Checkins::HEARTBEAT_KEY) || changed.includes?(Checkins::SAMPLE_KEY)
+            changes[Checkins::HEARTBEAT_KEY]?.try { |pair| Checkins.changed(Checkins.clamp_heartbeat(pair[0].to_i?)) }
+            Remote.checkins_changed.call
+            notes << "Connected hosts switch to the new timing now."
+          end
           if changed.includes?("agent.public_url") || changed.includes?("agent.connect")
             url = Settings.string("agent.public_url").strip
             Remote.remember_public_name(url) unless url.empty?

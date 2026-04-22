@@ -148,7 +148,7 @@ module Hotdish
         client = build(host, link, database, box, connector)
         @@client = client
         client.commands.interrupt_pending
-        sampler = Sampler.new(host, ->(sample : Protocol::MetricLive) { client.emit_live("metric", sample) }, ->(minute : Protocol::MetricMinute) { client.emit("metric", minute); nil }, ->(stats : HostTypes::HostStats) { client.watch.evaluate(stats) })
+        sampler = Sampler.new(host, ->(sample : Protocol::MetricLive) { client.emit_live("metric", sample) }, ->(minute : Protocol::MetricMinute) { client.emit("metric", minute); nil }, ->(stats : HostTypes::HostStats) { client.watch.evaluate(stats) }, -> { client.sample_interval })
         sampler.start
         Backups::AgentScheduler.start(database, client)
         Runtime.every(5.seconds, "remote-agent-watch") { client.watch.tick }

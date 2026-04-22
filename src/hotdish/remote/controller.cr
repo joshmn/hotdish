@@ -275,7 +275,7 @@ module Hotdish
       def self.wire(liveness : Liveness = @@liveness) : Nil
         liveness.on_online = ->(host_id : Int64) { came_online(host_id) }
         liveness.on_offline = ->(host_id : Int64) { went_offline(host_id, liveness) }
-        liveness.on_alert = ->(host_id : Int64) { raise_offline_alert(host_id) }
+        liveness.on_alert = ->(host_id : Int64) { raise_offline_alert(host_id, liveness) }
         liveness.on_resolve = ->(host_id : Int64) { resolve_offline_alert(host_id) }
       end
 
@@ -301,9 +301,9 @@ module Hotdish
         Log.warn { "#{host_name(host_id)} went offline" }
       end
 
-      def self.raise_offline_alert(host_id : Int64) : Nil
+      def self.raise_offline_alert(host_id : Int64, liveness : Liveness = @@liveness) : Nil
         name = host_name(host_id) || return
-        Monitoring::Alerts.fire("host_offline", "host:#{name}", "No heartbeat from #{name} for 2 minutes.", host_id)
+        Monitoring::Alerts.fire("host_offline", "host:#{name}", "No heartbeat from #{name} for #{Checkins.span_words(liveness.alert_after.call)}.", host_id)
       end
 
       def self.resolve_offline_alert(host_id : Int64) : Nil
@@ -321,6 +321,7 @@ module Hotdish
         context = TLS.server(PKI.server_cert_path, PKI.server_key_path, PKI.ca_path)
         @@listener = Listener.new(host, port, context, @@registry, @@liveness).start
         Remote.listener_restart = -> { restart_listener }
+        Remote.checkins_changed = -> { apply_checkins }
         Runtime.every(5.seconds, "remote-liveness") { @@liveness.tick }
         Runtime.every(5.minutes, "remote-config-sync") { push_config_all }
       end
@@ -348,6 +349,14 @@ module Hotdish
 
       def self.push_config_all : Nil
         @@registry.sessions.values.each do |session|
+          spawn(name: "remote-config-#{session.host_id}") { session.push_config }
+        end
+      end
+
+      def self.apply_checkins(registry : SessionRegistry = @@registry) : Nil
+        sessions = registry.all
+        sessions.each(&.wake)
+        sessions.each do |session|
           spawn(name: "remote-config-#{session.host_id}") { session.push_config }
         end
       end

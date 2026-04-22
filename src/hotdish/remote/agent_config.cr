@@ -51,6 +51,8 @@ module Hotdish
       hosts : Array(AgentHostRef),
       window_start_hour : Int32,
       window_end_hour : Int32,
+      heartbeat_seconds : Int32 = Checkins::HEARTBEAT_DEFAULT,
+      sample_seconds : Int32 = Checkins::SAMPLE_DEFAULT,
       synced_at : Int64 = Remote.now do
       include JSON::Serializable
 
@@ -60,6 +62,14 @@ module Hotdish
 
       def lowest_host_id : Int64?
         hosts.min_of?(&.id)
+      end
+
+      def heartbeat : Time::Span
+        Checkins.clamp_heartbeat(heartbeat_seconds).seconds
+      end
+
+      def sample : Time::Span
+        Checkins.clamp_sample(sample_seconds).seconds
       end
     end
 
@@ -74,7 +84,8 @@ module Hotdish
         scheduled = schedules(host_id)
         AgentConfig.new(
           scheduled, scheduled.empty? ? nil : s3(host_id), Settings.string("backup.age_public_key"), selected_channels, selected_smtp, deadman,
-          selected, hosts, Settings.int("backup.window_start_hour"), Settings.int("backup.window_end_hour"))
+          selected, hosts, Settings.int("backup.window_start_hour"), Settings.int("backup.window_end_hour"),
+          heartbeat_seconds: Checkins.heartbeat_seconds, sample_seconds: Checkins.sample_seconds)
       end
 
       def self.host_s3(host_id : Int64) : {String?, String?, String?}

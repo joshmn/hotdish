@@ -77,3 +77,62 @@ describe "defaults page hardening and server settings" do
     bad.body.should contain("Add at least one address")
   end
 end
+
+describe "defaults page server check-ins" do
+  it "shows the check-ins section with its tab and today's timing" do
+    browser = signed_in_browser
+    browser.get("/system/defaults").body.should contain("Host check-ins")
+    page = browser.get("/system/defaults/checkins").body
+    page.should contain(">Check-ins<")
+    page.should contain(%(name="agent.heartbeat_seconds"))
+    page.should contain(%(value="15"))
+    page.should contain(%(name="agent.sample_seconds"))
+    page.should contain("spots a dead host sooner")
+    page.should contain("at least 3 times this long")
+  end
+
+  it "saves new timing and tells connected servers right away" do
+    browser = signed_in_browser
+    calls = 0
+    Hotdish::Remote.checkins_changed = -> { calls += 1; nil }
+    begin
+      reply = browser.post("/system/defaults/checkins", {"_csrf" => browser.csrf, "agent.heartbeat_seconds" => "5", "agent.sample_seconds" => "10"})
+      reply.status.should eq(302)
+      Hotdish::Checkins.heartbeat_seconds.should eq(5)
+      Hotdish::Checkins.sample_seconds.should eq(10)
+      calls.should eq(1)
+      browser.post("/system/defaults/checkins", {"_csrf" => browser.csrf, "agent.heartbeat_seconds" => "5", "agent.sample_seconds" => "10"}).status.should eq(302)
+      calls.should eq(1)
+    ensure
+      Hotdish::Remote.checkins_changed = -> { }
+    end
+  end
+
+  it "keeps the old, longer limit for a while after lowering the check-in time" do
+    browser = signed_in_browser
+    browser.post("/system/defaults/checkins", {"_csrf" => browser.csrf, "agent.heartbeat_seconds" => "40", "agent.sample_seconds" => "2"}).status.should eq(302)
+    browser.post("/system/defaults/checkins", {"_csrf" => browser.csrf, "agent.heartbeat_seconds" => "2", "agent.sample_seconds" => "2"}).status.should eq(302)
+    Hotdish::Checkins.dead_after.should eq(120)
+  end
+
+  it "refuses times out of range" do
+    browser = signed_in_browser
+    reply = browser.post("/system/defaults/checkins", {"_csrf" => browser.csrf, "agent.heartbeat_seconds" => "1", "agent.sample_seconds" => "61"})
+    reply.status.should eq(422)
+    reply.body.should contain("must be at least 2")
+    reply.body.should contain("must be at most 60")
+    Hotdish::Settings.stored?("agent.heartbeat_seconds").should be_false
+  end
+
+  it "refuses a check-in time the host offline rule can't cover 3 times over" do
+    browser = signed_in_browser
+    reply = browser.post("/system/defaults/checkins", {"_csrf" => browser.csrf, "agent.heartbeat_seconds" => "41", "agent.sample_seconds" => "2"})
+    reply.status.should eq(422)
+    reply.body.should contain("the Host stopped checking in rule waits 120 seconds, and it has to be at least 3 times the check-in time. Pick 40 seconds or less")
+    Hotdish::Checkins.heartbeat_seconds.should eq(15)
+    browser.post("/system/defaults/checkins", {"_csrf" => browser.csrf, "agent.heartbeat_seconds" => "40", "agent.sample_seconds" => "2"}).status.should eq(302)
+    Hotdish.db.writer.exec("UPDATE alert_rules SET threshold = 360 WHERE key = 'host_offline'")
+    browser.post("/system/defaults/checkins", {"_csrf" => browser.csrf, "agent.heartbeat_seconds" => "120", "agent.sample_seconds" => "2"}).status.should eq(302)
+    Hotdish::Checkins.heartbeat_seconds.should eq(120)
+  end
+end

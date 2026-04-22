@@ -61,12 +61,14 @@ module Hotdish
 
     def self.live_points(host_id : Int64, subject : String, metric : String, from : Int64, to : Int64) : {Array({Int64, Float64}), Int64, Int64}
       live = store.window(host_id, subject, metric, from, to)
-      return {live, SAMPLE_SECONDS, LIVE_STEP} if to - from <= LIVE_ONLY_SPAN
+      sample = Checkins.sample_seconds.to_i64
+      step = {LIVE_STEP, sample}.max
+      return {live, sample, step} if to - from <= LIVE_ONLY_SPAN
       first_live = live.first?.try(&.[0]) || to + 1
-      return {live, SAMPLE_SECONDS, LIVE_STEP} if first_live <= from + 4
+      return {live, sample, step} if first_live <= from + {4_i64, sample}.max
       older = stored_points("metrics_1m", host_id, subject, metric, from, {first_live - 1, to}.min)
-      return {live, SAMPLE_SECONDS, LIVE_STEP} if older.empty?
-      {older + live, SAMPLE_SECONDS, MINUTE_SECONDS}
+      return {live, sample, step} if older.empty?
+      {older + live, sample, {MINUTE_SECONDS, step}.max}
     end
 
     def self.stored_points(table : String, host_id : Int64, subject : String, metric : String, from : Int64, to : Int64) : Array({Int64, Float64})

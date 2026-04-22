@@ -10,12 +10,12 @@ module Hotdish
       SMART_REFRESH        = 3600_i64
       SMART_RETRY          =  300_i64
       SMART_TIMEOUT        = 30.seconds
-      PERCENT_BAND         =   2.0
-      DEFAULT_DISK_PERCENT =  85.0
-      DEFAULT_RAM_PERCENT  =  90.0
-      DEFAULT_CHECK_RUNS   =   3.0
-      DEFAULT_POOL_FREE    =   2.0
-      DEFAULT_OFFLINE      = 120.0
+      PERCENT_BAND         =  2.0
+      DEFAULT_DISK_PERCENT = 85.0
+      DEFAULT_RAM_PERCENT  = 90.0
+      DEFAULT_CHECK_RUNS   =  3.0
+      DEFAULT_POOL_FREE    =  2.0
+      DEFAULT_OFFLINE      = Checkins::OFFLINE_DEFAULT.to_f
 
       class Findings
         getter bad = {} of String => {String, Int64?}
@@ -114,10 +114,19 @@ module Hotdish
         end
       end
 
+      def self.fresh_seconds : Int64
+        {FRESH_SECONDS, Checkins.sample_seconds.to_i64 * 3}.max
+      end
+
+      def self.sample_slop : Int64
+        {SAMPLE_SLOP, Checkins.sample_seconds.to_i64 + 2}.max
+      end
+
       def self.observed(now : Int64) : Array(Observed)
+        fresh = fresh_seconds
         Hosts.all.compact_map do |host|
           latest = Monitoring.store.latest_host(host.id)
-          next unless latest && now - latest.received_at <= FRESH_SECONDS
+          next unless latest && now - latest.received_at <= fresh
           Observed.new(host, latest.stats)
         end
       end
@@ -143,6 +152,7 @@ module Hotdish
       def self.host_ram(rule : Rule, now : Int64) : Findings
         threshold = rule.threshold || DEFAULT_RAM_PERCENT
         duration = rule.duration_seconds.to_i64
+        slop = sample_slop
         seen = observed(now)
         findings = Findings.new(scope_of(seen))
         seen.each do |entry|
@@ -151,7 +161,7 @@ module Hotdish
           findings.keep(subject) if current > threshold - PERCENT_BAND
           next unless current > threshold
           points = Monitoring.store.window(entry.host.id, "host", "mem", now - duration)
-          sustained = duration == 0 || (!points.empty? && points.first[0] <= now - duration + SAMPLE_SLOP && points.all? { |(_, value)| value > threshold })
+          sustained = duration == 0 || (!points.empty? && points.first[0] <= now - duration + slop && points.all? { |(_, value)| value > threshold })
           next unless sustained
           findings.add(subject, "RAM on #{entry.host.name} is #{Monitoring.number_text(current)}% used, over the #{Monitoring.number_text(threshold)}% limit#{duration == 0 ? "" : " for #{Monitoring.span_text(duration)}"}", entry.host.id)
         end

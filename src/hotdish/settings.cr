@@ -44,6 +44,8 @@ module Hotdish
       "db_backup.hour"                    => "2",
       "db_backup.keep"                    => "14",
       "agent.connect"                     => "tailscale",
+      "agent.heartbeat_seconds"           => "15",
+      "agent.sample_seconds"              => "2",
       "panel.public"                      => "false",
       "panel.trusted_proxies"             => "",
       "hardening.auto"                    => "true",

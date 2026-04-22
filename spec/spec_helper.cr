@@ -59,6 +59,7 @@ Spec.before_each do
   SpecSupport.fresh_database
   SpecSupport.fresh_secret_box
   Hotdish::Shell.runner = SpecSupport::FakeRunner.new
+  Hotdish::Checkins.reset!
 end
 
 Spec.after_each do

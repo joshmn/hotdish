@@ -4,7 +4,6 @@ require "./monitoring"
 module Hotdish
   module Monitoring
     module Sampler
-      SAMPLE_INTERVAL   = 2.seconds
       AGENT_CONCURRENCY = 4
 
       class_property stats_timeout : Time::Span = 5.seconds
@@ -18,7 +17,7 @@ module Hotdish
       end
 
       def self.run_loops : Nil
-        Runtime.every(SAMPLE_INTERVAL, "monitoring-sampler") { tick }
+        Runtime.every(-> { Checkins.sample }, "monitoring-sampler") { tick }
         Runtime.every(60.seconds, "monitoring-agents") { check_agents_everywhere }
         Runtime.every(5.minutes, "monitoring-tailscale") { poll_tailscale }
       end

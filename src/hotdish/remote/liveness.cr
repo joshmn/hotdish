@@ -3,9 +3,6 @@ require "./remote"
 module Hotdish
   module Remote
     class Liveness
-      OFFLINE_AFTER =  45
-      ALERT_AFTER   = 120
-
       enum State
         Online
         Offline
@@ -16,6 +13,8 @@ module Hotdish
       property on_offline : Proc(Int64, Nil) = ->(_id : Int64) { }
       property on_alert : Proc(Int64, Nil) = ->(_id : Int64) { }
       property on_resolve : Proc(Int64, Nil) = ->(_id : Int64) { }
+      property offline_after : Proc(Int64) = -> { Checkins.dead_after }
+      property alert_after : Proc(Int64) = -> { {Checkins.offline_seconds, Checkins.dead_after}.max }
 
       @seen = {} of Int64 => Int64
       @states = {} of Int64 => State
@@ -62,17 +61,19 @@ module Hotdish
 
       def tick : Nil
         now = @clock.call
+        offline = offline_after.call
+        alert = {alert_after.call, offline}.max
         transitions = [] of {Int64, Symbol}
         @mutex.synchronize do
           @seen.each do |host_id, last|
             age = now - last
             current = @states[host_id]
-            if age >= OFFLINE_AFTER && current.online?
+            if age >= offline && current.online?
               @states[host_id] = State::Offline
               transitions << {host_id, :offline}
               current = State::Offline
             end
-            if age >= ALERT_AFTER && current.offline?
+            if age >= alert && current.offline?
               @states[host_id] = State::Alerted
               transitions << {host_id, :alert}
             end

@@ -75,11 +75,11 @@ module Hotdish
       end
 
       class Sampler
-        INTERVAL = 2.seconds
+        INTERVAL = Checkins::SAMPLE_DEFAULT.seconds
 
         getter aggregator = Aggregator.new
 
-        def initialize(@host : Host, @emit_live : Proc(Protocol::MetricLive, Nil), @emit_minute : Proc(Protocol::MetricMinute, Nil), @inspect : Proc(HostTypes::HostStats, Nil) = ->(_stats : HostTypes::HostStats) { })
+        def initialize(@host : Host, @emit_live : Proc(Protocol::MetricLive, Nil), @emit_minute : Proc(Protocol::MetricMinute, Nil), @inspect : Proc(HostTypes::HostStats, Nil) = ->(_stats : HostTypes::HostStats) { }, @interval : Proc(Time::Span) = -> { INTERVAL })
         end
 
         def tick(now : Int64 = Remote.now) : Nil
@@ -96,7 +96,7 @@ module Hotdish
         end
 
         def start : Nil
-          Runtime.every(INTERVAL, "remote-agent-sampler") { tick }
+          Runtime.every(@interval, "remote-agent-sampler") { tick }
         end
       end
     end

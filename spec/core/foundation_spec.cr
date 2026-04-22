@@ -117,3 +117,20 @@ describe "Hotdish::Shell::ProcessRunner output capture" do
     {result.stdout, result.stderr, result.exit_code}.should eq({"out\n", "err\n", 3})
   end
 end
+
+describe Hotdish::Runtime do
+  it "reads a changing interval before every wait" do
+    gap = 200.milliseconds
+    ticks = [] of Time::Instant
+    Hotdish::Runtime.every(-> { gap }, "spec-every") do
+      ticks << Time.instant
+      gap = 10.milliseconds if ticks.size == 2
+    end
+    sleep 400.milliseconds
+    Hotdish::Runtime.stop!
+    sleep 30.milliseconds
+    Hotdish::Runtime.reset!
+    ticks.size.should be >= 10
+    (ticks[1] - ticks[0]).should be >= 150.milliseconds
+  end
+end

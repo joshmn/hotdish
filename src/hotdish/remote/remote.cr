@@ -47,6 +47,7 @@ module Hotdish
     end
 
     class_property listener_restart : Proc(String?) = -> { nil.as(String?) }
+    class_property checkins_changed : Proc(Nil) = -> { }
     class_property panel_role : Role = Role::All
     class_property panel_firewall : String = "/etc/hotdish/hotdish.nft"
 

@@ -155,6 +155,18 @@ describe Hotdish::Web::Routes::Monitoring do
       response.body.should contain "3600"
       Hotdish::Monitoring::Rules.find("host_ram").not_nil!.duration_seconds.should eq 300
     end
+
+    it "keeps the host offline threshold at 3 times the check-in time" do
+      Hotdish::Settings.set("agent.heartbeat_seconds", "20")
+      page = call_route("GET", "/monitoring/rules").body
+      page.should contain "At least 60, 3 times how often servers check in."
+      response = call_route("POST", "/monitoring/rules", "threshold_host_offline=59")
+      response.status.should eq 200
+      response.body.should contain "has to be at least 60 seconds, 3 times how often hosts check in (every 20 seconds)"
+      Hotdish::Monitoring::Rules.find("host_offline").not_nil!.threshold.should eq 120.0
+      call_route("POST", "/monitoring/rules", "threshold_host_offline=60").status.should eq 302
+      Hotdish::Monitoring::Rules.find("host_offline").not_nil!.threshold.should eq 60.0
+    end
   end
 
   describe "pages" do
