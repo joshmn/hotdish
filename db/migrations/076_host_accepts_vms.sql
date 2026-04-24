@@ -1,0 +1,1 @@
+ALTER TABLE hosts ADD COLUMN accepts_new_vms INTEGER NOT NULL DEFAULT 1;

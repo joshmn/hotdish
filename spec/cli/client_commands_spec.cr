@@ -156,6 +156,22 @@ describe Hotdish::CLI::ClientCommands do
   end
 end
 
+describe "host set" do
+  it "turns new vms off and on for a host" do
+    with_panel do |seen|
+      run(["host", "set", "local", "--new-vms", "off"]).should eq(0)
+      seen.last.method.should eq("PATCH")
+      seen.last.path.should eq("/api/v1/hosts/local")
+      seen.last.body.as(JSON::Any)["accepts_new_vms"].as_bool.should be_false
+      run(["host", "set", "local", "--new-vms", "on"]).should eq(0)
+      seen.last.body.as(JSON::Any)["accepts_new_vms"].as_bool.should be_true
+      run(["host", "set", "local"]).should eq(2)
+      run(["host", "set", "local", "--new-vms", "maybe"]).should eq(2)
+      run(["host", "nope"]).should eq(2)
+    end
+  end
+end
+
 describe "vm exec exit codes" do
   it "passes the guest exit code through" do
     Hotdish::CLI::ClientCommands.exec_exit_code(JSON.parse(%({"exit_code":3})), true).should eq(3)

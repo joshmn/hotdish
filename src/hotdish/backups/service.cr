@@ -14,6 +14,7 @@ require "./pruner"
 require "../vms/vlans"
 require "../vms/names"
 require "../vms/created_with"
+require "../vms/intake"
 
 module Hotdish
   module Backups
@@ -333,6 +334,7 @@ module Hotdish
         raise ValidationError.new("a VM named #{name} already exists") if VMs::Repo.find_by_name?(name)
         manifest = backup.manifest.try { |text| Manifest.parse(text) } || raise Error.new("backup #{backup.id} has no manifest")
         raise ValidationError.new("there's no host with id #{host_id}") unless host_name?(host_id)
+        raise ValidationError.new(VMs::Intake.message(host_name?(host_id).to_s)) unless VMs::Intake.accepts?(host_id)
         host = online_host(host_id)
         source_host = host_name?(backup.host_id) || "host #{backup.host_id}"
         vcpus = source.try(&.vcpus.to_i) || manifest.extra["vcpus"]?.try(&.to_i?) || Settings.int("vm.vcpus")

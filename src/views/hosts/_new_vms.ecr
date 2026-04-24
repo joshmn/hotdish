@@ -1,0 +1,13 @@
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4">New VMs</h2>
+  <form method="post" action="/hosts/<%= row.id %>/new-vms">
+    <%= csrf_field(env) %>
+    <input type="hidden" name="on" value="<%= row.accepts_new_vms ? "0" : "1" %>">
+    <div class="form-check form-switch mb-0">
+      <input class="form-check-input" type="checkbox" role="switch" id="host_accepts_new_vms"<%= checked(row.accepts_new_vms) %> data-submit-on-change>
+      <label class="form-check-label" for="host_accepts_new_vms">Accept new VMs</label>
+    </div>
+    <noscript><button class="btn btn-sm btn-outline-secondary mt-2" type="submit"><%= row.accepts_new_vms ? "Turn off" : "Turn on" %></button></noscript>
+  </form>
+  <div class="form-text">While this is off, new VMs and restores as a new VM can't go on this host. VMs already here keep running, and you can still resize, reinstall and restore them in place.</div>
+</section>

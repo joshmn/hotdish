@@ -129,15 +129,15 @@
         <div class="mb-3">
           <label class="form-label" for="restore_host">Host</label>
           <% if tab.hosts.empty? %>
-          <input class="form-control-plaintext" id="restore_host" type="text" value="None online" readonly>
-          <div class="form-text text-danger-emphasis">No host is online right now, so there's nowhere to restore to.</div>
+          <input class="form-control-plaintext" id="restore_host" type="text" value="None available" readonly>
+          <div class="form-text text-danger-emphasis">No host is online and taking new VMs, so there's nowhere to restore to. Check <a href="/hosts">Hosts</a>.</div>
           <% else %>
           <select class="form-select" id="restore_host" name="host_id" data-host-select data-backup-host-select>
             <% tab.hosts.each do |choice| %>
             <option value="<%= choice.id %>"<%= selected(choice.id == tab.host_id) %>><%= h(choice.name) %></option>
             <% end %>
           </select>
-          <div class="form-text">Starts on the host the backup came from. Only online hosts are listed, and the new host needs the same CPU architecture.</div>
+          <div class="form-text">Defaults to the host the backup came from, if it's listed. Only online hosts that are taking new VMs show up, and the host needs the same CPU architecture as the backup.</div>
           <% end %>
         </div>
         <div class="mb-0">

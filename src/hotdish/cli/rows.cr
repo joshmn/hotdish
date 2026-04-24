@@ -75,9 +75,9 @@ module Hotdish
 
       def self.hosts(json : JSON::Any) : String
         rows = list(json, "hosts").map do |host|
-          [cell(host, "id"), cell(host, "name"), state(host), cell(host, "kind", "driver"), cell(host, "version"), cell(host, "vm_count", "vms")]
+          [cell(host, "id"), cell(host, "name"), state(host), cell(host, "kind", "driver"), cell(host, "version"), cell(host, "vm_count", "vms"), cell(host, "accepts_new_vms")]
         end
-        Table.render(["id", "name", "state", "kind", "version", "vms"], rows)
+        Table.render(["id", "name", "state", "kind", "version", "vms", "new vms"], rows)
       end
 
       def self.addresses(json : JSON::Any) : String

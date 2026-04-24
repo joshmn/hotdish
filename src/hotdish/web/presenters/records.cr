@@ -13,9 +13,14 @@ module Hotdish
       kind : String,
       status : String,
       last_seen_at : Int64?,
-      stats : HostTypes::HostStats? = nil do
+      stats : HostTypes::HostStats? = nil,
+      accepts_new_vms : Bool = true do
       def online? : Bool
         status == "online"
+      end
+
+      def open? : Bool
+        online? && accepts_new_vms
       end
     end
 

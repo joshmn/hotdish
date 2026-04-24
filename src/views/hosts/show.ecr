@@ -11,6 +11,9 @@
   <% if row.needs_hardening %>
   <a class="badge text-bg-warning text-decoration-none" href="<%= Hotdish::Web::HostPresenter.path(row.id, "security") %>">Not hardened</a>
   <% end %>
+  <% unless row.accepts_new_vms %>
+  <a class="badge text-bg-secondary text-decoration-none" href="<%= Hotdish::Web::HostPresenter.path(row.id, "agent") %>">No new VMs</a>
+  <% end %>
   <% if shell_offered %>
   <a class="btn btn-outline-secondary ms-auto" href="/hosts/<%= row.id %>/terminal">Terminal</a>
   <a class="btn btn-outline-secondary" href="/monitoring">Alerts</a>

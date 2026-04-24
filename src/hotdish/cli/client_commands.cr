@@ -138,6 +138,16 @@ module Hotdish
         show(client.get("/api/v1/hosts"), options.json) { |json| Rows.hosts(json) }
       end
 
+      def self.host_set(options : Args::HostSet) : Int32
+        response = client.patch("/api/v1/hosts/#{URI.encode_path_segment(options.name)}", {"accepts_new_vms" => options.new_vms})
+        if options.json
+          puts response.to_pretty_json
+        else
+          puts options.new_vms ? "#{options.name} will get new vms" : "#{options.name} won't get new vms, the ones already on it keep running"
+        end
+        0
+      end
+
       def self.audit(options : Args::Audit) : Int32
         query = {"since" => options.since}
         options.limit.try { |value| query["limit"] = value.to_s }

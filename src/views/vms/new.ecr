@@ -21,6 +21,11 @@
 </div>
 <% end %>
 
+<% if hosts.none?(&.accepts_new_vms) %>
+<div class="alert alert-warning" role="alert">
+  No host is taking new VMs right now. Turn on Accept new VMs on a host's Settings tab under <a class="alert-link" href="/hosts">Hosts</a>.
+</div>
+<% else %>
 <div class="row">
   <div class="col-lg-7">
     <form method="post" action="/vms">
@@ -37,7 +42,11 @@
         <select class="form-select" id="vm_host" name="host_id" data-host-select>
           <option value="">Pick for me</option>
           <% hosts.each do |host| %>
+          <% if !host.accepts_new_vms %>
+          <option value="<%= host.id %>" disabled><%= h(host.name) %> (not taking new VMs)</option>
+          <% else %>
           <option value="<%= host.id %>"<%= selected(host.id == form.host_id) %><%= host.online? ? "" : " disabled" %>><%= h(host.name) %><%= host.online? ? "" : h(" (#{host.status.tr("_", " ")})") %></option>
+          <% end %>
           <% end %>
         </select>
       </div>
@@ -158,3 +167,4 @@
     </form>
   </div>
 </div>
+<% end %>

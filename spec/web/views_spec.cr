@@ -370,11 +370,11 @@ describe "vm page" do
     html.should contain(%(data-backup-submit disabled>Restore as new VM))
   end
 
-  it "says when no host is online to restore to" do
+  it "says when no host is online and taking new VMs to restore to" do
     pg = page(WebSpec.vm, "backups")
     pg.backups_tab = backups_tab(pg.vm, [Hotdish::Web::BackupsPresenter::Item.new(backup, nil)], hosts: [] of Hotdish::Web::BackupsPresenter::HostChoice)
     html = WebSpec.render_vm_show(pg)
-    html.should contain("No host is online right now")
+    html.should contain("No host is online and taking new VMs, so there's nowhere to restore to.")
     html.should_not contain(%(name="host_id"))
     html.should contain(%(data-backup-submit disabled>Restore as new VM))
   end

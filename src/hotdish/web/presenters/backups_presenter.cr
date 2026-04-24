@@ -111,7 +111,8 @@ module Hotdish
       end
 
       def self.restore_hosts : Array(HostChoice)
-        ::Hotdish::Hosts.all.select(&.online?).sort_by(&.id).map { |host| HostChoice.new(host.id, host.name) }
+        closed = ::Hotdish::VMs::Intake.closed_ids
+        ::Hotdish::Hosts.all.select { |host| host.online? && !closed.includes?(host.id) }.sort_by(&.id).map { |host| HostChoice.new(host.id, host.name) }
       end
 
       def self.free_addresses(host_ids : Array(Int64), limit : Int32) : {Array(FreeIp), Bool}

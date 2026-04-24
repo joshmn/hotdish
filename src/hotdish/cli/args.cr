@@ -31,6 +31,7 @@ module Hotdish
       record BackupRestore, id : Int64, as_name : String?, in_place : Bool, confirm : String?, wait : Bool, json : Bool, host : String? = nil, address : String? = nil
       record IPList, json : Bool
       record HostList, json : Bool
+      record HostSet, name : String, new_vms : Bool, json : Bool
       record Audit, since : String, limit : Int32?, json : Bool
 
       record Parsed, positional : Array(String), after : Array(String)
@@ -350,6 +351,26 @@ module Hotdish
         parsed = scan(argv, banner) { |parser| parser.on("--json", "print the raw api response as json") { json = true } }
         exactly(parsed, 0, banner)
         HostList.new(json)
+      end
+
+      def self.host_set(argv : Array(String)) : HostSet
+        new_vms = nil
+        json = false
+        banner = "host set <name> --new-vms on|off [--json]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--new-vms ON_OR_OFF", "on or off: whether the panel puts new vms on this host") do |value|
+            case value.downcase
+            when "on"  then new_vms = true
+            when "off" then new_vms = false
+            else            raise UsageError.new("--new-vms takes on or off")
+            end
+          end
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        name = exactly(parsed, 1, banner).first
+        chosen = new_vms
+        raise UsageError.new("say what to change, like --new-vms off") if chosen.nil?
+        HostSet.new(name, chosen, json)
       end
 
       def self.audit(argv : Array(String)) : Audit

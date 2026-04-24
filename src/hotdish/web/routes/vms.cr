@@ -343,12 +343,14 @@ module Hotdish
           title = "New VM"
           nav = "vms"
           hosts = VMPresenter.host_rows
+          open_ids = hosts.select(&.accepts_new_vms).map(&.id).to_set
           images = Hotdish::VMs::Images.enabled
           saved_scripts = Hotdish::VMs::Scripts.all.reject(&.builtin?)
           firewalls = Hotdish::Firewalls::Repo.all
           keys = Hotdish::SSHKeys.all
           free_addresses, ip_truncated = VMPresenter.free_addresses(nil)
-          private_choices = VMPresenter.private_choices
+          free_addresses = free_addresses.select { |free| open_ids.includes?(free.host_id) }
+          private_choices = VMPresenter.private_choices.select { |choice| open_ids.includes?(choice.host_id) }
           env.set "scripts", "js/vms.js"
           render "src/views/vms/new.ecr", "src/views/layout.ecr"
         end

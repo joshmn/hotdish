@@ -51,11 +51,11 @@ module Hotdish
       end
 
       def self.host_rows(with_stats : Bool = false) : Array(HostRow)
-        rows = Hotdish.db.reader.query_all("SELECT id, name, kind, status, last_seen_at FROM hosts ORDER BY id") do |rs|
-          {rs.read(Int64), rs.read(String), rs.read(String), rs.read(String), rs.read(Int64?)}
+        rows = Hotdish.db.reader.query_all("SELECT id, name, kind, status, last_seen_at, accepts_new_vms FROM hosts ORDER BY id") do |rs|
+          {rs.read(Int64), rs.read(String), rs.read(String), rs.read(String), rs.read(Int64?), rs.read(Int64) != 0}
         end
-        rows.map do |(id, name, kind, status, seen)|
-          HostRow.new(id, name, kind, status, seen, with_stats ? Monitoring.latest_host(id) : nil)
+        rows.map do |(id, name, kind, status, seen, accepts)|
+          HostRow.new(id, name, kind, status, seen, with_stats ? Monitoring.latest_host(id) : nil, accepts)
         end
       end
 

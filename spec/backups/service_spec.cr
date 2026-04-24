@@ -298,9 +298,38 @@ describe Hotdish::Backups::Service do
       backup_id = make_backup(vm_id)
       expect_raises(Hotdish::Backups::CapacityError, /ram/) { Hotdish::Backups::Service.restore(backup_id, "new", nil, "web02", actor) }
     end
+
+    it "refuses to restore as new onto a host that isn't taking new VMs, but still restores in place" do
+      host = setup_env
+      vm_id = BackupSpecSupport.add_vm("web01", locked: false)
+      backup_id = make_backup(vm_id)
+      Hotdish.db.writer.exec("UPDATE hosts SET accepts_new_vms = 0 WHERE id = 1")
+      expect_raises(Hotdish::Backups::ValidationError, "local isn't taking new VMs. Turn on Accept new VMs on its Settings tab to use it.") do
+        Hotdish::Backups::Service.restore(backup_id, "new", nil, "web02", actor)
+      end
+      expect_raises(Hotdish::Backups::ValidationError, /local isn't taking new VMs/) do
+        Hotdish::Backups::Service.restore(backup_id, "new", nil, "web02", actor, 1_i64)
+      end
+      Hotdish::VMs::Repo.find_by_name?("web02").should be_nil
+      host.restores.should be_empty
+      Hotdish::Backups::Service.restore(backup_id, "in_place", "web01", nil, actor)
+      BackupSpecSupport.wait_idle
+      host.restores.first.mode.should eq(Hotdish::HostTypes::RestoreMode::InPlace)
+    end
   end
 
   describe "drills" do
+    it "still runs on a host that isn't taking new VMs" do
+      host = setup_env
+      vm_id = BackupSpecSupport.add_vm("web01")
+      make_backup(vm_id)
+      Hotdish.db.writer.exec("UPDATE hosts SET accepts_new_vms = 0 WHERE id = 1")
+      Hotdish::Backups::Service.run_drill(Hotdish::VMs::Repo.find?(vm_id).not_nil!).should_not be_nil
+      BackupSpecSupport.wait_idle
+      host.restores.first.mode.should eq(Hotdish::HostTypes::RestoreMode::Drill)
+      Hotdish::Backups::Service.drills(vm_id).first.status.should eq("passed")
+    end
+
     it "runs a drill with trimmed resources, records a pass and resolves alerts" do
       host = setup_env
       vm_id = BackupSpecSupport.add_vm("web01")

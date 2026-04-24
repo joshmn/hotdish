@@ -6,6 +6,7 @@ require "./capacity"
 require "./images"
 require "./scripts"
 require "./created_with"
+require "./intake"
 require "./locks"
 require "./vlans"
 require "../private_networks"
@@ -310,6 +311,7 @@ module Hotdish
       private def self.select_host(params : CreateParams) : Host
         if host_id = params.host_id
           host = Hosts.get?(host_id) || raise ValidationError.new("host #{host_id} isn't connected")
+          Intake.check!(host.id, host.name)
           reasons = Capacity.check(host, params.vcpus, params.ram_mb, params.disk_gb)
           raise CapacityError.new(reasons) unless reasons.empty?
           return host
@@ -317,9 +319,18 @@ module Hotdish
 
         online = Hosts.all.sort_by(&.id).select { |host| online?(host) }
         raise ValidationError.new("no host is online to create the VM on") if online.empty?
-        addressable = online.select { |host| address_available?(host, params.address) }
+        closed = Intake.closed_ids
+        open = online.reject { |host| closed.includes?(host.id) }
+        if open.empty?
+          raise ValidationError.new(Intake.message(online.first.name)) if online.size == 1
+          raise ValidationError.new("none of the online hosts are taking new VMs. turn on Take new VMs on a host's page to use it")
+        end
+        addressable = open.select { |host| address_available?(host, params.address) }
         if addressable.empty?
           if requested = params.address.presence
+            if owner = online.find { |host| closed.includes?(host.id) && address_available?(host, requested) }
+              raise ValidationError.new(Intake.message(owner.name))
+            end
             raise ValidationError.new("#{requested} isn't in any online host's IP pool")
           end
           raise PoolEmptyError.new("the IP pool has no free addresses left on any online host. add a subnet or free one up on the Network page")

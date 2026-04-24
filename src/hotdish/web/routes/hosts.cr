@@ -12,6 +12,7 @@ require "../presenters/api"
 require "../presenters/pages"
 require "../presenters/host_presenter"
 require "../../vms/ip_pool"
+require "../../vms/intake"
 require "../../realtime/host_shell"
 
 module Hotdish
@@ -39,7 +40,8 @@ module Hotdish
           connected_from : String? = nil,
           needs_hardening : Bool = false,
           tailscale : Bool? = nil,
-          choices_blocked : Bool = false do
+          choices_blocked : Bool = false,
+          accepts_new_vms : Bool = true do
           def local? : Bool
             kind == "local"
           end
@@ -59,20 +61,21 @@ module Hotdish
 
           def to_json_hash
             {
-              id:            id,
-              name:          name,
-              kind:          kind,
-              status:        status,
-              agent_version: agent_version,
-              arch:          arch,
-              last_seen_at:  last_seen_at,
-              behind_events: behind_events,
-              vm_count:      vm_count,
-              connected:     connected,
-              outdated:      outdated?,
-              too_old:       too_old?,
-              hardened:      !needs_hardening,
-              s3_custom:     s3_custom,
+              id:              id,
+              name:            name,
+              kind:            kind,
+              status:          status,
+              agent_version:   agent_version,
+              arch:            arch,
+              last_seen_at:    last_seen_at,
+              behind_events:   behind_events,
+              vm_count:        vm_count,
+              connected:       connected,
+              outdated:        outdated?,
+              too_old:         too_old?,
+              hardened:        !needs_hardening,
+              s3_custom:       s3_custom,
+              accepts_new_vms: accepts_new_vms,
             }
           end
         end
@@ -155,9 +158,24 @@ module Hotdish
             save_choices(env)
           end
 
+          post "/hosts/:id/new-vms" do |env|
+            save_new_vms(env)
+          end
+
           get "/api/v1/hosts" do |env|
             env.response.content_type = "application/json"
             {hosts: rows.map(&.to_json_hash)}.to_json
+          end
+
+          patch "/api/v1/hosts/:id" do |env|
+            Api.call(env) do
+              row = find_api(env) || raise Hotdish::VMs::NotFoundError.new("that host doesn't exist")
+              fields = Params.from_request(env)
+              raw = Params.text(fields, "accepts_new_vms") || raise Hotdish::VMs::ValidationError.new("accepts_new_vms must be true or false")
+              Hotdish::VMs::Intake.set(row.id, Params.bool(raw, true), actor(env))
+              updated = rows.find { |entry| entry.id == row.id } || row
+              {host: updated.to_json_hash}.to_json
+            end
           end
 
           post "/api/v1/hosts/:id/ips" do |env|
@@ -185,7 +203,7 @@ module Hotdish
             SELECT h.id, h.name, h.kind, h.status, h.agent_version, h.arch, h.last_seen_at, h.behind_events,
               (SELECT COUNT(*) FROM vms WHERE vms.host_id = h.id), h.outdated,
               (h.s3_access_key IS NOT NULL AND h.s3_secret_key IS NOT NULL), COALESCE(h.s3_prefix, ''), h.cert_not_after, h.address, h.connected_from,
-              h.hardening_checks, h.tailscale, h.hardening_overrides, h.hardening_choices_ok
+              h.hardening_checks, h.tailscale, h.hardening_overrides, h.hardening_choices_ok, h.accepts_new_vms
             FROM hosts h ORDER BY h.id
             SQL
             id = rs.read(Int64)
@@ -207,6 +225,7 @@ module Hotdish
             tailscale = rs.read(Int64?).try { |value| value == 1 }
             overrides = Hotdish::HostHardening::Policy.parse_overrides(rs.read(String?))
             choices_ok = rs.read(Int64) == 1
+            accepts = rs.read(Int64) != 0
             choices = begin
               Hotdish::HostHardening::Policy.resolve(defaults, overrides, tailscale, kind == "local" ? Hotdish::HostHardening::Policy.agent_port_for_local : 0)
             rescue Hotdish::HostHardening::ChoiceError
@@ -214,7 +233,7 @@ module Hotdish
             end
             needs_hardening = Hotdish::HostHardening::Checklist.needs_hardening?(checks, choices)
             blocked = kind == "remote" && !checks.nil? && !choices_ok && !choices.nil? && !choices.factory?
-            Row.new(id, name, kind, status, version, arch, seen, behind, vms, Remote::Controller.registry.remote?(id).try(&.online?) || false, flagged, custom, prefix, expires, address, connected_from, needs_hardening, tailscale, blocked)
+            Row.new(id, name, kind, status, version, arch, seen, behind, vms, Remote::Controller.registry.remote?(id).try(&.online?) || false, flagged, custom, prefix, expires, address, connected_from, needs_hardening, tailscale, blocked, accepts)
           end
         end
 
@@ -402,6 +421,21 @@ module Hotdish
         def self.find(env : HTTP::Server::Context) : Row?
           id = env.params.url["id"]?.try(&.to_i64?)
           id ? rows.find { |row| row.id == id } : nil
+        end
+
+        def self.find_api(env : HTTP::Server::Context) : Row?
+          ref = env.params.url["id"]?.try(&.strip) || ""
+          id = ref.to_i64?
+          id ? rows.find { |row| row.id == id } : rows.find { |row| row.name == ref }
+        end
+
+        def self.save_new_vms(env : HTTP::Server::Context) : String?
+          row = find(env)
+          return redirect_with(env, "/hosts", "error", "That host doesn't exist.") unless row
+          on = env.params.body["on"]? == "1"
+          Hotdish::VMs::Intake.set(row.id, on, actor(env))
+          message = on ? "#{row.name} accepts new VMs again." : "#{row.name} won't accept new VMs. The ones already on it keep running."
+          redirect_with(env, HostPresenter.path(row.id, "agent"), "success", message)
         end
 
         def self.remove(env : HTTP::Server::Context) : String?

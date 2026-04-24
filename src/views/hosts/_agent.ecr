@@ -8,6 +8,8 @@
   </div>
 </div>
 <p class="text-body-secondary mt-3">There is no separate agent on this host, so there is no certificate or connection to manage. Backups use the panel's own S3 settings.</p>
+
+<%= render "src/views/hosts/_new_vms.ecr" %>
 <% else %>
 <div class="row">
   <div class="col-lg-8 col-xl-6">
@@ -50,6 +52,8 @@
   <button class="btn btn-outline-secondary" type="button" disabled>Upgrade agent</button>
   <% end %>
 </div>
+
+<%= render "src/views/hosts/_new_vms.ecr" %>
 
 <section class="border-top border-dark pt-3 mt-5">
   <h2 class="h4">S3 credentials</h2>

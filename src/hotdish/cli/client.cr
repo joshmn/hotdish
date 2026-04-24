@@ -48,6 +48,10 @@ module Hotdish
         request("POST", path, nil, body)
       end
 
+      def patch(path : String, body = nil) : JSON::Any
+        request("PATCH", path, nil, body)
+      end
+
       def websocket_uri(path : String, query : Hash(String, String)? = nil) : URI
         uri = base.dup
         uri.scheme = base.scheme == "https" ? "wss" : "ws"

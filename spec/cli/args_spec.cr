@@ -174,6 +174,16 @@ describe Hotdish::CLI::Args do
     expect_raises(Hotdish::CLI::UsageError) { A.host_list(["x"]) }
   end
 
+  it "parses host set" do
+    options = A.host_set(["pv1", "--new-vms", "off"])
+    options.name.should eq("pv1")
+    options.new_vms.should be_false
+    A.host_set(["pv1", "--new-vms", "ON", "--json"]).new_vms.should be_true
+    expect_raises(Hotdish::CLI::UsageError, /--new-vms off/) { A.host_set(["pv1"]) }
+    expect_raises(Hotdish::CLI::UsageError, /on or off/) { A.host_set(["pv1", "--new-vms", "yes"]) }
+    expect_raises(Hotdish::CLI::UsageError) { A.host_set(["--new-vms", "off"]) }
+  end
+
   it "parses audit" do
     A.audit([] of String).since.should eq("24h")
     options = A.audit(["--since", "7d", "--limit", "20"])

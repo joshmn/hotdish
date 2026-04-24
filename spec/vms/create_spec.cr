@@ -253,6 +253,54 @@ describe Hotdish::VMs::Service do
       expect_raises(Hotdish::VMs::ValidationError, /isn't connected/) { Hotdish::VMs::Service.create(VMSpec.params("web02", host_id: 9_i64), VMSpec.actor) }
     end
 
+    it "refuses a host that isn't taking new VMs" do
+      first = VMSpec::StubHost.new(1_i64, "local", 65536_i64, 0_i64)
+      second = VMSpec::StubHost.new(2_i64, "pv2", 8192_i64, 0_i64)
+      Hotdish.db.writer.exec("INSERT INTO hosts (id, name, kind) VALUES (2, 'pv2', 'remote')")
+      VMSpec.setup(first)
+      Hotdish::Hosts.register(second)
+      VMSpec.seed_pool(1_i64, "10.0.0.0/28", "10.0.0.1")
+      VMSpec.seed_pool(2_i64, "10.0.1.0/28", "10.0.1.1")
+      Hotdish::VMs::Intake.set(1_i64, false, VMSpec.actor)
+      expect_raises(Hotdish::VMs::ValidationError, "local isn't taking new VMs. Turn on Accept new VMs on its Settings tab to use it.") do
+        Hotdish::VMs::Service.create(VMSpec.params("web01", host_id: 1_i64), VMSpec.actor)
+      end
+      expect_raises(Hotdish::VMs::ValidationError, /local isn't taking new VMs/) do
+        Hotdish::VMs::Service.create(VMSpec.params("web01", address: "10.0.0.5"), VMSpec.actor)
+      end
+      vm_count.should eq(0)
+      vm, _ = Hotdish::VMs::Service.create(VMSpec.params("web01"), VMSpec.actor)
+      vm.host_id.should eq(2)
+      VMSpec.wait_idle
+      first.provisioned.should be_empty
+    end
+
+    it "refuses when no online host is taking new VMs" do
+      VMSpec.setup
+      VMSpec.seed_pool
+      Hotdish::VMs::Intake.set(1_i64, false, VMSpec.actor)
+      expect_raises(Hotdish::VMs::ValidationError, /local isn't taking new VMs/) { Hotdish::VMs::Service.create(VMSpec.params("web01"), VMSpec.actor) }
+      second = VMSpec::StubHost.new(2_i64, "pv2", 8192_i64, 0_i64)
+      Hotdish.db.writer.exec("INSERT INTO hosts (id, name, kind, accepts_new_vms) VALUES (2, 'pv2', 'remote', 0)")
+      Hotdish::Hosts.register(second)
+      expect_raises(Hotdish::VMs::ValidationError, /none of the online hosts are taking new VMs/) { Hotdish::VMs::Service.create(VMSpec.params("web01"), VMSpec.actor) }
+      Hotdish::VMs::Intake.set(1_i64, true, VMSpec.actor)
+      vm, _ = Hotdish::VMs::Service.create(VMSpec.params("web01"), VMSpec.actor)
+      vm.host_id.should eq(1)
+      VMSpec.wait_idle
+    end
+
+    it "audits turning new VMs off and on" do
+      VMSpec.setup
+      Hotdish::VMs::Intake.accepts?(1_i64).should be_true
+      Hotdish::VMs::Intake.set(1_i64, false, VMSpec.actor).should eq("local")
+      Hotdish::VMs::Intake.accepts?(1_i64).should be_false
+      Hotdish::VMs::Intake.set(1_i64, true, VMSpec.actor)
+      rows = Hotdish.db.reader.query_all("SELECT target, details FROM audit_log WHERE action = 'host.accepts_vms' ORDER BY id", as: {String, String})
+      rows.map(&.[0]).should eq(["host:local", "host:local"])
+      rows.map { |row| JSON.parse(row[1])["on"].as_s }.should eq(["off", "on"])
+    end
+
     it "generates unique MACs" do
       VMSpec.setup
       VMSpec.seed_pool(cidr: "10.0.0.0/26", gateway: "10.0.0.1")

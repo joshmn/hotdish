@@ -80,6 +80,9 @@
           <% if host.choices_blocked %>
           <a class="badge text-bg-warning text-decoration-none" href="/hosts/<%= host.id %>?tab=security">Update this server to apply your hardening choices</a>
           <% end %>
+          <% unless host.accepts_new_vms %>
+          <a class="badge text-bg-secondary text-decoration-none" href="/hosts/<%= host.id %>?tab=agent">No new VMs</a>
+          <% end %>
           <% if host.status == "catching_up" && host.behind_events > 0 %>
           <span class="small text-body-secondary"><%= h(host.behind_events) %> events behind</span>
           <% end %>

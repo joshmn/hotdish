@@ -33,7 +33,7 @@ module Hotdish
         provision <name> ...
         backup now|list|restore
         ip list
-        host list
+        host list|set
         audit --since 24h
 
       commands in that second group take --json, and the ones that start a job take --wait.
@@ -182,8 +182,12 @@ module Hotdish
     end
 
     def self.host(rest : Array(String)) : Int32
-      raise UsageError.new("usage: hotdish host list") unless rest.first? == "list"
-      ClientCommands.host_list(Args.host_list(rest[1..]))
+      case rest.first?
+      when "list" then ClientCommands.host_list(Args.host_list(rest[1..]))
+      when "set"  then ClientCommands.host_set(Args.host_set(rest[1..]))
+      else
+        raise UsageError.new("usage: hotdish host list|set")
+      end
     end
   end
 end
