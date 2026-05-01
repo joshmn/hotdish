@@ -122,6 +122,19 @@ describe Hotdish::Web::VMPresenter do
     Hotdish::Web::VMPresenter.sentence(nil).should eq("No reason was given.")
   end
 
+  it "leaves a message alone when it starts with a host or VM name" do
+    Hotdish.db.writer.exec("INSERT INTO hosts (name, kind, status) VALUES ('pv-2.example', 'remote', 'online')")
+    insert_vm("db")
+    Hotdish::Web::VMPresenter.sentence("local isn't taking new VMs").should eq("local isn't taking new VMs.")
+    Hotdish::Web::VMPresenter.sentence("local's agent is too old").should eq("local's agent is too old.")
+    Hotdish::Web::VMPresenter.sentence("db is still running").should eq("db is still running.")
+    Hotdish::Web::VMPresenter.sentence("web01 is busy").should eq("web01 is busy.")
+    Hotdish::Web::VMPresenter.sentence("pv-2.example isn't connected").should eq("pv-2.example isn't connected.")
+    Hotdish::Web::VMPresenter.sentence("couldn't reach local").should eq("Couldn't reach local.")
+    Hotdish::Web::VMPresenter.sentence("update local first").should eq("Update local first.")
+    Hotdish::Web::VMPresenter.sentence("dbs are fine").should eq("Dbs are fine.")
+  end
+
   it "loads the page data for the requested tab only" do
     vm = insert_vm("web01")
     page = Hotdish::Web::VMPresenter.page(vm, "settings", "1h")

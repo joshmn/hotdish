@@ -4,6 +4,7 @@ require "./bandwidth_presenter"
 require "../../hosts"
 require "../../vms/ip_pool"
 require "../../host_hardening"
+require "../../host_cache"
 
 module Hotdish
   module Web
@@ -48,12 +49,22 @@ module Hotdish
       property vm_names : Hash(Int64, String) = {} of Int64 => String
       property error : String? = nil
       property form : HostIpForm = HostIpForm.defaults
+      property fresh : Bool = false
+      property checked_at : Int64? = nil
 
       def initialize(@row : Routes::Hosts::Row, @tab : String = "overview", @range : String = "1h")
       end
 
       def reboot_required? : Bool
         updates.try(&.reboot_required) || false
+      end
+
+      def live_tab? : Bool
+        HostPresenter::LIVE_TABS.includes?(tab)
+      end
+
+      def checking? : Bool
+        live_tab? && !fresh
       end
     end
 
@@ -85,10 +96,12 @@ module Hotdish
 
     module HostPresenter
       TABS = [
-        {"overview", "Overview"}, {"charts", "Monitoring"}, {"bandwidth", "Bandwidth"}, {"storage", "Storage"}, {"hardware", "Hardware"},
-        {"security", "Security"}, {"updates", "Updates"}, {"ips", "IP addresses"}, {"agent", "Agent"},
+        {"overview", "Overview"}, {"charts", "Monitoring"}, {"bandwidth", "Bandwidth"}, {"storage", "Storage"},
+        {"security", "Security"}, {"updates", "Updates"}, {"ips", "IP addresses"}, {"agent", "Agent"}, {"settings", "Settings"},
       ]
-      CHARTS = [
+      LIVE_TABS = ["storage", "security", "updates"]
+      MOVED     = {"hardware" => {"overview", "hardware"}}
+      CHARTS    = [
         {"CPU usage", "percent", "cpu"},
         {"Memory usage", "percent", "mem"},
         {"Network received", "bytes_per_second", "net_rx"},
@@ -106,10 +119,20 @@ module Hotdish
         TABS.map(&.[0])
       end
 
-      def self.page(row : Routes::Hosts::Row, tab : String, range : String, month : String? = nil, from : String? = nil, to : String? = nil) : HostPage
+      def self.fresh_path(id : Int64, tab : String) : String
+        "/hosts/#{id}/tab/#{tab}/fresh"
+      end
+
+      def self.moved_path(id : Int64, tab : String) : String?
+        target = MOVED[tab]? || return nil
+        "#{path(id, target[0])}##{target[1]}"
+      end
+
+      def self.page(row : Routes::Hosts::Row, tab : String, range : String, month : String? = nil, from : String? = nil, to : String? = nil, fresh : Bool = false) : HostPage
         tab = "overview" unless tab_keys.includes?(tab)
         range, range_from, range_to, range_error = VMPresenter.resolve_period(range, from, to)
         page = HostPage.new(row, tab, range)
+        page.fresh = fresh
         page.range_from = range_from
         page.range_to = range_to
         page.range_error = range_error
@@ -117,7 +140,7 @@ module Hotdish
         machines = Hotdish::VMs::Repo.for_host(row.id)
         page.allocated_vcpus = machines.sum(&.vcpus)
         page.allocated_ram_mb = machines.sum(&.ram_mb.to_i64)
-        live = Hotdish::Hosts.get?(row.id)
+        live = fresh ? Hotdish::Hosts.get?(row.id) : nil
         case tab
         when "overview"
           page.vms = machines.sort_by(&.name).map do |machine|
@@ -134,6 +157,7 @@ module Hotdish
         when "security"
           load_hardening(page, live)
           load_tailscale_ssh(page, live)
+          page.checked_at = page.hardening_checked_at
         when "updates"
           load_updates(page, live, machines)
         when "ips"
@@ -144,23 +168,34 @@ module Hotdish
       end
 
       def self.load_smart(page : HostPage, live : Hotdish::Host?) : Nil
-        return page.smart_error = "this host isn't connected, so the drives can't be read" unless live
-        page.smart = live.smart
-      rescue error : Hotdish::Host::Error
-        page.smart_error = error.message || "Couldn't read the drives."
+        id = page.row.id
+        if cached = Hotdish::HostCache.smart(id)
+          page.smart, page.checked_at = cached
+        end
+        return unless page.fresh
+        begin
+          raise Hotdish::Host::AgentUnavailable.new("this host isn't connected, so the drives can't be read") unless live
+          page.smart = Hotdish::HostCache.refresh_smart(id, live)
+          page.checked_at = Time.utc.to_unix
+        rescue error : Hotdish::Host::Error
+          page.smart_error = VMPresenter.sentence(error.message || "Couldn't read the drives.")
+        end
       end
 
       def self.load_hardening(page : HostPage, live : Hotdish::Host?) : Nil
         id = page.row.id
         page.harden_error = Hotdish::HostHardening.last_error(id)
         page.harden_job = Hotdish::HostHardening.running_job(id)
-        begin
-          raise Hotdish::Host::AgentUnavailable.new("this host isn't connected, so the checks can't run") unless live
-          page.hardening = Hotdish::HostHardening.refresh(id, live)
-        rescue error : Hotdish::Host::Error
-          page.hardening_error = VMPresenter.sentence(error.message || "Couldn't run the checks.")
-          page.hardening = Hotdish::HostHardening.cached(id) || [] of HostTypes::HardeningCheck
-          page.hardening_checked_at = Hotdish.db.reader.query_one?("SELECT hardening_checked_at FROM hosts WHERE id = ?", id, as: Int64?) unless page.hardening.empty?
+        page.hardening = Hotdish::HostHardening.cached(id) || [] of HostTypes::HardeningCheck
+        page.hardening_checked_at = Hotdish.db.reader.query_one?("SELECT hardening_checked_at FROM hosts WHERE id = ?", id, as: Int64?) unless page.hardening.empty?
+        if page.fresh
+          begin
+            raise Hotdish::Host::AgentUnavailable.new("this host isn't connected, so the checks can't run") unless live
+            page.hardening = Hotdish::HostHardening.refresh(id, live)
+            page.hardening_checked_at = Time.utc.to_unix
+          rescue error : Hotdish::Host::Error
+            page.hardening_error = VMPresenter.sentence(error.message || "Couldn't run the checks.")
+          end
         end
         page.choices = Hotdish::HostHardening::Policy.effective(id)
         page.overrides = Hotdish::HostHardening::Policy.overrides(id)
@@ -172,19 +207,30 @@ module Hotdish
       end
 
       def self.load_tailscale_ssh(page : HostPage, live : Hotdish::Host?) : Nil
+        id = page.row.id
+        page.tailscale_ssh = Hotdish::HostCache.tailscale_ssh(id)
+        return unless page.fresh
         return page.tailscale_ssh_error = "This host isn't connected right now." unless live
-        page.tailscale_ssh = live.tailscale_ssh
+        page.tailscale_ssh = Hotdish::HostCache.refresh_tailscale_ssh(id, live)
       rescue error : Hotdish::Host::Error
         page.tailscale_ssh_error = VMPresenter.sentence(error.message || "Couldn't read the Tailscale SSH state.")
       end
 
       def self.load_updates(page : HostPage, live : Hotdish::Host?, machines : Array(Hotdish::VMs::VM)) : Nil
+        id = page.row.id
         page.restarting = machines.select { |machine| machine.desired_state == "running" && machine.status == "ready" }.map(&.name).sort!
-        page.upgrading = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE host_id = ? AND kind = 'host.upgrade' AND status IN ('queued', 'running')", page.row.id, as: Int64) > 0
-        return page.updates_error = "this host isn't connected, so the updates can't be read" unless live
-        page.updates = live.pending_updates
-      rescue error : Hotdish::Host::Error
-        page.updates_error = error.message || "Couldn't read the updates."
+        page.upgrading = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE host_id = ? AND kind = 'host.upgrade' AND status IN ('queued', 'running')", id, as: Int64) > 0
+        if cached = Hotdish::HostCache.updates(id)
+          page.updates, page.checked_at = cached
+        end
+        return unless page.fresh
+        begin
+          raise Hotdish::Host::AgentUnavailable.new("this host isn't connected, so the updates can't be read") unless live
+          page.updates = Hotdish::HostCache.refresh_updates(id, live)
+          page.checked_at = Time.utc.to_unix
+        rescue error : Hotdish::Host::Error
+          page.updates_error = VMPresenter.sentence(error.message || "Couldn't read the updates.")
+        end
       end
 
       def self.charts(host_id : Int64, range : String, from : Int64? = nil, to : Int64? = nil) : Array(ChartSpec)

@@ -5,7 +5,7 @@
 <div class="alert alert-info" role="alert">Hardening is running on <%= h(row.name) %> right now. <a class="alert-link" href="/jobs/<%= running %>">Open the job</a>.</div>
 <% end %>
 <% if message = page.hardening_error %>
-<div class="alert alert-warning" role="alert"><%= h(message) %><% if checked = page.hardening_checked_at %> This is the last check, from <%= h(time_ago(checked)) %> ago.<% end %></div>
+<div class="alert alert-warning" role="alert"><%= h(message) %><% if checked = page.hardening_checked_at %> The results below are from the last check, <%= h(time_ago(checked)) %>.<% end %></div>
 <% end %>
 
 <% if row.choices_blocked && summary.try(&.current) %>
@@ -41,7 +41,7 @@
     <% if (!summary.fixes.empty? || page.choices_changed) && connected && running.nil? %>
     <form method="post" action="/hosts/<%= row.id %>/harden">
       <%= csrf_field(env) %>
-      <button class="btn btn-primary" type="submit"><%= page.harden_error ? "Try again" : (summary.fixes.empty? ? "Apply" : "Harden now") %></button>
+      <button class="btn btn-primary" type="submit"<%= page.checking? ? " disabled" : "" %>><%= page.harden_error ? "Try again" : (summary.fixes.empty? ? "Apply" : "Harden now") %></button>
     </form>
     <% end %>
   </div>
@@ -122,7 +122,7 @@
 </details>
 <% end %>
 <% elsif page.hardening_error.nil? %>
-<p class="text-body-secondary">No checks ran.</p>
+<p class="text-body-secondary"><%= page.checking? ? "Not checked yet." : "No checks have run." %></p>
 <% end %>
 
 <div class="card mb-4">
@@ -131,6 +131,9 @@
       <div class="fw-medium">Tailscale SSH</div>
       <div class="small text-body-secondary">Lets you <span class="font-monospace">ssh root@<%= h(row.connected_from || row.name) %></span> from your tailnet without a password. Your Tailscale account does the login.</div>
     </div>
+    <% if page.tailscale_ssh.nil? && page.tailscale_ssh_error.nil? && page.checking? %>
+    <span class="small text-body-secondary">Not checked yet</span>
+    <% end %>
     <% if message = page.tailscale_ssh_error %>
     <span class="small text-body-secondary"><%= h(message) %></span>
     <% elsif state = page.tailscale_ssh %>
@@ -145,26 +148,9 @@
     <form method="post" action="/hosts/<%= row.id %>/tailscale-ssh">
       <%= csrf_field(env) %>
       <input type="hidden" name="on" value="<%= state == "on" ? "0" : "1" %>">
-      <button class="btn btn-sm <%= state == "on" ? "btn-outline-secondary" : "btn-primary" %>" type="submit"><%= state == "on" ? "Turn off" : "Turn on" %></button>
+      <button class="btn btn-sm <%= state == "on" ? "btn-outline-secondary" : "btn-primary" %>" type="submit"<%= page.checking? ? " disabled" : "" %>><%= state == "on" ? "Turn off" : "Turn on" %></button>
     </form>
     <% end %>
     <% end %>
   </div>
 </div>
-
-<%= render "src/views/hosts/_choices.ecr" %>
-
-<% if connected %>
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4">Undo hardening</h2>
-  <p class="text-body-secondary">Only if you really need to. SSH takes passwords again on every address, the firewall goes away, and the other settings go back to how they were before Harden. Hot Dish won't harden this server again by itself after this.</p>
-  <form method="post" action="/hosts/<%= row.id %>/harden/undo" data-confirm-name="<%= h(row.name) %>" class="d-flex flex-wrap align-items-end gap-2">
-    <%= csrf_field(env) %>
-    <div>
-      <label class="form-label small" for="unharden_confirm">Type <span class="fw-medium"><%= h(row.name) %></span> to undo</label>
-      <input class="form-control form-control-sm" id="unharden_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
-    </div>
-    <button class="btn btn-sm btn-outline-danger" type="submit" disabled>Undo hardening</button>
-  </form>
-</section>
-<% end %>

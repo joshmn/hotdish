@@ -1,0 +1,30 @@
+<div class="modal fade" id="modal_reboot" tabindex="-1" aria-labelledby="modal_reboot_title" aria-hidden="true" data-confirm-modal>
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="/system/updates/<%= row.id %>/reboot">
+      <%= csrf_field(env) %>
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal_reboot_title">Reboot <%= h(row.name) %></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <% if page.restarting.empty? %>
+        <p>Reboots <%= h(row.name) %> right away. No VMs are running on it.</p>
+        <% else %>
+        <p>Reboots <%= h(row.name) %> right away. These VMs shut down cleanly and start again when the host is back:</p>
+        <ul>
+          <% page.restarting.each do |name| %>
+          <li><%= h(name) %></li>
+          <% end %>
+        </ul>
+        <% end %>
+        <p class="text-body-secondary">The panel loses contact with this host until it has booted again.</p>
+        <label class="form-label" for="reboot_confirm">Type <span class="fw-medium"><%= h(row.name) %></span> to confirm</label>
+        <input class="form-control" id="reboot_confirm" name="confirm" type="text" autocomplete="off" spellcheck="false" data-confirm-input data-confirm-value="<%= h(row.name) %>" data-confirm-submit="#reboot_submit">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-danger" id="reboot_submit" type="submit" disabled>Reboot host</button>
+      </div>
+    </form>
+  </div>
+</div>

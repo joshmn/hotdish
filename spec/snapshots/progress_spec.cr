@@ -164,7 +164,7 @@ describe "snapshot progress on the snapshots tab" do
       id = SnapshotProgressSpec.job("snapshot.revert", "failed", SnapshotSpec::FIRST, error: "web01: backing file is missing", finished_at: Time.utc.to_unix - 60)
       body = SnapshotProgressSpec.tab
       body.should contain("alert alert-danger alert-dismissible")
-      body.should contain("Rolling back to #{SnapshotSpec::FIRST} failed. Web01: backing file is missing.")
+      body.should contain("Rolling back to #{SnapshotSpec::FIRST} failed. web01: backing file is missing.")
       body.should contain(%(href="/jobs/#{id}">Open job</a>))
       body.should contain(%(data-bs-dismiss="alert"))
     end

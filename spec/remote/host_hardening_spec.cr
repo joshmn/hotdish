@@ -88,6 +88,13 @@ def security_context(id : Int64) : HTTP::Server::Context
   context
 end
 
+def fresh_security(id : Int64) : String
+  context = security_context(id)
+  context.params.url["id"] = id.to_s
+  context.params.url["tab"] = "security"
+  Hotdish::Web::Routes::Hosts.fresh_tab(context)
+end
+
 describe Hotdish::HostHardening::Checklist do
   it "turns the real host's result into one headline and plain groups" do
     summary = Checklist.build(real_host_checks)
@@ -322,27 +329,65 @@ describe "not hardened badge and security tab" do
 
   it "renders the headline, the groups and a one click harden button, and caches the checks" do
     id, _ = scripted_host("tab")
-    row = Hotdish::Web::Routes::Hosts.rows.find { |entry| entry.id == id }.not_nil!
-    html = Hotdish::Web::Routes::Hosts.host_page(security_context(id), row)
+    html = fresh_security(id)
     html.should contain("5 things to fix. Harden fixes all of them.")
     html.should contain("Harden will change these")
     html.should contain("Worth knowing")
     html.should contain("Passwords on accounts are fine")
     html.should contain("checks already pass")
     html.should contain(%(action="/hosts/#{id}/harden"))
-    html.should contain("Harden now")
-    html.should contain(%(action="/hosts/#{id}/harden/undo"))
+    html.should contain(%(<button class="btn btn-primary" type="submit">Harden now</button>))
+    html.should contain("Checked just now.")
+    html.should_not contain("data-host-live-url")
+    html.should_not contain("Checking")
+    html.should_not contain("<html")
     html.should_not contain("Needs you")
     Hotdish::HostHardening.cached(id).should_not be_nil
   ensure
     Hotdish::Hosts.unregister(id) if id
   end
 
+  it "shows the cached checks right away with Harden off, and loads the fresh ones in the background" do
+    id, host = scripted_host("cached")
+    row = Hotdish::Web::Routes::Hosts.rows.find { |entry| entry.id == id }.not_nil!
+    empty = Hotdish::Web::Routes::Hosts.host_page(security_context(id), row)
+    empty.should contain(%(data-host-live-url="/hosts/#{id}/tab/security/fresh"))
+    empty.should contain("</span>Checking</span>")
+    empty.should contain("Not checked yet.")
+    empty.should_not contain("Harden now")
+    empty.should contain(%(src="/assets/js/hosts.js"))
+    empty.should contain(%(action="/hosts/#{id}/harden/undo"))
+    empty.should contain(%(id="hardening-choices"))
+    Hotdish::HostHardening.cached(id).should be_nil
+    Hotdish::HostHardening.store(id, host.checks)
+    Hotdish.db.writer.exec("UPDATE hosts SET hardening_checked_at = unixepoch() - 600 WHERE id = ?", id)
+    cached = Hotdish::Web::Routes::Hosts.host_page(security_context(id), row)
+    cached.should contain("5 things to fix. Harden fixes all of them.")
+    cached.should contain("Checked 10m ago.")
+    cached.should contain("</span>Checking again</span>")
+    cached.should contain(%(<button class="btn btn-primary" type="submit" disabled>Harden now</button>))
+    fresh = fresh_security(id)
+    fresh.should contain(%(<button class="btn btn-primary" type="submit">Harden now</button>))
+    fresh.should contain("Checked just now.")
+  ensure
+    Hotdish::Hosts.unregister(id) if id
+  end
+
+  it "keeps the cached checks and shows the error when the fresh check fails" do
+    id, host = scripted_host("flaky")
+    Hotdish::HostHardening.store(id, host.checks)
+    Hotdish::Hosts.unregister(id)
+    html = fresh_security(id)
+    html.should contain("This host isn&#39;t connected, so the checks can&#39;t run. The results below are from the last check,")
+    html.should contain("5 things to fix. Harden fixes all of them.")
+    html.should_not contain("Harden now")
+    html.should_not contain("data-host-live-url")
+  end
+
   it "offers try again after a failed hardening" do
     id, _ = scripted_host("retry")
     Hotdish.db.writer.exec("UPDATE hosts SET harden_error = 'turn on tailscale ssh first' WHERE id = ?", id)
-    row = Hotdish::Web::Routes::Hosts.rows.find { |entry| entry.id == id }.not_nil!
-    html = Hotdish::Web::Routes::Hosts.host_page(security_context(id), row)
+    html = fresh_security(id)
     html.should contain("Try again")
     html.should contain("The last try didn")
     html.should contain("finish: turn on tailscale ssh first")
@@ -352,8 +397,7 @@ describe "not hardened badge and security tab" do
 
   it "tells an old agent to update first instead of offering Harden" do
     id, _ = scripted_host("dusty", old_agent_checks)
-    row = Hotdish::Web::Routes::Hosts.rows.find { |entry| entry.id == id }.not_nil!
-    html = Hotdish::Web::Routes::Hosts.host_page(security_context(id), row)
+    html = fresh_security(id)
     html.should contain("Update this server first")
     html.should_not contain("Harden now")
   ensure

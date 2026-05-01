@@ -1,4 +1,5 @@
 <% policy = Hotdish::HostHardening::Policy %>
+<% connected = !Hotdish::Hosts.get?(row.id).nil? %>
 <% choice_overrides = page.overrides %>
 <% editable = page.choices_supported %>
 <section class="border-top border-dark pt-3 mt-5" id="hardening-choices">

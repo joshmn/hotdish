@@ -12,7 +12,7 @@
   <a class="badge text-bg-warning text-decoration-none" href="<%= Hotdish::Web::HostPresenter.path(row.id, "security") %>">Not hardened</a>
   <% end %>
   <% unless row.accepts_new_vms %>
-  <a class="badge text-bg-secondary text-decoration-none" href="<%= Hotdish::Web::HostPresenter.path(row.id, "agent") %>">No new VMs</a>
+  <a class="badge text-bg-secondary text-decoration-none" href="<%= Hotdish::Web::HostPresenter.path(row.id, "settings") %>">No new VMs</a>
   <% end %>
   <% if shell_offered %>
   <a class="btn btn-outline-secondary ms-auto" href="/hosts/<%= row.id %>/terminal">Terminal</a>
@@ -58,17 +58,20 @@
 <% elsif page.tab == "bandwidth" %>
 <%= render "src/views/hosts/_bandwidth.ecr" %>
 <% elsif page.tab == "storage" %>
-<%= render "src/views/hosts/_storage.ecr" %>
-<% elsif page.tab == "hardware" %>
-<%= render "src/views/hosts/_hardware.ecr" %>
+<%= render "src/views/hosts/_live.ecr" %>
 <% elsif page.tab == "security" %>
-<%= render "src/views/hosts/_security.ecr" %>
+<%= render "src/views/hosts/_live.ecr" %>
+<%= render "src/views/hosts/_choices.ecr" %>
+<%= render "src/views/hosts/_undo_hardening.ecr" %>
 <% elsif page.tab == "updates" %>
-<%= render "src/views/hosts/_updates.ecr" %>
+<%= render "src/views/hosts/_live.ecr" %>
+<%= render "src/views/hosts/_reboot.ecr" %>
 <% elsif page.tab == "ips" %>
 <%= render "src/views/hosts/_ips.ecr" %>
 <% elsif page.tab == "agent" %>
 <%= render "src/views/hosts/_agent.ecr" %>
+<% elsif page.tab == "settings" %>
+<%= render "src/views/hosts/_settings.ecr" %>
 <% else %>
 <%= render "src/views/hosts/_overview.ecr" %>
 <% end %>

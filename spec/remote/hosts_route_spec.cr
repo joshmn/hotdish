@@ -118,16 +118,52 @@ describe "host page" do
     html.should contain("Runs inside the panel")
     html.should_not contain("mTLS")
     html.should_not contain("Remove host")
+    html.should_not contain("Accept new VMs")
   end
 
-  it "shows the remote agent details, the S3 form and a remove confirmation" do
+  it "shows the remote agent details and the upgrade action, and nothing that moved to Settings" do
     SpecSupport.add_remote_host("rack", "aa" * 32, "online")
     row = Hotdish::Web::Routes::Hosts.rows.last
     html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("agent"), row)
     html.should contain("mTLS")
+    html.should contain(">Upgrade agent</button>")
+    html.should_not contain(%(action="/hosts/#{row.id}/s3"))
+    html.should_not contain(%(action="/hosts/#{row.id}/remove"))
+    html.should_not contain(%(action="/hosts/#{row.id}/new-vms"))
+  end
+
+  it "puts the new VMs switch, the S3 key, a hardening link and Remove host on the Settings tab" do
+    SpecSupport.add_remote_host("rack", "aa" * 32, "online")
+    row = Hotdish::Web::Routes::Hosts.rows.last
+    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("settings"), row)
+    html.should contain(%(<a class="nav-link active" href="/hosts/#{row.id}?tab=settings" aria-current="page">Settings</a>))
+    html.should contain(%(action="/hosts/#{row.id}/new-vms"))
+    html.should contain("Accept new VMs")
     html.should contain(%(action="/hosts/#{row.id}/s3"))
+    html.should contain(%(<input type="hidden" name="back" value="host">))
+    html.should contain(%(href="/hosts/#{row.id}?tab=security#hardening-choices"))
     html.should contain(%(action="/hosts/#{row.id}/remove"))
+    html.should contain(%(src="/assets/js/system.js"))
     html.should contain("csrf-token")
+    local = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("settings"), Hotdish::Web::Routes::Hosts.rows.first)
+    local.should contain(%(action="/hosts/1/new-vms"))
+    local.should contain(%(href="/hosts/1?tab=security#hardening-choices"))
+    local.should contain("uses the panel's own S3 settings")
+    local.should_not contain(%(action="/hosts/1/s3"))
+    local.should_not contain("Remove host")
+  end
+
+  it "has nine tabs with Hardware folded into Overview and Bandwidth kept like on a VM" do
+    Hotdish::Web::HostPresenter.tab_keys.should eq(["overview", "charts", "bandwidth", "storage", "security", "updates", "ips", "agent", "settings"])
+    Hotdish::Web::VMPresenter.tab_keys.should contain("bandwidth")
+    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("overview"), Hotdish::Web::Routes::Hosts.rows.first)
+    html.should contain(%(id="hardware"))
+    html.should contain("Temperatures")
+    html.should contain("Network interfaces")
+    html.should_not contain("?tab=hardware")
+    Hotdish::Web::HostPresenter.moved_path(4_i64, "hardware").should eq("/hosts/4#hardware")
+    Hotdish::Web::HostPresenter.moved_path(4_i64, "bandwidth").should be_nil
+    Hotdish::Web::HostPresenter.moved_path(4_i64, "agent").should be_nil
   end
 
   it "adds an address pool from pasted text and lists it with a remove button for free addresses" do
@@ -226,9 +262,15 @@ describe "the outdated agent badge" do
       SpecSupport.eventually(10.seconds) { Hotdish::Remote::Controller.registry.remote?(rig.host_id).try(&.online?) }
       Hotdish.db.writer.exec("UPDATE hosts SET agent_version = '0.1.0' WHERE id = ?", rig.host_id)
       html = Hotdish::Web::Routes::Hosts.page(host_context)
-      html.should contain("Behind the panel")
+      html.should contain(%(<a class="badge bg-warning-subtle text-warning-emphasis text-decoration-none" href="/hosts/#{rig.host_id}?tab=agent">Older than the panel</a>))
       html.should contain(%(action="/hosts/#{rig.host_id}/upgrade"))
-      html.should contain(">Upgrade agent</button>")
+      html.scan(%(action="/hosts/#{rig.host_id}/upgrade")).size.should eq(1)
+      html.scan(">Upgrade agent</button>").size.should eq(1)
+      html.should_not contain("btn-link")
+      row = Hotdish::Web::Routes::Hosts.rows.find { |entry| entry.id == rig.host_id }.not_nil!
+      agent = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("agent"), row)
+      agent.should contain("Behind the panel")
+      agent.scan(%(action="/hosts/#{rig.host_id}/upgrade")).size.should eq(1)
       Hotdish.db.writer.exec("UPDATE hosts SET agent_version = ? WHERE id = ?", Hotdish::VERSION, rig.host_id)
       Hotdish::Web::Routes::Hosts.page(host_context).should_not contain("Behind the panel")
     ensure

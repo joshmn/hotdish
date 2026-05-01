@@ -60,7 +60,9 @@ module Hotdish
         host_id = Hotdish.db.transaction do |conn|
           conn.query_one?(<<-SQL, name, fingerprint, not_after, as: Int64)
             INSERT INTO hosts (name, kind, cert_fingerprint, cert_not_after, status) VALUES (?, 'remote', ?, ?, 'offline')
-            ON CONFLICT (name) DO UPDATE SET cert_fingerprint = excluded.cert_fingerprint, cert_not_after = excluded.cert_not_after, status = 'offline' WHERE hosts.kind = 'remote'
+            ON CONFLICT (name) DO UPDATE SET cert_fingerprint = excluded.cert_fingerprint, cert_not_after = excluded.cert_not_after, status = 'offline',
+              smart_report = NULL, smart_checked_at = NULL, pending_updates = NULL, updates_checked_at = NULL, tailscale_ssh_state = NULL
+              WHERE hosts.kind = 'remote'
             RETURNING id
             SQL
         end

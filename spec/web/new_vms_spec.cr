@@ -36,7 +36,7 @@ describe "hosts that don't take new VMs" do
     Hotdish.db.writer.exec("UPDATE hosts SET accepts_new_vms = 0 WHERE id = 1")
     reply = WebBrowser.session.post("/vms", {"name" => "web01", "host_id" => "1", "vcpus" => "1", "ram" => "1G", "disk" => "10G"})
     reply.status.should eq(422)
-    reply.body.should contain("Local isn&#39;t taking new VMs. Turn on Take new VMs on its page to use it.")
+    reply.body.should contain("local isn&#39;t taking new VMs. Turn on Accept new VMs on its Settings tab to use it.")
     vm_count.should eq(0)
   end
 

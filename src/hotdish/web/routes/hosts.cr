@@ -122,6 +122,10 @@ module Hotdish
             show(env)
           end
 
+          get "/hosts/:id/tab/:tab/fresh" do |env|
+            fresh_tab(env)
+          end
+
           post "/hosts/:id/ips" do |env|
             add_ips(env)
           end
@@ -245,14 +249,30 @@ module Hotdish
           "https://#{host}:#{port}"
         end
 
-        def self.back_path(env : HTTP::Server::Context, row : Row, tab : String = "agent") : String
+        def self.back_path(env : HTTP::Server::Context, row : Row, tab : String = "settings") : String
           env.params.body["back"]? == "host" ? HostPresenter.path(row.id, tab) : "/hosts"
         end
 
         def self.show(env : HTTP::Server::Context, error : String? = nil, form : HostIpForm? = nil) : String
           row = find(env)
           return Pages.not_found(env, "hosts", "Host not found", "That host doesn't exist.", "/hosts", "Back to hosts") unless row
+          if moved = HostPresenter.moved_path(row.id, env.params.query["tab"]? || "")
+            env.redirect(moved)
+            return ""
+          end
           host_page(env, row, error, form)
+        end
+
+        def self.fresh_tab(env : HTTP::Server::Context) : String
+          row = find(env)
+          tab = env.params.url["tab"]? || ""
+          env.response.headers["Cache-Control"] = "no-store"
+          unless row && HostPresenter::LIVE_TABS.includes?(tab)
+            env.response.status_code = 404
+            return ""
+          end
+          page = HostPresenter.page(row, tab, "", fresh: true)
+          render "src/views/hosts/fresh.ecr"
         end
 
         def self.host_page(env : HTTP::Server::Context, row : Row, error : String? = nil, form : HostIpForm? = nil) : String
@@ -270,7 +290,11 @@ module Hotdish
           when "charts", "bandwidth"
             env.set "scripts", "vendor/uplot/uPlot.iife.min.js js/charts.js js/monitoring.js"
             env.set "styles", "vendor/uplot/uPlot.min.css"
-          when "updates", "agent"
+          when "storage", "security"
+            env.set "scripts", "js/hosts.js"
+          when "updates"
+            env.set "scripts", "js/system.js js/hosts.js"
+          when "settings"
             env.set "scripts", "js/system.js"
           end
           render "src/views/hosts/show.ecr", "src/views/layout.ecr"
@@ -435,7 +459,7 @@ module Hotdish
           on = env.params.body["on"]? == "1"
           Hotdish::VMs::Intake.set(row.id, on, actor(env))
           message = on ? "#{row.name} accepts new VMs again." : "#{row.name} won't accept new VMs. The ones already on it keep running."
-          redirect_with(env, HostPresenter.path(row.id, "agent"), "success", message)
+          redirect_with(env, HostPresenter.path(row.id, "settings"), "success", message)
         end
 
         def self.remove(env : HTTP::Server::Context) : String?
@@ -575,6 +599,7 @@ module Hotdish
           return redirect_with(env, path, "error", "#{row.name} isn't connected right now.") unless live
           turn_on = env.params.body["on"]? == "1"
           state = live.set_tailscale_ssh(turn_on)
+          Hotdish::HostCache.store_tailscale_ssh(row.id, state)
           Hotdish::Audit.record("host.tailscale_ssh", actor(env), target: row.name, details: {"on" => turn_on.to_s})
           message = state == "on" ? "Tailscale SSH is on for #{row.name}. From your tailnet: ssh root@#{row.connected_from || row.name}" : "Tailscale SSH is off for #{row.name}."
           redirect_with(env, path, "success", message)

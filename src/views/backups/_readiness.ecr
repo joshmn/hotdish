@@ -1,6 +1,6 @@
 <% if !readiness.s3 && readiness.s3_unreadable && (host_id = readiness.host_id) %>
 <div class="alert alert-warning" role="alert" data-backups-missing="s3">
-  The S3 keys saved for this server can't be read, so backups can't run. Enter them again on the <a class="alert-link" href="/hosts/<%= h(host_id) %>">server's page</a>.
+  The S3 keys saved for this server can't be read, so backups can't run. Enter them again on the <a class="alert-link" href="/hosts/<%= h(host_id) %>?tab=settings#s3">server's Settings tab</a>.
 </div>
 <% elsif !readiness.s3 %>
 <div class="alert alert-warning" role="alert" data-backups-missing="s3">

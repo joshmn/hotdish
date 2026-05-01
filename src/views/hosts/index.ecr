@@ -81,7 +81,7 @@
           <a class="badge text-bg-warning text-decoration-none" href="/hosts/<%= host.id %>?tab=security">Update this server to apply your hardening choices</a>
           <% end %>
           <% unless host.accepts_new_vms %>
-          <a class="badge text-bg-secondary text-decoration-none" href="/hosts/<%= host.id %>?tab=agent">No new VMs</a>
+          <a class="badge text-bg-secondary text-decoration-none" href="/hosts/<%= host.id %>?tab=settings">No new VMs</a>
           <% end %>
           <% if host.status == "catching_up" && host.behind_events > 0 %>
           <span class="small text-body-secondary"><%= h(host.behind_events) %> events behind</span>
@@ -93,15 +93,9 @@
         <td class="d-none d-md-table-cell">
           <%= h(host.agent_version || "-") %>
           <% if host.too_old? %>
-          <span class="badge bg-warning-subtle text-warning-emphasis">Too old to connect, needs <%= h(min_version) %></span>
+          <a class="badge bg-warning-subtle text-warning-emphasis text-decoration-none" href="/hosts/<%= host.id %>?tab=agent">Too old to connect, needs <%= h(min_version) %></a>
           <% elsif host.behind_panel? %>
-          <span class="badge bg-warning-subtle text-warning-emphasis">Older than the panel</span>
-          <% end %>
-          <% if host.outdated? && host.connected %>
-          <form class="d-inline" method="post" action="/hosts/<%= host.id %>/upgrade">
-            <%= csrf_field(env) %>
-            <button class="btn btn-link btn-sm p-0 align-baseline" type="submit">Upgrade agent</button>
-          </form>
+          <a class="badge bg-warning-subtle text-warning-emphasis text-decoration-none" href="/hosts/<%= host.id %>?tab=agent">Older than the panel</a>
           <% end %>
         </td>
         <td class="d-none d-md-table-cell text-body-secondary"><%= h(host.local? ? "this machine" : time_ago(host.last_seen_at)) %></td>

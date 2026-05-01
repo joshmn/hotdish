@@ -41,8 +41,20 @@ module Hotdish
       def self.sentence(message : String?) : String
         text = (message || "no reason was given").strip
         return text if text.empty?
-        text = text[0].upcase + text[1..]
+        text = text[0].upcase + text[1..] if capitalize?(text)
         text.ends_with?('.') || text.ends_with?('?') ? text : "#{text}."
+      end
+
+      def self.capitalize?(text : String) : Bool
+        word = text.split(/\s/, 2).first.sub(/('s|[.,:;!?])+\z/, "")
+        return false unless word.matches?(/\A[a-z]+(['-][a-z]+)*\z/)
+        !known_name?(word)
+      end
+
+      def self.known_name?(word : String) : Bool
+        !Hotdish.db.reader.query_one?("SELECT 1 FROM hosts WHERE name = ? UNION ALL SELECT 1 FROM vms WHERE name = ? LIMIT 1", word, word, as: Int64).nil?
+      rescue
+        false
       end
 
       def self.state(vm : Hotdish::VMs::VM, stats : HostTypes::DomainStats?) : String
