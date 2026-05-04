@@ -30,7 +30,7 @@
           <span class="text-body-tertiary">-</span>
           <% end %>
         </td>
-        <td class="d-none d-md-table-cell text-body-secondary"><%= h(timestamp(began)) %></td>
+        <td class="d-none d-md-table-cell text-body-secondary text-nowrap"><%= h(timestamp(began)) %></td>
         <td class="text-end d-none d-lg-table-cell text-body-secondary"><%= h(duration(job.finished_at ? job.finished_at.not_nil! - began : (job.started_at ? Time.utc.to_unix - began : nil))) %></td>
         <td class="pe-0 text-end">
           <% if Hotdish::Web::JobText.cancellable?(job) %>

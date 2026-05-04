@@ -18,7 +18,7 @@
             <span class="d-block small text-body-secondary"><%= h(alert.message) %></span>
           </td>
           <td class="d-none d-md-table-cell font-monospace small"><%= h(alert.subject) %></td>
-          <td class="d-none d-lg-table-cell text-body-secondary"><%= h(timestamp(alert.started_at)) %></td>
+          <td class="d-none d-lg-table-cell text-body-secondary text-nowrap"><%= h(timestamp(alert.started_at)) %></td>
           <td>
             <%= state_badge("firing") %>
             <% if alert.acknowledged? %>
@@ -59,8 +59,8 @@
             <span class="d-block small text-body-secondary"><%= h(alert.message) %></span>
           </td>
           <td class="d-none d-md-table-cell font-monospace small"><%= h(alert.subject) %></td>
-          <td class="d-none d-lg-table-cell text-body-secondary"><%= h(timestamp(alert.started_at)) %></td>
-          <td class="text-body-secondary"><%= h(timestamp(alert.resolved_at)) %></td>
+          <td class="d-none d-lg-table-cell text-body-secondary text-nowrap"><%= h(timestamp(alert.started_at)) %></td>
+          <td class="text-body-secondary text-nowrap"><%= h(timestamp(alert.resolved_at)) %></td>
           <td class="pe-0 text-end text-body-secondary d-none d-md-table-cell"><%= h(duration(alert.resolved_at.try { |resolved| resolved - alert.started_at })) %></td>
         </tr>
         <% end %>

@@ -99,10 +99,10 @@ module Hotdish
             [
               SettingsForm::Field.new("hardening.auto", "Harden new hosts automatically", "bool", help: "Runs once, right after a new host connects for the first time."),
               SettingsForm::Field.new("hardening.ssh_listen", "SSH listens on", "select", options: SSH_OPTIONS, help: "Tailscale only falls back to Anywhere, with keys only, on servers that aren't on Tailscale. Nowhere closes SSH. The panel's Terminal still works, but if the agent stops you'll need your provider's console."),
-              SettingsForm::Field.new("hardening.ssh_allow", "IPs allowed to use SSH", "textarea", help: "Used with Only from these IPs. One per line, like 203.0.113.4 or 203.0.113.0/24.", rule: "ip_list", placeholder: "203.0.113.4"),
+              SettingsForm::Field.new("hardening.ssh_allow", "IPs allowed to use SSH", "textarea", help: "Only used when SSH listens on is set to Only from these IPs. One per line, like 203.0.113.4 or 203.0.113.0/24.", rule: "ip_list", placeholder: "203.0.113.4"),
               SettingsForm::Field.new("hardening.ssh_keys_only", "SSH keys only", "bool", help: "Turns off SSH passwords. Bots guess passwords all day, and they can't guess a key."),
               SettingsForm::Field.new("hardening.firewall", "Host firewall", "select", options: FIREWALL_OPTIONS, help: "Replies to connections the host makes always get through, so the agent keeps working. SSH is let in the way you picked above."),
-              SettingsForm::Field.new("hardening.firewall_allow", "Extra ports and addresses", "textarea", help: "Used with Also allow these. One per line: a port like 443, a port and protocol like 51820/udp, an address like 203.0.113.4, or both like 203.0.113.4 8080.", rule: "firewall_list", placeholder: "443"),
+              SettingsForm::Field.new("hardening.firewall_allow", "Extra ports and addresses", "textarea", help: "Only used when Host firewall is set to Also allow these. One per line: a port like 443, a port and protocol like 51820/udp, an address like 203.0.113.4, or both like 203.0.113.4 8080.", rule: "firewall_list", placeholder: "443"),
               SettingsForm::Field.new("hardening.kernel", "Kernel network settings", "bool"),
               SettingsForm::Field.new("hardening.logs", "Keep logs, capped at 2 GB", "bool"),
               SettingsForm::Field.new("hardening.updates", "Automatic security updates", "bool"),

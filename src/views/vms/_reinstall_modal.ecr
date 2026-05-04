@@ -42,7 +42,7 @@
         <fieldset class="mb-3">
           <legend class="form-label fs-6">SSH keys</legend>
           <% if page.ssh_keys.empty? %>
-          <p class="text-body-secondary mb-0">No SSH keys yet. You will only get in through the web console.</p>
+          <p class="text-body-secondary mb-0">No SSH keys yet. You will only get in through the VNC console.</p>
           <% else %>
           <% page.ssh_keys.each do |key| %>
           <div class="form-check">

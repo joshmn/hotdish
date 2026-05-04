@@ -12,7 +12,7 @@
         <td class="ps-0 text-nowrap"><%= h(timestamp(entry.ts)) %></td>
         <td><%= h(entry.actor) %></td>
         <td class="font-monospace small"><%= h(entry.action) %></td>
-        <td class="d-none d-md-table-cell text-body-secondary"><%= h(entry.summary) %></td>
+        <td class="d-none d-md-table-cell text-body-secondary text-break"><%= h(entry.summary) %></td>
         <td class="pe-0"><%= state_badge(entry.result) %></td>
       </tr>
       <% end %>

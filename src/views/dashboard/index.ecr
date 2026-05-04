@@ -1,6 +1,6 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <h1 class="mb-0">Dashboard</h1>
-  <span class="badge text-bg-light border" title="Panel version">v<%= h(Hotdish::VERSION) %></span>
+  <span class="badge bg-body-secondary text-body-secondary" title="Panel version">v<%= h(Hotdish::VERSION) %></span>
   <a class="btn btn-primary ms-auto" href="/vms/new">New VM</a>
 </div>
 
@@ -91,7 +91,7 @@
         <tr>
           <td class="ps-0"><span class="fw-medium"><%= h(alert.message) %></span></td>
           <td class="d-none d-md-table-cell font-monospace small"><%= h(alert.subject) %></td>
-          <td class="text-body-secondary"><%= h(timestamp(alert.started_at)) %></td>
+          <td class="text-body-secondary text-nowrap"><%= h(timestamp(alert.started_at)) %></td>
           <td class="pe-0"><%= state_badge("firing") %><% if alert.acknowledged %><span class="d-block small text-body-secondary">Acknowledged</span><% end %></td>
         </tr>
         <% end %>
@@ -123,9 +123,9 @@
           <td class="font-monospace small" data-vm-field="ip_address"><%= h(row.vm.ip_address || "-") %></td>
           <td class="d-none d-lg-table-cell font-monospace small" data-vm-field="tailscale_ip"><%= h(row.vm.tailscale_ip || "-") %></td>
           <td class="text-end" data-live="vm:<%= h(row.vm.name) %>|cpu_percent|percent"><%= h(stats ? percent(stats.cpu_percent) : "-") %></td>
-          <td class="text-end d-none d-md-table-cell" data-vm-field="ram"><%= h(stats && (used = stats.memory_used_kb) ? "#{bytes(used * 1024)} of #{bytes(row.vm.ram_mb * 1024 * 1024)}" : bytes(row.vm.ram_mb * 1024 * 1024)) %></td>
-          <td class="d-none d-xl-table-cell text-body-secondary"><%= row.last_backup ? h(timestamp(row.last_backup)) : "Never" %></td>
-          <td class="pe-0 d-none d-xl-table-cell text-body-secondary"><%= row.next_backup ? h(timestamp(row.next_backup)) : "Not scheduled" %></td>
+          <td class="text-end d-none d-md-table-cell text-nowrap" data-vm-field="ram"><%= h(stats && (used = stats.memory_used_kb) ? "#{bytes(used * 1024)} of #{bytes(row.vm.ram_mb * 1024 * 1024)}" : bytes(row.vm.ram_mb * 1024 * 1024)) %></td>
+          <td class="d-none d-xl-table-cell text-body-secondary text-nowrap"><%= row.last_backup ? h(timestamp(row.last_backup)) : "Never" %></td>
+          <td class="pe-0 d-none d-xl-table-cell text-body-secondary text-nowrap"><%= row.next_backup ? h(timestamp(row.next_backup)) : "Not scheduled" %></td>
         </tr>
         <% end %>
       </tbody>

@@ -89,7 +89,7 @@
       <tbody>
         <% drills.each do |drill| %>
         <tr>
-          <td class="ps-0"><span title="<%= h(timestamp(drill.started_at)) %>"><%= h(time_ago(drill.started_at)) %></span></td>
+          <td class="ps-0 text-nowrap"><span title="<%= h(timestamp(drill.started_at)) %>"><%= h(time_ago(drill.started_at)) %></span></td>
           <td><%= state_badge(drill.status) %></td>
           <td class="d-none d-md-table-cell text-body-secondary"><%= h(duration(drill.duration_ms.try { |ms| ms // 1000 })) %></td>
           <td class="pe-0 text-body-secondary"><%= h(drill.error || "") %></td>

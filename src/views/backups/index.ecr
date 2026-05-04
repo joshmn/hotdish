@@ -30,9 +30,9 @@
         <tr>
           <th class="ps-0 text-body-secondary">VM</th>
           <th class="text-body-secondary">Last backup</th>
-          <th class="text-body-secondary d-none d-md-table-cell">Next backup</th>
+          <th class="text-body-secondary d-none d-md-table-cell text-nowrap">Next backup</th>
           <th class="text-body-secondary d-none d-lg-table-cell">Schedule</th>
-          <th class="text-body-secondary d-none d-md-table-cell">Last drill</th>
+          <th class="text-body-secondary d-none d-md-table-cell text-nowrap">Last drill</th>
           <th class="pe-0"><span class="visually-hidden">Actions</span></th>
         </tr>
       </thead>
@@ -64,7 +64,7 @@
             <% end %>
           </td>
           <td class="d-none d-lg-table-cell text-body-secondary"><%= h(row.schedule.off? ? "Off" : row.schedule.summary.capitalize) %> <a class="small" href="<%= h(Hotdish::Web::BackupsPresenter.schedule_path(row.vm.name)) %>">Edit</a></td>
-          <td class="d-none d-md-table-cell">
+          <td class="d-none d-md-table-cell text-nowrap">
             <% if drill = row.drill %>
             <%= state_badge(drill.status) %> <span class="text-body-secondary" title="<%= h(timestamp(drill.started_at)) %>"><%= h(time_ago(drill.started_at)) %></span>
             <% else %>
@@ -90,14 +90,18 @@
   <h2 class="h4">Panel database</h2>
   <p class="text-body-secondary">The panel's database is copied every night. When S3 is set up, the copy is encrypted with the backup key and uploaded.</p>
   <% if database %>
-  <dl class="row mb-0">
-    <dt class="col-sm-3 fw-normal text-body-secondary">Last upload</dt>
-    <dd class="col-sm-9"><%= state_badge(database.status) %> <span class="text-body-secondary small" title="<%= h(timestamp(database.started_at)) %>"><%= h(time_ago(database.started_at)) %></span></dd>
-    <% if database.error %>
-    <dt class="col-sm-3 fw-normal text-body-secondary">Error</dt>
-    <dd class="col-sm-9"><%= h(database.error) %></dd>
-    <% end %>
-  </dl>
+  <div class="row">
+    <div class="col-lg-8 col-xl-6">
+      <dl class="row mb-0">
+        <dt class="col-sm-4 fw-normal text-body-secondary">Last upload</dt>
+        <dd class="col-sm-8"><%= state_badge(database.status) %> <span class="text-body-secondary small" title="<%= h(timestamp(database.started_at)) %>"><%= h(time_ago(database.started_at)) %></span></dd>
+        <% if database.error %>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Error</dt>
+        <dd class="col-sm-8"><%= h(database.error) %></dd>
+        <% end %>
+      </dl>
+    </div>
+  </div>
   <% else %>
   <p class="text-body-tertiary mb-0">No database backup has been uploaded yet.</p>
   <% end %>

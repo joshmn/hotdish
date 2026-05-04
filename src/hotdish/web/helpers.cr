@@ -86,15 +86,16 @@ module Hotdish
         return "-" unless seconds
         total = seconds.to_i64
         return "#{total}s" if total < 60
-        return "#{total // 60}m #{total % 60}s" if total < 3600
-        "#{total // 3600}h #{(total % 3600) // 60}m"
+        return (total % 60).zero? ? "#{total // 60}m" : "#{total // 60}m #{total % 60}s" if total < 3600
+        minutes = (total % 3600) // 60
+        minutes.zero? ? "#{total // 3600}h" : "#{total // 3600}h #{minutes}m"
       end
 
       def state_badge(state : String) : String
         css = case state
               when "running", "ready", "succeeded", "ok", "passed", "online", "resolved"
                 "bg-success-subtle text-success-emphasis"
-              when "failed", "crashed", "firing", "offline", "error"
+              when "failed", "failing", "crashed", "firing", "offline", "error"
                 "bg-danger-subtle text-danger-emphasis"
               when "provisioning", "queued", "deleting", "catching_up", "warning", "paused", "in shutdown"
                 "bg-warning-subtle text-warning-emphasis"

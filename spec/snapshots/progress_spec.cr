@@ -19,7 +19,7 @@ module SnapshotProgressSpec
   end
 
   def self.row(body : String, name : String) : String
-    start = body.index(%(<td class="ps-0 font-monospace small">#{name}</td>)) || raise "no row for #{name}"
+    start = body.index(%(<td class="ps-0 font-monospace small text-nowrap">#{name}</td>)) || raise "no row for #{name}"
     opening = body.rindex("<tr", start) || raise "no row start for #{name}"
     closing = body.index("</tr>", start) || raise "no row end for #{name}"
     body[opening..closing]

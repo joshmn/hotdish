@@ -38,12 +38,13 @@
             </select>
             <% if key == "ssh_listen" %>
             <div class="form-text">Nowhere closes SSH. The panel's Terminal still works because it goes through the agent, but if the agent stops you'll need your provider's console.</div>
-            <label class="form-label small mt-2" for="choice_ssh_allow">IPs that may use SSH, for Only from these IPs</label>
+            <label class="form-label small mt-2" for="choice_ssh_allow">IPs that may use SSH</label>
             <textarea class="form-control font-monospace" id="choice_ssh_allow" name="ssh_allow" rows="2" spellcheck="false" placeholder="203.0.113.4"><%= h(choice_overrides["ssh_allow"]? || page.panel_values["ssh_allow"]? || "") %></textarea>
+            <div class="form-text">Used only when SSH listens on is Only from these IPs. One per line, like 203.0.113.4 or 203.0.113.0/24.</div>
             <% elsif key == "firewall" %>
-            <label class="form-label small mt-2" for="choice_firewall_allow">Also allow these, for Also allow these</label>
+            <label class="form-label small mt-2" for="choice_firewall_allow">Also allow these</label>
             <textarea class="form-control font-monospace" id="choice_firewall_allow" name="firewall_allow" rows="2" spellcheck="false" placeholder="443"><%= h(choice_overrides["firewall_allow"]? || page.panel_values["firewall_allow"]? || "") %></textarea>
-            <div class="form-text">One per line: a port like 443, a port and protocol like 51820/udp, an address like 203.0.113.4, or both like 203.0.113.4 8080.</div>
+            <div class="form-text">Used only when Host firewall is Also allow these. One per line: a port like 443, a port and protocol like 51820/udp, an address like 203.0.113.4, or an address and a port like 203.0.113.4 8080.</div>
             <% end %>
           </div>
           <% end %>

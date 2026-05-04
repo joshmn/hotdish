@@ -316,7 +316,7 @@ module Hotdish
           false
         end
         return if alive
-        raise AgentDeadError.new("the guest agent on #{vm.name} isn't answering, so #{consequence}. open the web console for #{vm.name}, change the network config by hand, and try again")
+        raise AgentDeadError.new("the guest agent on #{vm.name} isn't answering, so #{consequence}. open the VNC console for #{vm.name}, change the network config by hand, and try again")
       end
     end
   end

@@ -35,7 +35,7 @@ module Hotdish
           get "/vms/:name/vnc" do |env|
             name = env.params.url["name"]
             halt env, 404, "not found" unless Hotdish::VMs::Repo.find_by_name?(name)
-            title = "Web console"
+            title = "VNC console"
             nav = "vms"
             env.set "scripts", "js/vnc.mjs"
             render "src/views/terminal/vnc.ecr", "src/views/layout.ecr"

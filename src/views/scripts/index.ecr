@@ -17,7 +17,7 @@
       <tr>
         <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/scripts/<%= script.id %>/edit"><%= h(script.name) %></a></td>
         <td class="d-none d-md-table-cell"><% if script.builtin? %><span class="badge bg-body-secondary text-body-secondary">Built-in</span><% else %>Custom<% end %></td>
-        <td class="d-none d-md-table-cell text-body-secondary"><%= h(timestamp(script.updated_at)) %></td>
+        <td class="d-none d-md-table-cell text-body-secondary text-nowrap"><%= h(timestamp(script.updated_at)) %></td>
         <td class="pe-0 text-end">
           <div class="d-inline-flex gap-1">
             <a class="btn btn-sm btn-outline-secondary" href="/scripts/<%= script.id %>/edit">Edit</a>

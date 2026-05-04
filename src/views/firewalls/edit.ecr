@@ -1,6 +1,11 @@
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb mb-2">
+    <li class="breadcrumb-item"><a href="/network/firewalls">Firewalls</a></li>
+    <li class="breadcrumb-item active" aria-current="page"><%= h(firewall ? firewall.name : "New firewall") %></li>
+  </ol>
+</nav>
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <h1 class="mb-0"><%= h(firewall ? firewall.name : "New firewall") %></h1>
-  <a class="btn btn-outline-secondary ms-auto" href="/network/firewalls">Back to firewalls</a>
 </div>
 <p class="text-body-secondary">Each rule lets one kind of traffic in. Anything no rule allows is blocked. Outgoing traffic, replies to it and Tailscale always work, so you don't need rules for those.</p>
 
@@ -19,7 +24,7 @@
 
   <h2 class="h4 mb-3">Allow in</h2>
   <div class="table-responsive">
-    <table class="table align-middle">
+    <table class="table align-middle firewall-rules">
       <thead class="small">
         <tr>
           <th class="ps-0 text-body-secondary">Protocol</th>

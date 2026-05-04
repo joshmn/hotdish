@@ -75,7 +75,7 @@
       </div>
     </div>
     <main class="col-lg-9 col-xl-10 px-4 px-lg-5 py-4 py-lg-5">
-      <% unless Web.age_key_confirmed? %>
+      <% unless Web.age_key_confirmed? || env.request.path == "/backups/key" %>
       <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2" role="alert">
         <span>Your backup key hasn't been saved yet. Without it, backups can't be restored.</span>
         <a class="btn btn-sm btn-outline-secondary ms-auto" href="/backups/key">Save the key</a>

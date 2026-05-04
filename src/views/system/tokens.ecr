@@ -27,8 +27,8 @@
       <tr>
         <td class="ps-0 fw-medium"><%= h(token.name) %><% if token.revoked? %> <span class="badge bg-body-secondary text-body-secondary">Revoked</span><% end %></td>
         <td><%= h(token.scope == "full" ? "Full" : "Read-only") %></td>
-        <td class="d-none d-md-table-cell text-body-secondary"><%= h(timestamp(token.created_at)) %></td>
-        <td class="d-none d-md-table-cell"><% if used = token.last_used_at %><span class="text-body-secondary"><%= h(timestamp(used)) %></span><% else %><span class="text-body-tertiary">Never</span><% end %></td>
+        <td class="d-none d-md-table-cell text-body-secondary text-nowrap"><%= h(timestamp(token.created_at)) %></td>
+        <td class="d-none d-md-table-cell text-nowrap"><% if used = token.last_used_at %><span class="text-body-secondary"><%= h(timestamp(used)) %></span><% else %><span class="text-body-tertiary">Never</span><% end %></td>
         <td class="pe-0 text-end">
           <% unless token.revoked? %>
           <form method="post" action="/system/tokens/<%= token.id %>/revoke">

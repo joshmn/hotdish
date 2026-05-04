@@ -46,7 +46,7 @@
       <% backup = item.backup %>
       <% exact = timestamp(item.taken_at) %>
       <tr>
-        <td class="ps-0"><span title="<%= h(exact) %>"><%= h(time_ago(item.taken_at)) %></span></td>
+        <td class="ps-0 text-nowrap"><span title="<%= h(exact) %>"><%= h(time_ago(item.taken_at)) %></span></td>
         <td><%= h(bytes(backup.try(&.size_bytes))) %></td>
         <td class="d-none d-md-table-cell text-body-secondary"><%= h(item.how) %></td>
         <td class="w-25">

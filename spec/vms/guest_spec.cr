@@ -95,13 +95,13 @@ end
 
 describe Hotdish::VMs::Service do
   describe "change_ip" do
-    it "raises AgentDeadError pointing at the web console when the agent is dead" do
+    it "raises AgentDeadError pointing at the VNC console when the agent is dead" do
       host = VMSpec.setup
       VMSpec.seed_pool
       vm = make_vm(host)
       host.agent_alive = false
       error = expect_raises(Hotdish::VMs::AgentDeadError) { service.change_ip(vm, nil, VMSpec.actor) }
-      error.message.to_s.should contain("web console")
+      error.message.to_s.should contain("VNC console")
       Hotdish::VMs::IpPool.free_count(1_i64).should eq(12)
       Hotdish::Jobs.recent.count { |job| job.kind == "vm.change_ip" }.should eq(0)
     end

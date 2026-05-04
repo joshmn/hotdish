@@ -456,7 +456,7 @@ describe "vm page" do
     html.should contain(%(name="confirm_name"))
   end
 
-  it "points to the web console when the agent is dead" do
+  it "points to the VNC console when the agent is dead" do
     pg = page(WebSpec.vm, "settings")
     pg.error = "The guest agent isn't answering."
     pg.agent_dead = true

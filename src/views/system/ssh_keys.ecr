@@ -17,7 +17,7 @@
         <td class="ps-0 fw-medium"><%= h(key.name) %></td>
         <td class="d-none d-md-table-cell"><%= h(key.public_key.split(' ', 2).first.sub("ssh-", "")) %></td>
         <td class="font-monospace small text-break"><%= h(key.fingerprint) %></td>
-        <td class="d-none d-lg-table-cell text-body-secondary"><%= h(timestamp(key_time(key))) %></td>
+        <td class="d-none d-lg-table-cell text-body-secondary text-nowrap"><%= h(timestamp(key_time(key))) %></td>
         <td class="pe-0 text-end">
           <form method="post" action="/system/ssh-keys/<%= key.id %>/remove">
             <%= csrf_field(env) %>

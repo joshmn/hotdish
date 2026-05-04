@@ -279,7 +279,7 @@ describe "multiple addresses per VM" do
     VMSpec.seed_pool
     vm = make_vm(host)
     host.agent_alive = false
-    expect_raises(Hotdish::VMs::AgentDeadError, /web console/) { service.add_ip(vm, nil, VMSpec.actor) }
+    expect_raises(Hotdish::VMs::AgentDeadError, /VNC console/) { service.add_ip(vm, nil, VMSpec.actor) }
     Hotdish::VMs::Repo.addresses(vm.id).size.should eq(1)
   end
 

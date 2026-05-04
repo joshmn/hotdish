@@ -67,7 +67,7 @@
         <td class="pe-0 d-none d-lg-table-cell">
           <% unless entry.details == "{}" %>
           <details>
-            <summary class="small text-body-secondary">Show</summary>
+            <summary class="small text-body-secondary text-nowrap">Show details</summary>
             <pre class="small mb-0 text-break"><%= h(pretty_details(entry.details)) %></pre>
           </details>
           <% end %>

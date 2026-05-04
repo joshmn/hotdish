@@ -52,7 +52,7 @@
   <div class="table-responsive">
     <table class="table table-hover align-middle">
       <thead class="small">
-        <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary">Taken</th><th class="text-body-secondary">State</th><th class="text-body-secondary d-none d-md-table-cell">Description</th><th class="text-body-secondary d-none d-md-table-cell">Disk used</th><th class="pe-0"><span class="visually-hidden">Actions</span></th></tr>
+        <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary">Taken</th><th class="text-body-secondary">State</th><th class="text-body-secondary d-none d-md-table-cell">Description</th><th class="text-body-secondary d-none d-md-table-cell text-nowrap">Disk used</th><th class="pe-0"><span class="visually-hidden">Actions</span></th></tr>
       </thead>
       <tbody>
         <% if page.snapshot_rows.empty? %>
@@ -64,8 +64,8 @@
         <% taken_at = snapshot ? snapshot.created_at : activity.try(&.created_at) %>
         <% description = snapshot ? snapshot.description : activity.try(&.description) || "" %>
         <tr<% if activity %> data-job-id="<%= activity.job_id %>"<% end %>>
-          <td class="ps-0 font-monospace small"><%= h(row.name) %></td>
-          <td><%= h(timestamp(taken_at)) %> <span class="text-body-secondary small"><%= h(time_ago(taken_at)) %></span></td>
+          <td class="ps-0 font-monospace small text-nowrap"><%= h(row.name) %></td>
+          <td><span class="text-nowrap"><%= h(timestamp(taken_at)) %></span> <span class="text-body-secondary small text-nowrap"><%= h(time_ago(taken_at)) %></span></td>
           <td class="w-25">
             <% if activity %>
             <div class="d-flex align-items-center gap-2 mb-1">
@@ -84,17 +84,17 @@
             <% else %>
             <div class="d-flex flex-wrap align-items-center gap-2">
               <% if row.current %>
-              <span class="badge bg-primary-subtle text-primary-emphasis">Current</span>
+              <span class="badge bg-body-secondary text-body-emphasis">Current</span>
               <% end %>
               <span class="small text-body-secondary"><%= h(row.state_text) %></span>
             </div>
             <% end %>
           </td>
           <td class="d-none d-md-table-cell text-break"><% if description.empty? %><span class="text-body-secondary">None</span><% else %><%= h(description) %><% end %></td>
-          <td class="d-none d-md-table-cell"><%= snapshot ? h(bytes(snapshot.disk_bytes)) : "-" %></td>
+          <td class="d-none d-md-table-cell text-nowrap"><%= snapshot ? h(bytes(snapshot.disk_bytes)) : "-" %></td>
           <td class="pe-0 text-end">
             <% if snapshot %>
-            <div class="d-inline-flex gap-1">
+            <div class="d-inline-flex gap-1 text-nowrap">
               <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_revert_<%= h(snapshot.name) %>"<%= busy || vm.protected? ? " disabled" : "" %>>Roll back</button>
               <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_delete_snapshot_<%= h(snapshot.name) %>"<%= busy ? " disabled" : "" %>>Delete</button>
             </div>

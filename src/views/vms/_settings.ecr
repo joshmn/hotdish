@@ -42,7 +42,7 @@
             <% end %>
             <% page.ssh_keys.each do |key| %>
             <tr>
-              <td class="ps-0 fw-medium"><%= h(key.name) %></td>
+              <td class="ps-0 fw-medium text-nowrap"><%= h(key.name) %></td>
               <td class="d-none d-md-table-cell font-monospace small text-break"><%= h(key.fingerprint) %></td>
               <td class="pe-0 text-end">
                 <div class="d-inline-flex gap-1">

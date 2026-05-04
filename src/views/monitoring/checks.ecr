@@ -32,7 +32,7 @@
             <%= state_badge("pending") %>
             <% end %>
           </td>
-          <td class="d-none d-lg-table-cell text-body-secondary"><%= h(time_ago(item.last_checked_at)) %></td>
+          <td class="d-none d-lg-table-cell text-body-secondary text-nowrap"><%= h(time_ago(item.last_checked_at)) %></td>
           <td class="pe-0 text-end">
             <div class="d-inline-flex gap-1">
               <a class="btn btn-sm btn-outline-secondary" href="/monitoring/checks/<%= item.id %>/edit">Edit</a>

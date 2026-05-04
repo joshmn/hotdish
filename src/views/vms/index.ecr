@@ -47,8 +47,8 @@
         <td><%= state_badge(row.state == "shut_off" ? "stopped" : row.state) %></td>
         <% if hosts.size > 1 %><td class="d-none d-md-table-cell"><%= h(row.host_name) %></td><% end %>
         <td class="font-monospace small"><%= h(row.vm.ip_address || "-") %><% if tailscale = row.vm.tailscale_ip %><div class="text-body-secondary"><%= h(tailscale) %></div><% end %></td>
-        <td class="d-none d-lg-table-cell text-body-secondary"><%= row.vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(row.vm.ram_mb)) %>, <%= row.vm.disk_gb %> GB</td>
-        <td class="d-none d-xl-table-cell text-body-secondary"><%= h(timestamp(row.vm.created_at)) %></td>
+        <td class="d-none d-lg-table-cell text-body-secondary text-nowrap"><%= row.vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(row.vm.ram_mb)) %>, <%= row.vm.disk_gb %> GB</td>
+        <td class="d-none d-xl-table-cell text-body-secondary text-nowrap"><%= h(timestamp(row.vm.created_at)) %></td>
         <td class="pe-0 text-end">
           <% if row.state == "running" %>
           <form method="post" action="<%= h(path) %>/reboot">

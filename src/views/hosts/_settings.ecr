@@ -39,7 +39,7 @@
           <label class="form-label" for="<%= field_id %>"><%= field_label %></label>
           <% if row.s3_custom %>
           <div class="input-group" data-secret-set>
-            <input class="form-control" type="text" value="Set" aria-label="<%= field_label %> is set" autocomplete="off" readonly>
+            <input class="form-control bg-body-tertiary text-body-secondary" type="text" value="Set" aria-label="<%= field_label %> is set" autocomplete="off" readonly>
             <button class="btn btn-outline-secondary" type="button" data-secret-replace>Replace</button>
           </div>
           <div class="input-group d-none" data-secret-edit>
