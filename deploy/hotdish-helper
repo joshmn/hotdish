@@ -2007,7 +2007,7 @@ harden() {
 }
 
 outside_sandbox() {
-  [ -n "${HOTDISH_HELPER_OUTSIDE:-}" ] && return 0
+  [ -n "${HOTDISH_HELPER_OUTSIDE:-}${HOTDISH_HELPER_ESCAPED:-}" ] && return 0
   command -v systemd-run >/dev/null 2>&1 || return 0
   exec systemd-run --quiet --wait --pipe --collect --service-type=exec --setenv=HOTDISH_HELPER_OUTSIDE=1 "$SELF" "$@"
 }
