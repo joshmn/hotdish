@@ -35,11 +35,14 @@ usage() {
 apt_upgrade() {
   [ "$#" -eq 0 ] || usage
   if [ -n "${HOTDISH_HELPER_ESCAPED:-}" ] || [ ! -d /run/systemd/system ] || ! command -v systemd-run >/dev/null 2>&1; then
-    export DEBIAN_FRONTEND=noninteractive
+    export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l
     apt-get -o DPkg::Lock::Timeout=600 update
     apt-get -y -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef dist-upgrade
     apt-get -y -o DPkg::Lock::Timeout=600 autoremove
     return
+  fi
+  if systemctl is-active --quiet "$APT_UNIT.service"; then
+    die "an upgrade is already running on this host, let it finish first"
   fi
   local follower status
   journalctl -f -n 0 -u "$APT_UNIT.service" -o cat --no-pager &
@@ -48,6 +51,7 @@ apt_upgrade() {
   systemd-run --unit="$APT_UNIT" --wait --collect --quiet \
     -p StandardOutput=journal -p StandardError=journal \
     --setenv=HOTDISH_HELPER_ESCAPED=1 --setenv=DEBIAN_FRONTEND=noninteractive \
+    --setenv=NEEDRESTART_SUSPEND=1 --setenv=NEEDRESTART_MODE=l \
     "$SELF" apt-upgrade || status=$?
   sleep 1
   kill "$follower" 2>/dev/null || true
