@@ -20,6 +20,23 @@ describe Hotdish::Web::VMPresenter do
     Hotdish::Web::VMPresenter.state(failed, WebSpec.domain_stats).should eq("failed")
   end
 
+  it "says shutting down while a stopped VM is still up or libvirt reports it" do
+    ready = insert_vm("web01")
+    Hotdish::Web::VMPresenter.state(ready, WebSpec.domain_stats(state: Hotdish::HostTypes::DomainState::Shutdown)).should eq("shutting_down")
+    Hotdish.db.writer.exec("UPDATE vms SET desired_state = 'stopped' WHERE id = ?", ready.id)
+    stopping = Hotdish::VMs::Repo.find_by_name!("web01")
+    Hotdish::Web::VMPresenter.state(stopping, WebSpec.domain_stats).should eq("shutting_down")
+    Hotdish::Web::VMPresenter.state(stopping, WebSpec.domain_stats(state: Hotdish::HostTypes::DomainState::ShutOff)).should eq("shut_off")
+  end
+
+  it "says host offline instead of the last state it heard" do
+    ready = insert_vm("web01")
+    Hotdish.db.writer.exec("UPDATE hosts SET status = 'offline' WHERE id = ?", ready.host_id)
+    Hotdish::Web::VMPresenter.state(ready, WebSpec.domain_stats).should eq("host_offline")
+    Hotdish.db.writer.exec("UPDATE hosts SET status = 'online' WHERE id = ?", ready.host_id)
+    Hotdish::Web::VMPresenter.state(ready, WebSpec.domain_stats).should eq("running")
+  end
+
   it "builds rows with host, image, stats and backup times" do
     insert_vm("web01")
     Hotdish::Monitoring.vm_stats["web01"] = WebSpec.domain_stats

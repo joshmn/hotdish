@@ -12,7 +12,7 @@
 <% else %>
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <h1 class="mb-0"><%= h(vm.name) %></h1>
-  <span data-vm-state="<%= h(vm.name) %>" data-vm-status="<%= h(vm.status) %>"><%= state_badge(page.state == "shut_off" ? "stopped" : page.state) %></span>
+  <span data-vm-state="<%= h(vm.name) %>" data-vm-status="<%= h(vm.status) %>" data-vm-desired="<%= h(vm.desired_state) %>"><%= state_badge(page.state == "shut_off" ? "stopped" : page.state) %></span>
   <% if vm.protected? %>
   <span class="badge bg-body-secondary text-body-secondary">Protected</span>
   <% end %>

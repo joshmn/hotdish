@@ -289,6 +289,7 @@ module Hotdish
         Hosts.register(session.remote)
         Hotdish.db.writer.exec("UPDATE hosts SET status = 'online' WHERE id = ? AND kind = 'remote' AND status = 'offline'", host_id)
         Events.publish("host:#{host_id}", "status", {status: "online"})
+        Remote.announce_vms(host_id, nil)
       end
 
       def self.went_offline(host_id : Int64, liveness : Liveness = @@liveness, registry : SessionRegistry = @@registry) : Nil
@@ -298,6 +299,7 @@ module Hotdish
         Hosts.unregister(host_id) if current.is_a?(RemoteHost)
         registry.get?(host_id).try(&.close)
         Events.publish("host:#{host_id}", "status", {status: "offline"})
+        Remote.announce_vms(host_id, "host_offline")
         Log.warn { "#{host_name(host_id)} went offline" }
       end
 

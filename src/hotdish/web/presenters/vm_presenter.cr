@@ -57,9 +57,16 @@ module Hotdish
         false
       end
 
+      def self.host_offline?(host_id : Int64) : Bool
+        Hotdish.db.reader.query_one?("SELECT status FROM hosts WHERE id = ?", host_id, as: String) == "offline"
+      end
+
       def self.state(vm : Hotdish::VMs::VM, stats : HostTypes::DomainStats?) : String
         return vm.status unless vm.ready?
-        stats ? stats.state.to_s.underscore : "unknown"
+        return "host_offline" if host_offline?(vm.host_id)
+        live = stats ? stats.state.to_s.underscore : "unknown"
+        return "shutting_down" if live == "shutdown" || (live == "running" && vm.desired_state == "stopped")
+        live
       end
 
       def self.host_rows(with_stats : Bool = false) : Array(HostRow)

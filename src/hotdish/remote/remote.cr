@@ -67,6 +67,12 @@ module Hotdish
       !text.matches?(/tcp dport (?:\{[^}]*\b#{port}\b[^}]*\}|#{port}\b) accept/)
     end
 
+    def self.announce_vms(host_id : Int64, override : String?) : Nil
+      Hotdish.db.reader.query_all("SELECT name, status FROM vms WHERE host_id = ?", host_id, as: {String, String}).each do |(name, status)|
+        Events.publish("vm:#{name}", "state", {status: override || status})
+      end
+    end
+
     def self.remember_public_name(url : String) : Nil
       host = URI.parse(url).hostname || return
       names = Settings.list("agent.tls_names")

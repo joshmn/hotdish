@@ -72,6 +72,13 @@
       <%= csrf_field(env) %>
       <button class="btn btn-outline-secondary" type="submit"<%= usable && !vm.protected? ? "" : " disabled" %>>Force off</button>
     </form>
+    <% elsif page.state == "host_offline" %>
+    <p class="text-body-secondary mb-0">Its host, <%= h(page.host_name) %>, is offline. Power controls come back when it reconnects.</p>
+    <% elsif page.state == "shutting_down" %>
+    <form method="post" action="<%= h(path) %>/force-off">
+      <%= csrf_field(env) %>
+      <button class="btn btn-outline-secondary" type="submit"<%= usable && !vm.protected? ? "" : " disabled" %>>Force off</button>
+    </form>
     <% else %>
     <form method="post" action="<%= h(path) %>/start">
       <%= csrf_field(env) %>
@@ -79,6 +86,9 @@
     </form>
     <% end %>
   </div>
+  <% if page.state == "shutting_down" %>
+  <div class="form-text">Shutting down. The VM decides how long that takes, usually under a minute. If it hangs, Force off cuts the power.</div>
+  <% end %>
   <% if running && vm.protected? %>
   <div class="form-text">Stop and force off are disabled while the VM is protected. Reboot still works.</div>
   <% end %>

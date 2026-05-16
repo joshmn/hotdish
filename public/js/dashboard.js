@@ -12,8 +12,11 @@
     provisioning: "bg-warning-subtle text-warning-emphasis",
     deleting: "bg-warning-subtle text-warning-emphasis",
     shutdown: "bg-warning-subtle text-warning-emphasis",
-    paused: "bg-warning-subtle text-warning-emphasis"
+    paused: "bg-warning-subtle text-warning-emphasis",
+    shutting_down: "bg-warning-subtle text-warning-emphasis"
   };
+  const liveState = (state, desired) =>
+    state === "shutdown" || (state === "running" && desired === "stopped") ? "shutting_down" : state;
   const NEUTRAL = "bg-body-secondary text-body-secondary";
   const LABELS = { shut_off: "stopped" };
   const BADGE_COLORS = /\b(bg|text)-[a-z-]+/g;
@@ -93,7 +96,7 @@
         status = data.status || status;
         if (status !== "ready") setBadge(field(row, "state"), status);
       } else if (message.type === "stats") {
-        if (status === "ready" && data.state) setBadge(field(row, "state"), data.state);
+        if (status === "ready" && data.state) setBadge(field(row, "state"), liveState(data.state, row.dataset.desired));
         setRam(row, data.memory_used_kb);
       }
     });
