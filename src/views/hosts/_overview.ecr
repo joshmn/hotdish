@@ -48,7 +48,7 @@
       <dt class="col-sm-4 fw-normal text-body-secondary">libvirtd</dt><dd class="col-sm-8"><%= state_badge(stats.libvirtd_up ? "running" : "failed") %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Capacity</dt><dd class="col-sm-8"><%= page.allocated_vcpus %> of <%= stats.cpu_count %> vCPUs allocated, <%= h(bytes(page.allocated_ram_mb * 1024 * 1024)) %> of <%= h(bytes(stats.memory_total_kb * 1024)) %> RAM</dd>
       <% else %>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Capacity</dt><dd class="col-sm-8"><%= page.allocated_vcpus %> vCPUs and <%= h(bytes(page.allocated_ram_mb * 1024 * 1024)) %> RAM allocated. No samples from this host yet.</dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Capacity</dt><dd class="col-sm-8">Its VMs use <%= page.allocated_vcpus %> vCPUs and <%= h(bytes(page.allocated_ram_mb * 1024 * 1024)) %> of RAM. The server's own totals, uptime and libvirt status show up once it reports in, a few seconds after it connects.</dd>
       <% end %>
     </dl>
   </div>
