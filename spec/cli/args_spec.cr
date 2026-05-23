@@ -7,6 +7,8 @@ describe Hotdish::CLI::Args do
   it "parses serve" do
     options = A.serve(["--role", "controller", "--host-driver", "fake", "--config", "/tmp/c.yml"])
     options.role.should eq(Hotdish::Role::Controller)
+    A.serve(["--role", "panel"]).role.should eq(Hotdish::Role::Controller)
+    Hotdish::Config.from_yaml("role: panel").role.should eq(Hotdish::Role::Controller)
     options.host_driver.should eq("fake")
     options.config_path.should eq("/tmp/c.yml")
     A.serve([] of String).role.should be_nil

@@ -73,9 +73,9 @@ module Hotdish
         role = nil
         driver = nil
         config_path = nil
-        parsed = scan(argv, "serve [--role all|controller|agent] [--host-driver local|fake] [--config path]") do |parser|
-          parser.on("--role ROLE", "all, controller or agent") do |value|
-            role = Role.parse?(value) || raise UsageError.new("role must be all, controller or agent")
+        parsed = scan(argv, "serve [--role all|panel|agent] [--host-driver local|fake] [--config path]") do |parser|
+          parser.on("--role ROLE", "what this process runs: all, panel (controller works too) or agent") do |value|
+            role = Role.from_name?(value) || raise UsageError.new("--role takes all, panel or agent")
           end
           parser.on("--host-driver DRIVER", "local drives real libvirt, fake pretends to be a host (for development)") do |value|
             raise UsageError.new("--host-driver takes local or fake") unless value.in?("local", "fake")
