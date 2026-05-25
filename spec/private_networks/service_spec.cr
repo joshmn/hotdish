@@ -133,7 +133,7 @@ describe Hotdish::PrivateNetworks::Service do
       vm = PrivateNetworkSpec.vm("web01", 2_i64)
       network = PNService.create(1_i64, "backend", PrivateNetworkSpec.actor)
       error = expect_raises(Hotdish::PrivateNetworks::RefusedError) { PNService.join(network, vm, PrivateNetworkSpec.actor) }
-      error.message.should eq("web01 is on pv2, and this network is on pv1. VMs on different hosts can reach each other over Tailscale.")
+      error.message.should eq("web01 is on pv2, but this network is on pv1. A private network only reaches VMs on the same host. To connect VMs across hosts, use Tailscale")
       PNRepo.members(network.id).should be_empty
       Hotdish::Jobs.recent.should be_empty
     end

@@ -88,16 +88,16 @@
       <fieldset class="mb-3">
         <legend class="form-label fs-6">Private networks <span class="text-body-secondary">(optional)</span></legend>
         <% if private_choices.empty? %>
-        <p class="text-body-secondary mb-0">No private networks yet. <a href="/network/private">Make one</a> if VMs on the same host need to talk to each other privately.</p>
+        <p class="text-body-secondary mb-0">No private networks yet. <a href="/network/private">Create one</a> if this VM needs to reach other VMs on the same host over addresses the internet can't see, like an app talking to its database.</p>
         <% else %>
         <% host_names = hosts.to_h { |host| {host.id, host.name} } %>
         <% private_choices.each do |choice| %>
         <div class="form-check" data-private-network data-host-id="<%= choice.host_id %>">
           <input class="form-check-input" type="checkbox" id="vm_private_<%= choice.id %>" name="private_network_ids[]" value="<%= choice.id %>"<%= checked(form.private_network_ids.includes?(choice.id)) %>>
-          <label class="form-check-label" for="vm_private_<%= choice.id %>"><%= h(choice.name) %> <span class="text-body-secondary font-monospace small"><%= h(choice.cidr) %></span><% if hosts.size > 1 %> <span class="text-body-secondary">on <%= h(host_names[choice.host_id]? || "another host") %></span><% end %></label>
+          <label class="form-check-label" for="vm_private_<%= choice.id %>"><%= h(choice.name) %><% if hosts.size > 1 %> <span class="text-body-secondary">on <%= h(host_names[choice.host_id]? || "another host") %></span><% end %></label>
         </div>
         <% end %>
-        <div class="form-text">The VM joins these right after it's set up. A VM can only join private networks on its own host, so picking one also picks the host.</div>
+        <div class="form-text">The VM joins these once setup finishes and gets a private address on each. You don't configure anything. A private network only works between VMs on the same host, so picking one also picks the host.</div>
         <% end %>
       </fieldset>
 

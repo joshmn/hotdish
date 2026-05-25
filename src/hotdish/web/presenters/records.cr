@@ -33,7 +33,8 @@ module Hotdish
       last_backup : Int64?,
       next_backup : Int64?
 
-    record PrivateMembership, network_id : Int64, name : String, address : String, interface : String = ""
+    record PrivatePeer, name : String, address : String
+    record PrivateMembership, network_id : Int64, name : String, address : String, interface : String = "", peers : Array(PrivatePeer) = [] of PrivatePeer
     record PrivateChoice, id : Int64, name : String, host_id : Int64, cidr : String
     record FreeAddress, address : String, host_id : Int64, subnet : String, vlan : Int32? = nil do
       def label : String

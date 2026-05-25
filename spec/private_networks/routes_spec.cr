@@ -40,8 +40,9 @@ describe "private network routes" do
     browser = PrivateNetworkBrowser.session
     page = browser.get("/network/private")
     page.status.should eq(200)
-    page.body.should contain("A private network lets VMs on the same host talk to each other on addresses nobody else can reach.")
-    page.body.should contain("VMs on different hosts can already reach each other over Tailscale.")
+    page.body.should contain("A private network gives VMs on the same host private addresses to reach each other on.")
+    page.body.should contain("To connect VMs on different hosts, use Tailscale.")
+    page.body.should contain("No private networks yet.")
     bad = browser.post("/network/private", [{"name", "9lives"}, {"host_id", "1"}])
     bad.status.should eq(422)
     bad.body.should contain("starts with a letter")
@@ -84,7 +85,40 @@ describe "private network routes" do
     page.body.should contain(%(value="#{Hotdish::VMs::Repo.find_by_name!("web02").id}"))
     page.body.should_not contain(%(value="#{Hotdish::VMs::Repo.find_by_name!("web01").id}"))
     page.body.should match(/old01 <span class="text-body-secondary">\(stopped/)
+    page.body.should contain("A VM has to be running to join")
+    page.body.should contain("Add a second VM and the two can reach each other")
+    page.body.should contain(%(data-bs-target="#modal_remove_private_member_0"))
+    page.body.should contain(%(action="/network/private/#{network.id}/members/web01/remove"))
+    page.body.should contain(%(web01 loses the address <span class="font-monospace">#{network.base}.10</span>))
+    page.body.should contain(network.cidr)
+    page.body.should contain(network.bridge)
+    page.body.should contain(network.interface)
     PrivateNetworkBrowser.session.get("/network/private/9999").status.should eq(404)
+  end
+
+  it "shows how members reach each other" do
+    host = PrivateNetworkSpec.setup
+    host.add_vm("app01")
+    host.add_vm("db01")
+    network = PNRoutesService.create(1_i64, "backend", PrivateNetworkSpec.actor)
+    PNRoutesService.join(network, PrivateNetworkSpec.vm("app01"), PrivateNetworkSpec.actor)
+    PrivateNetworkSpec.wait_idle
+    PNRoutesService.join(network, PrivateNetworkSpec.vm("db01"), PrivateNetworkSpec.actor)
+    PrivateNetworkSpec.wait_idle
+    page = PrivateNetworkBrowser.session.get("/network/private/#{network.id}")
+    db = PNRoutesRepo.members(network.id).find! { |member| member.vm_id == Hotdish::VMs::Repo.find_by_name!("db01").id }
+    page.body.should contain(%(app01 can reach db01 at <span class="font-monospace">#{db.address}</span>))
+    page.body.should contain("Every VM on pv1 is already on this network.")
+  end
+
+  it "points to creating a VM when the host has none" do
+    PrivateNetworkSpec.setup
+    network = PNRoutesService.create(1_i64, "backend", PrivateNetworkSpec.actor)
+    page = PrivateNetworkBrowser.session.get("/network/private/#{network.id}")
+    page.body.should contain("No VMs on this network yet.")
+    page.body.should contain("starting at <span class=\"font-monospace\">#{network.base}.10</span>")
+    page.body.should contain(%(pv1 has no VMs yet. <a href="/vms/new">Create one</a>))
+    page.body.should contain("No VMs are on it, so no VM changes.")
   end
 
   it "queues one join per ticked VM and names the jobs" do

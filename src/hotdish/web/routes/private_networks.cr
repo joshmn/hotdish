@@ -299,6 +299,7 @@ module Hotdish
           row = row_for(network)
           host_name = hosts.find { |host| host.id == network.host_id }.try(&.name) || "unknown"
           candidates = self.candidates(network)
+          host_vm_count = Hotdish::VMs::Repo.for_host(network.host_id).size
           render "src/views/private_networks/show.ecr", "src/views/layout.ecr"
         end
 

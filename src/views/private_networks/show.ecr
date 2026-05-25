@@ -8,46 +8,60 @@
   <h1 class="mb-0"><%= h(network.name) %></h1>
   <span class="badge bg-body-secondary text-body-secondary"><%= h(host_name) %></span>
 </div>
-<p class="text-body-secondary">Addresses in <span class="font-monospace"><%= h(network.cidr) %></span>. The VMs below can reach each other on every port here. Nothing leaves <%= h(host_name) %>.</p>
-<p class="small text-body-secondary">VMs on different hosts can already reach each other over Tailscale.</p>
+<p class="text-body-secondary">VMs on this network talk to each other on private addresses that only work inside <%= h(host_name) %>. The internet can't reach them, and each VM keeps its public address too.</p>
+<p class="small text-body-secondary">Only VMs on <%= h(host_name) %> can join, because this network lives inside that one server. Tailscale can connect VMs on different hosts.</p>
 
-<div class="table-responsive">
-  <table class="table table-hover align-middle">
-    <thead class="small">
-      <tr>
-        <th class="ps-0 text-body-secondary">VM</th>
-        <th class="text-body-secondary">Private address</th>
-        <th class="text-body-secondary d-none d-md-table-cell">Added</th>
-        <th class="pe-0"></th>
-      </tr>
-    </thead>
-    <tbody>
-      <% if row.members.empty? %>
-      <tr><td class="ps-0 text-body-secondary" colspan="4">No VMs on this network yet.</td></tr>
-      <% end %>
-      <% row.members.each do |item| %>
-      <tr>
-        <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/vms/<%= h(URI.encode_path_segment(item.vm_name)) %>"><%= h(item.vm_name) %></a></td>
-        <td class="font-monospace"><%= h(item.member.address) %></td>
-        <td class="d-none d-md-table-cell text-body-secondary text-nowrap"><%= h(timestamp(item.member.created_at)) %></td>
-        <td class="pe-0 text-end">
-          <form method="post" action="/network/private/<%= network.id %>/members/<%= h(URI.encode_path_segment(item.vm_name)) %>/remove">
-            <%= csrf_field(env) %>
-            <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
-          </form>
-        </td>
-      </tr>
-      <% end %>
-    </tbody>
-  </table>
-</div>
+<section class="mt-4">
+  <h2 class="h4 mb-3">VMs on this network</h2>
+  <% if row.members.empty? %>
+  <p class="text-body-secondary">No VMs on this network yet. Add some below and each gets a private address, starting at <span class="font-monospace"><%= h(network.base) %>.10</span>.</p>
+  <% else %>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small">
+        <tr>
+          <th class="ps-0 text-body-secondary">VM</th>
+          <th class="text-body-secondary">Private address</th>
+          <th class="text-body-secondary d-none d-md-table-cell">Added</th>
+          <th class="pe-0"></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% row.members.each_with_index do |item, index| %>
+        <tr>
+          <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/vms/<%= h(URI.encode_path_segment(item.vm_name)) %>?tab=network"><%= h(item.vm_name) %></a></td>
+          <td class="font-monospace fw-medium"><%= h(item.member.address) %></td>
+          <td class="d-none d-md-table-cell text-body-secondary text-nowrap"><%= h(timestamp(item.member.created_at)) %></td>
+          <td class="pe-0 text-end">
+            <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_remove_private_member_<%= index %>">Remove</button>
+          </td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% if row.members.size == 1 %>
+  <p class="text-body-secondary">Add a second VM and the two can reach each other at their private addresses.</p>
+  <% else %>
+  <p class="text-body-secondary">Point one VM at the other with these addresses, like the database host in your app's settings. For example, <%= h(row.members[0].vm_name) %> can reach <%= h(row.members[1].vm_name) %> at <span class="font-monospace"><%= h(row.members[1].member.address) %></span>.</p>
+  <% end %>
+  <p class="small text-body-secondary">Every port is open between VMs on this network. The firewalls you pick on a VM's Network tab only cover its public address.</p>
+  <% end %>
+</section>
 
 <section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Attach VMs</h2>
+  <h2 class="h4 mb-3">Add VMs</h2>
   <div class="row">
     <div class="col-lg-9 col-xl-8">
+      <p class="text-body-secondary">Each VM you add gets a second network card and the next free private address. Hot Dish sets the address up inside the VM and it survives restarts. The VM stays up, and the change takes a few seconds.</p>
       <% if candidates.empty? %>
-      <p class="text-body-secondary">Every VM on <%= h(host_name) %> is already on this network.</p>
+      <% if host_vm_count == 0 %>
+      <p class="text-body-secondary mb-0"><%= h(host_name) %> has no VMs yet. <a href="/vms/new">Create one</a>, then come back and add it.</p>
+      <% elsif row.members.size == host_vm_count %>
+      <p class="text-body-secondary mb-0">Every VM on <%= h(host_name) %> is already on this network.</p>
+      <% else %>
+      <p class="text-body-secondary mb-0">The other VMs on <%= h(host_name) %> are still being set up. They show up here when they're ready.</p>
+      <% end %>
       <% else %>
       <form method="post" action="/network/private/<%= network.id %>/members">
         <%= csrf_field(env) %>
@@ -58,9 +72,11 @@
             <label class="form-check-label" for="private_vm_<%= candidate.vm.id %>"><%= h(candidate.vm.name) %><% unless candidate.running %> <span class="text-body-secondary">(stopped, start it first)</span><% end %></label>
           </div>
           <% end %>
-          <div class="form-text">Each VM gets a second network card and the next free address. It takes a few seconds and the VM keeps running.</div>
+          <% unless candidates.all?(&.running) %>
+          <div class="form-text">A VM has to be running to join, because Hot Dish sets up its private address from inside the VM.</div>
+          <% end %>
         </div>
-        <button class="btn btn-primary" type="submit">Attach to <%= h(network.name) %></button>
+        <button class="btn btn-primary" type="submit">Add to <%= h(network.name) %></button>
       </form>
       <% end %>
     </div>
@@ -69,9 +85,40 @@
 
 <section class="border-top border-dark pt-3 mt-5">
   <h2 class="h4 mb-3">Delete</h2>
-  <p class="text-body-secondary">Takes every VM off this network and removes it. The VMs themselves are not touched.</p>
+  <p class="text-body-secondary">Takes every VM off this network, then deletes it. The VMs keep running and keep their public addresses, but they lose their private addresses and stop reaching each other on them.</p>
   <button class="btn btn-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_delete_private_network">Delete network</button>
 </section>
+
+<details class="border-top border-dark pt-3 mt-5">
+  <summary class="small text-body-secondary">Technical details</summary>
+  <dl class="row small mt-2 mb-0">
+    <dt class="col-sm-4 fw-normal text-body-secondary">Address range</dt><dd class="col-sm-8 font-monospace"><%= h(network.cidr) %></dd>
+    <dt class="col-sm-4 fw-normal text-body-secondary">Bridge on the host</dt><dd class="col-sm-8 font-monospace"><%= h(network.bridge) %></dd>
+    <dt class="col-sm-4 fw-normal text-body-secondary">Card name inside each VM</dt><dd class="col-sm-8 font-monospace"><%= h(network.interface) %></dd>
+    <dt class="col-sm-4 fw-normal text-body-secondary">Config file inside each VM</dt><dd class="col-sm-8 font-monospace"><%= h(network.netplan_path) %></dd>
+  </dl>
+</details>
+
+<% row.members.each_with_index do |item, index| %>
+<div class="modal fade" id="modal_remove_private_member_<%= index %>" tabindex="-1" aria-labelledby="modal_remove_private_member_<%= index %>_title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="/network/private/<%= network.id %>/members/<%= h(URI.encode_path_segment(item.vm_name)) %>/remove">
+      <%= csrf_field(env) %>
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal_remove_private_member_<%= index %>_title">Remove <%= h(item.vm_name) %> from <%= h(network.name) %></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-0"><%= h(item.vm_name) %> loses the address <span class="font-monospace"><%= h(item.member.address) %></span> and its second network card, so anything connecting to it at that address stops working. <%= h(item.vm_name) %> keeps running and keeps its public address.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-danger">Remove <%= h(item.vm_name) %></button>
+      </div>
+    </form>
+  </div>
+</div>
+<% end %>
 
 <div class="modal fade" id="modal_delete_private_network" tabindex="-1" aria-labelledby="modal_delete_private_network_title" aria-hidden="true">
   <div class="modal-dialog">
@@ -82,7 +129,11 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <p>The <%= row.members.size %> <%= row.members.size == 1 ? "VM" : "VMs" %> on it lose their private address and network card. This can't be undone.</p>
+        <% if row.members.empty? %>
+        <p>No VMs are on it, so no VM changes. The network is gone for good.</p>
+        <% else %>
+        <p>The <%= row.members.size %> <%= row.members.size == 1 ? "VM" : "VMs" %> on it lose their private address and second network card, so anything using those addresses stops working. The VMs keep running. The network is gone for good.</p>
+        <% end %>
         <label class="form-label" for="delete_private_network_confirm">Type <span class="fw-medium"><%= h(network.name) %></span> to confirm</label>
         <input class="form-control" id="delete_private_network_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
       </div>

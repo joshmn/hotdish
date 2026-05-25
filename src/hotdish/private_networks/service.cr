@@ -80,7 +80,7 @@ module Hotdish
 
       def self.check_joinable!(host : Host, network : Network, vm : VMs::VM) : Nil
         if vm.host_id != network.host_id
-          raise RefusedError.new("#{vm.name} is on #{host_name_for(vm.host_id)}, and this network is on #{host_name_for(network.host_id)}. VMs on different hosts can reach each other over Tailscale.")
+          raise RefusedError.new("#{vm.name} is on #{host_name_for(vm.host_id)}, but this network is on #{host_name_for(network.host_id)}. A private network only reaches VMs on the same host. To connect VMs across hosts, use Tailscale")
         end
         raise RefusedError.new("#{vm.name} is already on #{network.name}") if Repo.member?(network.id, vm.id)
         raise RefusedError.new("#{vm.name} isn't ready yet. Wait for it to finish setting up") unless vm.ready?

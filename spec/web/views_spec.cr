@@ -123,6 +123,7 @@ describe "new vm form" do
     html.should match(/name="private_network_ids\[\]" value="3" checked/)
     html.should contain(%(data-private-network data-host-id="2"))
     html.should contain("on pv1")
+    html.should_not contain("10.200.3.0/24")
   end
 
   it "says there are no private networks yet" do
@@ -404,7 +405,7 @@ describe "vm page" do
     extra = Hotdish::VMs::IpPool::Address.new(2_i64, 1_i64, "10.0.0.6", "used", 1_i64, 24, "10.0.0.1", ["1.1.1.1"], false, nil, false)
     pg.addresses = [main, extra]
     pg.free_addresses = [Hotdish::Web::FreeAddress.new("10.0.0.20", 1_i64, "10.0.0.0/24")]
-    pg.private_networks = [Hotdish::Web::PrivateMembership.new(3_i64, "backend", "10.99.0.2", "hdpriv3")]
+    pg.private_networks = [Hotdish::Web::PrivateMembership.new(3_i64, "backend", "10.99.0.2", "hdpriv3", [Hotdish::Web::PrivatePeer.new("db01", "10.99.0.3")])]
     html = WebSpec.render_vm_show(pg)
     html.should contain("10.0.0.6")
     html.should contain(%(action="/vms/web01/ips/remove"))
@@ -417,6 +418,17 @@ describe "vm page" do
     html.should contain("10.99.0.2")
     html.should contain("hdpriv3")
     html.should contain(%(action="/vms/web01/private-networks/3/remove"))
+    html.should contain(%(data-bs-target="#modal_leave_private_3"))
+    html.should contain(%(db01 at <span class="font-monospace">10.99.0.3</span>))
+    html.should contain("web01 loses the address")
+  end
+
+  it "says when a VM is on a private network alone and when it is on none" do
+    pg = page(WebSpec.vm, "network")
+    pg.host_name = "pv1"
+    WebSpec.render_vm_show(pg).should contain("Not on any private network yet.")
+    pg.private_networks = [Hotdish::Web::PrivateMembership.new(3_i64, "backend", "10.99.0.2", "hdpriv3")]
+    WebSpec.render_vm_show(pg).should contain("No other VMs yet")
   end
 
   it "offers the private networks a running VM can join" do
@@ -426,7 +438,8 @@ describe "vm page" do
     pg.private_choices = [Hotdish::Web::PrivateChoice.new(4_i64, "data", 1_i64, "10.200.4.0/24")]
     html = WebSpec.render_vm_show(pg)
     html.should contain(%(action="/vms/web01/private-networks"))
-    html.should contain(%(<option value="4">data (10.200.4.0/24)</option>))
+    html.should contain(%(<option value="4">data</option>))
+    html.should contain("nothing to configure")
   end
 
   it "asks to start a stopped VM before it joins a private network" do
@@ -436,6 +449,7 @@ describe "vm page" do
     html = WebSpec.render_vm_show(pg)
     html.should_not contain(%(action="/vms/web01/private-networks"))
     html.should contain("Start web01 first")
+    html.should contain("so it has to be running")
   end
 
   it "points out the VLAN and labels pool addresses with it" do

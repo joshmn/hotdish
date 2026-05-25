@@ -18,6 +18,10 @@ module Hotdish
         "hdpriv#{id}"
       end
 
+      def bridge : String
+        "hdp#{id}"
+      end
+
       def netplan_path : String
         "/etc/netplan/60-hotdish-private-#{id}.yaml"
       end

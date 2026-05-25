@@ -243,9 +243,13 @@ module Hotdish
         networks = Hotdish::PrivateNetworks::Repo.for_host(vm.host_id)
         by_id = networks.to_h { |network| {network.id, network} }
         memberships = Hotdish::PrivateNetworks::Repo.memberships(vm.id)
+        names = memberships.empty? ? {} of Int64 => String : Hotdish::VMs::Repo.for_host(vm.host_id).to_h { |other| {other.id, other.name} }
         page.private_networks = memberships.map do |member|
           network = by_id[member.network_id]?
-          PrivateMembership.new(member.network_id, network.try(&.name) || "Private network #{member.network_id}", member.address, network.try(&.interface) || "")
+          peers = Hotdish::PrivateNetworks::Repo.members(member.network_id).reject { |other| other.vm_id == vm.id }.map do |other|
+            PrivatePeer.new(names[other.vm_id]? || "unknown", other.address)
+          end
+          PrivateMembership.new(member.network_id, network.try(&.name) || "Private network #{member.network_id}", member.address, network.try(&.interface) || "", peers.sort_by(&.name))
         end
         joined = memberships.map(&.network_id).to_set
         page.private_choices = networks.reject { |network| joined.includes?(network.id) }.map do |network|

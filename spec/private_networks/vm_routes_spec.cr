@@ -1,5 +1,6 @@
 require "./support/all"
 require "./support/browser"
+require "../../src/hotdish/web/presenters/vm_presenter"
 
 private def vm_flash(reply : PrivateNetworkBrowser::Reply) : String
   cookie = reply.headers.get?("Set-Cookie").try(&.find(&.starts_with?("hotdish_flash="))) || ""
@@ -29,6 +30,24 @@ describe "private networks from the vm page" do
     PrivateNetworkSpec.wait_idle
     Hotdish::PrivateNetworks::Repo.member?(network.id, vm.id).should be_nil
     host.nic_count("web01").should eq(0)
+  end
+
+  it "gives the network tab the other members and their addresses" do
+    host = PrivateNetworkSpec.setup
+    host.add_vm("web01")
+    host.add_vm("db01")
+    network = Hotdish::PrivateNetworks::Service.create(1_i64, "backend", PrivateNetworkSpec.actor)
+    Hotdish::PrivateNetworks::Service.join(network, PrivateNetworkSpec.vm("web01"), PrivateNetworkSpec.actor)
+    PrivateNetworkSpec.wait_idle
+    db = PrivateNetworkSpec.vm("db01")
+    Hotdish::PrivateNetworks::Service.join(network, db, PrivateNetworkSpec.actor)
+    PrivateNetworkSpec.wait_idle
+    address = Hotdish::PrivateNetworks::Repo.member?(network.id, db.id).not_nil!.address
+    web01 = Hotdish::VMs::Repo.find_by_name!("web01")
+    page = Hotdish::Web::VmPage.new(web01, "network")
+    Hotdish::Web::VMPresenter.load_network(page, web01)
+    page.private_networks.size.should eq(1)
+    page.private_networks.first.peers.should eq([Hotdish::Web::PrivatePeer.new("db01", address)])
   end
 
   it "explains why a stopped vm can't join" do
