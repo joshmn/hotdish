@@ -76,7 +76,7 @@
           <div class="form-text">A VM has to be running to join, because Hot Dish sets up its private address from inside the VM.</div>
           <% end %>
         </div>
-        <button class="btn btn-primary" type="submit">Add to <%= h(network.name) %></button>
+        <button class="btn btn-primary" type="submit"<%= candidates.any?(&.running) ? "" : " disabled" %>>Add to <%= h(network.name) %></button>
       </form>
       <% end %>
     </div>
