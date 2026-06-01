@@ -82,7 +82,7 @@ usage() {
   cat <<'TEXT'
 usage: install.sh [options]
 
-  --role all|controller|agent   what this machine does, default all
+  --role all|panel|agent        what this machine does, default all. controller also works for panel
   --bridge name                 host bridge the vms attach to
   --version vX.Y.Z              install a specific release instead of the latest
   --no-harden                   skip ssh lockdown, firewall, sysctl and journald changes
@@ -165,9 +165,10 @@ parse_args() {
       *) usage >&2; die "unknown option $1" ;;
     esac
   done
+  [ "$ROLE" = panel ] && ROLE=controller
   case "$ROLE" in
     all | controller | agent) ;;
-    *) die "role must be all, controller or agent" ;;
+    *) die "role has to be all, panel or agent" ;;
   esac
   [[ "$PORT" =~ ^[0-9]+$ ]] || die "port has to be a number"
   if [ "$IMPORT_S3" -eq 1 ] && [ -z "$RECOVERY_KIT" ]; then
