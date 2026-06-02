@@ -58,7 +58,7 @@
         <% end %>
       </dl>
       <% if user.totp_enabled %>
-      <p class="text-body-secondary">Two-factor is required for this account, so it can't be turned off. Regenerating recovery codes invalidates the old ones.</p>
+      <p class="text-body-secondary">Two-factor is required for this account, so it can't be turned off. New recovery codes replace the old ones, and the old ones stop working.</p>
       <% if error && error_form == "codes" %>
       <div class="alert alert-danger" role="alert"><%= h(error) %></div>
       <% end %>

@@ -13,9 +13,9 @@
   <div class="col-lg-8 col-xl-6">
     <dl class="row mb-0">
       <dt class="col-sm-4 fw-normal text-body-secondary">Connection</dt><dd class="col-sm-8"><%= state_badge(row.status) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Transport</dt><dd class="col-sm-8">WebSocket over TLS, mTLS client certificate</dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Last heartbeat</dt><dd class="col-sm-8"><%= row.connected ? "Connected now" : h(time_ago(row.last_seen_at)) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Replay</dt><dd class="col-sm-8"><%= row.behind_events > 0 ? "#{row.behind_events} #{row.behind_events == 1 ? "event" : "events"} behind" : "Caught up" %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">How it connects</dt><dd class="col-sm-8">Encrypted WebSocket, with its own client certificate (mTLS)</dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Last heard from</dt><dd class="col-sm-8"><%= row.connected ? "Connected now" : h(time_ago(row.last_seen_at)) %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Catching up</dt><dd class="col-sm-8"><%= row.behind_events > 0 ? "#{row.behind_events} #{row.behind_events == 1 ? "event" : "events"} behind" : "Caught up" %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Version</dt>
       <dd class="col-sm-8">
         <%= h(row.agent_version || "-") %> <span class="text-body-secondary">(panel is <%= h(Hotdish::VERSION) %>)</span>

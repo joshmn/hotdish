@@ -28,7 +28,7 @@
       <div class="mb-3">
         <label class="form-label" for="script_body">Script</label>
         <textarea class="form-control font-monospace" id="script_body" name="body" rows="18" spellcheck="false" required><%= h(body) %></textarea>
-        <div class="form-text">Runs once as root after the first boot, after the guest baseline. Start with a shebang like #!/bin/bash. A non-zero exit fails the VM's setup job.</div>
+        <div class="form-text">Runs once as root with bash, after the VM's first boot and after the guest baseline. If it exits with an error, the VM's setup job fails.</div>
       </div>
       <div class="d-flex gap-2">
         <button class="btn btn-primary" type="submit">Save script</button>

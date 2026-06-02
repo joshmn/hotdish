@@ -13,7 +13,7 @@
 </div>
 <% else %>
 <div class="alert alert-danger" role="alert">
-  Every backup is encrypted to this key. If you lose the private key, every backup you have is unreadable, and nobody can recover it for you. Store a copy somewhere that doesn't live on this host.
+  Every backup is encrypted to this key. If you lose the private key, every backup you have is unreadable, and nobody can recover it for you. Keep a copy somewhere other than this server.
 </div>
 
 <div class="row">
@@ -26,9 +26,9 @@
     <section class="border-top border-dark pt-3 mt-4">
       <h2 class="h4">Private key</h2>
       <% if confirmed %>
-      <p class="text-body-secondary mb-0">You confirmed this key is stored, so the plain download is closed. The recovery kit below still has it.</p>
+      <p class="text-body-secondary mb-0">You confirmed you saved this key, so it can't be downloaded again. The recovery kit below still has it.</p>
       <% else %>
-      <p class="text-body-secondary">Download it once and put it in a password manager or an offline vault. After you confirm below, this download goes away.</p>
+      <p class="text-body-secondary">Download it and store it in a password manager or somewhere offline. After you confirm below, you can't download it again.</p>
       <form method="post" action="/backups/key/identity">
         <%= csrf_field(env) %>
         <button class="btn btn-primary" type="submit">Download private key</button>
@@ -52,7 +52,7 @@
 
     <section class="border-top border-dark pt-3 mt-5">
       <h2 class="h4">Recovery kit</h2>
-      <p class="text-body-secondary">One file with the backup key, the secrets key, the SSH keypair and the panel's certificate, sealed with a passphrase. It's what you need to rebuild the panel from S3 if this box is gone, and because it has the certificate, your servers reconnect to the rebuilt panel without being added again. Anyone with the kit and its passphrase can pose as this panel to your servers, so keep it like a password. It's never stored in S3.</p>
+      <p class="text-body-secondary">One file with the backup key, the secrets key, the SSH keypair and the panel's certificate, sealed with a passphrase. It's what you need to rebuild the panel from S3 if this server is gone, and because it has the certificate, your servers reconnect to the rebuilt panel without being added again. Anyone with the kit and its passphrase can pose as this panel to your servers, so keep it like a password. It's never stored in S3.</p>
       <form method="post" action="/backups/key/kit">
         <%= csrf_field(env) %>
         <div class="mb-3">

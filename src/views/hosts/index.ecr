@@ -3,7 +3,7 @@
   <a class="btn btn-outline-secondary ms-auto" href="/hosts/move">Move panel</a>
   <a class="btn btn-primary" href="/hosts/new">Add server</a>
 </div>
-<p class="text-body-secondary">The panel and every hypervisor it manages. Agents dial the panel, so a host behind NAT works as long as it can reach this one.</p>
+<p class="text-body-secondary">The panel and every server it runs VMs on. Each server connects out to the panel, so a server behind a router or firewall works as long as it can reach this one.</p>
 
 <% unless installs.empty? %>
 <div class="table-responsive mb-4">
@@ -87,7 +87,7 @@
           <span class="small text-body-secondary"><%= h(host.behind_events) %> events behind</span>
           <% end %>
           <% if !host.local? && !host.s3_custom && s3_global %>
-          <div class="small text-warning-emphasis">this host has the panel's main S3 key</div>
+          <div class="small text-warning-emphasis">This host has the panel's main S3 key</div>
           <% end %>
         </td>
         <td class="d-none d-md-table-cell">
@@ -139,7 +139,7 @@
         <div class="mb-3">
           <label class="form-label" for="host_name">Host name</label>
           <input class="form-control" id="host_name" name="name" type="text" value="<%= h(name) %>" autocomplete="off" spellcheck="false" required>
-          <div class="form-text">Letters, numbers, dots and dashes. Using a name that already exists re-enrolls that host and replaces its certificate.</div>
+          <div class="form-text">Letters, numbers, dots and dashes. Reusing an existing host's name sets that host up again with a new certificate.</div>
         </div>
         <button class="btn btn-primary" type="submit">Create token</button>
       </form>
@@ -157,7 +157,7 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <p class="small text-body-secondary">Without its own key, this host holds the panel's main S3 key and can read and write every backup. Give it a key scoped to its own prefix instead. The bucket and endpoint still come from the panel's S3 settings.</p>
+        <p class="small text-body-secondary">Without its own key, this host holds the panel's main S3 key and can read and write every backup. Give it a key limited to its own prefix instead. The bucket and endpoint still come from the panel's S3 settings.</p>
         <div class="mb-3">
           <label class="form-label" for="s3-access-<%= host.id %>">Access key</label>
           <input class="form-control" id="s3-access-<%= host.id %>" name="s3_access_key" type="text" autocomplete="off" spellcheck="false">

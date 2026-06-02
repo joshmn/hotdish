@@ -5,7 +5,7 @@
 <% end %>
 <section class="pt-3">
   <% if channels.empty? %>
-  <p class="text-body-secondary">No channels yet. Alerts only show up here until you add one.</p>
+  <p class="text-body-secondary">No channels yet. Until you add one, alerts only show up inside Hot Dish.</p>
   <% else %>
   <div class="table-responsive">
     <table class="table table-hover align-middle">
@@ -41,7 +41,7 @@
     </table>
   </div>
   <% renotify = Hotdish::Settings.int("alerts.renotify_hours") %>
-  <p class="form-text">Alerts are sent once, repeat every <%= renotify == 1 ? "hour" : "#{renotify} hours" %> while firing, and send a resolved message.</p>
+  <p class="form-text">An alert is sent when it starts, again every <%= renotify == 1 ? "hour" : "#{renotify} hours" %> while it's still firing, and once more when it clears.</p>
   <% end %>
 </section>
 

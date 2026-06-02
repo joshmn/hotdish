@@ -20,7 +20,7 @@
             <input class="form-control" id="resize_disk" name="disk" type="text" autocomplete="off" value="<%= h(Hotdish::Web::Params.gb_label(vm.disk_gb)) %>" required>
           </div>
         </div>
-        <div class="form-text mb-3">vCPU and RAM changes apply the next time the VM starts. Disks can only grow, and the guest expands the filesystem on its next boot.</div>
+        <div class="form-text mb-3">vCPU and RAM changes apply the next time the VM starts. Disks can only get bigger, and the VM starts using the extra space after its next restart.</div>
         <div class="d-flex flex-wrap gap-2">
           <button class="btn btn-primary" type="submit" name="restart" value="false">Save</button>
           <button class="btn btn-outline-secondary" type="submit" name="restart" value="true">Save and restart</button>
@@ -30,7 +30,7 @@
 
     <section class="border-top border-dark pt-3 mt-5">
       <h2 class="h4 mb-3">SSH keys</h2>
-      <p class="text-body-secondary">Add or remove a key on the running VM through the guest agent.</p>
+      <p class="text-body-secondary">Add or remove a key while the VM is running. Hot Dish does it through the guest agent.</p>
       <div class="table-responsive">
         <table class="table table-hover align-middle">
           <thead class="small">
@@ -49,12 +49,12 @@
                   <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/ssh-keys/<%= key.id %>/push">
                     <%= csrf_field(env) %>
                     <input type="hidden" name="tab" value="settings">
-                    <button class="btn btn-sm btn-outline-secondary" type="submit">Push</button>
+                    <button class="btn btn-sm btn-outline-secondary" type="submit">Add</button>
                   </form>
                   <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/ssh-keys/<%= key.id %>/revoke">
                     <%= csrf_field(env) %>
                     <input type="hidden" name="tab" value="settings">
-                    <button class="btn btn-sm btn-outline-secondary" type="submit">Revoke</button>
+                    <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
                   </form>
                 </div>
               </td>
@@ -78,7 +78,7 @@
 
     <section class="border-top border-dark pt-3 mt-5">
       <h2 class="h4 mb-3">Delete</h2>
-      <p class="text-body-secondary">Destroys the VM, removes its disk and releases its IP address. Backups in S3 stay. The Tailscale device stays unless an OAuth client is set.</p>
+      <p class="text-body-secondary">Deletes the VM and its disk, and frees up its IP address. Backups in S3 are kept. The VM stays in your Tailscale device list unless a Tailscale OAuth client is set under Integrations.</p>
       <% if vm.protected? %>
       <button class="btn btn-danger" type="button" disabled>Delete VM</button>
       <div class="form-text">Turn protection off on the Overview tab first.</div>
@@ -103,7 +103,7 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <p>This can't be undone. The disk is removed from the host and the IP address is released. Backups in S3 stay.</p>
+        <p>This can't be undone. The disk is removed from the host and the IP address is freed up. Backups in S3 are kept.</p>
         <label class="form-label" for="delete_confirm">Type <span class="fw-medium"><%= h(vm.name) %></span> to confirm</label>
         <input class="form-control" id="delete_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
       </div>

@@ -45,7 +45,7 @@
         </table>
       </div>
       <h3 class="h6 mt-4 mb-2">Add an IP</h3>
-      <p class="text-body-secondary">Gives the VM another address on the same network card. The guest agent adds it to the network config, and the job shows when it answers.</p>
+      <p class="text-body-secondary">Gives the VM another address on the same network card. Hot Dish sets it up inside the VM through the guest agent. The job finishes once the VM confirms it.</p>
       <form method="post" action="<%= h(vm_path) %>/ips">
         <%= csrf_field(env) %>
         <input type="hidden" name="tab" value="network">
@@ -62,7 +62,7 @@
 
     <section class="border-top border-dark pt-3 mt-5">
       <h2 class="h4 mb-3">Main address</h2>
-      <p class="text-body-secondary">Now <span class="font-monospace"><%= h(vm.ip_address || "-") %></span>. Changing it rewrites the network config through the guest agent. If the agent isn't answering, use the <a href="<%= h(vm_path) %>/vnc">VNC console</a> instead.</p>
+      <p class="text-body-secondary">Now <span class="font-monospace"><%= h(vm.ip_address || "-") %></span>. Changing it updates the VM's network settings through the guest agent. If the agent isn't answering, use the <a href="<%= h(vm_path) %>/vnc">VNC console</a> instead.</p>
       <form method="post" action="<%= h(vm_path) %>/ip">
         <%= csrf_field(env) %>
         <input type="hidden" name="tab" value="network">

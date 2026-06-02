@@ -9,7 +9,7 @@
   </form>
   <% end %>
 </div>
-<p class="text-body-secondary">Where libvirt and Hot Dish's records disagree. The panel checks on a schedule and raises an alert when something has drifted.<% if single && (checked = drifts.first.checked_at) %> Last checked <%= h(timestamp(checked)) %>.<% end %></p>
+<p class="text-body-secondary">Places where what's on your servers doesn't match Hot Dish's records. Hot Dish checks on a schedule and sends an alert when something doesn't match.<% if single && (checked = drifts.first.checked_at) %> Last checked <%= h(timestamp(checked)) %>.<% end %></p>
 
 <% drifts.each do |drift| %>
 <% report = drift.report %>
@@ -46,11 +46,11 @@
 <% else %>
 <% unless report.unknown_domains.empty? %>
 <section class="<%= single ? "border-top border-dark pt-3 mt-5" : "mb-4" %>">
-  <h2 class="<%= single ? "h4 mb-3" : "h6 text-body-secondary" %>">Domains Hot Dish doesn't know about</h2>
+  <h2 class="<%= single ? "h4 mb-3" : "h6 text-body-secondary" %>">VMs on the server that Hot Dish doesn't know about</h2>
   <div class="table-responsive">
     <table class="table table-hover align-middle">
       <thead class="small">
-        <tr><th class="ps-0 text-body-secondary">Domain</th><th class="text-body-secondary d-none d-md-table-cell">Host</th><th class="text-body-secondary">State</th><th class="text-body-secondary d-none d-md-table-cell">Size</th><th class="pe-0"></th></tr>
+        <tr><th class="ps-0 text-body-secondary">VM</th><th class="text-body-secondary d-none d-md-table-cell">Host</th><th class="text-body-secondary">State</th><th class="text-body-secondary d-none d-md-table-cell">Size</th><th class="pe-0"></th></tr>
       </thead>
       <tbody>
         <% report.unknown_domains.each do |domain| %>
@@ -72,7 +72,7 @@
       </tbody>
     </table>
   </div>
-  <p class="form-text">Adopting adds the domain to the VM list. It does not change the domain.</p>
+  <p class="form-text">Adopting adds the VM to Hot Dish's list. Nothing on the VM changes.</p>
 </section>
 <% end %>
 
@@ -117,13 +117,13 @@
       </tbody>
     </table>
   </div>
-  <p class="form-text">The actual address comes from the guest agent. To put the VM back on its recorded address, use Change address on its Network tab.</p>
+  <p class="form-text">Actual is what the VM reports through its guest agent. To move the VM back to its recorded address, use Change address on its Network tab.</p>
 </section>
 <% end %>
 
 <% unless report.missing_domains.empty? %>
 <section class="<%= single ? "border-top border-dark pt-3 mt-5" : "mb-4" %>">
-  <h2 class="<%= single ? "h4 mb-3" : "h6 text-body-secondary" %>">VMs with no libvirt domain</h2>
+  <h2 class="<%= single ? "h4 mb-3" : "h6 text-body-secondary" %>">VMs missing from their server</h2>
   <ul class="mb-0">
     <% report.missing_domains.each do |name| %>
     <li><a href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a></li>

@@ -43,7 +43,7 @@
   </div>
   <p class="text-body-secondary small<%= rule_rows.empty? ? "" : " d-none" %>" data-firewall-empty>No rules, so nothing from outside gets in.</p>
   <button class="btn btn-outline-secondary mb-2" type="button" data-firewall-add>Add rule</button>
-  <div class="form-text mb-4">Port is a number like 443 or a range like 8000-8100. Leave it empty for all ports. My tailnet means 100.64.0.0/10. For specific addresses, type one address or a range like 203.0.113.0/24.</div>
+  <div class="form-text mb-4">Port is a number like 443 or a range like 8000-8100. Leave it empty for all ports. My tailnet covers every address in your Tailscale network (100.64.0.0/10). For specific addresses, type one address or a range like 203.0.113.0/24.</div>
 
   <% if firewall && !users.empty? %>
   <p class="text-body-secondary">Saving updates <%= users.size == 1 ? "1 VM" : "#{users.size} VMs" %> right away: <%= users.map { |vm| h(vm.name) }.join(", ") %>.</p>

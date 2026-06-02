@@ -2,7 +2,7 @@
   <h1 class="mb-0">Firewalls</h1>
   <a class="btn btn-primary ms-auto" href="/network/firewalls/new">New firewall</a>
 </div>
-<p class="text-body-secondary">A firewall is a list of what may reach a VM from outside. Pick one or more on a VM's Network tab. Everything else coming in is blocked, while outgoing traffic, replies and Tailscale always work.</p>
+<p class="text-body-secondary">A firewall is a list of what's allowed to reach a VM from outside. Pick one or more on a VM's Network tab, and the VM gets all their rules together. Inbound traffic that matches no rule is dropped. Outbound traffic, replies to it and Tailscale's UDP port (41641) always get through. A VM with no firewall gets no inbound filtering from the host.</p>
 <p class="small text-body-secondary">The host enforces these rules, so nothing inside a VM can turn them off. Traffic inside Tailscale is encrypted, so it isn't filtered here.</p>
 
 <% if rows.empty? %>

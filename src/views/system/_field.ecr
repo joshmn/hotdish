@@ -20,7 +20,7 @@
   <% else %>
   <input class="form-control" id="<%= h(field.input_id) %>" name="<%= h(field.key) %>" type="password" autocomplete="new-password" spellcheck="false" placeholder="Nothing saved yet">
   <% end %>
-  <div class="form-text"><% if help = field.help %><%= h(help) %> <% end %>Write-only. The saved value is never sent back to the browser.</div>
+  <div class="form-text"><% if help = field.help %><%= h(help) %> <% end %>Hot Dish hides the saved value. Replace it or clear it.</div>
 </div>
 <% elsif field.kind == "select" %>
 <div class="mb-3">

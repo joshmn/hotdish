@@ -1,6 +1,6 @@
 <% vm = page.vm %>
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <p class="text-body-secondary mb-0">Serial console, written to <span class="font-monospace small"><%= h(Hotdish::Paths.console_log(vm.name)) %></span>.</p>
+  <p class="text-body-secondary mb-0">Everything the VM prints to its serial console, saved to <span class="font-monospace small"><%= h(Hotdish::Paths.console_log(vm.name)) %></span>.</p>
   <% if vm.status == "ready" %>
   <div class="ms-auto d-flex flex-wrap gap-2">
     <a class="btn btn-sm btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/terminal">Terminal</a>

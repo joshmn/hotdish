@@ -2,7 +2,7 @@
 
 <section class="border-top border-dark pt-3 mt-5" id="hardening">
   <h2 class="h4">Hardening</h2>
-  <p class="text-body-secondary">Pick what Harden changes on this server, like where SSH listens and what the firewall lets in. The choices sit with the checks on the Security tab.</p>
+  <p class="text-body-secondary">Pick what Harden changes on this server, like where SSH listens and what the firewall lets in. The choices are on the Security tab, under the checks.</p>
   <a class="btn btn-outline-secondary" href="<%= Hotdish::Web::HostPresenter.path(row.id, "security") %>#hardening-choices">Hardening choices</a>
 </section>
 
@@ -19,7 +19,7 @@
   <p class="text-body-secondary">This host has a key of its own<% unless row.s3_prefix.empty? %>, limited to <span class="font-monospace"><%= h(row.s3_prefix) %>/</span><% end %>.</p>
   <% elsif panel_s3 %>
   <div class="alert alert-warning" role="alert">
-    This host has the panel's main S3 key. If the host is compromised, every host's backups are exposed. Replace it with a key limited to this host's prefix.
+    This host has the panel's main S3 key. If someone breaks into this host, they can read and write every host's backups. Replace it with a key limited to this host's prefix.
   </div>
   <% else %>
   <p class="text-body-secondary">S3 isn't set up yet. Set it up under <a href="/system/integrations/s3">Integrations, S3 backups</a> first.</p>
@@ -49,7 +49,7 @@
           <% else %>
           <input class="form-control" id="<%= field_id %>" name="<%= field_name %>" type="<%= field_name == "s3_secret_key" ? "password" : "text" %>" autocomplete="new-password" spellcheck="false" placeholder="Not set">
           <% end %>
-          <div class="form-text">Write-only. The saved value is never sent back to the browser.</div>
+          <div class="form-text">Once saved, the value is never shown again.</div>
         </div>
         <% end %>
         <div class="d-flex flex-wrap gap-2">

@@ -14,7 +14,7 @@ describe "snapshot routes" do
       SnapshotSpec.sampled("web01", Hotdish::HostTypes::DomainState::Running)
       host.add_snapshot("web01", SnapshotSpec::FIRST, "before the upgrade <b>", 1_796_126_400_i64, 2_097_152_i64)
       body = WebBrowser.session.get("/vms/web01?tab=snapshots").body
-      body.should contain("A snapshot saves this VM's disk so you can roll back after a risky change. It is not a backup: it lives on the same host.")
+      body.should contain("A snapshot saves this VM's disk so you can roll back after a risky change. Snapshots stay on the same host as the VM, so they don't replace backups.")
       body.should contain(SnapshotSpec::FIRST)
       body.should contain("before the upgrade &lt;b&gt;")
       body.should contain("2 MB")
@@ -40,7 +40,7 @@ describe "snapshot routes" do
       SnapshotSpec.sampled("web01", Hotdish::HostTypes::DomainState::Running)
       Hotdish::Hosts.clear
       Hotdish::Hosts.register(NoAgentHost.new(1_i64, "local", 0.0, 3))
-      WebBrowser.session.get("/vms/web01?tab=snapshots").body.should contain("this snapshot isn't filesystem-frozen")
+      WebBrowser.session.get("/vms/web01?tab=snapshots").body.should contain("Hot Dish can't pause disk writes first")
     end
 
     it "shows an empty state, and the limit message with the button off at five" do

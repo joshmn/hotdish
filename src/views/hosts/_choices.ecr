@@ -6,7 +6,7 @@
   <h2 class="h4">Hardening choices for <%= h(row.name) %></h2>
   <p class="text-body-secondary">What Harden does on this server. Anything left on panel default follows <a href="/system/defaults/hardening">Defaults</a>.<% if page.hardened %> Saving re-applies them right away, and undoes itself if the panel can't reach the server afterwards.<% end %></p>
   <% if row.tailscale == false %>
-  <p class="small text-body-secondary">This server isn't on Tailscale, so Tailscale only for SSH means Anywhere, with keys only, unless you pick something here.</p>
+  <p class="small text-body-secondary">This server isn't on Tailscale. If the panel default for SSH is Tailscale only, this server gets Anywhere, with keys only, unless you pick something here.</p>
   <% end %>
   <% unless editable %>
   <div class="alert alert-warning small" role="alert"><%= connected ? "Update this server to change these. Its agent is older than the panel and only knows the standard hardening. Open the Agent tab and press Upgrade agent." : "This server isn't connected, so its choices can't be checked right now." %></div>

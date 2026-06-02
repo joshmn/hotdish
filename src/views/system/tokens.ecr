@@ -1,11 +1,11 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <h1 class="mb-0">API tokens</h1>
 </div>
-<p class="text-body-secondary">Tokens let the <span class="font-monospace">hotdish</span> CLI and scripts use the same API as this panel. Audit entries name the token that acted. A read-only token can only make GET requests.</p>
+<p class="text-body-secondary">A token lets the <span class="font-monospace">hotdish</span> CLI or a script call the same API the panel uses. The audit log shows which token did what. A read-only token can look but can't change anything.</p>
 
 <% if created %>
 <div class="alert alert-success" role="alert">
-  <p class="mb-2">Created <%= h(created_name) %>. Copy the token now. It is shown once and stored hashed.</p>
+  <p class="mb-2">Created <%= h(created_name) %>. Copy the token now. Hot Dish only keeps a hashed copy, so it can't show it to you again.</p>
   <div class="input-group">
     <label class="visually-hidden" for="token_value">Token</label>
     <input class="form-control font-monospace" id="token_value" type="text" readonly value="<%= h(created) %>">

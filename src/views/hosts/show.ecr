@@ -44,7 +44,7 @@
   <%= h(row.name) %> is catching up after a reconnect. It's sending what it recorded while it was away<% if row.behind_events > 0 %>, with <%= row.behind_events %> <%= row.behind_events == 1 ? "event" : "events" %> still to go<% end %>. Charts and alerts may be incomplete until it's done.
 </div>
 <% elsif row.status == "offline" && !row.local? %>
-<div class="alert alert-danger" role="alert"><%= h(row.name) %> is offline. Last heard from it <%= h(time_ago(row.last_seen_at)) %> ago. Its VMs keep running, and the numbers here are the last ones received.</div>
+<div class="alert alert-danger" role="alert"><%= h(row.name) %> is offline. Last heard from it <%= h(time_ago(row.last_seen_at)) %>. The numbers here are the last ones it sent, and its VMs may still be running.</div>
 <% end %>
 
 <ul class="nav nav-underline border-bottom mb-3 flex-nowrap overflow-x-auto text-nowrap tabs-scroll" data-tabs-scroll aria-label="Host sections">

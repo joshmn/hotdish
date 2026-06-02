@@ -12,7 +12,7 @@
 </div>
 
 <div class="alert alert-danger" role="alert">
-  Provisioning failed.<% if failed && (error = failed.error) %> <%= h(Hotdish::Web::VMPresenter.sentence(error)) %><% end %>
+  Setting up this VM failed.<% if failed && (error = failed.error) %> <%= h(Hotdish::Web::VMPresenter.sentence(error)) %><% end %>
 </div>
 
 <div class="row">
@@ -41,7 +41,7 @@
 <section class="border-top border-dark pt-3 mt-5">
   <h2 class="h4 mb-3">Clean up</h2>
   <p class="text-body-secondary">Try again rebuilds the VM from scratch with the same name, address and size. You can pick a different system, scripts or SSH keys first.</p>
-  <p class="text-body-secondary mb-0">Clean up destroys the domain, removes its disk and releases <%= vm.ip_address ? h(vm.ip_address) : "its IP address" %>. It does not touch anything else.</p>
+  <p class="text-body-secondary mb-0">Clean up deletes the half-built VM, its disk and any snapshots, and frees <%= vm.ip_address ? h(vm.ip_address) : "its IP address" %>. Backups in S3 stay.</p>
 </section>
 
 <div class="modal fade" id="modal_cleanup" tabindex="-1" aria-labelledby="modal_cleanup_title" aria-hidden="true">
@@ -53,7 +53,7 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <p>This destroys the domain, removes its disk and releases <%= vm.ip_address ? h(vm.ip_address) : "its IP address" %>.</p>
+        <p>Deletes the half-built VM, its disk and any snapshots, and frees <%= vm.ip_address ? h(vm.ip_address) : "its IP address" %>. Backups in S3 stay.</p>
         <label class="form-label" for="cleanup_confirm">Type <span class="fw-medium"><%= h(vm.name) %></span> to confirm</label>
         <input class="form-control" id="cleanup_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
       </div>

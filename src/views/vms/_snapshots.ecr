@@ -5,7 +5,7 @@
 <% full = page.snapshots.size >= limit %>
 <div class="row">
   <div class="col-lg-8 col-xl-6">
-    <p class="text-body-secondary">A snapshot saves this VM's disk so you can roll back after a risky change. It is not a backup: it lives on the same host.</p>
+    <p class="text-body-secondary">A snapshot saves this VM's disk so you can roll back after a risky change. Snapshots stay on the same host as the VM, so they don't replace backups.</p>
   </div>
 </div>
 
@@ -37,9 +37,9 @@
       <% elsif busy %>
       Another job is running on this VM. Wait for it to finish.
       <% elsif page.state == "running" && page.snapshots_frozen %>
-      The guest agent is answering, so the filesystem is frozen for a moment while the snapshot is taken.
+      The guest agent is answering, so Hot Dish pauses disk writes briefly while it takes the snapshot.
       <% elsif page.state == "running" %>
-      The guest agent isn't answering, so this snapshot isn't filesystem-frozen. Rolling back to it is like pulling the plug.
+      The guest agent isn't answering, so Hot Dish can't pause disk writes first. Rolling back to this snapshot will be like the VM losing power at that moment.
       <% else %>
       <%= h(vm.name) %> is off, so this snapshot is clean.
       <% end %>

@@ -105,7 +105,7 @@
         <h2 class="h4 mb-3">SSH keys</h2>
         <input type="hidden" name="ssh_keys_sent" value="1">
         <% if keys.empty? %>
-        <p class="text-body-secondary mb-0">No SSH keys yet. Add one on the <a href="/system/ssh-keys">SSH keys</a> page, or you will only get in through the VNC console.</p>
+        <p class="text-body-secondary mb-0">No SSH keys yet. Add one on the <a href="/system/ssh-keys">SSH keys</a> page, or the VNC console is the only way in.</p>
         <% else %>
         <% keys.each do |key| %>
         <div class="form-check">

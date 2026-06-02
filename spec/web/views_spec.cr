@@ -307,7 +307,7 @@ describe "vm page" do
     pg.backups_tab = backups_tab(pg.vm, [running, Hotdish::Web::BackupsPresenter::Item.new(backup, nil), failed])
     html = WebSpec.render_vm_show(pg)
     html.should contain(%(<h2 class="h4 mb-1">Backups</h2>))
-    html.should contain("Point-in-time copies of this VM.")
+    html.should contain("Copies of this VM, stored in S3.")
     html.should contain(%(action="/backups/vms/web01/backup"))
     html.should contain(%(<button class="btn btn-primary" type="submit" disabled>Create backup</button>))
     html.should contain(%(data-backups-job="7"))
@@ -340,7 +340,7 @@ describe "vm page" do
 
   it "shows an empty backups tab with the create button under the box" do
     html = WebSpec.render_vm_show(page(WebSpec.vm, "backups"))
-    html.should contain(%(<div class="border rounded p-4 text-body-secondary">No backups yet. Create one to capture a point-in-time copy of this VM.</div>))
+    html.should contain(%(<div class="border rounded p-4 text-body-secondary">No backups yet. Create one to save a copy of this VM as it is right now.</div>))
     html.should contain(%(<form class="mt-3" method="post" action="/backups/vms/web01/backup">))
     html.should_not contain("<table")
     html.should_not contain("restore-new-modal")
