@@ -106,7 +106,7 @@ module Hotdish
       def self.int32(raw : String?, label : String) : Int32?
         value = int(raw, label)
         return unless value
-        raise Hotdish::VMs::ValidationError.new("#{label} is out of range") if value < 0 || value > 1_000_000
+        raise Hotdish::VMs::ValidationError.new("#{label} must be between 0 and 1000000") if value < 0 || value > 1_000_000
         value.to_i32
       end
 

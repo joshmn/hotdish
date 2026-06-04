@@ -218,7 +218,7 @@ module Hotdish
           since = parse_since(raw)
           if raw && !raw.empty? && since.nil?
             env.response.status_code = 400
-            return {error: "since looks like 30m, 24h, 7d or 2w"}.to_json
+            return {error: "since needs a span like 30m, 24h, 7d or 2w"}.to_json
           end
           limit = (env.params.query["limit"]?.try(&.to_i?) || 500).clamp(1, MAX_API)
           filter = filter_from(env)

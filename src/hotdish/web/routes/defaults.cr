@@ -33,8 +33,8 @@ module Hotdish
               SettingsForm::Field.new("vm.dns", "DNS servers", "text", help: "IP addresses, separated by commas.", rule: "dns"),
               SettingsForm::Field.new("vm.baseline_default", "Apply the guest baseline to new VMs", "bool"),
             ]),
-            SettingsForm::Card.new("capacity", "Capacity", "Creating or resizing a VM is refused when it would break these limits. They're only checked then, so changing them never touches VMs that are already running.", [
-              SettingsForm::Field.new("capacity.disk_overcommit", "Disk overcommit ratio", "float", help: "Virtual disk size allowed per byte of real space. qcow2 is sparse, so above 1 is normal.", min: 1, max: 10),
+            SettingsForm::Card.new("capacity", "Capacity", "Hot Dish refuses to create or resize a VM that would push past these limits. They're checked only at that moment, so changing them never touches a VM that's already running.", [
+              SettingsForm::Field.new("capacity.disk_overcommit", "Disk overcommit ratio", "float", help: "How much VM disk you can hand out per GB of real disk. A VM's disk only uses what the VM has written to it, so going above 1 is normal.", min: 1, max: 10),
               SettingsForm::Field.new("capacity.disk_min_free_percent", "Minimum free disk (%)", "int", help: "Real free space has to stay above this after the change.", min: 1, max: 90),
               SettingsForm::Field.new("capacity.ram_reserve_mb", "RAM reserved for the host (MB)", "int", min: 0, max: 1_048_576),
               SettingsForm::Field.new("capacity.ram_overcommit", "RAM overcommit ratio", "float", min: 0.5, max: 4),
@@ -61,9 +61,9 @@ module Hotdish
               SettingsForm::Field.new("agent.public_url", "Public address", "text", help: "The IP address or name your hosts use to reach this panel, like 203.0.113.10 or panel.example.com. Use the IP your provider gave the panel's machine.", rule: "agent_url", placeholder: "203.0.113.10"),
             ],
             notes: [
-              "Port #{port} is safe to open to the internet. Every server connection needs a certificate this panel issued, and the only things it answers without one are its public certificate and enrollment, which needs a one-time token that expires in an hour.",
+              "Port #{port} is safe to open to the internet. Every host connection needs a certificate this panel issued. Without one, the port only hands out the panel's public certificate and lets a new host join with a one-time token, which expires after an hour.",
               "The web panel on port 8040 is a separate decision. Opening #{port} doesn't open the panel itself. See the Public panel tab.",
-              "Servers you already added keep the address they were set up with. To give them a new one, use Move panel on the Hosts page. Switching to Tailscale only takes servers that connect from the public address offline until you add them again.",
+              "Hosts you already added keep the address they were set up with. To give them a new one, use Move panel on the Hosts page. If you switch to Tailscale, hosts connecting over the public address go offline until you add them again.",
             ],
             warning: Remote.firewall_blocks_agent_port?(port || Remote::DEFAULT_PORT) ? firewall_warning(port || Remote::DEFAULT_PORT) : nil)
         end
@@ -98,7 +98,7 @@ module Hotdish
             "What Harden changes on your hosts. Each host can override them under Security on its Maintenance tab. Hosts that are already hardened keep their current settings until you press Save and apply under Security on their Maintenance tab.",
             [
               SettingsForm::Field.new("hardening.auto", "Harden new hosts automatically", "bool", help: "Runs once, right after a new host connects for the first time."),
-              SettingsForm::Field.new("hardening.ssh_listen", "SSH listens on", "select", options: SSH_OPTIONS, help: "Tailscale only falls back to Anywhere, with keys only, on servers that aren't on Tailscale. Nowhere closes SSH. The panel's Terminal still works, but if the agent stops you'll need your provider's console."),
+              SettingsForm::Field.new("hardening.ssh_listen", "SSH listens on", "select", options: SSH_OPTIONS, help: "If you pick Tailscale only for a host that isn't on Tailscale, it acts like Anywhere with keys only. Nowhere closes SSH. The panel's Terminal still works, but if the agent stops you'll need your provider's console to get in."),
               SettingsForm::Field.new("hardening.ssh_allow", "IPs allowed to use SSH", "textarea", help: "Only used when SSH listens on is set to Only from these IPs. One per line, like 203.0.113.4 or 203.0.113.0/24.", rule: "ip_list", placeholder: "203.0.113.4"),
               SettingsForm::Field.new("hardening.ssh_keys_only", "SSH keys only", "bool", help: "Turns off SSH passwords. Bots guess passwords all day, and they can't guess a key."),
               SettingsForm::Field.new("hardening.firewall", "Host firewall", "select", options: FIREWALL_OPTIONS, help: "Replies to connections the host makes always get through, so the agent keeps working. SSH is let in the way you picked above."),
@@ -118,7 +118,7 @@ module Hotdish
             [
               SettingsForm::Field.new("panel.public", "This panel is reachable from the internet", "bool", help: "Sign-in only works over HTTPS, cookies only go out over HTTPS, and repeated failed sign-ins from one address get blocked. Two-factor is already required for every account."),
             ],
-            warning: "Turning this on doesn't open anything. Opening the panel is done by your reverse proxy, see the README for a Caddy example. Never expose port 8040 directly, it has no HTTPS.")
+            warning: "Turning this on doesn't open anything. Your reverse proxy is what opens the panel, and the README has a Caddy example. Never open port 8040 to the internet directly, because it has no HTTPS.")
         end
 
         def self.sentence(message : String?) : String
@@ -248,7 +248,7 @@ module Hotdish
           message = result.changes.empty? ? "Nothing changed." : (["Saved."] + notes).join(" ")
           redirect_with(env, back, "success", message)
         rescue error : Remote::Error
-          redirect_with(env, back || "/system/defaults", "error", sentence(error.message || "The agent listener couldn't move."))
+          redirect_with(env, back || "/system/defaults", "error", sentence(error.message || "Couldn't change the port hosts connect on."))
         end
 
         def self.after_save(changed : Array(String), changes : Hash(String, {String, String}) = {} of String => {String, String}) : Array(String)

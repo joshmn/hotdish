@@ -241,7 +241,7 @@ module Hotdish
             SettingsForm::Field.new("s3.endpoint", "Endpoint", "text", help: "Empty means AWS. Anywhere else, the full URL, like https://s3.example.com.", rule: "url"),
             SettingsForm::Field.new("s3.region", "Region", "text", rule: "required"),
             SettingsForm::Field.new("s3.bucket", "Bucket", "text", rule: "required"),
-            SettingsForm::Field.new("s3.prefix", "Prefix", "text", help: "Objects are stored under this path."),
+            SettingsForm::Field.new("s3.prefix", "Prefix", "text", help: "Everything Hot Dish uploads goes under this path in the bucket."),
             SettingsForm::Field.new("s3.access_key", "Access key", "secret"),
             SettingsForm::Field.new("s3.secret_key", "Secret key", "secret"),
             SettingsForm::Field.new("s3.path_style", "Use path-style URLs", "bool", help: "On for MinIO and most self-hosted stores."),
@@ -255,11 +255,11 @@ module Hotdish
             SettingsForm::Field.new("smtp.from", "From address", "text", rule: "email"),
             SettingsForm::Field.new("smtp.recipients", "Recipients", "text", help: "Separate addresses with commas.", rule: "email_list"),
           ], "Send test email"),
-          SettingsForm::Card.new("tailscale", "Tailscale", "New VMs join your tailnet. An OAuth client mints a single-use key per VM and removes the device when the VM is deleted. Without one, the static auth key is used.", [
+          SettingsForm::Card.new("tailscale", "Tailscale", "New VMs join your tailnet. With an OAuth client, Hot Dish makes a single-use key for each VM and removes the device when you delete the VM. Without one, every VM uses the static auth key.", [
             SettingsForm::Field.new("tailscale.oauth_client_id", "OAuth client ID", "text"),
             SettingsForm::Field.new("tailscale.oauth_client_secret", "OAuth client secret", "secret", help: "Needs the auth keys and devices scopes."),
             SettingsForm::Field.new("tailscale.tailnet", "Tailnet", "text", help: "A - means your default tailnet.", rule: "tailnet"),
-            SettingsForm::Field.new("tailscale.tags", "Tags", "text", help: "Applied to minted keys. Comma-separated.", rule: "tags"),
+            SettingsForm::Field.new("tailscale.tags", "Tags", "text", help: "Put on the keys Hot Dish makes. Separate them with commas.", rule: "tags"),
             SettingsForm::Field.new("tailscale.auth_key", "Static auth key", "secret", help: "Only used when there's no OAuth client."),
           ], "Test Tailscale"),
           SettingsForm::Card.new("github", "Updates", "The panel uses this token to download new Hot Dish versions from GitHub and hands them to your hosts, so the hosts never need a token. A fine-grained token with read access to the repository's contents is enough.", [

@@ -408,7 +408,7 @@ module Hotdish
             if !request.tailscale && !Remote.public?
               raise Remote::Installer::ValidationError.new(Remote::Installer.needs_public_message)
             end
-            url = install_panel_url(env) || raise Remote::Installer::ValidationError.new("this panel doesn't know its own address for servers to call back. enter it under System, Defaults, Public address, like 203.0.113.10 or panel.your-tailnet.ts.net")
+            url = install_panel_url(env) || raise Remote::Installer::ValidationError.new("the panel doesn't know what address hosts should use to reach it. Set Public address under Settings, Defaults, like 203.0.113.10 or panel.your-tailnet.ts.net")
             pending_id = Remote::Installer::Pending.save(request)
             job_id = Remote::Installer.start(request, actor(env), url, pending_id)
             redirect_with(env, "/jobs/#{job_id}", "success", "Installing on #{request.address}. The log is below. If it fails, retry it from the Hosts page.")

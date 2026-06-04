@@ -63,7 +63,7 @@ module Hotdish
           rescue error : Hotdish::SSHKeys::Error
             Log.warn { "couldn't add ssh key: #{error.message}" }
             env.response.status_code = 422
-            page(env, error.message || "That key could not be added.", name, public_key)
+            page(env, error.message || "Couldn't add that key.", name, public_key)
           end
         end
 
@@ -78,7 +78,7 @@ module Hotdish
             redirect_with(env, "/system/ssh-keys", "success", "Removed key #{key.name}.")
           rescue error : Hotdish::SSHKeys::Error
             Log.warn { "couldn't remove ssh key: #{error.message}" }
-            redirect_with(env, "/system/ssh-keys", "error", error.message || "That key could not be removed.")
+            redirect_with(env, "/system/ssh-keys", "error", error.message || "Couldn't remove that key.")
           end
         end
 
@@ -101,7 +101,7 @@ module Hotdish
           rescue error : Hotdish::SSHKeys::Error
             Log.warn { "couldn't add ssh key: #{error.message}" }
             env.response.status_code = 422
-            {error: error.message || "that key could not be added"}.to_json
+            {error: error.message || "couldn't add that key"}.to_json
           end
         end
       end

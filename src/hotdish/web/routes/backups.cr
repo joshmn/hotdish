@@ -141,7 +141,7 @@ module Hotdish
             next not_found(env) unless id
             begin
               accepted = BK::Service.cancel(id, actor(env))
-              redirect_with(env, back, accepted ? "success" : "warning", accepted ? "Cancel requested." : "That job isn't running.")
+              redirect_with(env, back, accepted ? "success" : "warning", accepted ? "Asked the job to stop." : "That job isn't running.")
             rescue BK::NotFound
               not_found(env)
             end
@@ -167,7 +167,7 @@ module Hotdish
               next "the backup key can only be downloaded from a signed-in browser session"
             end
             if Web.age_key_confirmed?
-              next redirect_with(env, "/backups/key", "warning", "The key was already confirmed as stored, so the download is closed. Use the recovery kit.")
+              next redirect_with(env, "/backups/key", "warning", "You already marked the key as stored, so it can't be downloaded again. Use the recovery kit if you need a copy.")
             end
             ::Hotdish::Audit.record("backup.key_download", actor(env), target: "backup-key")
             headers = env.response.headers

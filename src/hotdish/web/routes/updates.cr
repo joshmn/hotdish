@@ -56,7 +56,7 @@ module Hotdish
             host.apt_upgrade(reporter)
           end
           Hotdish::Audit.record("host.upgrade", who, target: host.name, details: {job_id: job_id})
-          redirect_with(env, "/jobs", "success", "Upgrade of #{host.name} started as job #{job_id}.")
+          redirect_with(env, "/jobs", "success", "Upgrading #{host.name}. Job #{job_id} has the log.")
         end
 
         def self.reboot(env : HTTP::Server::Context) : String?
@@ -74,7 +74,7 @@ module Hotdish
             Hotdish::Audit.record("host.reboot", who, target: host.name, details: {error: error.message.to_s}, result: Hotdish::Audit::Result::Failed)
             return redirect_with(env, updates_path(host.id), "error", "Couldn't reboot #{host.name}: #{error.message}")
           end
-          redirect_with(env, updates_path(host.id), "success", "Rebooting #{host.name}. This page will be unreachable for a few minutes.")
+          redirect_with(env, updates_path(host.id), "success", "Rebooting #{host.name}. It'll be offline for a few minutes.")
         end
       end
     end

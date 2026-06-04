@@ -101,7 +101,7 @@ module Hotdish
           job = find(env)
           return not_found(env) unless job
           if request_cancel(env, job)
-            redirect_with(env, "/jobs/#{job.id}", "success", "Asked job #{job.id} to stop. It ends at its next safe point.")
+            redirect_with(env, "/jobs/#{job.id}", "success", "Asked job #{job.id} to stop. It stops at the next safe point.")
           else
             redirect_with(env, "/jobs/#{job.id}", "error", "Job #{job.id} can't be cancelled.")
           end

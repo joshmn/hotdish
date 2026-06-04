@@ -115,7 +115,7 @@ module Hotdish
           title = "No terminal"
           nav = "hosts"
           heading = "No terminal for #{target.name}"
-          message = "The panel can open a terminal on servers it manages through the agent, and on the server it runs on when it isn't in a container. #{target.name} isn't one of those."
+          message = "The panel can open a terminal on hosts you added to it, and on its own machine unless the panel runs in a container. #{target.name} isn't one of those."
           back_href = "/hosts/#{target.id}"
           back_label = "Back to #{target.name}"
           env.response.status_code = 404
