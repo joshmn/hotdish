@@ -380,7 +380,7 @@ module Hotdish
         banner = "audit [--since 24h] [--limit N] [--json]"
         parsed = scan(argv, banner) do |parser|
           parser.on("--since SPAN", "how far back to look, like 30m, 24h, 7d or 2w") do |value|
-            raise UsageError.new("since looks like 30m, 24h, 7d or 2w") unless SINCE_PATTERN.matches?(value)
+            raise UsageError.new("--since takes a span like 30m, 24h, 7d or 2w") unless SINCE_PATTERN.matches?(value)
             since = value
           end
           parser.on("--limit N", "most entries to print") { |value| limit = int!(value, "limit") }

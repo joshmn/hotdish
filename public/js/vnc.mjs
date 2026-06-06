@@ -25,9 +25,9 @@ if (root) {
       const response = await fetch(`/api/v1/vms/${encodeURIComponent(name)}/vnc`, { credentials: "same-origin", headers: { Accept: "application/json" } });
       if (response.ok) return null;
       const body = await response.json().catch(() => ({}));
-      return body.error || `Console unavailable (${response.status})`;
+      return body.error || `Couldn't open the console (status ${response.status})`;
     } catch (_error) {
-      return "Could not reach the server";
+      return "Couldn't reach the panel";
     }
   };
 
@@ -67,11 +67,11 @@ if (root) {
       reconnect.classList.remove("d-none");
     });
     current.addEventListener("credentialsrequired", () => {
-      setStatus("The VNC server asked for a password");
+      setStatus("The console is asking for a password, and Hot Dish can't send one");
     });
     current.addEventListener("securityfailure", (event) => {
       const reason = event.detail && event.detail.reason ? `: ${event.detail.reason}` : "";
-      setStatus(`Security failure${reason}`);
+      setStatus(`The console refused the connection${reason}`);
     });
   };
 

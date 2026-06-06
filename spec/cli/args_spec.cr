@@ -191,7 +191,7 @@ describe Hotdish::CLI::Args do
     options = A.audit(["--since", "7d", "--limit", "20"])
     options.since.should eq("7d")
     options.limit.should eq(20)
-    expect_raises(Hotdish::CLI::UsageError, /since looks like/) { A.audit(["--since", "yesterday"]) }
+    expect_raises(Hotdish::CLI::UsageError, /--since takes a span like/) { A.audit(["--since", "yesterday"]) }
   end
 
   it "turns -h into a help request" do

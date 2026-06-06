@@ -78,7 +78,7 @@
         setMode(message.mode);
         setStatus(`Switched to ${message.mode}: ${message.reason}`);
       } else if (message.type === "error") {
-        lastError = message.message || "Error";
+        lastError = message.message || "The terminal reported an error";
         setStatus(lastError);
       }
     };
@@ -214,7 +214,7 @@
       header = JSON.parse(lines[0]);
       events = lines.slice(1).map((line) => JSON.parse(line));
     } catch (_error) {
-      time.textContent = "Could not load the recording";
+      time.textContent = "Couldn't load the recording.";
       return;
     }
 

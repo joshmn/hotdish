@@ -26,7 +26,7 @@ module Hotdish
         if options.action == "create"
           Auth.create_user(options.username, password)
           Audit.record("user.create", actor, target: options.username)
-          puts "created #{options.username}, two factor setup is forced on first login"
+          puts "created #{options.username}, who sets up two factor at first sign-in"
         else
           Auth.set_password(options.username, password)
           Audit.record("user.password_change", actor, target: options.username)
