@@ -198,7 +198,7 @@ module Hotdish
           next unless reports
           scope << host.id
           reports.reject(&.healthy).each do |report|
-            findings.add("host:#{host.name}:#{report.device}", "#{report.device} is failing SMART: #{report.summary}", host.id)
+            findings.add("host:#{host.name}:#{report.device}", "#{report.device} on #{host.name} is failing its SMART health check: #{report.summary}", host.id)
           end
         end
         findings
@@ -295,7 +295,7 @@ module Hotdish
         findings = Findings.new(scope_of(seen))
         seen.each do |entry|
           entry.stats.raid.each do |array|
-            findings.add("host:#{entry.host.name}:#{array.name}", "#{array.name} is degraded (#{array.state})", entry.host.id) if array.degraded
+            findings.add("host:#{entry.host.name}:#{array.name}", "RAID array #{array.name} on #{entry.host.name} is degraded (#{array.state})", entry.host.id) if array.degraded
           end
         end
         findings
@@ -304,7 +304,7 @@ module Hotdish
       def self.host_offline(rule : Rule, now : Int64) : Findings
         findings = Findings.new
         quiet_hosts(now, offline_limit(rule)).each do |(id, name, silent)|
-          findings.add("host:#{name}", "no heartbeat from #{name} for #{Monitoring.span_text(silent)}", id)
+          findings.add("host:#{name}", "#{name} hasn't checked in for #{Monitoring.span_text(silent)}", id)
         end
         findings
       end

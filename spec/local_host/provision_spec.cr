@@ -217,7 +217,7 @@ describe "Hotdish::LocalHost#provision" do
     harness = SpecSupport::Harness.new
     harness.runner.agent_failure("error: Guest agent is not responding: QEMU guest agent is not connected")
     harness.host.agent_wait_override = 40.milliseconds
-    expect_raises(Hotdish::Host::AgentUnavailable, /did not answer/) { harness.host.provision(SpecSupport::Builders.spec, harness.reporter) }
+    expect_raises(Hotdish::Host::AgentUnavailable, /didn't answer/) { harness.host.provision(SpecSupport::Builders.spec, harness.reporter) }
     harness.reporter.lines.any?(&.includes?("still waiting for the guest agent")).should be_true
   end
 
@@ -246,7 +246,7 @@ describe "Hotdish::LocalHost#provision" do
     harness.host.provision(SpecSupport::Builders.spec, harness.reporter)
     phases = harness.reporter.updates.map(&.phase)
     phases.should contain("preparing disk")
-    phases.should contain("building cloud-init seed")
+    phases.should contain("writing the cloud-init settings")
     phases.should contain("waiting for guest agent")
     phases.should contain("waiting for cloud-init")
   end

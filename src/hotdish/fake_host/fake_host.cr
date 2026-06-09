@@ -59,11 +59,11 @@ module Hotdish
       nap(0.3)
       reporter.check_cancelled!
 
-      reporter.phase("building cloud-init seed")
+      reporter.phase("writing the cloud-init settings")
       nap(0.3)
       reporter.check_cancelled!
 
-      reporter.phase("defining vm on #{spec.virt_type == "kvm" ? "kvm" : "qemu"}")
+      reporter.phase("creating the VM on #{spec.virt_type == "kvm" ? "kvm" : "qemu"}")
       domain = FakeDomain.new(name, new_uuid, HostTypes::DomainState::Running, spec.vcpus, spec.ram_mb, spec.disk_gb, spec.network.mac.downcase, spec.network.address)
       domain.console << boot_banner(name)
       @mutex.synchronize do
@@ -77,7 +77,7 @@ module Hotdish
         reporter.phase("applying the firewall")
         set_firewall(name, spec.network.mac, [spec.network.address], rules)
       else
-        reporter.phase("applying traffic filter")
+        reporter.phase("locking the VM to its address")
         set_ip_filter(name, spec.network.mac, [spec.network.address])
       end
       nap(0.2)
@@ -110,7 +110,7 @@ module Hotdish
       if spec.tailscale_auth_key.presence
         reporter.phase("installing tailscale")
         nap(1.0)
-        reporter.phase("joining tailnet")
+        reporter.phase("joining your tailnet")
         nap(0.5)
         domain.tailscale_ip = "100.101.#{@random.rand(1..250)}.#{@random.rand(1..250)}"
         reporter.log("tailscale is up as #{name}")
@@ -405,7 +405,7 @@ module Hotdish
         network = request.network
         mac = network.try(&.mac) || random_mac
         address = network.try(&.address) || "10.77.0.#{@random.rand(100..199)}"
-        reporter.phase("defining vm")
+        reporter.phase("creating the VM")
         nap(0.3)
         domain = FakeDomain.new(request.target_vm_name, new_uuid, HostTypes::DomainState::Running, request.vcpus, request.ram_mb, source_disk, mac.downcase, address)
         domain.console << boot_banner(request.target_vm_name)
@@ -621,7 +621,7 @@ module Hotdish
 
     private def require_agent(name : String) : FakeDomain
       domain = fetch(name)
-      raise AgentUnavailable.new("guest agent is not answering for #{name}") unless domain.up?
+      raise AgentUnavailable.new("the guest agent on #{name} isn't answering") unless domain.up?
       domain
     end
 

@@ -29,8 +29,8 @@ module Hotdish
 
       def self.create(name : String, scope : String, actor : Audit::Actor = Audit::Actor.system) : {String, Token}
         clean = name.strip
-        raise ValidationError.new("name is required") if clean.empty?
-        raise ValidationError.new("name must be 60 characters or fewer") if clean.size > 60
+        raise ValidationError.new("give the token a name") if clean.empty?
+        raise ValidationError.new("token names are limited to 60 characters") if clean.size > 60
         raise ValidationError.new("scope must be read or full") unless SCOPES.includes?(scope)
         taken = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM api_tokens WHERE lower(name) = lower(?) AND revoked_at IS NULL", clean, as: Int64)
         raise ValidationError.new("a token with that name already exists") if taken > 0

@@ -98,7 +98,7 @@ module Hotdish
       private def self.refusable(action : String, vm : VMs::VM, actor : Audit::Actor, details : Hash(String, String), & : VMs::VM, Host -> T) : T forall T
         current = VMs::Repo.find!(vm.id)
         VMs::Service.ensure_ready!(current)
-        raise VMs::BusyError.new("#{current.name} is busy with another operation, try again in a moment") if VMs::Locks.busy?(current.host_id, current.name)
+        raise VMs::BusyError.new("#{current.name} is busy with another job, try again in a moment") if VMs::Locks.busy?(current.host_id, current.name)
         yield current, host_for(current)
       rescue error : VMs::Error
         Audit.record(action, actor, vm.name, details.merge({"error" => error.message.to_s}), Audit::Result::Failed)

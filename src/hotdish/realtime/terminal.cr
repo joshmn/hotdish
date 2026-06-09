@@ -36,8 +36,8 @@ module Hotdish
 
       def self.ssh_argv(target : Target, identity : String, known_hosts : String) : Array(String)
         ip = target.tailscale_ip
-        raise Error.new("vm has no tailscale address") unless ip
-        raise Error.new("invalid ssh username") unless SSH_USERNAME.matches?(target.username)
+        raise Error.new("this VM has no Tailscale address") unless ip
+        raise Error.new("that isn't a valid SSH username") unless SSH_USERNAME.matches?(target.username)
         raise Error.new("the Tailscale address for this VM isn't valid") unless ::Socket::IPAddress.valid?(ip)
         [
           "ssh", "-tt",
@@ -193,7 +193,7 @@ module Hotdish
             if @target.tailscale_ip
               launch_ssh
             else
-              switch_to_serial("vm has no tailscale address")
+              switch_to_serial("this VM has no Tailscale address")
             end
           else
             launch_serial

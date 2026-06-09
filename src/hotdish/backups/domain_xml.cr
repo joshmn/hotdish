@@ -73,7 +73,7 @@ module Hotdish
 
       def self.primary_disk(xml : String, preferred_path : String? = nil) : Disk
         candidates = disks(xml).select { |disk| disk.device == "disk" && !disk.target.empty? }
-        raise Error.new("domain has no disk to back up") if candidates.empty?
+        raise Error.new("the domain XML lists no disk to back up") if candidates.empty?
         preferred = preferred_path ? candidates.find { |disk| disk.source == preferred_path } : nil
         preferred || candidates.first
       end

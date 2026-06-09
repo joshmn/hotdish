@@ -305,7 +305,7 @@ module Hotdish
 
       def self.raise_offline_alert(host_id : Int64, liveness : Liveness = @@liveness) : Nil
         name = host_name(host_id) || return
-        Monitoring::Alerts.fire("host_offline", "host:#{name}", "No heartbeat from #{name} for #{Checkins.span_words(liveness.alert_after.call)}.", host_id)
+        Monitoring::Alerts.fire("host_offline", "host:#{name}", "#{name} hasn't checked in for #{Checkins.span_words(liveness.alert_after.call)}.", host_id)
       end
 
       def self.resolve_offline_alert(host_id : Int64) : Nil

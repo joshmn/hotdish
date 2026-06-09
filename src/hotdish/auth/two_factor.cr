@@ -11,7 +11,7 @@ module Hotdish
       end
 
       def self.begin_setup(user_id : Int64, session_id : Int64) : String
-        raise Error.new("two factor is already enabled") if enabled?(user_id)
+        raise Error.new("two-factor is already on for this account") if enabled?(user_id)
         existing = Sessions.pending_totp(session_id)
         return existing if existing
         secret = TOTP.generate_secret

@@ -103,7 +103,7 @@ module Hotdish
       end
 
       def self.sample : Notification
-        new("test", "test", "Test alert", "hotdish", "firing", "This is a sample alert from Hot Dish.", nil, Monitoring.now_unix, nil)
+        new("test", "test", "Test alert", "hotdish", "firing", "This is a test alert from Hot Dish. If you can read it, this channel works.", nil, Monitoring.now_unix, nil)
       end
     end
   end

@@ -45,11 +45,11 @@ module Hotdish
 
       def self.restore(backup_id : Int64, mode : String, confirm : String?, new_name : String?, actor : Audit::Actor, host_id : Int64? = nil, address : String? = nil) : Int64
         backup = Store.backup(backup_id) || raise NotFound.new("there's no backup #{backup_id}")
-        raise Error.new("backup #{backup_id} is #{backup.status}, only succeeded backups can be restored") unless backup.restorable?
+        raise Error.new("backup #{backup_id} is #{backup.status}, only successful VM backups can be restored") unless backup.restorable?
         case mode
         when "in_place"
           unless confirm && confirm == backup.vm_name
-            raise ValidationError.new("restoring in place replaces the disk, send confirm with the vm name (#{backup.vm_name}) to go ahead")
+            raise ValidationError.new("restoring in place overwrites the disks of #{backup.vm_name}, type #{backup.vm_name} to confirm")
           end
           raise ValidationError.new("a host or address can only be picked when restoring as a new VM") if host_id || address.presence
         when "new"

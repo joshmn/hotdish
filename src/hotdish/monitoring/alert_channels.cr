@@ -90,7 +90,7 @@ module Hotdish
       end
 
       def self.test(id : Int64, actor : Audit::Actor) : String
-        channel = find(id) || raise ValidationError.new("channel not found")
+        channel = find(id) || raise ValidationError.new("that channel doesn't exist")
         result = transmit(channel, Notification.sample)
         Audit.record("alert_channel.test", actor, target: "channel:#{id}", details: {"name" => channel.name})
         result

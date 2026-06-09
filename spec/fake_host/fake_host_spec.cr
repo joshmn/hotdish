@@ -164,7 +164,7 @@ describe Hotdish::FakeHost do
       phases.should contain("preparing disk")
       phases.should contain("waiting for guest agent")
       phases.should contain("waiting for cloud-init")
-      phases.should contain("joining tailnet")
+      phases.should contain("joining your tailnet")
       host.guest_interfaces("app01").map(&.name).should contain("tailscale0")
       host.console_log("app01").should contain("app01")
     end

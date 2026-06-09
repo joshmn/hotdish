@@ -282,7 +282,7 @@ describe Hotdish::Backups::LocalPipeline do
       fake = FakeS3.new
       runner = prepare
       runner.on("virsh", ["domblkinfo"], stdout: "Capacity:       #{1_i64 << 60}\n")
-      expect_raises(Hotdish::Backups::CapacityError, /scratch space/) { backup_into(fake) }
+      expect_raises(Hotdish::Backups::CapacityError, /free to copy the disks of web01 before uploading them/) { backup_into(fake) }
       runner.ran?("virsh", "domfsfreeze").should be_false
       fake.close
     end

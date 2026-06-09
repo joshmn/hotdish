@@ -189,7 +189,7 @@ module Hotdish
       end
 
       def self.update(id : Int64, vm_id : Int64, kind : String, target : String, expected_status : Int32?, interval_seconds : Int32, actor : Audit::Actor) : Check
-        raise ValidationError.new("check not found") unless find(id)
+        raise ValidationError.new("that check doesn't exist") unless find(id)
         target = target.strip
         validate(vm_id, kind, target, expected_status, interval_seconds)
         expected = kind == "http" ? (expected_status || 200) : nil

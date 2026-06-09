@@ -55,7 +55,7 @@ describe Hotdish::Backups::S3Targets do
     BackupSpecSupport.reset
     rack = BackupSpecSupport.add_host
     Hotdish::Backups::S3Targets.for_host?(rack).should be_nil
-    expect_raises(Hotdish::Backups::Unavailable, /s3 isn't configured/) { Hotdish::Backups::S3Targets.for_host(rack) }
+    expect_raises(Hotdish::Backups::Unavailable, /S3 isn't set up yet/) { Hotdish::Backups::S3Targets.for_host(rack) }
     BackupSpecSupport.configure_s3
     Hotdish.db.writer.exec("UPDATE hosts SET s3_access_key = 'junk', s3_secret_key = 'junk' WHERE id = ?", rack)
     expect_raises(Hotdish::Backups::Unavailable, /can't decrypt the S3 keys stored for host/) { Hotdish::Backups::S3Targets.for_host(rack) }

@@ -30,7 +30,7 @@ module Hotdish
     end
 
     def self.build_config(log : ::Log? = nil) : EMail::Client::Config
-      raise Error.new("smtp host and from address aren't set") unless configured?
+      raise Error.new("the SMTP host and From address aren't set, add them under Integrations") unless configured?
       config = EMail::Client::Config.new(Settings.string("smtp.host").strip, Settings.int("smtp.port"), helo_domain: helo_domain)
       username = Settings.string("smtp.username")
       raise Error.new("SMTP login needs encryption, set Encryption to STARTTLS or Implicit TLS") if !username.empty? && tls_mode.none?
@@ -55,9 +55,9 @@ module Hotdish
     end
 
     def self.deliver(subject : String, body : String, recipients : Array(String)? = nil) : String
-      raise Error.new("smtp host and from address aren't set") unless configured?
+      raise Error.new("the SMTP host and From address aren't set, add them under Integrations") unless configured?
       to = recipients || self.recipients
-      raise Error.new("no recipients are set") if to.empty?
+      raise Error.new("there are no email recipients to send to") if to.empty?
       backend = ::Log::MemoryBackend.new
       capture = ::Log.new("mailer", backend, ::Log::Severity::Debug)
       config = build_config(capture)

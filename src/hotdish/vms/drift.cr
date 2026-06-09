@@ -73,7 +73,7 @@ module Hotdish
         rescue error : Host::Error
           raise Error.new("couldn't read #{name} from #{host.name}: #{error.message}")
         end
-        image = Images.default_for(Images.arch_for(host)) || Images.all.first? || raise Error.new("add an image before adopting a domain")
+        image = Images.default_for(Images.arch_for(host)) || Images.all.first? || raise Error.new("add an image before adopting a VM")
         desired = info.state.up? ? "running" : "stopped"
         insert_adopted(host_id, name, info, image, desired)
       rescue error : SQLite3::Exception

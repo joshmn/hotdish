@@ -189,7 +189,7 @@ describe "Hotdish::LocalHost#apt_upgrade" do
       harness.host.apt_upgrade(harness.reporter)
       harness.reporter.lines.should contain("running apt-upgrade")
       File.write(script, "#!/bin/sh\necho broken\nexit 4\n")
-      expect_raises(Hotdish::Host::Error, /exited 4/) { harness.host.apt_upgrade(harness.reporter) }
+      expect_raises(Hotdish::Host::Error, /exited with code 4/) { harness.host.apt_upgrade(harness.reporter) }
     ensure
       ENV.delete("HOTDISH_HELPER")
     end

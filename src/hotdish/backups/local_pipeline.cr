@@ -230,7 +230,7 @@ module Hotdish
         capacity = Virsh.capacity(vm, disk.target)
         free = Disk.free_bytes(Paths.scratch)
         if free < capacity
-          raise CapacityError.new("scratch space has #{Backups.human_bytes(free)} free but #{vm}'s disk is #{Backups.human_bytes(capacity)}")
+          raise CapacityError.new("the host needs #{Backups.human_bytes(capacity)} free to copy the disks of #{vm} before uploading them, and only #{Backups.human_bytes(free)} is free")
         end
         reporter.log("scratch space has #{Backups.human_bytes(free)} free, the disks need #{Backups.human_bytes(capacity)}")
       end
@@ -337,7 +337,7 @@ module Hotdish
           File.rename(restoring, disk)
           reporter.phase("resetting identity")
           reset_identity(name, disk, network)
-          reporter.phase("defining vm")
+          reporter.phase("creating the vm")
           interface = DomainXml::Interface.new("bridge", network.bridge, network.address)
           define_and_start(request, client, network.mac, interface, true, reporter)
           wait_for_agent(name, request.virt_type, reporter)
@@ -358,7 +358,7 @@ module Hotdish
           restoring = fetch_disk(client, request, identity, disk, reporter)
           reporter.check_cancelled!
           File.rename(restoring, disk)
-          reporter.phase("defining drill vm")
+          reporter.phase("creating the drill vm")
           interface = DomainXml::Interface.new("network", DRILL_NETWORK)
           define_and_start(request, client, Mac.random, interface, false, reporter)
           wait_for_agent(name, request.virt_type, reporter)

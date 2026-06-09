@@ -127,11 +127,11 @@ module Hotdish
       Shell.run!("qemu-img", ["resize", disk, "#{spec.disk_gb}G"], timeout: 5.minutes)
       reporter.check_cancelled!
 
-      reporter.phase("building cloud-init seed")
+      reporter.phase("writing the cloud-init settings")
       seed = write_seed(rendered, seed_dir)
       reporter.check_cancelled!
 
-      reporter.phase("defining vm on #{virt_type}")
+      reporter.phase("creating the VM on #{virt_type}")
       begin
         result = Shell.run!("virt-install", VirtInstall.args(spec, virt_type, disk, seed, Paths.console_log(name)), timeout: 10.minutes)
       rescue error : Exception
@@ -151,7 +151,7 @@ module Hotdish
             set_ip_filter(name, spec.network.mac, [spec.network.address])
           end
         else
-          reporter.phase("applying traffic filter")
+          reporter.phase("locking the VM to its address")
           set_ip_filter(name, spec.network.mac, [spec.network.address])
         end
         reporter.check_cancelled!
@@ -425,7 +425,7 @@ module Hotdish
       result = Virsh.run(["domifaddr", name, "--source", "agent"], timeout: Virsh::QUICK)
       unless result.success?
         detail = result.stderr
-        raise AgentUnavailable.new("guest agent is not answering for #{name}") if detail.includes?("agent") || detail.includes?("not running")
+        raise AgentUnavailable.new("the guest agent on #{name} isn't answering") if detail.includes?("agent") || detail.includes?("not running")
         raise Virsh.failure(result)
       end
       Parsers::Domifaddr.parse(result.stdout)
@@ -509,7 +509,7 @@ module Hotdish
       port = Parsers::Vncdisplay.parse(result.stdout) || raise Error.new("#{name} has no VNC display")
       TCPSocket.new("127.0.0.1", port, connect_timeout: 5.seconds)
     rescue error : Socket::Error | IO::Error
-      raise Error.new("could not reach vnc for #{name}: #{error.message}")
+      raise Error.new("couldn't reach the VNC console for #{name}: #{error.message}")
     end
 
     def pending_updates : HostTypes::PendingUpdates
@@ -520,7 +520,7 @@ module Hotdish
       reporter.phase("running apt upgrade")
       command, args = privileged(["apt-upgrade"])
       code = Streamer.run(command, args, reporter, cancellable: false)
-      raise Error.new("apt upgrade exited #{code}") unless code == 0
+      raise Error.new("apt upgrade exited with code #{code}") unless code == 0
     end
 
     def reboot_host : Nil
@@ -686,7 +686,7 @@ module Hotdish
         elapsed = now - started
         if elapsed >= timeout
           log_console_tail(name, reporter)
-          raise AgentUnavailable.new("guest agent on #{name} did not answer within #{timeout.total_seconds.to_i} seconds")
+          raise AgentUnavailable.new("the guest agent on #{name} didn't answer within #{timeout.total_seconds.to_i} seconds")
         end
         if !domain_up?(name) && restarts < MAX_DOMAIN_RESTARTS
           restarts += 1
@@ -716,7 +716,7 @@ module Hotdish
 
     private def wait_for_cloud_init(name : String, reporter : Jobs::Reporter) : Nil
       result = guest_run(name, ["cloud-init", "status", "--wait"], cloud_init_timeout, reporter)
-      raise Error.new("cloud-init did not finish in #{cloud_init_timeout.total_minutes.to_i} minutes") if timed_out?(result)
+      raise Error.new("cloud-init, the first-boot setup inside the VM, didn't finish in #{cloud_init_timeout.total_minutes.to_i} minutes") if timed_out?(result)
       log_output(reporter, result)
       case result.exit_code
       when 0 then reporter.log("cloud-init finished")
@@ -759,7 +759,7 @@ module Hotdish
           files << "/root/ts.sh"
           run_step(name, ["curl", "-fsSL", "https://tailscale.com/install.sh", "-o", "/root/ts.sh"], reporter, "tailscale download", 5.minutes)
           run_step(name, ["sh", "/root/ts.sh"], reporter, "tailscale install", 15.minutes)
-          reporter.phase("joining tailnet")
+          reporter.phase("joining your tailnet")
           files << TAILSCALE_KEY_PATH
           agent.write_file(name, TAILSCALE_KEY_PATH, key, 0o600)
           run_step(name, ["tailscale", "up", "--auth-key=file:#{TAILSCALE_KEY_PATH}", "--hostname=#{name}"], reporter, "tailscale up", 5.minutes, [key])

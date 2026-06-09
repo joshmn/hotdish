@@ -47,7 +47,7 @@ module Hotdish
           address, slash, bits = text.strip.partition('/')
           prefix = bits.to_i?
           if slash.empty? || prefix.nil? || prefix < 0 || prefix > 32
-            raise ValidationError.new("#{text.strip.inspect} is not a CIDR like 10.0.0.0/24")
+            raise ValidationError.new("#{text.strip.inspect} isn't a subnet like 10.0.0.0/24")
           end
           new(IPv4.parse(address) & IPv4.mask(prefix), prefix)
         end

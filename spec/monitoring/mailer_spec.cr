@@ -83,7 +83,7 @@ describe Hotdish::Mailer do
   it "refuses to send without configuration or recipients" do
     expect_raises(Hotdish::Mailer::Error, "aren't set") { Hotdish::Mailer.deliver("subject", "body") }
     configure_smtp(recipients: "")
-    expect_raises(Hotdish::Mailer::Error, "no recipients") { Hotdish::Mailer.deliver("subject", "body") }
+    expect_raises(Hotdish::Mailer::Error, "no email recipients") { Hotdish::Mailer.deliver("subject", "body") }
   end
 
   it "wraps connection failures in a mailer error" do

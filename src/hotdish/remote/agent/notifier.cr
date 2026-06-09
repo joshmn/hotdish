@@ -32,7 +32,7 @@ module Hotdish
 
         def webhook(channel : AgentChannel, title : String, body : String, status : String, rule : String = "panel_unreachable") : Nil
           uri = URI.parse(channel.target.strip)
-          raise Error.new("webhook url is not valid") unless uri.host && uri.scheme.in?("http", "https")
+          raise Error.new("that webhook URL isn't a valid http or https address") unless uri.host && uri.scheme.in?("http", "https")
           headers = HTTP::Headers{"Content-Type" => "application/json"}
           payload = case channel.format
                     when "slack"   then {text: "#{title}: #{body}"}.to_json

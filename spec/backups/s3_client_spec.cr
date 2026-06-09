@@ -261,7 +261,7 @@ describe Hotdish::S3::Client do
   end
 
   it "fails the settings test when not configured" do
-    expect_raises(Hotdish::S3::Error, /isn't configured/) { Hotdish::S3.test }
+    expect_raises(Hotdish::S3::Error, /isn't set up yet/) { Hotdish::S3.test }
   end
 end
 

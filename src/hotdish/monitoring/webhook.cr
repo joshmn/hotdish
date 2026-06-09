@@ -43,7 +43,7 @@ module Hotdish
 
       def self.post(url : String, request : Request, timeout : Time::Span = 10.seconds) : Int32
         uri = URI.parse(url.strip)
-        raise Error.new("webhook url is not valid") unless valid_url?(url)
+        raise Error.new("the webhook URL has to start with http:// or https://") unless valid_url?(url)
         client = HTTP::Client.new(uri)
         client.connect_timeout = timeout
         client.read_timeout = timeout

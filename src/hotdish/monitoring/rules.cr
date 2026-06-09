@@ -58,7 +58,7 @@ module Hotdish
         raise ValidationError.new("the threshold can't be negative") if threshold && threshold < 0
         raise ValidationError.new("the duration can't be negative") if duration < 0
         limit = DURATION_MAX[key]?
-        raise ValidationError.new("duration can't be more than #{limit} seconds, the in-memory history only keeps an hour") if limit && duration > limit
+        raise ValidationError.new("duration can't be more than #{limit} seconds, the panel only keeps an hour of history") if limit && duration > limit
         if key == "host_offline" && threshold && threshold != rule.threshold
           least = Checkins.least_offline_seconds
           raise ValidationError.new("#{rule.name}: has to be at least #{least} seconds, 3 times how often hosts check in (every #{Checkins.heartbeat_seconds} seconds). To go lower, make hosts check in more often under System, Defaults, Check-ins.") if threshold < least

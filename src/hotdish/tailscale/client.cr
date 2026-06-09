@@ -61,7 +61,7 @@ module Hotdish
       end
 
       def mint_auth_key(tags : Array(String), description : String) : String
-        raise Error.new("at least one tag is required to mint an auth key") if tags.empty?
+        raise Error.new("an auth key needs at least one tag") if tags.empty?
         label = description.gsub(/[^A-Za-z0-9 -]/, "")[0, 50]
         body = {
           capabilities: {

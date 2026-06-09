@@ -159,7 +159,7 @@ describe Hotdish::Realtime::Terminal do
       session.start
       spawner.ssh_calls.should eq(0)
       spawner.serial_calls.should eq(1)
-      sink.json("mode").first["reason"].as_s.should eq("vm has no tailscale address")
+      sink.json("mode").first["reason"].as_s.should eq("this VM has no Tailscale address")
       session.close("client closed")
     end
 

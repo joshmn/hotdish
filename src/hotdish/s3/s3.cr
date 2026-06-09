@@ -31,7 +31,7 @@ module Hotdish
     end
 
     def self.test : String
-      target = target? || raise Error.new("s3 isn't configured, set the bucket, access key and secret first")
+      target = target? || raise Error.new("S3 isn't set up yet. add the bucket, access key and secret under System, Integrations first")
       client = Client.new(target)
       key = join(target.prefix, "_hotdish", "test-#{Random::Secure.hex(6)}")
       payload = "hotdish s3 test #{Time.utc.to_rfc3339}"

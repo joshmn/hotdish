@@ -239,7 +239,7 @@ describe "server check-ins" do
       Hotdish.db.writer.exec("UPDATE alert_rules SET threshold = 300 WHERE key = 'host_offline'")
       host_id = SpecSupport.add_remote_host("rack", nil, "online")
       Hotdish::Remote::Controller.raise_offline_alert(host_id, Hotdish::Remote::Liveness.new)
-      Hotdish::Monitoring::Alerts.calls.last.message.should eq("No heartbeat from rack for 5 minutes.")
+      Hotdish::Monitoring::Alerts.calls.last.message.should eq("rack hasn't checked in for 5 minutes.")
     end
 
     it "lets the remote stats cache cover a slower sample time" do

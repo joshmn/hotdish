@@ -127,7 +127,7 @@ module Hotdish
         begin
           ensure_ready!(Repo.find!(vm.id)) if ready
           unless Locks.try_hold(vm.host_id, vm.name)
-            raise BusyError.new("#{vm.name} is busy with another operation, try again in a moment")
+            raise BusyError.new("#{vm.name} is busy with another job. Try again in a moment")
           end
           held = true
           Jobs.with_vm_lock(vm.host_id, vm.name) do
@@ -193,7 +193,7 @@ module Hotdish
 
         host, image, vm_id, address, mac = @@create_lock.synchronize do
           chosen = select_host(params)
-          raise ValidationError.new("a libvirt domain named #{name} already exists on #{chosen.name}. adopt it from the drift page instead") if chosen.domain(name)
+          raise ValidationError.new("#{chosen.name} already has a VM named #{name} that Hot Dish doesn't manage. adopt it from System, Drift instead") if chosen.domain(name)
           chosen_image = resolve_image(params.image_id, chosen)
           new_id, reserved, new_mac = insert_vm(name, params, chosen, chosen_image, scripts, firewalls)
           {chosen, chosen_image, new_id, reserved, new_mac}
@@ -481,7 +481,7 @@ module Hotdish
       private def self.run_removal(vm : VM, host : Host, actor : Audit::Actor, done_action : String, reporter : Jobs::Reporter) : Nil
         begin
           drop_snapshots(host, vm, reporter)
-          reporter.phase("removing the domain and disk")
+          reporter.phase("removing the VM and its disk")
           begin
             host.remove_domain(vm.name)
           rescue Host::NotFound
