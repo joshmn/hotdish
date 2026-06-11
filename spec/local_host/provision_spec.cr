@@ -32,10 +32,10 @@ describe Hotdish::LocalHost::VirtInstall do
     ])
   end
 
-  it "uses host-passthrough for kvm and skips uefi on amd64" do
+  it "uses host-model for kvm and skips uefi on amd64" do
     args = Hotdish::LocalHost::VirtInstall.args(SpecSupport::Builders.spec(arch: "amd64", virt_type: "kvm"), "kvm", "/d.qcow2", "/s.iso", "/c.log")
     args[args.index("--virt-type").not_nil! + 1].should eq("kvm")
-    args[args.index("--cpu").not_nil! + 1].should eq("host-passthrough")
+    args[args.index("--cpu").not_nil! + 1].should eq("host-model")
     args.should_not contain("--boot")
   end
 
@@ -88,7 +88,7 @@ describe "Hotdish::LocalHost#provision" do
     harness.host.provision(SpecSupport::Builders.spec(arch: "amd64", virt_type: "kvm"), harness.reporter)
     args = virt_install_args(harness.runner)
     args[args.index("--virt-type").not_nil! + 1].should eq("kvm")
-    args[args.index("--cpu").not_nil! + 1].should eq("host-passthrough")
+    args[args.index("--cpu").not_nil! + 1].should eq("host-model")
     args.should_not contain("--boot")
   end
 

@@ -10,7 +10,7 @@ module Hotdish
       end
 
       def self.cpu_mode(virt_type : String) : String
-        virt_type == "kvm" ? "host-passthrough" : "max"
+        virt_type == "kvm" ? "host-model" : "max"
       end
 
       def self.args(spec : HostTypes::ProvisionSpec, virt_type : String, disk_path : String, seed_path : String, console_log_path : String) : Array(String)
