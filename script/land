@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+if [ $# -eq 0 ]; then
+  echo "usage: script/land <branch or worktree path>..."
+  exit 1
+fi
+
+for ref in "$@"; do
+  if [ -d "$ref" ]; then
+    ref=$(git -C "$ref" rev-parse --abbrev-ref HEAD)
+  fi
+  commits=$(git cherry HEAD "$ref" | awk '$1 == "+" { print $2 }')
+  if [ -z "$commits" ]; then
+    echo "$ref: nothing new"
+    continue
+  fi
+  for c in $commits; do
+    if git cherry-pick "$c" >/dev/null 2>&1; then
+      echo "landed $(git log --oneline -1)"
+    else
+      echo "conflict picking $c from $ref. fix it, run git cherry-pick --continue, then land again"
+      git status --short | grep -E '^(UU|AA|DU|UD) ' || true
+      exit 1
+    fi
+  done
+done

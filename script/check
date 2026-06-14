@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+cd "$(dirname "$0")/.."
+root=$(pwd)
+jobs=${CHECK_JOBS:-5}
+cache_root=${CHECK_CACHE:-$HOME/.cache/hotdish-check}
+out=$(mktemp -d "${TMPDIR:-/tmp}/hotdish-check.XXXXXX")
+mkdir -p "$cache_root"
+
+if [ ! -e lib ]; then
+  echo "there's no lib directory, run shards install or symlink the main checkout's lib"
+  exit 1
+fi
+
+dirs=()
+if [ $# -gt 0 ]; then
+  dirs=("$@")
+else
+  for d in spec/*/; do
+    d=${d%/}
+    [ "$d" = spec/fixtures ] && continue
+    dirs+=("$d")
+  done
+fi
+
+run_one() {
+  local dir=$1 name
+  name=$(basename "$dir")
+  if CRYSTAL_CACHE_DIR="$cache_root/$name" crystal spec "$dir" >"$out/$name.log" 2>&1; then
+    echo "ok   $name $(grep -Eo '[0-9]+ examples' "$out/$name.log" | tail -1)"
+  else
+    echo "FAIL $name, log at $out/$name.log"
+    return 1
+  fi
+}
+export -f run_one
+export out cache_root
+
+started=$(date +%s)
+echo "running ${#dirs[@]} spec dirs, $jobs at a time"
+printf '%s\n' "${dirs[@]}" | xargs -P "$jobs" -I{} bash -c 'run_one "$@"' _ {} | tee "$out/summary"
+spec_status=0
+grep -q '^FAIL' "$out/summary" && spec_status=1
+
+docs_status=0
+if crystal run script/docs.cr -- "$out/site" >"$out/docs.log" 2>&1; then
+  echo "ok   docs $(tail -1 "$out/docs.log")"
+else
+  echo "FAIL docs, log at $out/docs.log"
+  docs_status=1
+fi
+
+ascii_status=0
+base=${CHECK_BASE:-origin/main}
+non_ascii=$(git diff --name-only "$base" -- README.md src public 2>/dev/null | while read -r f; do
+  [ -f "$f" ] && perl -ne 'print "$ARGV:$.: $_" if /[^\x00-\x7F]/; close ARGV if eof' "$f"
+done)
+if [ -n "$non_ascii" ]; then
+  echo "FAIL non-ascii since $base:"
+  echo "$non_ascii" | head -20
+  ascii_status=1
+fi
+
+echo "took $(( $(date +%s) - started ))s"
+if [ $spec_status -ne 0 ] || [ $ascii_status -ne 0 ]; then
+  echo "not green"
+  exit 1
+fi
+echo "all green"

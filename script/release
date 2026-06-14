@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+repo=joshmn/hotdish
+
+current=$(awk '/^version:/ { print $2; exit }' shard.yml)
+if [ $# -gt 0 ]; then
+  next=$1
+else
+  IFS=. read -r major minor patch <<<"$current"
+  next="$major.$minor.$((patch + 1))"
+fi
+
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  echo "the working tree has changes, commit or stash them first"
+  git status --short --untracked-files=no
+  exit 1
+fi
+
+if [ "${SKIP_CHECK:-}" != 1 ]; then
+  script/check
+fi
+
+sed -i '' "s/^version: $current\$/version: $next/" shard.yml
+grep -q "^version: $next\$" shard.yml
+git commit -qam "v$next"
+git tag -a "v$next" -m "v$next"
+git push -q origin main "v$next"
+echo "pushed v$next, waiting for the release build"
+
+id=""
+until [ -n "$id" ]; do
+  sleep 10
+  id=$(gh run list -R "$repo" --workflow release.yml --branch "v$next" -L 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)
+done
+gh run watch -R "$repo" "$id" --exit-status --interval 20 >/dev/null 2>&1 || true
+conclusion=$(gh run view -R "$repo" "$id" --json conclusion -q .conclusion)
+echo "release build finished: $conclusion"
+[ "$conclusion" = success ] || exit 1
+
+deploy=${HOTDISH_DEPLOY:-$HOME/.config/hotdish-release/deploy.sh}
+if [ -x "$deploy" ]; then
+  "$deploy" "$next"
+else
+  echo "no deploy hook at $deploy, so nothing was deployed"
+fi
