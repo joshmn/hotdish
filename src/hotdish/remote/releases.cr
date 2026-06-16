@@ -36,7 +36,7 @@ module Hotdish
           folder = File.join(dir, tag)
           path = File.join(folder, name)
           return path if File.exists?(path) && File.size(path) > 0
-          secret = token || raise Error.new("the panel has no GitHub token. add one in Integrations > Updates")
+          secret = token || raise Error.new("Hot Dish has no GitHub token to fetch that release with. Add one under Integrations, then Updates")
           source = Agent::Upgrade::GitHubSource.new(secret)
           asset = source.find(tag, [name])[name]
           Dir.mkdir_p(folder, 0o750)
