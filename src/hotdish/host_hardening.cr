@@ -74,11 +74,11 @@ module Hotdish
         break if Time.instant > deadline
         sleep retry_every
       end
-      raise Host::Error.new("couldn't reach #{name} to keep the hardening (#{last_error}). it undoes itself within a couple of minutes")
+      raise Host::Error.new("couldn't reach #{name} to confirm the hardening (#{last_error}), so the host rolls it back by itself within a couple of minutes")
     end
 
     def self.outdated_message(name : String) : String
-      "update #{name} first. its agent is older than the panel and can't run the new hardening. press Upgrade agent on the Hosts page, then try again"
+      "update #{name} first, its agent is older than the panel and can't run the new hardening. Use Upgrade agent on the Hosts page, then try again"
     end
 
     def self.refresh(host_id : Int64, live : Host) : Array(HostTypes::HardeningCheck)

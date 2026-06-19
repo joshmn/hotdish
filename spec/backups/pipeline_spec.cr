@@ -458,7 +458,7 @@ describe Hotdish::Backups::LocalPipeline do
       error = expect_raises(Hotdish::S3::Expired) do
         Hotdish::Backups::LocalPipeline.restore(keyed.copy_with(s3: nil, urls: urls), Hotdish::Jobs::MemoryReporter.new)
       end
-      error.message.to_s.should eq("the download links for this backup ran out before the restore finished. the backup and the vm it came from weren't touched, start the restore again")
+      error.message.to_s.should eq("the download links for this backup expired before the restore finished. The backup and the VM it came from weren't touched. Start the restore again")
       File.exists?(Hotdish::Paths.disk("web02")).should be_false
       File.exists?(Hotdish::Paths.disk("web02") + ".restoring").should be_false
       runner.ran?("virsh", "define").should be_false

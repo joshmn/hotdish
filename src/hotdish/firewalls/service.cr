@@ -59,7 +59,7 @@ module Hotdish
         existing = Repo.find!(id)
         users = Repo.vms(id)
         unless users.empty?
-          raise InUseError.new("#{existing.name} is still assigned to #{users.map(&.name).join(", ")}. take it off #{users.size == 1 ? "that VM" : "those VMs"} first")
+          raise InUseError.new("#{existing.name} is still assigned to #{users.map(&.name).join(", ")}. Remove it from #{users.size == 1 ? "that VM" : "those VMs"} first")
         end
         Hotdish.db.writer.exec("DELETE FROM firewalls WHERE id = ?", id)
         Audit.record("firewall.delete", actor, existing.name, {"id" => id.to_s})
@@ -72,7 +72,7 @@ module Hotdish
       def self.assign(vm : VMs::VM, firewall_ids : Array(Int64), actor : Audit::Actor) : Int64
         current = VMs::Repo.find?(vm.id) || raise VMs::NotFoundError.new("#{vm.name} no longer exists")
         chosen = resolve(firewall_ids)
-        raise Error.new("#{current.name} isn't ready yet. wait for it to finish setting up") unless current.ready?
+        raise Error.new("#{current.name} isn't ready yet. Wait for it to finish setting up") unless current.ready?
         Hotdish.db.transaction { |conn| Repo.assign(conn, current.id, chosen.map(&.id)) }
         Audit.record("vm.firewall", actor, current.name, {"firewalls" => chosen.map(&.name).join(", ")})
         enqueue(current.host_id, [current.id], actor, "vm.firewall", current.id, force: true)
@@ -85,7 +85,7 @@ module Hotdish
       end
 
       def self.retry(vm : VMs::VM, actor : Audit::Actor) : Int64
-        raise Error.new("#{vm.name} isn't ready yet. wait for it to finish setting up") unless vm.ready?
+        raise Error.new("#{vm.name} isn't ready yet. Wait for it to finish setting up") unless vm.ready?
         Audit.record("vm.firewall.retry", actor, vm.name)
         enqueue(vm.host_id, [vm.id], actor, "vm.firewall", vm.id, force: true)
       end

@@ -45,7 +45,7 @@ module Hotdish
         online = devices.count(&.online)
         {true, "OAuth client works, #{devices.size} #{devices.size == 1 ? "device" : "devices"} on the tailnet (#{online} online)."}
       elsif (static = Settings.secret("tailscale.auth_key")) && !static.empty?
-        {true, "a static auth key is set. add an oauth client to list devices and remove them when VMs are deleted"}
+        {true, "A static auth key is set. Add an OAuth client so Hot Dish can list devices and remove them when VMs are deleted."}
       else
         {false, "Tailscale isn't configured."}
       end

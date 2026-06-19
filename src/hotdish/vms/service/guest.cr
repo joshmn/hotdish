@@ -94,7 +94,7 @@ module Hotdish
           wanted = IPv4.parse?(address).try { |value| IPv4.format(value) } || raise ValidationError.new("#{address.strip.inspect} doesn't look like an IP address")
           held = IpPool.addresses_for(current.id)
           target = held.find { |entry| entry.address == wanted } || raise ValidationError.new("#{current.name} doesn't use #{wanted}")
-          raise ValidationError.new("#{wanted} is #{current.name}'s main address. change the main address instead") if target.is_primary
+          raise ValidationError.new("#{wanted} is #{current.name}'s main address. Change the main address instead") if target.is_primary
           raise Error.new("#{wanted} is still being set up. Wait for that job to finish") unless target.state == "used"
           ensure_agent!(host, current, "an address can't be removed from here")
           enqueue_claimed("vm.remove_ip", host, current.id, current.name, actor, {"address" => wanted}) do |reporter|
@@ -316,7 +316,7 @@ module Hotdish
           false
         end
         return if alive
-        raise AgentDeadError.new("the guest agent on #{vm.name} isn't answering, so #{consequence}. open the VNC console for #{vm.name}, change the network config by hand, and try again")
+        raise AgentDeadError.new("the guest agent on #{vm.name} isn't answering, so #{consequence}. Open the VNC console for #{vm.name}, change the network config by hand, then try again")
       end
     end
   end

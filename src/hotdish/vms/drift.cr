@@ -64,7 +64,7 @@ module Hotdish
 
       private def self.adopt_checked(name : String, host_id : Int64) : Int64
         unless name.matches?(Service::NAME_PATTERN)
-          raise ValidationError.new("#{name} isn't a name Hot Dish can manage. rename the domain in libvirt first (lowercase letters, numbers and hyphens, starting with a letter)")
+          raise ValidationError.new("#{name} isn't a name Hot Dish can manage. Rename the domain in libvirt first. Names use lowercase letters, numbers and hyphens, and start with a letter")
         end
         raise ValidationError.new("Hot Dish already manages a VM named #{name}") if Repo.find_by_name?(name)
         host = Hosts.get?(host_id) || raise ValidationError.new("host #{host_id} isn't connected")

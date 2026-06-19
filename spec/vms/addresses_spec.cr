@@ -305,7 +305,7 @@ describe "multiple addresses per VM" do
     VMSpec.seed_pool
     vm = make_vm(host)
     error = expect_raises(Hotdish::VMs::ValidationError, /main address/) { service.remove_ip(vm, "10.0.0.2", VMSpec.actor) }
-    error.message.to_s.should contain("change the main address instead")
+    error.message.to_s.should contain("Change the main address instead")
     expect_raises(Hotdish::VMs::ValidationError, /doesn't use/) { service.remove_ip(vm, "10.0.0.9", VMSpec.actor) }
     expect_raises(Hotdish::VMs::ValidationError, /doesn't look like/) { service.remove_ip(vm, "nope", VMSpec.actor) }
     AddrPool.address_for(vm.id).not_nil!.state.should eq("used")

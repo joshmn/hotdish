@@ -104,7 +104,7 @@ describe Hotdish::VMs::Drift do
   it "refuses to adopt names Hotdish can't manage" do
     host = VMSpec.setup
     host.add_domain("Legacy_Box")
-    expect_raises(Hotdish::VMs::ValidationError, /rename the domain/) { Hotdish::VMs::Drift.adopt("Legacy_Box", 1_i64, VMSpec.actor) }
+    expect_raises(Hotdish::VMs::ValidationError, /Rename the domain/) { Hotdish::VMs::Drift.adopt("Legacy_Box", 1_i64, VMSpec.actor) }
     Hotdish::VMs::Repo.find_by_name?("Legacy_Box").should be_nil
   end
 

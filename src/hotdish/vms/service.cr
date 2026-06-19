@@ -87,8 +87,8 @@ module Hotdish
       def self.delete(vm : VM, typed_name : String, actor : Audit::Actor) : Int64
         guarded(vm, actor, "vm.delete", ready: false) do |current|
           raise ValidationError.new("type #{current.name} to confirm the delete") unless typed_name == current.name
-          raise ProtectedError.new("#{current.name} is protected. turn protection off before deleting it") if current.protected?
-          raise Error.new("#{current.name} is still being created. wait for it to finish or fail, then clean it up") if current.provisioning?
+          raise ProtectedError.new("#{current.name} is protected, so it can't be deleted. Turn protection off first") if current.protected?
+          raise Error.new("#{current.name} is still being created. Let it finish or fail, then clean it up") if current.provisioning?
           raise Error.new("#{current.name} is already being deleted") if current.deleting?
           begin_removal(current, actor, "vm.delete", "vm.deleted")
         end
@@ -158,14 +158,14 @@ module Hotdish
         when "deleting"
           raise Error.new("#{vm.name} is being deleted")
         else
-          raise Error.new("#{vm.name} failed to create. clean it up or delete it")
+          raise Error.new("#{vm.name} failed to create. Clean it up or delete it")
         end
       end
 
       private def self.power(vm : VM, actor : Audit::Actor, action : String, power_action : HostTypes::PowerAction, desired : String?, needs_unprotected : Bool) : Nil
         guarded(vm, actor, action) do |current|
           if needs_unprotected && current.protected?
-            raise ProtectedError.new("#{current.name} is protected, so it can't be #{action == "vm.stop" ? "stopped" : "forced off"}. turn protection off first")
+            raise ProtectedError.new("#{current.name} is protected, so it can't be #{action == "vm.stop" ? "stopped" : "forced off"}. Turn protection off first")
           end
           previous = current.desired_state
           Repo.set_desired_state(current.id, desired) if desired
@@ -193,7 +193,7 @@ module Hotdish
 
         host, image, vm_id, address, mac = @@create_lock.synchronize do
           chosen = select_host(params)
-          raise ValidationError.new("#{chosen.name} already has a VM named #{name} that Hot Dish doesn't manage. adopt it from System, Drift instead") if chosen.domain(name)
+          raise ValidationError.new("#{chosen.name} already has a VM named #{name} that Hot Dish doesn't manage. Adopt it from Settings, Drift instead") if chosen.domain(name)
           chosen_image = resolve_image(params.image_id, chosen)
           new_id, reserved, new_mac = insert_vm(name, params, chosen, chosen_image, scripts, firewalls)
           {chosen, chosen_image, new_id, reserved, new_mac}
@@ -230,10 +230,10 @@ module Hotdish
         return networks if networks.empty?
         if wanted = params.host_id
           if stray = networks.find { |network| network.host_id != wanted }
-            raise ValidationError.new("the private network #{stray.name} is on another host. a VM can only join private networks on its own host")
+            raise ValidationError.new("private network #{stray.name} is on a different host. A VM can only join private networks on its own host")
           end
         elsif networks.map(&.host_id).uniq.size > 1
-          raise ValidationError.new("those private networks are on different hosts. a VM can only join private networks on its own host")
+          raise ValidationError.new("those private networks live on different hosts. A VM can only join private networks on its own host")
         end
         networks
       end
@@ -323,7 +323,7 @@ module Hotdish
         open = online.reject { |host| closed.includes?(host.id) }
         if open.empty?
           raise ValidationError.new(Intake.message(online.first.name)) if online.size == 1
-          raise ValidationError.new("none of the online hosts are taking new VMs. turn on Take new VMs on a host's page to use it")
+          raise ValidationError.new("none of the online hosts are taking new VMs. Turn on Accept new VMs on a host's Settings tab")
         end
         addressable = open.select { |host| address_available?(host, params.address) }
         if addressable.empty?
@@ -333,7 +333,7 @@ module Hotdish
             end
             raise ValidationError.new("#{requested} isn't in any online host's IP pool")
           end
-          raise PoolEmptyError.new("the IP pool has no free addresses left on any online host. add a subnet or free one up on the Network page")
+          raise PoolEmptyError.new("no online host has a free address in its IP pool. Add a subnet or free one up on the Network page")
         end
 
         candidates = addressable.compact_map { |host| candidate_for(host, params) }

@@ -89,7 +89,7 @@ module Hotdish
         host.power(vm.name, HostTypes::PowerAction::Shutdown)
         unless wait_for_shut_off(host, vm.name, shutdown_timeout)
           if vm.protected?
-            raise ProtectedError.new("#{vm.name} didn't shut down in #{shutdown_timeout.total_seconds.to_i} seconds and it is protected, so it wasn't forced off. the new size applies on its next restart")
+            raise ProtectedError.new("#{vm.name} didn't shut down within #{shutdown_timeout.total_seconds.to_i} seconds and it's protected, so it wasn't forced off. Its saved settings apply on its next restart")
           end
           reporter.log("#{vm.name} didn't shut down in time, forcing it off")
           host.power(vm.name, HostTypes::PowerAction::ForceOff)

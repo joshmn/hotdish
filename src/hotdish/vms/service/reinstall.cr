@@ -27,7 +27,7 @@ module Hotdish
         guarded(vm, actor, "vm.reinstall", details, ready: false) do |current|
           raise Error.new("#{current.name} is #{current.status}, and a VM can only be reinstalled when it's ready or failed") unless current.status.in?("ready", "failed")
           raise ValidationError.new("type #{current.name} to confirm the reinstall") unless typed_name == current.name
-          raise ProtectedError.new("#{current.name} is protected. turn protection off before reinstalling it") if current.protected?
+          raise ProtectedError.new("#{current.name} is protected, so it can't be reinstalled. Turn protection off first") if current.protected?
           plan = plan_reinstall(current, params)
           details.merge!({
             "host"     => plan.host.name,
@@ -47,7 +47,7 @@ module Hotdish
         raise ValidationError.new("#{vm.name} was adopted and its disk size is unknown, so it can't be reinstalled from here") if vm.disk_gb < MIN_DISK_GB
         address = IpPool.address_for(vm.id) || raise Error.new("#{vm.name} has no address in the IP pool, so it can't be reinstalled from here")
         if pending = IpPool.reserved_for(vm.id)
-          raise Error.new("#{vm.name} has #{pending.address} reserved from an earlier change. wait for that job to finish before reinstalling")
+          raise Error.new("#{vm.name} has #{pending.address} reserved from an earlier change. Wait for that job to finish before reinstalling")
         end
         host = host_for(vm)
         image = resolve_image(params.image_id || vm.image_id, host)

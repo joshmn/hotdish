@@ -27,7 +27,7 @@ module Hotdish
       include JSON::Serializable
 
       def self.update_message(name : String) : String
-        "update #{name} to change these. its agent is older than the panel and only knows the standard hardening. press Upgrade agent on the Hosts page, then try again"
+        "update #{name} to change these, its agent is older than the panel and only knows the standard hardening. Use Upgrade agent on the Hosts page, then try again"
       end
 
       def factory? : Bool

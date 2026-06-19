@@ -290,7 +290,7 @@ module Hotdish
         raise Error.new("#{name}'s disk #{path} is missing, so it can't be restored in place. Restore it as a new VM instead") unless File.exists?(path)
         previous = path + PREVIOUS_SUFFIX
         if File.exists?(previous)
-          raise Error.new("#{previous} is left over from an earlier restore. check it, then move or delete it before restoring again")
+          raise Error.new("#{previous} is left over from an earlier restore. Check it, then move or delete it before restoring again")
         end
         restoring = fetch_disk(client, request, identity, path, reporter)
         swapped = false

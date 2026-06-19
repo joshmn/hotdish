@@ -105,23 +105,23 @@ module Hotdish
 
         def problems(request : Request, panel_arch : String = Probe.panel_arch) : Array(String)
           list = [] of String
-          list << "this server runs #{os_id == "unknown" ? "an unknown system" : "#{os_id} #{os_version}"}. Hot Dish needs Ubuntu 24.04 or newer" unless ubuntu_ok?
-          list << "this server has no /dev/kvm, so it can't run fast virtual machines. turn on virtualization (VT-x or AMD-V) in its BIOS, or this server can't be used" unless kvm
+          list << "This host runs #{os_id == "unknown" ? "an unknown system" : "#{os_id} #{os_version}"}. Hot Dish needs Ubuntu 24.04 or newer" unless ubuntu_ok?
+          list << "This host has no /dev/kvm, so it can't run VMs at full speed. Turn on virtualization (VT-x or AMD-V) in its BIOS, or Hot Dish can't use this host" unless kvm
           if sudo == "no"
-            list << "#{request.username} can't run sudo without a password on this server. log in as root, or on the server run: echo '#{request.username} ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/hotdish-install"
+            list << "#{request.username} can't run sudo without a password on this host. Log in as root, or run this on the host: echo '#{request.username} ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/hotdish-install"
           end
           unless normalized_arch == panel_arch
-            list << "this server is #{normalized_arch} but this panel is #{panel_arch}, and the panel can only send its own build. install it yourself with the command below instead"
+            list << "This host is #{normalized_arch} but this panel is #{panel_arch}, and the panel can only send its own build. Run the install command below on the host instead"
           end
           wanted = request.bridge
           if usable_bridges.empty?
             if !request.create_bridge
-              list << "this server has no network bridge yet. tick the box to have Hot Dish create one, or create one (br0) yourself and try again"
+              list << "This host has no network bridge yet. Tick Create a network bridge if the host doesn't have one, or create br0 yourself and try again"
             elsif wanted && wanted != Network::BRIDGE_NAME
-              list << "this server has no bridge called #{wanted}. leave the bridge blank and Hot Dish will create #{Network::BRIDGE_NAME}"
+              list << "This host has no bridge called #{wanted}. Leave the bridge blank and Hot Dish will create #{Network::BRIDGE_NAME}"
             end
           elsif wanted && !usable_bridges.includes?(wanted)
-            list << "this server has no bridge called #{wanted}. it has: #{usable_bridges.join(", ")}"
+            list << "This host has no bridge called #{wanted}. It has: #{usable_bridges.join(", ")}"
           end
           list
         end

@@ -193,15 +193,15 @@ describe Hotdish::Remote::Installer::Probe do
     problems.join("\n").should contain("Ubuntu 24.04")
     problems.join("\n").should contain("/dev/kvm")
     problems.join("\n").should contain("bob can't run sudo")
-    problems.join("\n").should contain("this server is arm64 but this panel is amd64")
-    problems.join("\n").should contain("has no network bridge yet. tick the box")
+    problems.join("\n").should contain("This host is arm64 but this panel is amd64")
+    problems.join("\n").should contain("has no network bridge yet. Tick Create a network bridge")
     probe.tailscale_ip.should be_nil
   end
 
   it "refuses a bridge the server doesn't have" do
     probe = Hotdish::Remote::Installer::Probe.parse(PROBE_OUTPUT)
     request = Hotdish::Remote::Installer::Request.from_fields(installer_fields(bridge: "br9"))
-    probe.problems(request, "amd64").join.should contain("no bridge called br9. it has: br0")
+    probe.problems(request, "amd64").join.should contain("no bridge called br9. It has: br0")
   end
 
   it "rejects old ubuntu" do
@@ -261,7 +261,7 @@ describe Hotdish::Remote::Installer do
     reporter = Hotdish::Jobs::MemoryReporter.new
     installer = Hotdish::Remote::Installer.new(request, Hotdish::Audit::Actor.system, "https://p:8041", reporter)
     error = expect_raises(Hotdish::Remote::Installer::Failure) { installer.run }
-    error.message.not_nil!.should contain("this server is riscv64")
+    error.message.not_nil!.should contain("This host is riscv64")
     runner.ran?("sshpass", "-e", "scp").should be_false
     runner.calls.each { |call| call.args.join(" ").should_not contain("hunter2") }
     reporter.lines.join("\n").should contain("SHA256:abc")
@@ -535,7 +535,7 @@ describe "bridge creation job" do
     error = expect_raises(Hotdish::Remote::Installer::Failure) do
       Hotdish::Remote::Installer::Ssh.open(installer.request) { |ssh| installer.create_bridge(ssh) }
     end
-    error.message.should eq("the server didn't come back after moving its network onto a bridge. it will undo the change by itself within 3 minutes; wait, then try again or use your provider's console")
+    error.message.should eq("the host didn't come back after its network moved onto a bridge. The change undoes itself within 3 minutes. Wait for that, then try again or use your provider's console")
     runner.calls.none? { |call| call.args.last.includes?("systemctl stop") }.should be_true
   end
 
@@ -573,7 +573,7 @@ describe "bridge option" do
     probe.problems(on, "amd64").should be_empty
     probe.chosen_bridge(on).should eq("br0")
     named = Hotdish::Remote::Installer::Request.from_fields(installer_fields(create_bridge: "1", bridge: "vmbr0"))
-    probe.problems(named, "amd64").join.should contain("leave the bridge blank")
+    probe.problems(named, "amd64").join.should contain("Leave the bridge blank")
   end
 
   it "shows the checkbox ticked on the form" do

@@ -59,9 +59,9 @@ module Hotdish
           raise ValidationError.new("that private key is too big") if text.bytesize > MAX_KEY
           key = text.gsub("\r\n", "\n").gsub('\r', '\n').strip + "\n"
           unless key.matches?(KEY_START) && key.matches?(KEY_END)
-            raise ValidationError.new("that doesn't look like a private key. paste the whole file, including the BEGIN and END lines")
+            raise ValidationError.new("that doesn't look like a private key. Paste the whole file, BEGIN and END lines included")
           end
-          raise ValidationError.new("that key has a passphrase. use a key without one, or use the password instead") if key.includes?("ENCRYPTED")
+          raise ValidationError.new("that key has a passphrase, and the panel can't ask for it. Use a key without one, or log in with the password") if key.includes?("ENCRYPTED")
           raise ValidationError.new("the key has a null byte in it") if key.includes?('\0')
           key
         end

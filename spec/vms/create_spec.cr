@@ -59,7 +59,7 @@ describe Hotdish::VMs::Service do
       host = VMSpec.setup
       VMSpec.seed_pool
       host.add_domain("web01")
-      expect_raises(Hotdish::VMs::ValidationError, /adopt/) { Hotdish::VMs::Service.create(VMSpec.params("web01"), VMSpec.actor) }
+      expect_raises(Hotdish::VMs::ValidationError, /Adopt/) { Hotdish::VMs::Service.create(VMSpec.params("web01"), VMSpec.actor) }
     end
 
     it "builds the provision spec and ends ready" do

@@ -23,7 +23,7 @@ module Hotdish
 
       private def self.ensure_running!(host : Host, vm : VM) : Nil
         info = host.domain(vm.name)
-        raise Error.new("#{vm.name} isn't running. start it, then run the scripts") unless info && info.state.up?
+        raise Error.new("#{vm.name} isn't running. Start it, then run the scripts") unless info && info.state.up?
       end
 
       private def self.run_saved_scripts(host : Host, vm : VM, scripts : Array(Script), actor : Audit::Actor, reporter : Jobs::Reporter) : Nil

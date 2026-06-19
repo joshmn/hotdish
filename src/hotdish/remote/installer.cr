@@ -28,7 +28,7 @@ module Hotdish
       getter panel_url : String
       getter reporter : Jobs::Reporter
 
-      UNDO_MESSAGE = "the server didn't come back after moving its network onto a bridge. it will undo the change by itself within 3 minutes; wait, then try again or use your provider's console"
+      UNDO_MESSAGE = "the host didn't come back after its network moved onto a bridge. The change undoes itself within 3 minutes. Wait for that, then try again or use your provider's console"
 
       property reconnect_interval : Time::Span = 5.seconds
       property reconnect_settle : Time::Span = (Network::APPLY_DELAY + 3).seconds
@@ -98,7 +98,7 @@ module Hotdish
         name = request.name || probe.suggested_name
         Enrollment.check_name(name)
         if Hotdish.db.reader.query_one?("SELECT 1 FROM hosts WHERE name = ?", name, as: Int64)
-          raise Failure.new("there's already a host called #{name}. pick another name for this server")
+          raise Failure.new("there's already a host called #{name}. Pick another name for this one")
         end
         bridge = probe.chosen_bridge(request)
         reporter.log("the host will be called #{name}, and its VMs will use the bridge #{bridge}")
@@ -145,7 +145,7 @@ module Hotdish
         rescue error : Jobs::Cancelled
           raise error
         rescue error
-          raise HardenFailed.new("#{name} is added and connected, but locking it down didn't finish: #{error.message}. open #{name}, go to its Security tab and press Try again")
+          raise HardenFailed.new("#{name} is added and connected, but locking it down didn't finish: #{error.message}. Open #{name}, go to Security on its Maintenance tab and press Try again")
         end
         reporter.log("#{name} is locked down")
       end
@@ -195,12 +195,12 @@ module Hotdish
         key = begin
           Tailscale.auth_key_for(name)
         rescue error : Tailscale::Error
-          raise Failure.new("you picked Use Tailscale on this server, but the server isn't on tailscale and the panel couldn't make a key for it: #{error.message}. fix Tailscale under System, Integrations, or log the server in to tailscale yourself, or pick Don't use Tailscale on this server and try again") if Remote.public?
+          raise Failure.new("you picked Use Tailscale on this host, but the host isn't on tailscale and the panel couldn't make a key for it: #{error.message}. Fix Tailscale under Settings, Integrations, or log the host in to tailscale yourself, or pick Don't use Tailscale on this host and try again") if Remote.public?
           raise Failure.new("the host isn't on tailscale and the panel couldn't make a key for it: #{error.message}")
         end
         unless key
-          raise Failure.new("you picked Use Tailscale on this server, but the server isn't on tailscale and the panel can't make a key for it. set up Tailscale under System, Integrations, or log the server in to tailscale yourself, or pick Don't use Tailscale on this server and try again") if Remote.public?
-          raise Failure.new("this server isn't on tailscale yet. install tailscale on the server and log it in, then try again. or pick Don't use Tailscale on this server, after setting a public address for the panel under Defaults")
+          raise Failure.new("you picked Use Tailscale on this host, but the host isn't on tailscale and the panel can't make a key for it. Set up Tailscale under Settings, Integrations, or log the host in to tailscale yourself, or pick Don't use Tailscale on this host and try again") if Remote.public?
+          raise Failure.new("this host isn't on tailscale yet. Install tailscale on the host and log it in, then try again. Or set a public address for the panel under Defaults and pick Don't use Tailscale on this host")
         end
         reporter.log("made a one-time tailscale key for the host")
         @use_tailscale = true
@@ -208,7 +208,7 @@ module Hotdish
       end
 
       def self.needs_public_message : String
-        "this panel only takes servers over tailscale right now. to add a server without tailscale, open Defaults, set How servers reach this panel to a public address, then try again"
+        "this panel only takes hosts over tailscale right now. To add a host without tailscale, open Defaults, set How hosts reach this panel to a public address, then try again"
       end
 
       def install_flags : Array(String)
@@ -251,7 +251,7 @@ module Hotdish
         return unless pending.success?
         reporter.log("an automatic network undo from an earlier try is still waiting. the bridge is already working, so cancelling the undo")
         stopped = ssh.exec(Installer.as_root(request.username, ["sh", "-c", Network.stop_rollback_command]), timeout: 30.seconds)
-        raise Failure.new("an automatic network undo from an earlier try is still waiting and Hot Dish couldn't cancel it. wait 3 minutes and try again") unless stopped.success?
+        raise Failure.new("an automatic network undo from an earlier try is still waiting and Hot Dish couldn't cancel it. Wait 3 minutes and try again") unless stopped.success?
       end
 
       def create_bridge(ssh : Ssh) : Network::State
@@ -285,7 +285,7 @@ module Hotdish
         reporter.log("the host is back on #{Network::BRIDGE_NAME} with its old address and route, cancelling the automatic undo")
         stopped = ssh.exec(Installer.as_root(request.username, ["sh", "-c", Network.stop_rollback_command]), timeout: 30.seconds)
         unless stopped.success?
-          raise Failure.new("the bridge works, but Hot Dish couldn't cancel the automatic undo, which will put the old network back within 3 minutes. use your provider's console to check, then try again")
+          raise Failure.new("the bridge works, but Hot Dish couldn't cancel the automatic undo, which will put the old network back within 3 minutes. Use your provider's console to check, then try again")
         end
         reporter.log("the network now runs on #{Network::BRIDGE_NAME}, and the old files are in #{Network.backup_dir(timestamp)}")
         state
@@ -357,7 +357,7 @@ module Hotdish
           reporter.log(line) unless line.blank?
           reporter.check_cancelled!
         end
-        raise Failure.new("the install script on the server failed (exit code #{code}). the lines above say why") unless code == 0
+        raise Failure.new("the install script on the host failed (exit code #{code}). The log above says why") unless code == 0
       end
 
       def wait_for_host(name : String) : Int64
@@ -373,7 +373,7 @@ module Hotdish
           break if Time.instant > deadline
           sleep 2.seconds
         end
-        raise Failure.new("the install finished but #{name} hasn't connected yet. it should show up on the hosts page if it connects later. on the server, run: sudo journalctl -u hotdish -n 50")
+        raise Failure.new("the install finished but #{name} hasn't connected to the panel after #{WAIT_LIMIT.total_minutes.to_i} minutes. It shows up on the hosts page if it connects later. To see why, run this on the host: sudo journalctl -u hotdish -n 50")
       end
 
       def discard_token : Nil
@@ -394,7 +394,7 @@ module Hotdish
         script = "umask 0337; printf '%s\\n' #{Process.quote_posix(line)} > #{TEMP_SUDOERS}.new && visudo -cqf #{TEMP_SUDOERS}.new && mv #{TEMP_SUDOERS}.new #{TEMP_SUDOERS}"
         granted = ssh.exec("sudo -S -p '' sh -c #{Process.quote_posix(script)}", input: "#{password}\n", timeout: 30.seconds)
         unless granted.success?
-          raise Failure.new("#{request.username} couldn't use sudo with that password. check it's in the sudo group, or log in as root")
+          raise Failure.new("#{request.username} couldn't use sudo with that password. Check that it's in the sudo group, or log in as root")
         end
         @borrowed_sudo = true
         again = ssh.exec(Probe.command)

@@ -109,7 +109,7 @@ describe Hotdish::Snapshots::Service do
       host = SnapshotSpec.setup
       vm = WebHttp.vm("web01", locked: true)
       host.add_snapshot("web01", SnapshotSpec::FIRST)
-      expect_raises(Hotdish::VMs::ProtectedError, /turn protection off/) { service.revert(vm, SnapshotSpec::FIRST, "web01", actor) }
+      expect_raises(Hotdish::VMs::ProtectedError, /Turn protection off/) { service.revert(vm, SnapshotSpec::FIRST, "web01", actor) }
     end
 
     it "answers not found for a snapshot that does not exist or has a made up name" do

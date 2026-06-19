@@ -68,7 +68,7 @@ module Hotdish
         details = {"snapshot" => snapshot}
         refusable("snapshot.revert", vm, actor, details) do |current, host|
           raise ValidationError.new("type #{current.name} to confirm the rollback") unless typed_name == current.name
-          raise VMs::ProtectedError.new("#{current.name} is protected. turn protection off before rolling it back") if current.protected?
+          raise VMs::ProtectedError.new("#{current.name} is protected. Turn protection off before rolling it back") if current.protected?
           found = find!(host, current, snapshot)
           details["created_at"] = found.created_at.to_s
           queued = VMs::Service.enqueue_claimed("snapshot.revert", host, current.id, current.name, actor, {"snapshot" => snapshot}) do |reporter|

@@ -449,7 +449,7 @@ module Hotdish
           break if Time.instant > deadline
           sleep 3.seconds
         end
-        raise Host::Error.new("#{name} hasn't come back on #{version} after #{UPGRADE_WAIT.total_minutes.to_i} minutes. on the server, run: journalctl -u hotdish -n 50")
+        raise Host::Error.new("#{name} hasn't come back on #{version} after #{UPGRADE_WAIT.total_minutes.to_i} minutes. On #{name}, run: journalctl -u hotdish -n 50")
       end
 
       def self.reset! : Nil

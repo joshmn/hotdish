@@ -146,7 +146,7 @@ module Hotdish
           end
           has_dynamic = infos.any? { |info| info["family"]?.try(&.as_s?) == "inet" && info["dynamic"]?.try(&.as_bool?) }
           plan = netplan_for(nic, mac, netplan_files(output.partition("@@netplan\n")[2]? || ""))
-          raise Failure.new("couldn't find a netplan file that sets up #{nic}, so this server's network isn't managed the way Hot Dish expects. create the bridge yourself") if plan.files.empty?
+          raise Failure.new("couldn't find a netplan file that sets up #{nic}, so this host's network isn't managed the way Hot Dish expects. Create the bridge yourself") if plan.files.empty?
           original_ip = infos.find { |info| info["family"]?.try(&.as_s?) == "inet" && info["scope"]?.try(&.as_s?) == "global" }.try(&.["local"]?).try(&.as_s?)
           dhcp4 = plan.dhcp4.nil? ? has_dynamic : plan.dhcp4.not_nil!
           if !dhcp4 && addresses.empty?

@@ -474,7 +474,7 @@ module Hotdish
         case found[1]
         when "free"
           unless same_vlan.allows?(found[3])
-            raise ValidationError.new("#{address} is on #{vlan_label(found[3])} but this VM's network card is on #{vlan_label(same_vlan.vlan)}. pick an address from a pool on the same VLAN")
+            raise ValidationError.new("#{address} is on #{vlan_label(found[3])} but this VM's network card is on #{vlan_label(same_vlan.vlan)}. Pick an address from a pool on the same VLAN")
           end
           provider = found[2]
           if vm_mac && provider && provider != vm_mac.downcase
@@ -500,9 +500,9 @@ module Hotdish
         found = conn.query_one?("#{sql} ORDER BY s.id, i.position LIMIT 1", args: args) { |rs| {rs.read(Int64), rs.read(String?)} }
         return found if found
         if same_vlan.strict?
-          raise PoolEmptyError.new("the IP pool has no free addresses left on #{vlan_label(same_vlan.vlan)} for this host. add more addresses to that pool first")
+          raise PoolEmptyError.new("this host has no free addresses left on #{vlan_label(same_vlan.vlan)}. Add more addresses to that pool first")
         end
-        raise PoolEmptyError.new("the IP pool has no free addresses left for this host. add a subnet or free one up on the Network page")
+        raise PoolEmptyError.new("this host has no free addresses in its IP pool. Add a subnet or free one up on the Network page")
       end
     end
   end

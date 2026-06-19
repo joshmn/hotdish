@@ -162,11 +162,11 @@ module Hotdish
           when text.includes?("Permission denied"), exit_code == 5
             request.password? ? "the host refused that username and password" : "the host refused that username and key"
           when text.includes?("Connection refused")
-            "nothing is answering SSH on port #{request.port} at #{request.address}. check the address and that SSH is running"
+            "nothing is answering SSH on port #{request.port} at #{request.address}. Check the address and that SSH is running"
           when text.includes?("Could not resolve hostname")
             "couldn't find a host called #{request.address}"
           when text.includes?("timed out"), text.includes?("No route to host"), text.includes?("Network is unreachable"), exit_code == 124
-            "couldn't reach #{request.address} on port #{request.port}. check the address, and that this panel can get to it"
+            "couldn't reach #{request.address} on port #{request.port}. Check the address, and that this panel can get to it"
           when text.includes?("REMOTE HOST IDENTIFICATION HAS CHANGED")
             "the host's SSH key changed partway through, so Hot Dish stopped"
           when text.empty?

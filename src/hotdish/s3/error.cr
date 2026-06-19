@@ -11,7 +11,7 @@ module Hotdish
 
     class Expired < Error
       def initialize
-        super("the download links for this backup ran out before the restore finished. the backup and the vm it came from weren't touched, start the restore again")
+        super("the download links for this backup expired before the restore finished. The backup and the VM it came from weren't touched. Start the restore again")
       end
     end
   end

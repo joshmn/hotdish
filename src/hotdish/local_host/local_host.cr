@@ -356,7 +356,7 @@ module Hotdish
         "missing"
       end
       return if value == "1"
-      raise Error.new("#{@name} can't enforce firewalls because bridge filtering is off. update hotdish on this host first. if it's already up to date, docker or a host firewall that drops forwarded traffic is installed, and turning bridge filtering on there would cut every vm off the network")
+      raise Error.new("#{@name} can't enforce firewalls because bridge filtering is off. Update hotdish on #{@name} first. If it's already up to date, Docker or a host firewall that drops forwarded traffic is installed, and turning bridge filtering on would cut every VM off the network")
     end
 
     def ensure_private_network(key : String) : Nil

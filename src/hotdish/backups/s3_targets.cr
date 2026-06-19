@@ -13,7 +13,7 @@ module Hotdish
       end
 
       def self.for_host(host_id : Int64) : HostTypes::S3Target
-        for_host?(host_id) || raise Unavailable.new("S3 isn't set up yet. add the bucket and keys under System, Integrations first")
+        for_host?(host_id) || raise Unavailable.new("S3 isn't set up yet. Add the bucket and keys under Settings, Integrations, S3 backups first")
       end
 
       def self.custom?(host_id : Int64) : Bool
