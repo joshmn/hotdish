@@ -4,6 +4,7 @@ require "../helpers"
 require "../auth_handler"
 require "../../host_hardening/policy"
 require "../../remote/remote"
+require "../../s3/providers"
 
 module Hotdish
   module Web
@@ -45,6 +46,7 @@ module Hotdish
       TLS_MODES = [Option.new("starttls", "STARTTLS"), Option.new("implicit", "Implicit TLS"), Option.new("none", "None")]
 
       def self.effective(key : String) : String
+        return Hotdish::S3::Providers.infer(Settings.string("s3.endpoint")) if key == "s3.provider" && Settings.string(key).empty?
         if key == "vm.username" && !Settings.stored?(key)
           image = Hotdish.db.reader.query_one?("SELECT default_username FROM images WHERE name = ?", Settings.string("vm.image"), as: String)
           return image if image
@@ -148,6 +150,7 @@ module Hotdish
           return {raw, "must be at most #{field.max}"} if field.max && number > field.max.as(Float64)
           {number.to_s, nil}
         when "select"
+          return {effective(field.key), nil} if raw.empty? && field.rule == "optional"
           field.options.any? { |option| option.value == raw } ? {raw, nil} : {raw, "pick one of the options"}
         else
           rule_check(field, raw)
@@ -238,6 +241,7 @@ module Hotdish
 
         CARDS = [
           SettingsForm::Card.new("s3", "S3 backups", "Where backups and the nightly database copy go. Any S3-compatible store works.", [
+            SettingsForm::Field.new("s3.provider", "Provider", "select", options: Hotdish::S3::Providers.options.map { |(value, label)| SettingsForm::Option.new(value, label) }, rule: "optional"),
             SettingsForm::Field.new("s3.endpoint", "Endpoint", "text", help: "Empty means AWS. Anywhere else, the full URL, like https://s3.example.com.", rule: "url"),
             SettingsForm::Field.new("s3.region", "Region", "text", rule: "required"),
             SettingsForm::Field.new("s3.bucket", "Bucket", "text", rule: "required"),
@@ -325,7 +329,7 @@ module Hotdish
           values.merge!(submitted)
           secret_state = {} of String => Bool
           card.fields.each { |field| secret_state[field.key] = Settings.secret_set?(field.key) if field.secret? }
-          env.set "scripts", "js/system.js"
+          env.set "scripts", card.id == "s3" ? "js/system.js js/s3.js" : "js/system.js"
           tabs = CARDS.map { |item| {item.title, path(item), item.id == card.id} }
           render "src/views/system/integration.ecr", "src/views/layout.ecr"
         end

@@ -25,8 +25,12 @@
     <% end %>
     <form method="post" action="<%= h(Hotdish::Web::Routes::Integrations.path(card)) %>" data-integration-form>
       <%= csrf_field(env) %>
+      <% if card.id == "s3" %>
+      <%= render "src/views/system/_s3_fields.ecr" %>
+      <% else %>
       <% card.fields.each do |field| %>
       <%= render "src/views/system/_field.ecr" %>
+      <% end %>
       <% end %>
       <div data-integration-result aria-live="polite">
         <% if result = test_result %>

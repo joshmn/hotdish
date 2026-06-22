@@ -18,6 +18,7 @@ module Hotdish
       "audit.retention_days"              => "365",
       "terminal.recording_retention_days" => "30",
       "terminal.idle_minutes"             => "30",
+      "s3.provider"                       => "",
       "s3.endpoint"                       => "",
       "s3.region"                         => "us-east-1",
       "s3.bucket"                         => "",
