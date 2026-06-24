@@ -1,4 +1,5 @@
 require "./host/types"
+require "./host/move_types"
 require "./host_hardening/choices"
 require "./jobs/reporter"
 
@@ -59,6 +60,34 @@ module Hotdish
 
     def restores_from_urls? : Bool
       true
+    end
+
+    def move_too_old : String
+      "update #{@name} to #{MOVE_AGENT_VERSION} or newer first, its agent is too old to move VMs"
+    end
+
+    def move_info : MoveInfo
+      raise Error.new(move_too_old)
+    end
+
+    def move_source(name : String) : MoveSource
+      raise Error.new(move_too_old)
+    end
+
+    def move_receive(request : MoveReceive, reporter : Jobs::Reporter) : MoveTransfer
+      raise Error.new(move_too_old)
+    end
+
+    def move_send(request : MoveSend, reporter : Jobs::Reporter) : MoveTransfer
+      raise Error.new(move_too_old)
+    end
+
+    def move_place(request : MovePlace) : String
+      raise Error.new(move_too_old)
+    end
+
+    def move_discard(name : String, domain : Bool) : Nil
+      raise Error.new(move_too_old)
     end
 
     def tailscale_ssh : String

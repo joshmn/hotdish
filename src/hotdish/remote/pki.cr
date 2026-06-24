@@ -13,6 +13,7 @@ module Hotdish
       CA_DAYS     = 3650
       SERVER_DAYS = 3650
       AGENT_DAYS  = 1825
+      PAIR_DAYS   =    1
 
       def self.dir : String
         Paths.keys
@@ -115,6 +116,21 @@ module Hotdish
           openssl(["req", "-in", csr, "-verify", "-noout"])
           sign(csr, signed, "basicConstraints = CA:FALSE\nkeyUsage = critical,digitalSignature\nextendedKeyUsage = clientAuth\n", AGENT_DAYS, tmp)
           File.read(signed)
+        end
+      end
+
+      def self.issue_pair(common_name : String, server : Bool) : {String, String}
+        ensure_ca
+        with_tmp do |tmp|
+          key = File.join(tmp, "pair.key")
+          csr = File.join(tmp, "pair.csr")
+          signed = File.join(tmp, "pair.pem")
+          generate_key(key)
+          config = request_config(tmp, common_name, false)
+          openssl(["req", "-new", "-key", key, "-config", config, "-sha256", "-out", csr])
+          usage = server ? "serverAuth" : "clientAuth"
+          sign(csr, signed, "basicConstraints = CA:FALSE\nkeyUsage = critical,digitalSignature\nextendedKeyUsage = #{usage}\n", PAIR_DAYS, tmp)
+          {File.read(signed), File.read(key)}
         end
       end
 

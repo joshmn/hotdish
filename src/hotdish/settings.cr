@@ -8,6 +8,7 @@ module Hotdish
       "vm.dns"                            => "1.1.1.1,9.9.9.9",
       "vm.image"                          => "ubuntu-24.04",
       "vm.baseline_default"               => "true",
+      "vm.move_port"                      => "8042",
       "host.bridge"                       => "br0",
       "host.virt_type"                    => "auto",
       "capacity.disk_overcommit"          => "1.5",

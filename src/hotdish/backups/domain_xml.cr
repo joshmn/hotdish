@@ -17,12 +17,15 @@ module Hotdish
         vcpus : Int32,
         ram_mb : Int64,
         interface : Interface,
-        nvram_path : String? = nil
+        nvram_path : String? = nil,
+        uuid : String? = nil,
+        domain_type : String? = nil
 
       TOKEN         = /\A[\w.\-:]+\z/
       DIGITS        = /\A\d{1,9}\z/
       FIRMWARE_DIR  = %r{\A/usr/share/[\w.\-/]+\z}
       AGENT_CHANNEL = "org.qemu.guest_agent.0"
+      UUID          = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
 
       def self.parse(xml : String) : XML::Node
         XML.parse(xml, XML::ParserOptions::NOBLANKS | XML::ParserOptions::NONET)
@@ -83,8 +86,9 @@ module Hotdish
         root = document.root || raise Error.new("the domain XML has no root element")
         raise Error.new("the domain XML starts with #{root.name}, not domain") unless root.name == "domain"
         XML.build(indent: "  ") do |builder|
-          builder.element("domain", {"type" => choose(root["type"]?, {"kvm", "qemu"}, "kvm")}) do
+          builder.element("domain", {"type" => choose(options.domain_type || root["type"]?, {"kvm", "qemu"}, "kvm")}) do
             text(builder, "name", options.name)
+            options.uuid.try { |uuid| text(builder, "uuid", uuid.downcase) if uuid.matches?(UUID) }
             text(builder, "memory", options.ram_mb.to_s, {"unit" => "MiB"})
             text(builder, "currentMemory", options.ram_mb.to_s, {"unit" => "MiB"})
             text(builder, "vcpu", options.vcpus.to_s, {"placement" => "static"})
