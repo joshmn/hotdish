@@ -126,6 +126,21 @@ module Hotdish
             job(p[:job_id], "restore", p[:request].target_vm_name) { |reporter| @host.restore(p[:request], reporter) }
             "null"
           when "restore_urls_ready" then "true"
+          when "move_info"          then @host.move_info.to_json
+          when "move_source"
+            @host.move_source(params(request, Protocol::Params::Name)[:name]).to_json
+          when "move_receive"
+            p = params(request, Protocol::Params::MoveReceive)
+            move_step(p[:job_id], "move_receive", p[:request].vm_name, p[:request].probe?) { |reporter| @host.move_receive(p[:request], reporter) }.to_json
+          when "move_send"
+            p = params(request, Protocol::Params::MoveSend)
+            move_step(p[:job_id], "move_send", p[:request].vm_name, p[:request].probe?) { |reporter| @host.move_send(p[:request], reporter) }.to_json
+          when "move_place"
+            @host.move_place(params(request, Protocol::Params::MovePlace)[:request]).to_json
+          when "move_discard"
+            p = params(request, Protocol::Params::MoveDiscard)
+            @host.move_discard(p[:name], p[:domain])
+            "null"
           when "cancel_domain_job"
             @host.cancel_domain_job(params(request, Protocol::Params::Name)[:name])
             "null"
@@ -215,6 +230,18 @@ module Hotdish
             @jobs.map do |job_id, reporter|
               [reporter.kind, reporter.vm_name, "job #{job_id}"].compact.join(" ")
             end
+          end
+        end
+
+        private def move_step(job_id : Int64, kind : String, vm_name : String, probe : Bool, & : JobReporter -> T) : T forall T
+          quiet = ->(_event : Protocol::JobEvent) { }
+          return yield JobReporter.new(nil, kind, vm_name, quiet, quiet) if probe || job_id <= 0
+          reporter = JobReporter.new(job_id, kind, vm_name, @live, quiet)
+          @mutex.synchronize { @jobs[job_id] = reporter }
+          begin
+            yield reporter
+          ensure
+            @mutex.synchronize { @jobs.delete(job_id) if @jobs[job_id]?.same?(reporter) }
           end
         end
 

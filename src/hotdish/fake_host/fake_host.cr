@@ -6,6 +6,7 @@ require "../local_host/local_host"
 require "./fake_domain"
 require "./fake_serial"
 require "./fake_snapshots"
+require "./fake_move"
 
 module Hotdish
   class FakeHost < Host

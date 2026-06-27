@@ -427,6 +427,54 @@ module Hotdish
         false
       end
 
+      def move_info : MoveInfo
+        call("move_info", nil, MoveInfo)
+      rescue error : Host::Error
+        raise move_error(error)
+      end
+
+      def move_source(name : String) : MoveSource
+        call("move_source", Protocol::Params::Name.new(name: name), MoveSource)
+      rescue error : Host::Error
+        raise move_error(error)
+      end
+
+      def move_receive(request : MoveReceive, reporter : Jobs::Reporter) : MoveTransfer
+        if request.probe?
+          call("move_receive", Protocol::Params::MoveReceive.new(job_id: 0_i64, request: request), MoveTransfer, request.wait_seconds.seconds + 30.seconds)
+        else
+          job_call(reporter, "move_receive", MoveTransfer) { |job_id| Protocol::Params::MoveReceive.new(job_id: job_id, request: request) }
+        end
+      rescue error : Host::Error
+        raise move_error(error)
+      end
+
+      def move_send(request : MoveSend, reporter : Jobs::Reporter) : MoveTransfer
+        if request.probe?
+          call("move_send", Protocol::Params::MoveSend.new(job_id: 0_i64, request: request), MoveTransfer, (request.connect_seconds + request.probe_seconds).seconds + 60.seconds)
+        else
+          job_call(reporter, "move_send", MoveTransfer) { |job_id| Protocol::Params::MoveSend.new(job_id: job_id, request: request) }
+        end
+      rescue error : Host::Error
+        raise move_error(error)
+      end
+
+      def move_place(request : MovePlace) : String
+        call("move_place", Protocol::Params::MovePlace.new(request: request), String)
+      rescue error : Host::Error
+        raise move_error(error)
+      end
+
+      def move_discard(name : String, domain : Bool) : Nil
+        call("move_discard", Protocol::Params::MoveDiscard.new(name: name, domain: domain), Nil)
+      rescue error : Host::Error
+        raise move_error(error)
+      end
+
+      private def move_error(error : Host::Error) : Host::Error
+        old_agent?(error) ? OutdatedAgent.new(move_too_old) : error
+      end
+
       def too_old_for_urls : String
         "update #{@name} first, its agent is too old to restore a backup from another host"
       end

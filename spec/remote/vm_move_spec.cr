@@ -1,0 +1,68 @@
+require "./remote_helper"
+
+private def move_rig : {Hotdish::Remote::RemoteHost, Hotdish::Remote::Transport}
+  host = Hotdish::Remote::RemoteHost.new(2_i64, "rack")
+  local, remote = Hotdish::Remote::MemoryTransport.pair
+  host.attach(local)
+  spawn do
+    while text = local.receive
+      frame = Hotdish::Remote::Protocol.parse(text)
+      host.complete(frame) if frame.is_a?(Hotdish::Remote::Protocol::Response) || frame.is_a?(Hotdish::Remote::Protocol::ErrorFrame)
+    end
+  end
+  {host, remote}
+end
+
+private def next_request(transport : Hotdish::Remote::Transport) : Hotdish::Remote::Protocol::Request
+  Hotdish::Remote::Protocol.parse(transport.receive(2.seconds).not_nil!).as(Hotdish::Remote::Protocol::Request)
+end
+
+private def move_keys : Hotdish::HostTypes::MoveKeys
+  Hotdish::HostTypes::MoveKeys.new("ca pem", "cert pem", "secret key pem", "ab" * 32)
+end
+
+describe "moving vms between remote hosts" do
+  it "tells you which agent version can move vms when the agent is too old" do
+    host, remote = move_rig
+    spawn do
+      request = next_request(remote)
+      remote.send(Hotdish::Remote::Protocol::ErrorFrame.new("error", "unknown method #{request.method}", request.id))
+    end
+    error = expect_raises(Hotdish::Remote::RemoteHost::OutdatedAgent) { host.move_info }
+    error.message.to_s.should eq("update rack to #{Hotdish::HostTypes::MOVE_AGENT_VERSION} or newer first, its agent is too old to move VMs")
+  end
+
+  it "passes other errors through as they are" do
+    host, remote = move_rig
+    spawn do
+      request = next_request(remote)
+      remote.send(Hotdish::Remote::Protocol::ErrorFrame.new("error", "rack already has a VM named app1", request.id))
+    end
+    expect_raises(Hotdish::Host::Error, "rack already has a VM named app1") { host.move_source("app1") }
+  end
+
+  it "sends a probe as a plain call and reads the transfer back" do
+    host, remote = move_rig
+    seen = Channel(Hotdish::Remote::Protocol::Request).new(1)
+    spawn do
+      request = next_request(remote)
+      seen.send(request)
+      remote.send(Hotdish::Remote::Protocol::Response.new(request.id, JSON.parse(Hotdish::HostTypes::MoveTransfer.new("100.64.0.3", 1000_i64, "abc", 0.5).to_json)))
+    end
+    send = Hotdish::HostTypes::MoveSend.new("app1", "probe", "token", move_keys, ["100.64.0.3"], 8042, nil, 1, 5)
+    result = host.move_send(send, Hotdish::Jobs::MemoryReporter.new)
+    result.rate.should eq(2000)
+    request = seen.receive
+    request.method.should eq("move_send")
+    request.params["job_id"].as_i64.should eq(0)
+    request.params["request"]["addresses"].as_a.map(&.as_s).should eq(["100.64.0.3"])
+  end
+
+  it "keeps keys out of logs and the stored command history" do
+    move_keys.inspect.should_not contain("secret key pem")
+    move_keys.to_s.should_not contain("cert pem")
+    Hotdish::Remote::Protocol::UNSTORED.should contain("move_info")
+    Hotdish::Remote::Protocol::LONG.should contain("move_receive")
+    Hotdish::Remote::Protocol::LONG.should contain("move_send")
+  end
+end
