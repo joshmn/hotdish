@@ -46,7 +46,7 @@ module Hotdish
         known_names = known.map(&.name).to_set
         domain_names = domains.map(&.name).to_set
 
-        unknown = domains.reject { |domain| known_names.includes?(domain.name) || domain.name.starts_with?(DRILL_PREFIX) }
+        unknown = domains.reject { |domain| known_names.includes?(domain.name) || domain.name.starts_with?(DRILL_PREFIX) || Moving.arriving?(host_id, domain.name) }
         missing = known.select { |vm| vm.ready? && !domain_names.includes?(vm.name) }.map(&.name)
         Report.new(host_id, unknown, orphan_ips(host_id), ip_mismatches(host, known, domains), missing)
       end

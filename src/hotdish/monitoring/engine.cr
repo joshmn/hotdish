@@ -204,6 +204,8 @@ module Hotdish
         findings
       end
 
+      NOT_MOVING = "id NOT IN (SELECT vm_id FROM vm_moves WHERE state IN ('running', 'switched'))"
+
       def self.vm_rows(where : String) : Array({Int64, String})
         Hotdish.db.reader.query_all("SELECT host_id, name FROM vms WHERE #{where}") { |rs| {rs.read(Int64), rs.read(String)} }
       end
@@ -212,7 +214,7 @@ module Hotdish
         seen = observed(now)
         scope = scope_of(seen)
         findings = Findings.new(scope)
-        vm_rows("desired_state = 'running' AND status = 'ready'").each do |(host_id, name)|
+        vm_rows("desired_state = 'running' AND status = 'ready' AND #{NOT_MOVING}").each do |(host_id, name)|
           next unless scope.includes?(host_id)
           state = Monitoring.store.vm_state(host_id, name)
           unless state
@@ -235,7 +237,7 @@ module Hotdish
         seen = observed(now)
         scope = scope_of(seen)
         findings = Findings.new(scope)
-        vm_rows("status = 'ready'").each do |(host_id, name)|
+        vm_rows("status = 'ready' AND #{NOT_MOVING}").each do |(host_id, name)|
           next unless scope.includes?(host_id)
           vm_state = Monitoring.store.vm_state(host_id, name)
           agent = Monitoring.store.agent_state(host_id, name)

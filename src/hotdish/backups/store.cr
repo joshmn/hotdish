@@ -67,6 +67,8 @@ module Hotdish
         Hotdish.db.transaction do |conn|
           running = conn.query_one("SELECT COUNT(*) FROM backups WHERE vm_id = ? AND status = 'running'", vm_id, as: Int64)
           next nil if running > 0
+          moving = conn.query_one("SELECT COUNT(*) FROM vm_moves WHERE vm_id = ? AND state IN ('running', 'switched')", vm_id, as: Int64)
+          next nil if moving > 0
           placeholder = "pending-#{Random::Secure.hex(8)}"
           id = conn.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status) VALUES (?, ?, ?, ?, ?, 'running')", host_id, vm_id, vm_name, kind, placeholder).last_insert_id
           prefix = Naming.object_prefix(base_prefix, vm_name, now, id)

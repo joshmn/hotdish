@@ -15,6 +15,7 @@ require "../vms/vlans"
 require "../vms/names"
 require "../vms/created_with"
 require "../vms/intake"
+require "../vms/moving"
 
 module Hotdish
   module Backups
@@ -159,6 +160,7 @@ module Hotdish
       end
 
       private def self.preflight(vm : VMs::VM) : {HostTypes::S3Target, Host}
+        raise Error.new("#{vm.name} is moving to another host, back it up once the move finishes") if VMs::Moving.active?(vm.id)
         target = S3Targets.for_host(vm.host_id)
         host = online_host(vm.host_id)
         check_capacity(host, vm)

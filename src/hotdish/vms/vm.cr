@@ -1,6 +1,7 @@
 require "json"
 require "./errors"
 require "./ip_pool"
+require "./moving"
 
 module Hotdish
   module VMs
@@ -118,7 +119,8 @@ module Hotdish
       def self.publish_state(id : Int64) : Nil
         vm = find?(id)
         return unless vm
-        Events.publish("vm:#{vm.name}", "state", {status: vm.status, desired_state: vm.desired_state})
+        status = vm.ready? && Moving.active?(vm.id) ? "moving" : vm.status
+        Events.publish("vm:#{vm.name}", "state", {status: status, desired_state: vm.desired_state})
       end
     end
   end

@@ -84,6 +84,7 @@ module Hotdish
         end
         raise RefusedError.new("#{vm.name} is already on #{network.name}") if Repo.member?(network.id, vm.id)
         raise RefusedError.new("#{vm.name} isn't ready yet. Wait for it to finish setting up") unless vm.ready?
+        raise RefusedError.new("#{vm.name} is moving to another host. Wait for the move to finish") if VMs::Moving.active?(vm.id)
         running = host.domain(vm.name).try(&.state.up?) || false
         raise RefusedError.new("start #{vm.name} first. Hot Dish sets up the private address from inside the VM, so it has to be running") unless running
         raise RefusedError.new("#{vm.name} is running but its guest agent isn't answering. Give it a minute and try again") unless host.agent_ping(vm.name)

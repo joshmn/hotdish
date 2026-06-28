@@ -2,6 +2,7 @@ require "./errors"
 require "./vm"
 require "./ip_pool"
 require "./service"
+require "./move"
 require "../firewalls"
 
 module Hotdish
@@ -59,6 +60,8 @@ module Hotdish
             settle_ip_change(vm, job, reporter)
           when "vm.add_ip"
             settle_added_ip(vm, job, reporter)
+          when "vm.move"
+            Move.settle_interrupted(vm, job, reporter)
           end
           Audit.record(job.kind, Audit::Actor.system, vm.name, {"error" => INTERRUPTED, "job_id" => job.id.to_s}, Audit::Result::Failed)
         end

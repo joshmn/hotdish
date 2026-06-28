@@ -1,0 +1,298 @@
+require "../move"
+
+module Hotdish
+  module VMs
+    module Move
+      class Runner
+        @placed = false
+        @started = false
+        @was_running = false
+        @firewall : Array(HostTypes::FirewallRule)? = nil
+        @mac : String
+        @uuid : String? = nil
+        @old_addresses : Array(String)
+
+        def initialize(@move_id : Int64, @vm : VM, @source : Host, @target : Host, @address : IpPool::Address, @links : Array(String), @force_off : Bool, @actor : Audit::Actor, @reporter : Jobs::Reporter)
+          @mac = (@address.provider_mac || @vm.mac).downcase
+          @old_addresses = IpPool.addresses_for(@vm.id).map(&.address).reject { |entry| entry == @address.address }
+        end
+
+        def name : String
+          @vm.name
+        end
+
+        def run : Nil
+          Locks.claim(@target.id, name)
+          gate = Gate.for(@target.id)
+          acquired = false
+          begin
+            gate.acquire(@reporter, @target.name)
+            acquired = true
+            begin
+              before_switch
+            rescue error
+              roll_back(error)
+              raise error
+            end
+            after_switch
+          ensure
+            gate.release if acquired
+            Locks.release(@target.id, name)
+          end
+        end
+
+        private def details : Hash(String, String)
+          {"from" => @source.name, "to" => @target.name, "address" => @address.address}
+        end
+
+        private def before_switch : Nil
+          @reporter.phase("checking #{@target.name}")
+          @target.move_info
+          raise Error.new("#{@target.name} already has a VM named #{name}") if @target.domain(name)
+          keys = Move.issue_keys.call
+          token = Random::Secure.urlsafe_base64(32)
+          info = @source.domain(name) || raise Error.new("#{name} isn't on #{@source.name} anymore")
+          @was_running = !info.state.shut_off?
+          Moving.mark_was_running(@move_id, @was_running)
+          if @was_running
+            shut_down
+          else
+            @reporter.log("#{name} is already off, so it stays off on #{@target.name}")
+          end
+          @reporter.check_cancelled!
+          disk = @source.move_source(name)
+          raise Error.new("#{name}'s disk is #{disk.format}, only qcow2 disks can move") unless disk.format == "qcow2"
+          if backing = disk.backing_file
+            raise Error.new("#{name}'s disk depends on another file (#{backing}), so it can't be copied on its own")
+          end
+          copy(disk, keys, token)
+          @reporter.check_cancelled!
+          network = HostTypes::NetworkSpec.new(Service.bridge_for(@target), @mac, @address.address, @address.prefix, @address.gateway, @address.dns, @address.on_link)
+          network = Vlans.network_for(@target, network, @address.vlan, @reporter)
+          @reporter.phase("setting up #{name} on #{@target.name}")
+          netplan = Netplan.render(@mac, [Netplan::Entry.new(@address.address, @address.prefix)], @address.gateway, @address.dns, @address.on_link)
+          @placed = true
+          @uuid = @target.move_place(HostTypes::MovePlace.new(name, disk.xml, network, netplan, @vm.vcpus, @vm.ram_mb, @vm.uuid, disk.bytes, disk.virtual_bytes))
+          @reporter.log("#{name} is set up on #{@target.name} with #{@address.address}")
+          apply_firewall
+          if @was_running
+            @reporter.check_cancelled!
+            @reporter.phase("starting #{name} on #{@target.name}")
+            @started = true
+            Moving.mark_started(@move_id)
+            @target.power(name, HostTypes::PowerAction::Start)
+            wait_until_up
+          end
+          @reporter.phase("switching #{name} over to #{@target.name}")
+          switch
+        end
+
+        private def shut_down : Nil
+          limit = Service.shutdown_timeout
+          @reporter.phase("shutting down #{name} on #{@source.name}")
+          @source.power(name, HostTypes::PowerAction::Shutdown)
+          return if wait_off(limit)
+          unless @force_off
+            raise Error.new("#{name} didn't shut down within #{limit.total_seconds.to_i} seconds, so it wasn't moved. Shut it down from inside the VM and move it again, or move it again and allow Hot Dish to cut the power")
+          end
+          @reporter.log("#{name} didn't shut down within #{limit.total_seconds.to_i} seconds, cutting the power as you allowed")
+          @source.power(name, HostTypes::PowerAction::ForceOff)
+          raise Error.new("#{name} didn't turn off even after cutting the power") unless wait_off(Service.force_off_timeout)
+        end
+
+        private def wait_off(limit : Time::Span) : Bool
+          deadline = Time.instant + limit
+          loop do
+            info = @source.domain(name)
+            return true if info.nil? || info.state.shut_off?
+            return false if Time.instant >= deadline
+            @reporter.check_cancelled!
+            sleep Move.poll_interval
+          end
+        end
+
+        private def copy(disk : HostTypes::MoveSource, keys : Credentials, token : String) : Nil
+          @reporter.phase("copying the disk to #{@target.name}")
+          @reporter.log("copying #{Move.human_bytes(disk.bytes)} from #{@source.name} to #{@target.name}, trying #{@links.map { |link| "#{link}:#{Move.port}" }.join(", then ")}")
+          receive = HostTypes::MoveReceive.new(name, "disk", token, keys.receiver_keys, Move.port, Move.wait_seconds, disk.bytes)
+          send = HostTypes::MoveSend.new(name, "disk", token, keys.sender_keys, @links, Move.port, disk.disk_path, Move.probe_seconds, Move.connect_seconds)
+          landed = Channel(HostTypes::MoveTransfer | Exception).new(1)
+          spawn(name: "move-receive-#{name}") do
+            outcome = begin
+              @target.move_receive(receive, @reporter)
+            rescue error
+              error
+            end
+            landed.send(outcome)
+          end
+          sent = begin
+            @source.move_send(send, @reporter)
+          rescue error : Jobs::Cancelled
+            raise error
+          rescue error
+            other = select
+            when value = landed.receive
+              value
+            when timeout(2.seconds)
+              nil
+            end
+            if other.is_a?(Exception) && !other.is_a?(Jobs::Cancelled) && !other.message.to_s.includes?("didn't connect")
+              raise Error.new("#{@target.name} couldn't take the copy: #{other.message}")
+            end
+            raise Error.new("#{@source.name} couldn't send the disk to #{@target.name}: #{error.message}. #{Move.reach_advice(@source.name, @target.name)}")
+          end
+          received = select
+          when value = landed.receive
+            value
+          when timeout(Move.receive_grace)
+            raise Error.new("#{@target.name} never said whether the copy arrived")
+          end
+          raise Error.new("#{@target.name} couldn't take the copy: #{received.message}") if received.is_a?(Exception)
+          unless received.sha256 == sent.sha256 && received.bytes == sent.bytes && sent.bytes == disk.bytes
+            raise Error.new("the copy on #{@target.name} doesn't match the disk on #{@source.name}, so nothing was switched over")
+          end
+          rate = sent.rate
+          @reporter.log("copied #{Move.human_bytes(sent.bytes)} in #{sent.seconds.round.to_i}s#{rate > 0 ? " (#{Move.rate_words(rate)})" : ""} through #{sent.address}, sha256 #{sent.sha256} matches on both hosts")
+        end
+
+        private def apply_firewall : Nil
+          desired = Firewalls::Repo.desired(@vm.id)
+          return unless desired
+          @reporter.phase("applying the firewall on #{@target.name}")
+          @target.set_firewall(name, @mac, [@address.address], desired)
+          @firewall = desired
+          @reporter.log("#{name} allows #{desired.size} inbound #{desired.size == 1 ? "rule" : "rules"} on #{@target.name}, everything else inbound is blocked")
+        end
+
+        private def wait_until_up : Nil
+          @reporter.phase("waiting for #{name} to start on #{@target.name}")
+          deadline = Time.instant + Move.boot_timeout
+          until agent_alive?
+            info = begin
+              @target.domain(name)
+            rescue Host::Error
+              nil
+            end
+            if info && (info.state.shut_off? || info.state.crashed?)
+              raise Error.new("#{name} stopped while it was starting on #{@target.name}")
+            end
+            raise Error.new("#{name} started on #{@target.name} but its guest agent didn't answer within #{Move.boot_timeout.total_minutes.to_i} minutes") if Time.instant >= deadline
+            @reporter.check_cancelled!
+            sleep Move.poll_interval
+          end
+          @reporter.log("#{name}'s guest agent answered on #{@target.name}")
+          @reporter.phase("waiting for #{name} to show #{@address.address}")
+          deadline = Time.instant + Move.address_timeout
+          until shows_address?
+            raise Error.new("#{name} is up on #{@target.name} but didn't show #{@address.address} within #{Move.address_timeout.total_seconds.to_i} seconds") if Time.instant >= deadline
+            @reporter.check_cancelled!
+            sleep Move.poll_interval
+          end
+          @reporter.log("#{name} shows #{@address.address}")
+        end
+
+        private def agent_alive? : Bool
+          @target.agent_ping(name)
+        rescue Host::Error
+          false
+        end
+
+        private def shows_address? : Bool
+          @target.guest_interfaces(name).any? { |interface| interface.addresses.any? { |entry| IPv4.strip_prefix(entry) == @address.address } }
+        rescue Host::Error
+          false
+        end
+
+        private def switch : Nil
+          subject = "vm:#{name}"
+          Hotdish.db.transaction do |conn|
+            updated = conn.exec(
+              "UPDATE vms SET host_id = ?, mac = ?, uuid = COALESCE(?, uuid), updated_at = unixepoch() WHERE id = ? AND host_id = ?",
+              @target.id, @mac, @uuid, @vm.id, @source.id
+            ).rows_affected
+            raise Error.new("#{name} changed while it was moving, so it wasn't switched over") unless updated == 1
+            conn.exec("UPDATE ips SET state = 'free', vm_id = NULL, is_primary = 0, updated_at = unixepoch() WHERE vm_id = ? AND id != ? AND state IN ('reserved', 'used')", @vm.id, @address.id)
+            moved = conn.exec("UPDATE ips SET state = 'used', is_primary = 1, updated_at = unixepoch() WHERE id = ? AND vm_id = ?", @address.id, @vm.id).rows_affected
+            raise Error.new("#{@address.address} was taken away from #{name} during the move") unless moved == 1
+            conn.exec("DELETE FROM private_network_members WHERE vm_id = ?", @vm.id)
+            {"metrics_1m", "metrics_1h", "bandwidth_daily"}.each do |table|
+              conn.exec("UPDATE OR REPLACE #{table} SET host_id = ? WHERE host_id = ? AND subject = ?", @target.id, @source.id, subject)
+            end
+            conn.exec("UPDATE vm_moves SET state = 'switched' WHERE id = ?", @move_id)
+          end
+        end
+
+        private def after_switch : Nil
+          @firewall.try { |rules| Firewalls::Repo.record_applied(@vm.id, rules) }
+          @reporter.log("#{name} now runs on #{@target.name} at #{@address.address}")
+          Audit.record("vm.moved", @actor, name, details)
+          notify(@source.id)
+          notify(@target.id)
+          Vlans.cleanup_unused(@source.id, @actor.name)
+          @reporter.phase("removing the old copy from #{@source.name}")
+          begin
+            @source.remove_domain(name)
+            @reporter.log("removed the old copy of #{name} and its disk from #{@source.name}")
+          rescue error : Host::Error
+            @reporter.log(Move.leftover_message(name, @source.name, error.message))
+          end
+          forget_old_address
+          Moving.finish(@move_id, "done")
+          Repo.publish_state(@vm.id)
+          Events.publish("vm:#{name}", "moved", {host_id: @target.id, host: @target.name, address: @address.address})
+        end
+
+        private def notify(host_id : Int64) : Nil
+          Move.hosts_changed.call(host_id)
+        rescue error
+          Log.warn { "couldn't tell host #{host_id} about the move: #{error.message}" }
+        end
+
+        private def forget_old_address : Nil
+          path = Keys.known_hosts_path
+          return unless File.exists?(path)
+          @old_addresses.each { |entry| Shell.run("ssh-keygen", ["-R", entry, "-f", path]) }
+          File.delete?("#{path}.old")
+        rescue error
+          Log.warn { "couldn't clean known_hosts after moving #{name}: #{error.message}" }
+        end
+
+        private def roll_back(error : Exception) : Nil
+          reason = error.is_a?(Jobs::Cancelled) ? "the move was cancelled" : (error.message || error.class.name)
+          @reporter.log("the move stopped (#{reason}), putting #{name} back as it was on #{@source.name}")
+          cleaned = discard
+          Hotdish.db.writer.exec("#{IpPool::RELEASE_ADDRESS_SQL} AND vm_id = ?", @address.id, @vm.id)
+          restart_source(cleaned)
+          Moving.finish(@move_id, "failed", reason)
+          Repo.publish_state(@vm.id)
+          Audit.record("vm.moved", @actor, name, details.merge({"error" => reason}), Audit::Result::Failed)
+          Vlans.cleanup_unused(@target.id, @actor.name) if @address.vlan
+        rescue nested
+          Log.error(exception: nested) { "rolling back the move of #{name} failed" }
+          @reporter.log("couldn't finish putting #{name} back: #{nested.message}")
+        end
+
+        private def discard : Bool
+          @target.move_discard(name, @placed)
+          @reporter.log(@placed ? "removed the new copy of #{name} from #{@target.name}" : "removed the partial copy from #{@target.name}")
+          true
+        rescue error
+          @reporter.log("couldn't clean up on #{@target.name}: #{error.message}")
+          false
+        end
+
+        private def restart_source(cleaned : Bool) : Nil
+          return unless @was_running
+          if @started && !cleaned
+            @reporter.log("#{name} may still be running on #{@target.name}, so it was left off on #{@source.name} to keep two copies from running. Check #{@target.name}, then start #{name}")
+            return
+          end
+          @source.power(name, HostTypes::PowerAction::Start)
+          @reporter.log("started #{name} again on #{@source.name}")
+        rescue error
+          @reporter.log("couldn't start #{name} again on #{@source.name}: #{error.message}. Start it from its page")
+        end
+      end
+    end
+  end
+end

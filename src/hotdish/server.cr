@@ -82,6 +82,7 @@ module Hotdish
       converge_local(config)
       install_resumers
       Remote::Hooks.host_connected = ->(host_id : Int64) { HostHardening.on_connect(host_id) }
+      VMs::Move.hosts_changed = ->(host_id : Int64) { Remote::Controller.push_config(host_id) }
       spawn(name: "hardening-local") { HostHardening.refresh_quietly(1_i64) } if role.all?
       Remote::Reattach.adopt_on_boot
       VMs::Reconciler.run_on_boot
