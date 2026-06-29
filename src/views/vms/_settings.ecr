@@ -66,6 +66,12 @@
     </section>
 
     <section class="border-top border-dark pt-3 mt-5">
+      <h2 class="h4 mb-3">Move to another server</h2>
+      <p class="text-body-secondary">Copies the VM to another server and starts it there. It's off while its disk is copied, and it gets a new public IP address from the new server. Its Tailscale address, firewall, backups and history stay the same.</p>
+      <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/move">Move VM</a>
+    </section>
+
+    <section class="border-top border-dark pt-3 mt-5">
       <h2 class="h4 mb-3">Reinstall</h2>
       <p class="text-body-secondary">Wipes the disk and sets the VM up again from an image. It keeps its name, IP addresses, private networks and backups. Everything on the disk is lost, and its snapshots are deleted.</p>
       <% if vm.protected? %>

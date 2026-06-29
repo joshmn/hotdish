@@ -72,6 +72,8 @@
       <%= csrf_field(env) %>
       <button class="btn btn-outline-secondary" type="submit"<%= usable && !vm.protected? ? "" : " disabled" %>>Force off</button>
     </form>
+    <% elsif page.state == "moving" %>
+    <p class="text-body-secondary mb-0">Moving to <%= h(page.moving_to || "another server") %>. Power controls come back when the move finishes.</p>
     <% elsif page.state == "host_offline" %>
     <p class="text-body-secondary mb-0">Its host, <%= h(page.host_name) %>, is offline. Power controls come back when it reconnects.</p>
     <% elsif page.state == "shutting_down" %>

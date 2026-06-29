@@ -1,0 +1,170 @@
+<% path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb mb-2">
+    <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
+    <li class="breadcrumb-item"><a href="<%= h(path) %>"><%= h(vm.name) %></a></li>
+    <li class="breadcrumb-item active" aria-current="page">Move</li>
+  </ol>
+</nav>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="mb-0">Move <%= h(vm.name) %></h1>
+</div>
+
+<div class="row">
+  <div class="col-lg-9 col-xl-8">
+    <p>Moving copies <%= h(vm.name) %> to another server and starts it there. It's on <span class="fw-medium"><%= h(source_name) %></span> now. <%= h(vm.name) %> is switched off while its disk is copied, so expect a short outage.</p>
+
+    <section class="mt-4" id="destinations">
+      <h2 class="h4 mb-3">Pick a server</h2>
+      <% if destinations.empty? %>
+      <p class="text-body-secondary">There's no other server to move <%= h(vm.name) %> to. Add one on the <a href="/hosts">Hosts</a> page first.</p>
+      <% else %>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle">
+          <thead class="small">
+            <tr><th class="ps-0 text-body-secondary">Server</th><th class="text-body-secondary">Free addresses</th><th class="text-body-secondary">Can it take <%= h(vm.name) %></th><th class="pe-0"></th></tr>
+          </thead>
+          <tbody>
+            <% destinations.each do |destination| %>
+            <tr>
+              <td class="ps-0 fw-medium text-nowrap"><%= h(destination.name) %></td>
+              <td><%= destination.free_addresses %></td>
+              <td class="<%= destination.usable ? "" : "text-body-secondary" %>"><%= h(destination.usable ? "Yes" : Hotdish::Web::VMPresenter.sentence(destination.reason)) %></td>
+              <td class="pe-0 text-end">
+                <% if destination.usable %>
+                <a class="btn btn-sm <%= selected_id == destination.id ? "btn-primary" : "btn-outline-secondary" %>" href="<%= h(path) %>/move?to=<%= destination.id %>#check">Check</a>
+                <% else %>
+                <button class="btn btn-sm btn-outline-secondary" type="button" disabled>Check</button>
+                <% end %>
+              </td>
+            </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+      <% end %>
+    </section>
+
+    <% if message = check_error %>
+    <div class="alert alert-danger mt-3" role="alert" id="check"><%= h(message) %></div>
+    <% end %>
+
+    <% if current = plan %>
+    <section class="border-top border-dark pt-3 mt-5" id="check">
+      <h2 class="h4 mb-3">Moving to <%= h(current.target_name) %></h2>
+      <% unless current.ready? %>
+      <div class="alert alert-warning" role="alert">
+        <p class="mb-2"><%= h(vm.name) %> can't move to <%= h(current.target_name) %> yet:</p>
+        <ul class="mb-0">
+          <% current.problems.each do |problem| %>
+          <li><%= h(Hotdish::Web::VMPresenter.sentence(problem)) %></li>
+          <% end %>
+        </ul>
+      </div>
+      <% end %>
+      <dl class="row">
+        <dt class="col-sm-4 fw-normal text-body-secondary">Downtime</dt>
+        <dd class="col-sm-8">
+          <% if current.running %>
+          <%= h(Hotdish::VMs::Move.minutes_words(current.downtime_seconds).capitalize) %>
+          <div class="form-text"><%= h(vm.name) %> is off from when it shuts down until it starts on <%= h(current.target_name) %>. That's based on <%= h(Hotdish::VMs::Move.human_bytes(current.disk_bytes)) %> of disk to copy at <%= h(Hotdish::VMs::Move.rate_words(current.rate)) %><%= current.measured ? ", measured between the two servers just now" : ", a guess, since the link wasn't measured" %>. If <%= h(vm.name) %> is slow to shut down, it can take <%= h(Hotdish::VMs::Move.minutes_words(current.downtime_high_seconds).sub("about ", "up to ")) %>.</div>
+          <% else %>
+          None. <%= h(vm.name) %> is off, and it stays off on <%= h(current.target_name) %>.
+          <div class="form-text">Copying <%= h(Hotdish::VMs::Move.human_bytes(current.disk_bytes)) %> of disk should take <%= h(Hotdish::VMs::Move.minutes_words(current.disk_bytes // {current.rate, 1_i64}.max)) %>.</div>
+          <% end %>
+        </dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Public IP address</dt>
+        <dd class="col-sm-8">
+          <% if address = current.address %>
+          Changes to <span class="font-monospace"><%= h(address) %></span><% if old = current.old_address %>, from <span class="font-monospace"><%= h(old) %></span><% end %>
+          <div class="form-text">Addresses belong to a server's pool, so <%= h(vm.name) %> gets a free one from <%= h(current.target_name) %>. Update anything that points at the old address, like DNS records.<% if vlan = current.vlan %> The new address is on VLAN <%= vlan %>.<% end %><% if mac = current.new_mac %> Its network card gets the MAC address your provider set for this address, <span class="font-monospace"><%= h(mac) %></span>.<% end %></div>
+          <% else %>
+          <span class="text-body-secondary">No free address on <%= h(current.target_name) %></span>
+          <% end %>
+        </dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Tailscale IP</dt>
+        <dd class="col-sm-8">
+          <% if tailscale = current.tailscale_ip %>
+          Stays <span class="font-monospace"><%= h(tailscale) %></span>
+          <div class="form-text">Tailscale runs inside the VM, so it travels with the disk.</div>
+          <% else %>
+          <span class="text-body-secondary"><%= h(vm.name) %> isn't on Tailscale</span>
+          <% end %>
+        </dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Private networks</dt>
+        <dd class="col-sm-8">
+          <% if current.private_networks.empty? %>
+          <span class="text-body-secondary">None</span>
+          <% else %>
+          Leaves <%= h(current.private_networks.join(", ")) %>
+          <div class="form-text">A private network only exists on one server. On <%= h(current.target_name) %>, add <%= h(vm.name) %> to a private network there, or reach the VMs it left over Tailscale.</div>
+          <% end %>
+        </dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Comes along</dt>
+        <dd class="col-sm-8">
+          Firewall<%= current.firewalls.empty? ? "" : " (#{h(current.firewalls.join(", "))})" %>, backups and their schedule, SSH keys, notes, monitoring history and the audit history.
+          <div class="form-text">The next backup after the move is a full copy.</div>
+        </dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Copied over</dt>
+        <dd class="col-sm-8">
+          <% if via = current.via %>
+          <%= h(via) %>, straight from <%= h(current.source_name) %> to <%= h(current.target_name) %>
+          <div class="form-text">The copy goes over an encrypted connection that only these two servers can open, and it's checked against a checksum before anything switches over.</div>
+          <% else %>
+          <span class="text-body-secondary">No route between them yet</span>
+          <% end %>
+        </dd>
+      </dl>
+      <p class="text-body-secondary">If anything goes wrong before <%= h(vm.name) %> is running on <%= h(current.target_name) %>, the partial copy is removed and <%= h(vm.name) %> goes back to how it was on <%= h(current.source_name) %>, started again if it was running.</p>
+      <div class="d-flex flex-wrap gap-2">
+        <% if current.ready? %>
+        <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#modal_move_vm">Move <%= h(vm.name) %></button>
+        <% else %>
+        <button class="btn btn-primary" type="button" disabled>Move <%= h(vm.name) %></button>
+        <% end %>
+        <a class="btn btn-outline-secondary" href="<%= h(path) %>/move?to=<%= current.target_id %>#check">Check again</a>
+      </div>
+    </section>
+
+    <% if current.ready? %>
+    <div class="modal fade" id="modal_move_vm" tabindex="-1" aria-labelledby="modal_move_vm_title" aria-hidden="true">
+      <div class="modal-dialog">
+        <form class="modal-content" method="post" action="<%= h(path) %>/move" data-confirm-name="<%= h(vm.name) %>">
+          <%= csrf_field(env) %>
+          <input type="hidden" name="host_id" value="<%= current.target_id %>">
+          <input type="hidden" name="address" value="<%= h(current.address || "") %>">
+          <div class="modal-header">
+            <h2 class="modal-title h5" id="modal_move_vm_title">Move <%= h(vm.name) %> to <%= h(current.target_name) %></h2>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <p><%= current.running ? "#{h(vm.name)} shuts down, its disk is copied to #{h(current.target_name)}, and it starts there with #{h(current.address || "a new address")}." : "#{h(vm.name)}'s disk is copied to #{h(current.target_name)} and it gets #{h(current.address || "a new address")}." %></p>
+            <% if current.running %>
+            <% if current.protected %>
+            <div class="form-check mb-3">
+              <input class="form-check-input" type="checkbox" id="move_force_off" disabled>
+              <label class="form-check-label" for="move_force_off">Cut the power if it doesn't shut down</label>
+              <div class="form-text"><%= h(vm.name) %> is protected, so Hot Dish won't cut its power. If it doesn't shut down within <%= Hotdish::VMs::Service.shutdown_timeout.total_minutes.to_i %> minutes, the move stops and it keeps running on <%= h(current.source_name) %>.</div>
+            </div>
+            <% else %>
+            <div class="form-check mb-3">
+              <input class="form-check-input" type="checkbox" id="move_force_off" name="force_off" value="true">
+              <label class="form-check-label" for="move_force_off">Cut the power if it doesn't shut down</label>
+              <div class="form-text">If <%= h(vm.name) %> doesn't shut down within <%= Hotdish::VMs::Service.shutdown_timeout.total_minutes.to_i %> minutes, Hot Dish switches it off. Anything it hadn't saved is lost. Leave this off and the move stops instead, leaving <%= h(vm.name) %> still running on <%= h(current.source_name) %>.</div>
+            </div>
+            <% end %>
+            <% end %>
+            <label class="form-label" for="move_confirm">Type <span class="fw-medium"><%= h(vm.name) %></span> to confirm</label>
+            <input class="form-control" id="move_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled>Move <%= h(vm.name) %></button>
+          </div>
+        </form>
+      </div>
+    </div>
+    <% end %>
+    <% end %>
+  </div>
+</div>

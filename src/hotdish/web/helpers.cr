@@ -99,7 +99,7 @@ module Hotdish
                 "bg-danger-subtle text-danger-emphasis"
               when "provisioning", "queued", "deleting", "catching_up", "warning", "paused", "in shutdown", "shutting_down", "shutdown"
                 "bg-warning-subtle text-warning-emphasis"
-              when "running_job", "info"
+              when "running_job", "info", "moving"
                 "bg-info-subtle text-info-emphasis"
               else
                 "bg-body-secondary text-body-secondary"

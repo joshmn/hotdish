@@ -11,6 +11,7 @@ module Hotdish
         "vm.change_ip"           => "Changing IP address",
         "vm.add_ip"              => "Adding IP address",
         "vm.remove_ip"           => "Removing IP address",
+        "vm.move"                => "Moving VM",
         "snapshot.create"        => "Taking snapshot",
         "snapshot.delete"        => "Deleting snapshot",
         "snapshot.revert"        => "Rolling back snapshot",
@@ -35,7 +36,7 @@ module Hotdish
         "firewall.apply"         => "Applying firewall",
       }
 
-      CANCELLABLE = ["vm.create", "vm.run_scripts", "backup", "restore", "drill", "image.refresh"]
+      CANCELLABLE = ["vm.create", "vm.run_scripts", "vm.move", "backup", "restore", "drill", "image.refresh"]
 
       def self.label(kind : String) : String
         LABELS[kind]? || kind.tr("._", "  ").capitalize

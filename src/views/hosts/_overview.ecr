@@ -71,7 +71,7 @@
         <% page.vms.each do |item| %>
         <% machine = item.vm %>
         <% vm_stats = item.stats %>
-        <tr data-vm-row="<%= h(machine.name) %>" data-status="<%= h(machine.status) %>" data-desired="<%= h(machine.desired_state) %>" data-ram-total-kb="<%= machine.ram_mb * 1024 %>">
+        <tr data-vm-row="<%= h(machine.name) %>" data-status="<%= h(item.state == "moving" ? "moving" : machine.status) %>" data-desired="<%= h(machine.desired_state) %>" data-ram-total-kb="<%= machine.ram_mb * 1024 %>">
           <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="<%= h(Hotdish::Web::VMPresenter.path(machine.name)) %>"><%= h(machine.name) %></a></td>
           <td data-vm-field="state"><%= state_badge(item.state == "shut_off" ? "stopped" : item.state) %></td>
           <td class="font-monospace small" data-vm-field="ip_address"><%= h(machine.ip_address || "-") %></td>

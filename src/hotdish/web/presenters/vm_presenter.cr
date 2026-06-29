@@ -61,8 +61,9 @@ module Hotdish
         Hotdish.db.reader.query_one?("SELECT status FROM hosts WHERE id = ?", host_id, as: String) == "offline"
       end
 
-      def self.state(vm : Hotdish::VMs::VM, stats : HostTypes::DomainStats?) : String
+      def self.state(vm : Hotdish::VMs::VM, stats : HostTypes::DomainStats?, moving : Bool? = nil) : String
         return vm.status unless vm.ready?
+        return "moving" if moving.nil? ? Hotdish::VMs::Moving.active?(vm.id) : moving
         return "host_offline" if host_offline?(vm.host_id)
         live = stats ? stats.state.to_s.underscore : "unknown"
         return "shutting_down" if live == "shutdown" || (live == "running" && vm.desired_state == "stopped")
@@ -82,10 +83,11 @@ module Hotdish
         hosts = host_rows.to_h { |host| {host.id, host.name} }
         images = Hotdish::VMs::Images.all.to_h { |image| {image.id, image.name} }
         times = Backups::Service.last_and_next_all(vms.map(&.id))
+        moving = Hotdish::VMs::Moving.active_ids
         vms.map do |vm|
           stats = Monitoring.latest_vm(vm.name)
           last, following = times[vm.id]? || {nil.as(Int64?), nil.as(Int64?)}
-          VmRow.new(vm, hosts[vm.host_id]? || "unknown", images[vm.image_id]? || "unknown", state(vm, stats), stats, last, following)
+          VmRow.new(vm, hosts[vm.host_id]? || "unknown", images[vm.image_id]? || "unknown", state(vm, stats, moving.includes?(vm.id)), stats, last, following)
         end
       end
 
@@ -104,7 +106,7 @@ module Hotdish
           script_ids:      Hotdish::VMs::Scripts.for_vm(vm.id).map(&.id),
           baseline:        vm.baseline?,
           protected:       vm.protected?,
-          status:          vm.status,
+          status:          row.state == "moving" ? "moving" : vm.status,
           state:           row.state,
           desired_state:   vm.desired_state,
           ip_address:      vm.ip_address,
@@ -281,6 +283,7 @@ module Hotdish
         page.script_names = Hotdish::VMs::Scripts.for_vm(vm.id).map(&.name)
         page.stats = Monitoring.latest_vm(vm.name)
         page.state = state(vm, page.stats)
+        page.moving_to = Hotdish::VMs::Moving.target_name(vm.id) if page.state == "moving"
         jobs = Hotdish::Jobs.recent(20, vm.id)
         page.active_job = jobs.find { |job| !job.finished? }
         if vm.failed?

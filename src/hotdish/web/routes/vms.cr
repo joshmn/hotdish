@@ -14,6 +14,7 @@ require "../../vms/service/guest"
 require "../../vms/service/resize"
 require "../../vms/service/run_scripts"
 require "../../vms/service/reinstall"
+require "../../vms/move"
 require "../../firewalls"
 
 module Hotdish
@@ -115,6 +116,40 @@ module Hotdish
 
           post "/vms/:name/reinstall" do |env|
             reinstall(env)
+          end
+
+          get "/vms/:name/move" do |env|
+            move_page(env)
+          end
+
+          post "/vms/:name/move" do |env|
+            move(env)
+          end
+
+          get "/api/v1/vms/:name/move" do |env|
+            Api.vm(env) do |vm|
+              {vm: vm.name, host_id: vm.host_id, host: Hotdish::VMs::Move.host_name(vm.host_id), destinations: Hotdish::VMs::Move.destinations(vm)}.to_json
+            end
+          end
+
+          get "/api/v1/vms/:name/move/check" do |env|
+            Api.vm(env) do |vm|
+              fields = Params.from_form(env.params.query)
+              host_id = Params.existing_host_id(fields)
+              probe = Params.bool(Params.text(fields, "probe"), true)
+              {plan: Hotdish::VMs::Move.check(vm, host_id, Params.text(fields, "address"), probe)}.to_json
+            end
+          end
+
+          post "/api/v1/vms/:name/move" do |env|
+            Api.vm(env) do |vm|
+              fields = Params.from_request(env)
+              host_id = Params.existing_host_id(fields)
+              force_off = Params.bool(Params.text(fields, "force_off"), false)
+              job_id = Hotdish::VMs::Move.start(vm, host_id, Params.text(fields, "address"), force_off, Params.confirm_name(fields), actor(env))
+              env.response.status_code = 202
+              {job_id: job_id}.to_json
+            end
           end
 
           get "/api/v1/vms" do |env|
@@ -511,6 +546,38 @@ module Hotdish
             fields = Params.from_form(env.params.body)
             Hotdish::VMs::Service.reinstall(vm, Params.reinstall(fields), Params.confirm_name(fields), actor(env))
             redirect_with(env, VMPresenter.path(vm.name), "success", "Reinstalling #{vm.name}.")
+          end
+        end
+
+        def self.move_page(env : HTTP::Server::Context) : String
+          name = env.params.url["name"]
+          vm = Hotdish::VMs::Repo.find_by_name?(name)
+          return vm_not_found(env, name) unless vm
+          title = "Move #{vm.name}"
+          nav = "vms"
+          source_name = Hotdish::VMs::Move.host_name(vm.host_id) || "unknown"
+          destinations = Hotdish::VMs::Move.destinations(vm)
+          plan = nil
+          check_error = nil
+          selected_id = env.params.query["to"]?.try(&.to_i64?)
+          if host_id = selected_id
+            begin
+              plan = Hotdish::VMs::Move.check(vm, host_id, env.params.query["address"]?.presence)
+            rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
+              check_error = VMPresenter.sentence(error.message)
+            end
+          end
+          env.set "scripts", "js/vms.js"
+          render "src/views/vms/move.ecr", "src/views/layout.ecr"
+        end
+
+        def self.move(env : HTTP::Server::Context) : String
+          with_vm(env) do |vm|
+            fields = Params.from_form(env.params.body)
+            host_id = Params.existing_host_id(fields)
+            force_off = Params.bool(Params.text(fields, "force_off"), false)
+            job_id = Hotdish::VMs::Move.start(vm, host_id, Params.text(fields, "address"), force_off, Params.confirm_name(fields), actor(env))
+            redirect_with(env, "/jobs/#{job_id}", "success", "Moving #{vm.name}. It stays off until it starts on the new host.")
           end
         end
 

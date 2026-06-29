@@ -50,6 +50,7 @@ module Hotdish
       property firewall_rules : Array(Hotdish::Firewalls::Rule) = [] of Hotdish::Firewalls::Rule
       property firewall_status : Hotdish::Firewalls::Status = Hotdish::Firewalls::Status::Off
       property firewall_error : String? = nil
+      property moving_to : String? = nil
 
       def initialize(@vm : Hotdish::VMs::VM, @tab : String = "overview", @range : String = "1h")
       end
