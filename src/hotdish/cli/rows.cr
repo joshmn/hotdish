@@ -102,6 +102,42 @@ module Hotdish
         end
         Table.render(["time", "actor", "action", "target", "result"], rows)
       end
+
+      def self.move_destinations(json : JSON::Any) : String
+        rows = list(json, "destinations").map do |entry|
+          usable = field(entry, "usable").try(&.as_bool?) || false
+          [cell(entry, "name"), cell(entry, "free_addresses"), usable ? "yes" : cell(entry, "reason")]
+        end
+        from = json["host"]?.try(&.as_s?)
+        head = from ? "#{json["vm"]?.try(&.as_s?) || "the vm"} is on #{from}. pass --to <host> to check a move.\n" : ""
+        head + Table.render(["host", "free addresses", "can take it"], rows)
+      end
+
+      def self.move_plan(plan : JSON::Any) : String
+        name = cell(plan, "vm_name")
+        target = cell(plan, "target_name")
+        lines = ["moving #{name} from #{cell(plan, "source_name")} to #{target}"]
+        problems = field(plan, "problems").try(&.as_a?) || [] of JSON::Any
+        unless problems.empty?
+          lines << "it can't move yet:"
+          problems.each { |problem| lines << (problem.as_s? || problem.to_s) }
+          return lines.join("\n")
+        end
+        running = field(plan, "running").try(&.as_bool?) || false
+        downtime = number(plan, "downtime_seconds").try(&.to_i64) || 0_i64
+        measured = field(plan, "measured").try(&.as_bool?) || false
+        rate = number(plan, "rate").try(&.to_i64) || 0_i64
+        megabits = (rate * 8 / 1_000_000.0).round(1)
+        lines << (running ? "downtime: about #{(downtime / 60.0).ceil.to_i} minutes" : "#{name} is off, so it stays off after the move")
+        lines << "link: #{megabits} Mbit/s#{measured ? ", measured" : ", estimated"} over #{cell(plan, "via")}"
+        lines << "new public ip: #{cell(plan, "address")} (was #{cell(plan, "old_address")})"
+        tailscale = cell(plan, "tailscale_ip")
+        lines << (tailscale == "-" ? "not on tailscale" : "tailscale ip stays #{tailscale}")
+        networks = field(plan, "private_networks").try(&.as_a?) || [] of JSON::Any
+        lines << "will leave these private networks: #{networks.map(&.to_s).join(", ")}" unless networks.empty?
+        lines << "firewall, backups, ssh keys, notes, monitoring and audit history move with it"
+        lines.join("\n")
+      end
     end
   end
 end

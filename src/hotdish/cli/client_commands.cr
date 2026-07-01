@@ -75,6 +75,37 @@ module Hotdish
         job_result(api, api.post("/api/v1/vms/#{URI.encode_path_segment(options.name)}/ip", {"address" => options.address}), options.wait, options.json, "change ip for #{options.name}")
       end
 
+      def self.vm_move(options : Args::VMMove) : Int32
+        api = client
+        name = URI.encode_path_segment(options.name)
+        to = options.to
+        unless to
+          return show(api.get("/api/v1/vms/#{name}/move"), options.json) { |json| Rows.move_destinations(json) }
+        end
+        query = {"host" => to}
+        options.address.try { |value| query["address"] = value }
+        check = api.get("/api/v1/vms/#{name}/move/check", query)
+        plan = check["plan"]? || check
+        ready = plan["problems"]?.try(&.as_a?).try(&.empty?) || false
+        if options.json && (options.check || !ready)
+          puts check.to_pretty_json
+          return ready ? 0 : 1
+        end
+        puts Rows.move_plan(plan) unless options.json
+        return(ready ? 0 : 1) if options.check || !ready
+        confirm_move(options)
+        body = {"host" => JSON::Any.new(to), "confirm_name" => JSON::Any.new(options.name), "force_off" => JSON::Any.new(options.force_off)}
+        plan["address"]?.try(&.as_s?).try { |value| body["address"] = JSON::Any.new(value) }
+        job_result(api, api.post("/api/v1/vms/#{name}/move", body), options.wait, options.json, "moving #{options.name} to #{plan["target_name"]?.try(&.as_s?) || to}")
+      end
+
+      def self.confirm_move(options : Args::VMMove) : Nil
+        return if options.yes
+        raise Failure.new("there's no terminal to ask on, so moving needs --yes") unless STDIN.tty?
+        typed = Prompt.line("type #{options.name} to move it: ")
+        raise Failure.new("that isn't the vm's name, nothing was moved") unless typed.strip == options.name
+      end
+
       def self.vm_exec(options : Args::VMExec) : Int32
         response = client.post("/api/v1/vms/#{URI.encode_path_segment(options.name)}/exec", {"command" => options.command})
         if options.json

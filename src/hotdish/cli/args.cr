@@ -24,6 +24,7 @@ module Hotdish
       record VMPower, action : String, name : String, force : Bool, yes : Bool, wait : Bool, json : Bool
       record VMResize, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, restart : Bool, wait : Bool, json : Bool
       record VMIP, name : String, address : String, wait : Bool, json : Bool
+      record VMMove, name : String, to : String?, address : String?, force_off : Bool, check : Bool, yes : Bool, wait : Bool, json : Bool
       record VMExec, name : String, command : String, json : Bool
       record VMSession, name : String
       record BackupNow, name : String, wait : Bool, json : Bool
@@ -274,6 +275,27 @@ module Hotdish
         end
         name, address = exactly(parsed, 2, banner)
         VMIP.new(vm_name!(name), address, wait, json)
+      end
+
+      def self.vm_move(argv : Array(String)) : VMMove
+        to = nil
+        address = nil
+        force_off = false
+        check = false
+        yes = false
+        wait = false
+        json = false
+        banner = "vm move <name> --to <server> [--address <ip>] [--force-off] [--check] [--yes] [--wait] [--json]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--to HOST", "the host to move to, by name or id. leave it out to list the hosts") { |value| to = value }
+          parser.on("--address IP", "the address to use on the new host (defaults to the next free one)") { |value| address = value }
+          parser.on("--force-off", "cut the power if the vm doesn't shut down in time") { force_off = true }
+          parser.on("--check", "run the checks and show the plan, but don't move anything") { check = true }
+          parser.on("--yes", "skip typing the vm name to confirm") { yes = true }
+          parser.on("--wait", "stay and show progress until the job finishes") { wait = true }
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        VMMove.new(vm_name!(exactly(parsed, 1, banner).first), to, address, force_off, check, yes, wait, json)
       end
 
       def self.vm_exec(argv : Array(String)) : VMExec
