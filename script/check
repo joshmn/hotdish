@@ -53,9 +53,7 @@ fi
 
 ascii_status=0
 base=${CHECK_BASE:-origin/main}
-non_ascii=$(git diff --name-only "$base" -- README.md src public 2>/dev/null | while read -r f; do
-  [ -f "$f" ] && perl -ne 'print "$ARGV:$.: $_" if /[^\x00-\x7F]/; close ARGV if eof' "$f"
-done)
+non_ascii=$(git diff -U0 "$base" -- README.md src public 2>/dev/null | perl -ne 'if (/^\+\+\+ b\/(.*)/) { $f = $1; next } print "$f: $_" if /^\+/ && /[^\x00-\x7F]/')
 if [ -n "$non_ascii" ]; then
   echo "FAIL non-ascii since $base:"
   echo "$non_ascii" | head -20
