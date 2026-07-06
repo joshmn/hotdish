@@ -308,6 +308,7 @@ module Hotdish
       end
 
       def provision(spec : ProvisionSpec, reporter : Jobs::Reporter) : String
+        raise OutdatedAgent.new(passwords_too_old) if spec.password_hash.presence && !sets_vm_passwords?
         job_call(reporter, "provision", String) { |job_id| Protocol::Params::Provision.new(job_id: job_id, spec: spec) }
       end
 
@@ -473,6 +474,20 @@ module Hotdish
 
       private def move_error(error : Host::Error) : Host::Error
         old_agent?(error) ? OutdatedAgent.new(move_too_old) : error
+      end
+
+      def sets_vm_passwords? : Bool
+        call("vm_passwords_ready", nil, Bool)
+      rescue error : Host::Error
+        raise error unless old_agent?(error)
+        false
+      end
+
+      def set_user_password(name : String, user : String, password_hash : String?) : Nil
+        call("set_user_password", Protocol::Params::SetUserPassword.new(name: name, user: user, password_hash: password_hash), Nil)
+      rescue error : Host::Error
+        raise error unless old_agent?(error)
+        raise OutdatedAgent.new(passwords_too_old)
       end
 
       def too_old_for_urls : String

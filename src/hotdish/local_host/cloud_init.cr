@@ -15,6 +15,8 @@ module Hotdish
       USERNAME_PATTERN = /\A[a-z_][a-z0-9_-]{0,31}\z/
       PACKAGE_PATTERN  = /\A[a-z0-9][a-z0-9+.\-]*\z/
 
+      PASSWORD_HASH_PATTERN = /\A\$(?:6|5|y)\$[.\/0-9A-Za-z$=]{20,240}\z/
+
       module Quoting
         def quote(value : String) : String
           value.to_json
@@ -28,8 +30,10 @@ module Hotdish
         getter username : String
         getter ssh_keys : Array(String)
         getter guest_agent_package : String
+        getter password_hash : String?
+        getter ssh_password : Bool
 
-        def initialize(@name : String, @username : String, @ssh_keys : Array(String), @guest_agent_package : String)
+        def initialize(@name : String, @username : String, @ssh_keys : Array(String), @guest_agent_package : String, @password_hash : String? = nil, @ssh_password : Bool = false)
         end
 
         def guest_agent_service : String
@@ -75,7 +79,7 @@ module Hotdish
         network = spec.network
         mac = network.mac.downcase
         {
-          user_data:      UserData.new(spec.name, spec.username, keys, spec.image.guest_agent_package).to_s,
+          user_data:      UserData.new(spec.name, spec.username, keys, spec.image.guest_agent_package, spec.password_hash.presence, spec.ssh_password).to_s,
           meta_data:      MetaData.new(spec.name, "hotdish-#{spec.name}-#{mac.delete(':')}").to_s,
           network_config: NetworkConfig.new(mac, network.address, network.prefix, network.gateway, network.dns, network.on_link).to_s,
         }
@@ -105,6 +109,14 @@ module Hotdish
         raise Error.new("#{spec.network.mac} isn't a valid MAC address") unless spec.network.mac.matches?(/\A(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\z/i)
         validate_network(spec.network)
         raise Error.new("the VM needs at least one ssh key") if (spec.ssh_keys + [spec.hotdish_public_key]).all?(&.strip.empty?)
+        validate_password(spec)
+      end
+
+      private def self.validate_password(spec : HostTypes::ProvisionSpec) : Nil
+        hash = spec.password_hash.presence
+        raise Error.new("ssh with a password is on, but the VM has no password set") if spec.ssh_password && hash.nil?
+        return unless hash
+        raise Error.new("the password hash isn't a crypt hash (it should start with $6$, $5$ or $y$)") unless PASSWORD_HASH_PATTERN.matches?(hash)
       end
     end
   end

@@ -102,6 +102,7 @@ module Hotdish
         "journal", "adopt_info", "cancel_job", "replay", "config_sync", "stream_open", "renew",
         "list_snapshots", "tailscale_ssh", "set_tailscale_ssh", "harden", "call_status", "hardening_with", "harden_with", "set_panel_url", "restore_urls_ready",
         "move_info", "move_source",
+        "vm_passwords_ready",
       }
 
       AGENT_RESTARTED = "agent_restarted"
@@ -144,6 +145,7 @@ module Hotdish
         "ensure_vlan_bridge"   => 4.minutes,
         "remove_vlan_bridge"   => 4.minutes,
         "set_firewall"         => 1.minute,
+        "set_user_password"    => 1.minute,
         "pending_updates"      => 1.minute,
         "replay"               => 30.minutes,
         "self_upgrade"         => 10.minutes,
@@ -209,6 +211,7 @@ module Hotdish
         alias MoveSend = NamedTuple(job_id: Int64, request: HostTypes::MoveSend)
         alias MovePlace = NamedTuple(request: HostTypes::MovePlace)
         alias MoveDiscard = NamedTuple(name: String, domain: Bool)
+        alias SetUserPassword = NamedTuple(name: String, user: String, password_hash: String?)
       end
 
       record CallState, state : String, response : String? = nil do

@@ -182,7 +182,9 @@ module Hotdish
       tailscale_auth_key : String?,
       startup_scripts : Array(StartupScript),
       virt_type : String,
-      firewall_rules : Array(FirewallRule)? = nil do
+      firewall_rules : Array(FirewallRule)? = nil,
+      password_hash : String? = nil,
+      ssh_password : Bool = false do
       include JSON::Serializable
     end
 

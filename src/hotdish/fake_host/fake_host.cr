@@ -67,6 +67,8 @@ module Hotdish
       reporter.phase("creating the VM on #{spec.virt_type == "kvm" ? "kvm" : "qemu"}")
       domain = FakeDomain.new(name, new_uuid, HostTypes::DomainState::Running, spec.vcpus, spec.ram_mb, spec.disk_gb, spec.network.mac.downcase, spec.network.address)
       domain.console << boot_banner(name)
+      spec.password_hash.presence.try { |hash| domain.passwords[spec.username] = hash }
+      domain.ssh_password = spec.ssh_password
       @mutex.synchronize do
         @domains[name] = domain
         @bridges[name] = spec.network.bridge
@@ -245,6 +247,23 @@ module Hotdish
       domain = require_agent(name)
       domain.files[path] = {content, mode}
       @files_written << {name, path}
+    end
+
+    def sets_vm_passwords? : Bool
+      true
+    end
+
+    def set_user_password(name : String, user : String, password_hash : String?) : Nil
+      domain = require_agent(name)
+      @mutex.synchronize { domain.passwords[user] = password_hash || "!" }
+    end
+
+    def password_of(name : String, user : String) : String?
+      @mutex.synchronize { @domains[name]?.try(&.passwords[user]?) }
+    end
+
+    def ssh_password?(name : String) : Bool
+      @mutex.synchronize { @domains[name]?.try(&.ssh_password) || false }
     end
 
     def file(name : String, path : String) : {String, Int32}?

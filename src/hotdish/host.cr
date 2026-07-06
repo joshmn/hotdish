@@ -90,6 +90,18 @@ module Hotdish
       raise Error.new(move_too_old)
     end
 
+    def sets_vm_passwords? : Bool
+      false
+    end
+
+    def set_user_password(name : String, user : String, password_hash : String?) : Nil
+      raise Error.new(passwords_too_old)
+    end
+
+    def passwords_too_old : String
+      "update #{@name} first, its agent is too old to set passwords on VMs"
+    end
+
     def tailscale_ssh : String
       raise Error.new("#{@name} can't change Tailscale SSH")
     end

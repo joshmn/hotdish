@@ -141,6 +141,11 @@ module Hotdish
             p = params(request, Protocol::Params::MoveDiscard)
             @host.move_discard(p[:name], p[:domain])
             "null"
+          when "vm_passwords_ready" then @host.sets_vm_passwords?.to_json
+          when "set_user_password"
+            p = params(request, Protocol::Params::SetUserPassword)
+            @host.set_user_password(p[:name], p[:user], p[:password_hash])
+            "null"
           when "cancel_domain_job"
             @host.cancel_domain_job(params(request, Protocol::Params::Name)[:name])
             "null"

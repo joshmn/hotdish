@@ -6,12 +6,17 @@ users:
     groups: [sudo]
     shell: /bin/bash
     sudo: "ALL=(ALL) NOPASSWD:ALL"
+<% if hash = password_hash -%>
+    lock_passwd: false
+    passwd: <%= quote(hash) %>
+<% else -%>
     lock_passwd: true
+<% end -%>
     ssh_authorized_keys:
 <% ssh_keys.each do |key| -%>
       - <%= quote(key) %>
 <% end -%>
-ssh_pwauth: false
+ssh_pwauth: <%= ssh_password ? "true" : "false" %>
 package_update: true
 packages:
   - <%= quote(guest_agent_package) %>

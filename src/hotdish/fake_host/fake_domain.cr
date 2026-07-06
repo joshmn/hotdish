@@ -31,6 +31,8 @@ module Hotdish
       property base_load : Float64
       getter console : IO::Memory = IO::Memory.new
       getter files = {} of String => {String, Int32}
+      getter passwords = {} of String => String
+      property ssh_password : Bool = false
 
       def initialize(@name : String, @uuid : String, @state : HostTypes::DomainState, @vcpus : Int32, @ram_mb : Int64, @disk_gb : Int64, @mac : String, @address : String, @base_load : Float64 = 12.0)
       end

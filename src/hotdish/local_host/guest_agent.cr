@@ -58,6 +58,16 @@ module Hotdish
         end
       end
 
+      def set_user_password(name : String, user : String, password_hash : String) : Nil
+        encoded = Base64.strict_encode(password_hash)
+        command = Parsers::QemuAgent.command("guest-set-user-password") do |json|
+          json.field "username", user
+          json.field "password", encoded
+          json.field "crypted", true
+        end
+        Parsers::QemuAgent.reply(call(name, command, [password_hash, encoded]))
+      end
+
       private def chmod(name : String, path : String, mode : Int32) : Nil
         result = exec(name, ["chmod", mode.to_s(8).rjust(4, '0'), path], timeout: 30.seconds)
         raise Host::Error.new("couldn't chmod #{path} in #{name}: #{result.stderr.strip}") unless result.success?
