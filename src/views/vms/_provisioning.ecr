@@ -25,7 +25,7 @@
   <% if job.kind == "restore" %>
   <p class="form-text mb-4">Started <%= h(timestamp(job.started_at || job.created_at)) %>. Hot Dish downloads and decrypts the backup, gives the VM its own IP, MAC address, machine ID and SSH host keys, then boots it.</p>
   <% else %>
-  <p class="form-text mb-4">Started <%= h(timestamp(job.started_at || job.created_at)) %>. The setup disk (seed ISO) is deleted once the VM is ready, because it holds your Tailscale key.</p>
+  <p class="form-text mb-4">Started <%= h(timestamp(job.started_at || job.created_at)) %>. The setup disk (seed ISO) gets deleted once the VM is ready, since it can hold a password hash.</p>
   <% end %>
 
   <div class="row">

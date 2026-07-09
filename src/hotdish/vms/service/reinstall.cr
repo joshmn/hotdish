@@ -96,6 +96,7 @@ module Hotdish
           clear_snapshots(host, vm, reporter)
           commit_reinstall(plan)
           wiped = true
+          Passwords.forget(vm.id)
           reporter.phase("removing the old disk")
           begin
             host.remove_domain(vm.name)

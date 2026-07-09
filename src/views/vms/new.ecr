@@ -116,6 +116,41 @@
         <% end %>
       </section>
 
+      <section class="border-top border-dark pt-3 mb-4" data-password-choice>
+        <h2 class="h4 mb-2">Password <span class="fs-6 fw-normal text-body-secondary">(optional)</span></h2>
+        <p class="text-body-secondary">A password gets you in through the VM's Console or Terminal tab when SSH isn't working. It's for the same user you SSH in as, and sudo still doesn't ask for one.</p>
+        <div class="form-check">
+          <input class="form-check-input" type="radio" name="password_mode" id="vm_password_none" value="none" data-password-mode<%= checked(form.password_mode == "none") %>>
+          <label class="form-check-label" for="vm_password_none">No password, SSH keys only (recommended)</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="radio" name="password_mode" id="vm_password_set" value="set" data-password-mode<%= checked(form.password_mode == "set") %>>
+          <label class="form-check-label" for="vm_password_set">Set my own</label>
+        </div>
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="radio" name="password_mode" id="vm_password_generate" value="generate" data-password-mode<%= checked(form.password_mode == "generate") %>>
+          <label class="form-check-label" for="vm_password_generate">Generate one</label>
+          <div class="form-text">Hot Dish shows it once, right after you press Create VM, and never again.</div>
+        </div>
+        <div class="row g-3 mb-3<%= form.password_mode == "set" ? "" : " d-none" %>" data-password-own>
+          <div class="col-sm-6">
+            <label class="form-label" for="vm_password">Password</label>
+            <input class="form-control" id="vm_password" name="password" type="password" minlength="<%= Hotdish::VMs::Password::MIN_LENGTH %>" maxlength="<%= Hotdish::VMs::Password::MAX_LENGTH %>" autocomplete="new-password">
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="vm_password_confirm">Type it again</label>
+            <input class="form-control" id="vm_password_confirm" name="password_confirm" type="password" minlength="<%= Hotdish::VMs::Password::MIN_LENGTH %>" maxlength="<%= Hotdish::VMs::Password::MAX_LENGTH %>" autocomplete="new-password">
+          </div>
+          <div class="col-12 form-text mt-1">At least <%= Hotdish::VMs::Password::MIN_LENGTH %> characters. Hot Dish doesn't keep it. Only a hash of it goes to the server and into the VM.</div>
+        </div>
+        <div class="form-check form-switch">
+          <input type="hidden" name="ssh_password" value="false">
+          <input class="form-check-input" type="checkbox" role="switch" id="vm_ssh_password" name="ssh_password" value="true" data-password-ssh<%= checked(form.ssh_password) %>>
+          <label class="form-check-label" for="vm_ssh_password">Allow SSH logins with this password</label>
+          <div class="form-text">Leave this off unless you need it. Bots try passwords on SSH all day, and keys hold up far better. With the guest baseline on, SSH only answers over Tailscale.</div>
+        </div>
+      </section>
+
       <section class="border-top border-dark pt-3 mb-4">
         <h2 class="h4 mb-3">Setup</h2>
         <div class="form-check form-switch mb-3">

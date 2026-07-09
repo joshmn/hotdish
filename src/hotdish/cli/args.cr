@@ -20,7 +20,8 @@ module Hotdish
       record Login, url : String, token_stdin : Bool
       record Upgrade, check : Bool, version : String?, force : Bool, allow_downgrade : Bool
       record VMList, json : Bool
-      record VMCreate, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, address : String?, image : String?, script : String?, host : String?, baseline : Bool, protected : Bool, wait : Bool, json : Bool
+      record VMCreate, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, address : String?, image : String?, script : String?, host : String?, baseline : Bool, protected : Bool, wait : Bool, json : Bool, password : String? = nil, ssh_password : Bool = false
+      record VMPassword, name : String, source : String, json : Bool
       record VMPower, action : String, name : String, force : Bool, yes : Bool, wait : Bool, json : Bool
       record VMResize, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, restart : Bool, wait : Bool, json : Bool
       record VMIP, name : String, address : String, wait : Bool, json : Bool
@@ -211,7 +212,9 @@ module Hotdish
         protect = true
         wait = false
         json = false
-        banner = "vm create <name> [--cpu 2] [--ram 4G] [--disk 40G] [--ip auto|address] [--image name] [--script name] [--host name] [--no-baseline] [--unprotected] [--wait] [--json]"
+        password = nil
+        ssh_password = false
+        banner = "vm create <name> [--cpu 2] [--ram 4G] [--disk 40G] [--ip auto|address] [--image name] [--script name] [--host name] [--no-baseline] [--unprotected] [--password-prompt|--password-stdin|--password-hash-stdin|--generate-password] [--ssh-password] [--wait] [--json]"
         parsed = scan(argv, banner) do |parser|
           parser.on("--cpu N", "number of virtual cpus") { |value| vcpus = int!(value, "cpu") }
           parser.on("--ram SIZE", "memory size, like 4G or 2048M") { |value| ram = Size.ram_mb(value) }
@@ -222,11 +225,39 @@ module Hotdish
           parser.on("--host NAME", "host to create the vm on") { |value| host = value }
           parser.on("--no-baseline", "skip the baseline script that runs inside the vm") { baseline = false }
           parser.on("--unprotected", "create the vm without delete protection") { protect = false }
+          password_flags(parser) { |source| password = one_password_source(password, source) }
+          parser.on("--ssh-password", "let ssh log in with this password too (off by default, keys are safer)") { ssh_password = true }
           parser.on("--wait", "stay and show progress until the job finishes") { wait = true }
           parser.on("--json", "print the raw api response as json") { json = true }
         end
         name = vm_name!(exactly(parsed, 1, banner).first)
-        VMCreate.new(name, vcpus, ram, disk, address, image, script, host, baseline, protect, wait, json)
+        raise UsageError.new("--ssh-password needs a password to go with it: add --password-prompt, --password-stdin or --generate-password") if ssh_password && password.nil?
+        VMCreate.new(name, vcpus, ram, disk, address, image, script, host, baseline, protect, wait, json, password, ssh_password)
+      end
+
+      def self.vm_password(argv : Array(String)) : VMPassword
+        source = nil
+        json = false
+        banner = "vm password <name> [--password-prompt|--password-stdin|--password-hash-stdin|--generate-password|--remove] [--json]"
+        parsed = scan(argv, banner) do |parser|
+          password_flags(parser) { |value| source = one_password_source(source, value) }
+          parser.on("--remove", "remove the password, so only ssh keys can log in") { source = one_password_source(source, "remove") }
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        chosen = source.try(&.itself) || "prompt"
+        VMPassword.new(vm_name!(exactly(parsed, 1, banner).first), chosen, json)
+      end
+
+      private def self.password_flags(parser : OptionParser, &block : String ->) : Nil
+        parser.on("--password-prompt", "type the password for the vm's user (asked twice)") { block.call("prompt") }
+        parser.on("--password-stdin", "take the password from the first line of stdin instead of asking") { block.call("stdin") }
+        parser.on("--password-hash-stdin", "take a crypt hash like $6$... from the first line of stdin") { block.call("hash-stdin") }
+        parser.on("--generate-password", "have the panel make a password and print it once, here") { block.call("generate") }
+      end
+
+      private def self.one_password_source(current : String?, source : String) : String
+        raise UsageError.new("give the password one way only") if current && current != source
+        source
       end
 
       def self.vm_power(action : String, argv : Array(String)) : VMPower

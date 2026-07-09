@@ -15,6 +15,7 @@ require "../../vms/service/resize"
 require "../../vms/service/run_scripts"
 require "../../vms/service/reinstall"
 require "../../vms/move"
+require "../../vms/service/password"
 require "../../firewalls"
 
 module Hotdish
@@ -106,6 +107,14 @@ module Hotdish
             ssh_key(env, false)
           end
 
+          post "/vms/:name/password" do |env|
+            reset_password(env)
+          end
+
+          post "/vms/:name/password/remove" do |env|
+            remove_password(env)
+          end
+
           post "/vms/:name/delete" do |env|
             delete(env)
           end
@@ -162,10 +171,16 @@ module Hotdish
 
           post "/api/v1/vms" do |env|
             Api.call(env) do
-              params = Params.create(Params.from_request(env))
-              vm, job_id = Hotdish::VMs::Service.create(params, actor(env))
+              fields = Params.from_request(env)
+              choice = Params.password_choice(fields)
+              vm, job_id = Hotdish::VMs::Service.create(Params.create(fields, choice), actor(env))
               env.response.status_code = 201
-              {job_id: job_id, vm: vm_json(vm)}.to_json
+              if generated = choice.generated
+                env.response.headers["Cache-Control"] = "no-store"
+                {job_id: job_id, vm: vm_json(vm), password: generated}.to_json
+              else
+                {job_id: job_id, vm: vm_json(vm)}.to_json
+              end
             end
           end
 
@@ -292,6 +307,26 @@ module Hotdish
           post "/api/v1/vms/:name/ssh-keys/:key_id/revoke" do |env|
             api_ssh_key(env, false)
           end
+
+          post "/api/v1/vms/:name/password" do |env|
+            Api.vm(env) do |vm|
+              choice = Params.password_choice(Params.from_request(env))
+              Hotdish::VMs::Service.reset_password(vm, choice.password, choice.password_hash, actor(env), !choice.generated.nil?)
+              if generated = choice.generated
+                env.response.headers["Cache-Control"] = "no-store"
+                {ok: true, password: generated}.to_json
+              else
+                {ok: true}.to_json
+              end
+            end
+          end
+
+          post "/api/v1/vms/:name/password/remove" do |env|
+            Api.vm(env) do |vm|
+              Hotdish::VMs::Service.remove_password(vm, actor(env))
+              {ok: true}.to_json
+            end
+          end
         end
 
         def self.vm_json(vm : Hotdish::VMs::VM) : NamedTuple
@@ -393,8 +428,13 @@ module Hotdish
         def self.create(env : HTTP::Server::Context) : String
           fields = Params.from_form(env.params.body)
           begin
-            params = Params.create(fields)
+            choice = Params.password_choice(fields)
+            params = Params.create(fields, choice)
             vm, _job_id = Hotdish::VMs::Service.create(params, actor(env))
+            if generated = choice.generated
+              flash(env, "success", "Creating #{vm.name}.")
+              return password_page(env, vm, generated, true, params.ssh_password)
+            end
             redirect_with(env, VMPresenter.path(vm.name), "success", "Creating #{vm.name}.")
           rescue error : Hotdish::VMs::CapacityError
             env.response.status_code = 409
@@ -531,6 +571,34 @@ module Hotdish
               Hotdish::VMs::Service.revoke_ssh_key(vm, key_id, actor(env))
               redirect_with(env, back_path(env, vm), "success", "Removed #{label} from the authorized keys on #{vm.name}.")
             end
+          end
+        end
+
+        def self.password_page(env : HTTP::Server::Context, vm : Hotdish::VMs::VM, password : String, creating : Bool, ssh_password : Bool) : String
+          title = "Password for #{vm.name}"
+          nav = "vms"
+          current = Hotdish::VMs::Repo.find?(vm.id) || vm
+          username = current.username.presence || "the VM's user"
+          env.response.headers["Cache-Control"] = "no-store"
+          env.set "scripts", "js/vms.js"
+          render "src/views/vms/password.ecr", "src/views/layout.ecr"
+        end
+
+        def self.reset_password(env : HTTP::Server::Context) : String
+          with_vm(env) do |vm|
+            choice = Params.password_choice(Params.from_form(env.params.body))
+            Hotdish::VMs::Service.reset_password(vm, choice.password, choice.password_hash, actor(env), !choice.generated.nil?)
+            if generated = choice.generated
+              next password_page(env, vm, generated, false, Hotdish::VMs::Passwords.state(vm.id).ssh)
+            end
+            redirect_with(env, VMPresenter.path(vm.name, "?tab=settings#password"), "success", "Changed the password on #{vm.name}.")
+          end
+        end
+
+        def self.remove_password(env : HTTP::Server::Context) : String
+          with_vm(env) do |vm|
+            Hotdish::VMs::Service.remove_password(vm, actor(env))
+            redirect_with(env, VMPresenter.path(vm.name, "?tab=settings#password"), "success", "Removed the password on #{vm.name}. SSH keys are the only way in now.")
           end
         end
 

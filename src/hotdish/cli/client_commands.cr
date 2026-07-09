@@ -5,6 +5,7 @@ require "./prompt"
 require "./rows"
 require "./waiter"
 require "./terminal_session"
+require "../vms/password"
 
 module Hotdish
   module CLI
@@ -43,7 +44,61 @@ module Hotdish
         options.image.try { |value| body["image"] = JSON::Any.new(value) }
         options.script.try { |value| body["script"] = JSON::Any.new(value) }
         options.host.try { |value| body["host"] = JSON::Any.new(value) }
-        job_result(client, client.post("/api/v1/vms", body), options.wait, options.json, "creating #{options.name}")
+        options.password.try { |source| body.merge!(password_body(source)) }
+        body["ssh_password"] = JSON::Any.new(true) if options.ssh_password
+        api = client
+        response = api.post("/api/v1/vms", body)
+        if generated = response["password"]?.try(&.as_s?)
+          if !options.json
+            puts "password for #{options.name}: #{generated}"
+            puts "copy it now, hot dish only shows it once"
+          elsif options.wait
+            STDERR.puts "password for #{options.name}: #{generated}"
+          end
+        end
+        job_result(api, response, options.wait, options.json, "creating #{options.name}")
+      end
+
+      def self.vm_password(options : Args::VMPassword) : Int32
+        path = "/api/v1/vms/#{URI.encode_path_segment(options.name)}/password"
+        response = if options.source == "remove"
+                     client.post("#{path}/remove")
+                   else
+                     client.post(path, password_body(options.source))
+                   end
+        if options.json
+          puts response.to_pretty_json
+        elsif generated = response["password"]?.try(&.as_s?)
+          puts "new password for #{options.name}: #{generated}"
+          puts "copy it now, hot dish only shows it once"
+        else
+          puts options.source == "remove" ? "removed the password on #{options.name}, only ssh keys can log in now" : "changed the password on #{options.name}"
+        end
+        0
+      end
+
+      def self.password_body(source : String) : Hash(String, JSON::Any)
+        case source
+        when "generate"
+          {"generate_password" => JSON::Any.new(true)}
+        when "hash-stdin"
+          hash = Prompt.stdin_line.strip
+          {"password_hash" => JSON::Any.new(local_check { Hotdish::VMs::Password.check_hash!(hash) })}
+        else
+          password = source == "stdin" ? Prompt.stdin_line : prompt_password
+          {"password_hash" => JSON::Any.new(local_check { Hotdish::VMs::Password.hash(password) })}
+        end
+      end
+
+      def self.prompt_password : String
+        raise Failure.new("there's no terminal to ask on, so use --password-stdin or --generate-password") unless STDIN.tty?
+        Prompt.confirmed_secret("password for the vm's user: ")
+      end
+
+      private def self.local_check(& : -> String) : String
+        yield
+      rescue error : Hotdish::VMs::ValidationError
+        raise Failure.new(error.message.to_s)
       end
 
       def self.vm_power(options : Args::VMPower) : Int32

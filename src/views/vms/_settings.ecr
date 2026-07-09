@@ -65,6 +65,48 @@
       </div>
     </section>
 
+    <section class="border-top border-dark pt-3 mt-5" id="password">
+      <% password_state = Hotdish::VMs::Passwords.state(vm.id) %>
+      <h2 class="h4 mb-3">Password</h2>
+      <p class="text-body-secondary">A password lets you sign in on the VNC console or the serial terminal when SSH isn't working. It's for <span class="font-monospace"><%= h(vm.username.presence || "the VM's user") %></span>, the user you SSH in as. sudo still doesn't ask for a password. Hot Dish sets it through the guest agent, so the VM has to be running.</p>
+      <% if password_state.set? %>
+      <p>Hot Dish last set a password on <%= h(timestamp(password_state.changed_at)) %>.<% if password_state.ssh %> SSH accepts it too, because that was turned on when the VM was created.<% end %></p>
+      <% elsif password_state.removed? %>
+      <p>Hot Dish removed the password on <%= h(timestamp(password_state.changed_at)) %>. Only SSH keys work.</p>
+      <% end %>
+      <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/password" data-password-choice>
+        <%= csrf_field(env) %>
+        <input type="hidden" name="tab" value="settings">
+        <div class="form-check">
+          <input class="form-check-input" type="radio" name="password_mode" id="reset_password_set" value="set" data-password-mode checked>
+          <label class="form-check-label" for="reset_password_set">Set my own</label>
+        </div>
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="radio" name="password_mode" id="reset_password_generate" value="generate" data-password-mode>
+          <label class="form-check-label" for="reset_password_generate">Generate one</label>
+          <div class="form-text">Hot Dish shows it once. It won't show it again.</div>
+        </div>
+        <div class="row g-3 mb-3" data-password-own>
+          <div class="col-sm-6">
+            <label class="form-label" for="reset_password">New password</label>
+            <input class="form-control" id="reset_password" name="password" type="password" minlength="<%= Hotdish::VMs::Password::MIN_LENGTH %>" maxlength="<%= Hotdish::VMs::Password::MAX_LENGTH %>" autocomplete="new-password">
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="reset_password_confirm">Type it again</label>
+            <input class="form-control" id="reset_password_confirm" name="password_confirm" type="password" minlength="<%= Hotdish::VMs::Password::MIN_LENGTH %>" maxlength="<%= Hotdish::VMs::Password::MAX_LENGTH %>" autocomplete="new-password">
+          </div>
+          <div class="col-12 form-text mt-1">At least <%= Hotdish::VMs::Password::MIN_LENGTH %> characters. Hot Dish doesn't keep it. Only a hash of it goes into the VM.</div>
+        </div>
+        <button class="btn btn-primary" type="submit">Set password</button>
+      </form>
+      <form class="mt-4" method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/password/remove">
+        <%= csrf_field(env) %>
+        <input type="hidden" name="tab" value="settings">
+        <button class="btn btn-outline-secondary" type="submit">Remove password</button>
+        <div class="form-text">Locks the password again, so only SSH keys work.</div>
+      </form>
+    </section>
+
     <section class="border-top border-dark pt-3 mt-5">
       <h2 class="h4 mb-3">Move to another server</h2>
       <p class="text-body-secondary">Copies the VM to another server and starts it there. It's off while its disk is copied, and it gets a new public IP address from the new server. Its Tailscale address, firewall, backups and history stay the same.</p>

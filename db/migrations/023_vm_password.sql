@@ -1,0 +1,3 @@
+ALTER TABLE vms ADD COLUMN password_state TEXT;
+ALTER TABLE vms ADD COLUMN password_changed_at INTEGER;
+ALTER TABLE vms ADD COLUMN password_ssh INTEGER NOT NULL DEFAULT 0;

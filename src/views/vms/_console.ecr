@@ -10,6 +10,9 @@
   <p class="ms-auto small text-body-secondary mb-0">Terminal opens once <%= h(vm.name) %> is ready. Until then, watch it start up below.</p>
   <% end %>
 </div>
+<% if vm.status == "ready" %>
+<p class="small text-body-secondary">Signing in on the VNC console or the serial terminal needs a password for the VM's user. Set one on the <a href="<%= h(Hotdish::Web::VMPresenter.path(vm.name, "?tab=settings#password")) %>">Settings</a> tab.</p>
+<% end %>
 <div class="ratio ratio-21x9 border rounded">
   <pre class="m-0 p-3 small font-monospace overflow-auto bg-body-tertiary rounded" data-console="<%= h(vm.name) %>" tabindex="0" aria-label="Console log"><%= h(page.console_text) %></pre>
 </div>

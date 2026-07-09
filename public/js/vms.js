@@ -294,7 +294,45 @@
     filter();
   };
 
+  const wirePasswordChoice = (section) => {
+    const radios = section.querySelectorAll("[data-password-mode]");
+    const own = section.querySelector("[data-password-own]");
+    const ssh = section.querySelector("[data-password-ssh]");
+    const sync = () => {
+      const chosen = Array.from(radios).find((radio) => radio.checked);
+      const mode = chosen ? chosen.value : "none";
+      if (own) {
+        own.classList.toggle("d-none", mode !== "set");
+        own.querySelectorAll("input").forEach((input) => {
+          input.disabled = mode !== "set";
+          input.required = mode === "set";
+        });
+      }
+      if (ssh) {
+        ssh.disabled = mode === "none";
+        if (mode === "none") ssh.checked = false;
+      }
+    };
+    radios.forEach((radio) => radio.addEventListener("change", sync));
+    sync();
+  };
+
+  const wireCopy = () => {
+    document.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-copy]");
+      if (!button) return;
+      const source = document.querySelector(button.dataset.copy);
+      if (!source || !navigator.clipboard) return;
+      navigator.clipboard.writeText(source.value).then(() => {
+        const label = button.textContent;
+        button.textContent = "Copied";
+        setTimeout(() => { button.textContent = label; }, 1500);
+      });
+    });
+  };
+
   const init = () => {
+    document.querySelectorAll("[data-password-choice]").forEach(wirePasswordChoice);
     document.querySelectorAll("[data-ip-picker]").forEach(wireIpPicker);
     document.querySelectorAll("[data-host-select]").forEach(wireHostFilter);
     document.querySelectorAll("[data-host-select]").forEach(wirePrivateNetworks);
@@ -307,6 +345,7 @@
     wireSparks();
     wireSubmitOnChange();
     wireProtectSwitch();
+    wireCopy();
   };
 
   if (document.readyState === "loading") {

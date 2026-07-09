@@ -6,6 +6,7 @@ require "./capacity"
 require "./images"
 require "./scripts"
 require "./created_with"
+require "./passwords"
 require "./intake"
 require "./locks"
 require "./vlans"
@@ -36,7 +37,10 @@ module Hotdish
         baseline : Bool = true,
         protected : Bool = true,
         private_network_ids : Array(Int64) = [] of Int64,
-        firewall_ids : Array(Int64) = [] of Int64
+        firewall_ids : Array(Int64) = [] of Int64,
+        password : String? = nil,
+        password_hash : String? = nil,
+        ssh_password : Bool = false
 
       record HostCandidate, host : Host, free_ram_mb : Int64, reasons : Array(String)
 
@@ -190,6 +194,7 @@ module Hotdish
           params = params.copy_with(host_id: first.host_id)
         end
         firewalls = Firewalls::Service.resolve(params.firewall_ids)
+        password_hash = create_password_hash(params)
 
         host, image, vm_id, address, mac = @@create_lock.synchronize do
           chosen = select_host(params)
@@ -200,7 +205,10 @@ module Hotdish
         end
 
         begin
+          raise ValidationError.new(host.passwords_too_old) if password_hash && !host.sets_vm_passwords?
           spec = build_spec(name, params, host, image, address, mac, keys, scripts, firewalls)
+          spec = spec.copy_with(password_hash: password_hash, ssh_password: params.ssh_password) if password_hash
+          Passwords.record(vm_id, "set", params.ssh_password) if password_hash
           job_id = enqueue_create(host, vm_id, spec, address, networks, actor)
         rescue error
           abort_create(vm_id)
@@ -219,8 +227,23 @@ module Hotdish
           "scripts"   => scripts.map(&.name).join(", "),
           "firewalls" => firewalls.map(&.name).join(", "),
           "job_id"    => job_id.to_s,
-        }.merge(create_extras(address, networks)))
+        }.merge(create_extras(address, networks)).merge(password_details(password_hash, params.ssh_password)))
         {Repo.find!(vm_id), job_id}
+      end
+
+      private def self.create_password_hash(params : CreateParams) : String?
+        hash = Passwords.hash_from(params.password, params.password_hash)
+        if params.ssh_password && hash.nil?
+          raise ValidationError.new("SSH password login is on but no password is set. Set one, or turn SSH password login off")
+        end
+        hash
+      end
+
+      private def self.password_details(password_hash : String?, ssh_password : Bool) : Hash(String, String)
+        return {} of String => String unless password_hash
+        details = {"password" => "set"}
+        details["ssh_password"] = "on" if ssh_password
+        details
       end
 
       private def self.private_networks_for(params : CreateParams) : Array(PrivateNetworks::Network)

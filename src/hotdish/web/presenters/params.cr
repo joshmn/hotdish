@@ -4,6 +4,7 @@ require "../../vms/service"
 require "../../vms/images"
 require "../../vms/scripts"
 require "../../vms/service/reinstall"
+require "../../vms/password"
 require "../../firewalls"
 
 module Hotdish
@@ -12,6 +13,7 @@ module Hotdish
       alias Fields = Hash(String, String | Array(String))
 
       record Resize, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, restart : Bool
+      record PasswordChoice, password : String? = nil, password_hash : String? = nil, generated : String? = nil
 
       MAX_COMMAND_BYTES = 16_384
       SIZE_PATTERN      = /\A\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]*)\s*\z/
@@ -213,7 +215,34 @@ module Hotdish
         items.map { |item| item.to_i64? || raise Hotdish::VMs::ValidationError.new("#{item} isn't an SSH key id") }
       end
 
-      def self.create(fields : Fields) : Hotdish::VMs::Service::CreateParams
+      def self.secret(fields : Fields, key : String) : String?
+        value = fields[key]?
+        value.is_a?(String) && !value.empty? ? value : nil
+      end
+
+      def self.password_choice(fields : Fields) : PasswordChoice
+        mode = text(fields, "password_mode")
+        return PasswordChoice.new if mode == "none"
+        password = secret(fields, "password")
+        password_hash = text(fields, "password_hash")
+        generate = bool(text(fields, "generate_password"), false)
+        if generate && mode.nil? && (password || password_hash)
+          raise Hotdish::VMs::ValidationError.new("send only one of password, password_hash and generate_password")
+        end
+        if mode == "generate" || generate
+          generated = Hotdish::VMs::Password.generate
+          return PasswordChoice.new(password: generated, generated: generated)
+        end
+        if mode == "set"
+          raise Hotdish::VMs::ValidationError.new("type a password") unless password
+          if fields.has_key?("password_confirm") && secret(fields, "password_confirm") != password
+            raise Hotdish::VMs::ValidationError.new("the two passwords don't match")
+          end
+        end
+        PasswordChoice.new(password: password, password_hash: password_hash)
+      end
+
+      def self.create(fields : Fields, choice : PasswordChoice = password_choice(fields)) : Hotdish::VMs::Service::CreateParams
         Hotdish::VMs::Service::CreateParams.new(
           name: text(fields, "name") || "",
           host_id: host_id(fields),
@@ -227,7 +256,10 @@ module Hotdish
           baseline: bool(text(fields, "baseline"), Hotdish::Settings.bool("vm.baseline_default")),
           protected: bool(text(fields, "protected"), true),
           private_network_ids: private_network_ids(fields),
-          firewall_ids: firewall_ids(fields)
+          firewall_ids: firewall_ids(fields),
+          password: choice.password,
+          password_hash: choice.password_hash,
+          ssh_password: bool(text(fields, "ssh_password"), false)
         )
       end
 
