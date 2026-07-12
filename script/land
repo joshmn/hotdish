@@ -18,6 +18,11 @@ for ref in "$@"; do
     continue
   fi
   for c in $commits; do
+    subject=$(git log -1 --format=%s "$c")
+    if grep -Fxq "$subject" <<<"$(git log --format=%s -n 400 HEAD)"; then
+      echo "already landed, skipping: $subject"
+      continue
+    fi
     if git cherry-pick "$c" >/dev/null 2>&1; then
       echo "landed $(git log --oneline -1)"
     else
