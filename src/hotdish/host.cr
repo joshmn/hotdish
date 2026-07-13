@@ -102,6 +102,10 @@ module Hotdish
       "update #{@name} first, its agent is too old to set passwords on VMs"
     end
 
+    def backup_chains? : Bool
+      false
+    end
+
     def tailscale_ssh : String
       raise Error.new("#{@name} can't change Tailscale SSH")
     end

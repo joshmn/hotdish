@@ -9,7 +9,8 @@ module Hotdish
       weekday : Int32,
       keep_daily : Int32,
       keep_weekly : Int32,
-      drill_interval_days : Int32 do
+      drill_interval_days : Int32,
+      full_every_days : Int32 = 0 do
       include JSON::Serializable
     end
 
@@ -98,8 +99,9 @@ module Hotdish
       end
 
       def self.schedules(host_id : Int64) : Array(AgentSchedule)
-        Hotdish.db.reader.query_all(<<-SQL, host_id) { |rs| AgentSchedule.new(rs.read(String), rs.read(String), rs.read(Int32), rs.read(Int32), rs.read(Int32), rs.read(Int32), rs.read(Int32)) }
-          SELECT vms.name, s.frequency, s.hour, s.weekday, s.keep_daily, s.keep_weekly, s.drill_interval_days
+        fallback = Settings.int("backup.full_every_days").clamp(0, 90)
+        Hotdish.db.reader.query_all(<<-SQL, fallback, host_id) { |rs| AgentSchedule.new(rs.read(String), rs.read(String), rs.read(Int32), rs.read(Int32), rs.read(Int32), rs.read(Int32), rs.read(Int32), rs.read(Int32)) }
+          SELECT vms.name, s.frequency, s.hour, s.weekday, s.keep_daily, s.keep_weekly, s.drill_interval_days, COALESCE(s.full_every_days, ?)
           FROM backup_schedules s JOIN vms ON vms.id = s.vm_id
           WHERE vms.host_id = ? AND s.frequency != 'off' ORDER BY vms.name
           SQL

@@ -295,8 +295,9 @@ describe Hotdish::FakeHost do
       result.object_prefix.should eq("hotdish/web01/42")
       result.size_bytes.should be > 0
       result.sha256.size.should eq(64)
-      JSON.parse(result.manifest)["vm"].as_s.should eq("web01")
-      JSON.parse(result.manifest)["extra"]["image"].as_s.should eq("ubuntu-24.04")
+      JSON.parse(result.manifest)["vm_name"].as_s.should eq("web01")
+      JSON.parse(result.manifest)["image"].as_s.should eq("ubuntu-24.04")
+      JSON.parse(result.manifest)["incremental"].as_bool.should be_false
       reporter.updates.map(&.phase).should contain("uploading")
       reporter.updates.any? { |update| update.percent == 100.0 }.should be_true
     end

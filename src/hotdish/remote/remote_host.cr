@@ -414,11 +414,23 @@ module Hotdish
       end
 
       def restore(request : RestoreRequest, reporter : Jobs::Reporter) : Nil
-        method = request.urls ? "restore_urls" : "restore"
+        method = request.incremental? ? "restore_chain" : (request.urls ? "restore_urls" : "restore")
         job_call(reporter, method, Nil) { |job_id| Protocol::Params::Restore.new(job_id: job_id, request: request) }
       rescue error : Host::Error
-        raise error unless method == "restore_urls" && old_agent?(error)
-        raise Host::Error.new(too_old_for_urls)
+        raise error unless old_agent?(error)
+        raise Host::Error.new(too_old_for_chains) if method == "restore_chain"
+        raise Host::Error.new(too_old_for_urls) if method == "restore_urls"
+        raise error
+      end
+
+      def backup_chains? : Bool
+        call("backup_chains_ready", nil, Bool)
+      rescue Host::Error
+        false
+      end
+
+      def too_old_for_chains : String
+        "update #{@name} first, its agent is too old to restore a backup that builds on earlier backups"
       end
 
       def restores_from_urls? : Bool

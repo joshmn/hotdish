@@ -3,6 +3,7 @@ require "../../src/hotdish/backups/service"
 require "../../src/hotdish/backups/agent_jobs"
 require "../../src/hotdish/backups/agent_scheduler"
 require "./support/stubs"
+require "./support/tools"
 
 private def agent_database : Hotdish::Database
   database = Hotdish::Database.new(File.join(SpecSupport.tmpdir, "agent.db"))
@@ -158,6 +159,29 @@ describe Hotdish::Backups::AgentScheduler do
       event.result.not_nil!["object_prefix"].as_s.should eq(request.object_prefix)
     end
 
+    it "builds on this server's last checkpoint when the panel allows incrementals" do
+      BackupSpecSupport.use_paths
+      now = at(10)
+      piece = Hotdish::HostTypes::ChainPiece.new("hotdish/web01/20261130T030000Z-4/", "a" * 64, 10_i64, 4096_i64, 2048_i64)
+      state = Hotdish::Backups::Checkpoints::State.new("web01", "hotdish-20261130T030000Z-4", piece.object_prefix, "/d", 4096_i64, now.to_unix - 86_400, [piece])
+      Hotdish::Backups::Checkpoints.save(state)
+      rig = Rig.new(agent_config([daily.copy_with(full_every_days: 7)]), now.to_unix - 2 * 86_400)
+      rig.scheduler.tick(now).should eq(1)
+      plan = rig.requests.first.chain.not_nil!
+      plan.checkpoints.should be_true
+      plan.parent.should eq(state.parent)
+    end
+
+    it "asks for no checkpoints from a panel config that doesn't mention incrementals" do
+      BackupSpecSupport.use_paths
+      now = at(10)
+      config = Hotdish::Remote::AgentConfig.from_json(agent_config([daily]).to_json.gsub(%("full_every_days":0,), ""))
+      config.schedules.first.full_every_days.should eq(0)
+      rig = Rig.new(config, now.to_unix - 2 * 86_400)
+      rig.scheduler.tick(now).should eq(1)
+      rig.requests.first.chain.should eq(Hotdish::HostTypes::ChainPlan.new(false))
+    end
+
     it "runs again in the next slot and keeps numbering prefixes" do
       now = at(10)
       rig = Rig.new(agent_config([daily]), now.to_unix - 2 * 86_400)
@@ -259,6 +283,7 @@ describe Hotdish::Remote::ConfigBuilder do
     entry.weekday.should eq(2)
     entry.keep_daily.should eq(9)
     entry.keep_weekly.should eq(3)
+    entry.full_every_days.should eq(Hotdish::Settings.int("backup.full_every_days"))
     config.age_recipient.should eq("age1panelkey")
     config.s3.not_nil!.bucket.should eq("bkt")
     config.s3.not_nil!.prefix.should eq("hotdish")

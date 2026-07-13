@@ -6,6 +6,7 @@ require "./naming"
 require "./gate"
 require "./hooks"
 require "./local_pipeline"
+require "./checkpoints"
 require "../remote/agent_config"
 require "../remote/agent/event_store"
 require "../remote/agent/reporter"
@@ -85,7 +86,7 @@ module Hotdish
             schedule = self.class.to_schedule(entry)
             runs = due_runs(entry.vm_name)
             next unless self.class.due?(schedule, now, unreachable, runs)
-            run_one(entry.vm_name, target, config.age_recipient, now)
+            run_one(entry.vm_name, target, config.age_recipient, now, entry.full_every_days)
             started += 1
           end
         ensure
@@ -94,9 +95,15 @@ module Hotdish
         started
       end
 
-      private def run_one(vm_name : String, target : HostTypes::S3Target, recipient : String, now : Time) : Nil
+      private def run_one(vm_name : String, target : HostTypes::S3Target, recipient : String, now : Time, full_every_days : Int32 = 0) : Nil
         prefix = Naming.object_prefix(target.prefix, vm_name, now, next_sequence)
-        request = HostTypes::BackupRequest.new(vm_name, prefix, target, recipient, {"scheduled_by" => "agent"})
+        plan = begin
+          Checkpoints.agent_plan(vm_name, full_every_days, now)
+        rescue ex
+          Log.warn { "couldn't plan a changes-only backup of #{vm_name}, taking a full one instead: #{ex.message}" }
+          nil
+        end
+        request = HostTypes::BackupRequest.new(vm_name, prefix, target, recipient, {"scheduled_by" => "agent"}, plan)
         reporter = @reporters.call("backup", vm_name)
         started_at = now.to_unix
         began = Time.instant

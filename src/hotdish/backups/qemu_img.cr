@@ -15,6 +15,25 @@ module Hotdish
         raise Error.new("couldn't read #{path} as a disk image: #{ex.message}")
       end
 
+      def self.detach(path : String) : Nil
+        Shell.run!(Tools.qemu_img, ["rebase", "-u", "-f", "qcow2", "-b", "", path], timeout: 5.minutes)
+      end
+
+      def self.stack(path : String, below : String) : Nil
+        Shell.run!(Tools.qemu_img, ["rebase", "-u", "-f", "qcow2", "-F", "qcow2", "-b", below, path], timeout: 5.minutes)
+      end
+
+      def self.commit(path : String) : Nil
+        Shell.run!(Tools.qemu_img, ["commit", "-q", "-d", "-f", "qcow2", path], timeout: 6.hours)
+      end
+
+      def self.check(path : String) : Nil
+        result = Shell.run(Tools.qemu_img, ["check", "-q", "-f", "qcow2", path], timeout: 30.minutes)
+        return if result.success?
+        detail = result.stderr.strip.presence || result.stdout.strip.presence || "no output"
+        raise Error.new("the rebuilt disk didn't pass qemu-img check: #{detail.lines.last(3).join(" ")}")
+      end
+
       def self.verify_qcow2(path : String, expected_virtual : Int64?) : Info
         info = self.info(path)
         raise Error.new("the restored disk is #{info.format}, not qcow2") unless info.format == "qcow2"

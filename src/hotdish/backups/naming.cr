@@ -9,6 +9,8 @@ module Hotdish
       DOMAIN_OBJECT     = "domain.xml"
       MANIFEST_OBJECT   = "manifest.json"
       RESTORE_OBJECTS   = [MANIFEST_OBJECT, DOMAIN_OBJECT, DISK_OBJECT]
+      CHECKPOINT_PREFIX = "hotdish-"
+      CHECKPOINT_NAME   = /\Ahotdish-#{TIMESTAMP_PATTERN}-\d+\z/
 
       def self.timestamp(time : Time) : String
         time.to_utc.to_s(TIMESTAMP_FORMAT)
@@ -32,6 +34,15 @@ module Hotdish
       def self.prefix_timestamp(prefix : String) : Time?
         stamp = prefix[/(#{TIMESTAMP_PATTERN})-\d+\/\z/, 1]?
         stamp.try { |text| parse_timestamp(text) }
+      end
+
+      def self.checkpoint_name(prefix : String) : String
+        tail = prefix[/(#{TIMESTAMP_PATTERN}-\d+)\/\z/, 1]? || raise Error.new("#{prefix.inspect} isn't a backup prefix")
+        "#{CHECKPOINT_PREFIX}#{tail}"
+      end
+
+      def self.ours?(checkpoint : String) : Bool
+        checkpoint.matches?(CHECKPOINT_NAME)
       end
 
       def self.db_prefix(base : String) : String

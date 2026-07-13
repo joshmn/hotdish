@@ -7,6 +7,8 @@ require "./fake_domain"
 require "./fake_serial"
 require "./fake_snapshots"
 require "./fake_move"
+require "../backups/manifest"
+require "../s3/upload"
 
 module Hotdish
   class FakeHost < Host
@@ -27,6 +29,7 @@ module Hotdish
       @pending = HostTypes::PendingUpdates.new(7, 2, false, ["libc6", "libssl3t64", "openssh-server", "tzdata", "systemd", "curl", "linux-image-generic"])
       @last_sample_at = Time.instant
       @online = true
+      @checkpoints = {} of String => HostTypes::ChainParent
       seed_domains
     end
 
@@ -149,11 +152,25 @@ module Hotdish
       domain = fetch(name)
       raise Error.new("#{name} has snapshots, so delete them before growing its disk") unless domain.snapshots.empty?
       raise Error.new("disks can only grow, #{name} is #{domain.disk_gb} GB and you asked for #{disk_gb} GB") if disk_gb < domain.disk_gb
+      forget_checkpoint(name) unless disk_gb == domain.disk_gb
       domain.disk_gb = disk_gb
     end
 
     def remove_domain(name : String) : Nil
       @mutex.synchronize { @domains.delete(name) }
+      forget_checkpoint(name)
+    end
+
+    def backup_chains? : Bool
+      true
+    end
+
+    def checkpoint(name : String) : String?
+      @mutex.synchronize { @checkpoints[name]?.try(&.checkpoint) }
+    end
+
+    def forget_checkpoint(name : String) : Nil
+      @mutex.synchronize { @checkpoints.delete(name) }
     end
 
     def set_ip_filter(name : String, mac : String, addresses : Array(String)) : Nil
@@ -385,18 +402,33 @@ module Hotdish
         reporter.check_cancelled!
       end
       sha = Digest::SHA256.hexdigest("#{request.object_prefix}:#{total}")
-      manifest = JSON.build do |json|
-        json.object do
-          json.field "vm", request.vm_name
-          json.field "vcpus", domain.vcpus
-          json.field "ram_mb", domain.ram_mb
-          json.field "disk_gb", domain.disk_gb
-          json.field "size_bytes", total
-          json.field "sha256", sha
-          json.field "extra" do
-            json.object { request.manifest_extra.each { |key, value| json.field key, value } }
+      virtual = domain.disk_gb * 1024_i64 * 1024 * 1024
+      checkpoint = nil.as(String?)
+      parent = nil.as(HostTypes::ChainParent?)
+      plan = request.chain
+      if plan && plan.checkpoints && domain.up? && domain.snapshots.empty?
+        checkpoint = Backups::Naming.checkpoint_name(request.object_prefix)
+        if wanted = plan.parent
+          held = @mutex.synchronize { @checkpoints[request.vm_name]? }
+          if held && held.checkpoint == wanted.checkpoint && held.object_prefix == wanted.object_prefix && wanted.virtual_size == virtual
+            parent = wanted
+            total = {total // 10, 1_i64}.max
+            sha = Digest::SHA256.hexdigest("#{request.object_prefix}:#{total}")
+            reporter.log("taking a changes-only backup, just what changed since #{wanted.object_prefix}")
+          else
+            reporter.log("the last checkpoint doesn't match, taking a full backup instead")
           end
         end
+      end
+      extra = {"vcpus" => domain.vcpus.to_s, "ram_mb" => domain.ram_mb.to_s, "disk_gb" => domain.disk_gb.to_s}
+      built = Backups::Manifest.build(request, S3::Upload.new(total, sha, 1), virtual, total, Time.utc, extra, checkpoint, parent)
+      manifest = built.to_text
+      if made = checkpoint
+        pieces = (parent.try(&.pieces) || [] of HostTypes::ChainPiece) + [built.piece(request.object_prefix)]
+        full_at = parent.try(&.full_at) || Time.utc.to_unix
+        @mutex.synchronize { @checkpoints[request.vm_name] = HostTypes::ChainParent.new(request.object_prefix, made, virtual, full_at, pieces) }
+      else
+        forget_checkpoint(request.vm_name)
       end
       reporter.log("backup uploaded to #{request.object_prefix}")
       HostTypes::BackupResult.new(request.object_prefix, total, sha, (Time.instant - started).total_milliseconds.to_i64, manifest)
@@ -411,9 +443,18 @@ module Hotdish
       reporter.phase("unpacking disk")
       nap(0.6)
       reporter.check_cancelled!
+      if request.incremental?
+        reporter.log("this backup builds on #{request.chain.size} earlier backups, restoring all #{request.chain.size + 1} in order, oldest first")
+        request.chain.each_with_index do |piece, index|
+          reporter.phase("applying changes (#{index + 2} of #{request.chain.size + 1})")
+          raise Error.new("the backups in this chain have different disk sizes, so it can't be restored") unless piece.virtual_size == request.expected_virtual_size
+          nap(0.1)
+        end
+      end
       case request.mode
       in .in_place?
         domain = fetch(request.target_vm_name)
+        forget_checkpoint(request.target_vm_name)
         delete_all_snapshots(request.target_vm_name, reporter)
         domain.state = HostTypes::DomainState::ShutOff
         reporter.phase("starting #{request.target_vm_name}")

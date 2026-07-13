@@ -102,13 +102,13 @@ module Hotdish
         "journal", "adopt_info", "cancel_job", "replay", "config_sync", "stream_open", "renew",
         "list_snapshots", "tailscale_ssh", "set_tailscale_ssh", "harden", "call_status", "hardening_with", "harden_with", "set_panel_url", "restore_urls_ready",
         "move_info", "move_source",
-        "vm_passwords_ready",
+        "vm_passwords_ready", "backup_chains_ready",
       }
 
       AGENT_RESTARTED = "agent_restarted"
       UPGRADE_BUSY    = "an update is already in progress on this host"
 
-      LONG = Set{"provision", "backup", "restore", "restore_urls", "refresh_image", "apt_upgrade", "revert_snapshot", "delete_snapshot", "delete_all_snapshots", "move_receive", "move_send"}
+      LONG = Set{"provision", "backup", "restore", "restore_urls", "restore_chain", "refresh_image", "apt_upgrade", "revert_snapshot", "delete_snapshot", "delete_all_snapshots", "move_receive", "move_send"}
 
       TIMEOUTS = {
         "provision"            => 4.hours,
@@ -121,6 +121,7 @@ module Hotdish
         "move_send"            => 48.hours,
         "move_place"           => 30.minutes,
         "move_discard"         => 5.minutes,
+        "restore_chain"        => 24.hours,
         "refresh_image"        => 2.hours,
         "apt_upgrade"          => 2.hours,
         "exec"                 => 10.minutes,

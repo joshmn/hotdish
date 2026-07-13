@@ -23,16 +23,40 @@ module Hotdish
       getter encryption : String
       getter age_recipient : String
       getter extra : Hash(String, String) = {} of String => String
+      getter incremental : Bool = false
+      getter checkpoint : String? = nil
+      getter parent : String? = nil
+      getter parent_checkpoint : String? = nil
+      getter chain : Array(HostTypes::ChainPiece) = [] of HostTypes::ChainPiece
 
-      def initialize(@version, @hotdish_version, @vm_name, @created_at, @ip, @image, @script, @disk_object, @size_bytes, @sha256, @source_disk_virtual_size, @source_disk_bytes, @compression, @encryption, @age_recipient, @extra)
+      def initialize(@version, @hotdish_version, @vm_name, @created_at, @ip, @image, @script, @disk_object, @size_bytes, @sha256, @source_disk_virtual_size, @source_disk_bytes, @compression, @encryption, @age_recipient, @extra, @incremental = false, @checkpoint = nil, @parent = nil, @parent_checkpoint = nil, @chain = [] of HostTypes::ChainPiece)
       end
 
-      def self.build(request : HostTypes::BackupRequest, upload : S3::Upload, virtual_size : Int64, source_bytes : Int64, created_at : Time, inferred : Hash(String, String) = {} of String => String) : Manifest
+      def self.build(request : HostTypes::BackupRequest, upload : S3::Upload, virtual_size : Int64, source_bytes : Int64, created_at : Time, inferred : Hash(String, String) = {} of String => String, checkpoint : String? = nil, parent : HostTypes::ChainParent? = nil) : Manifest
         extra = inferred.merge(request.manifest_extra)
         ip = extra.delete("ip")
         image = extra.delete("image")
         script = extra.delete("script")
-        new(1, Hotdish::VERSION, request.vm_name, created_at.to_utc.to_rfc3339, ip, image, script, Naming::DISK_OBJECT, upload.bytes, upload.sha256, virtual_size, source_bytes, "zstd", "age", request.age_recipient, extra)
+        version = parent ? 2 : 1
+        new(version, Hotdish::VERSION, request.vm_name, created_at.to_utc.to_rfc3339, ip, image, script, Naming::DISK_OBJECT, upload.bytes, upload.sha256, virtual_size, source_bytes, "zstd", "age", request.age_recipient, extra,
+          !parent.nil?, checkpoint, parent.try(&.object_prefix), parent.try(&.checkpoint), parent.try(&.pieces) || [] of HostTypes::ChainPiece)
+      end
+
+      def chain_ok?(own_prefix : String) : Bool
+        return chain.empty? && parent.nil? && parent_checkpoint.nil? if full?
+        last = chain.last? || return false
+        return false if parent_checkpoint.nil? || last.object_prefix != parent
+        prefixes = chain.map(&.object_prefix)
+        return false unless prefixes.uniq.size == prefixes.size && !prefixes.includes?(own_prefix)
+        chain.all? { |link| Naming.valid_prefix?(link.object_prefix) && link.size_bytes > 0 && link.sha256.matches?(/\A[0-9a-f]{64}\z/) }
+      end
+
+      def full? : Bool
+        !incremental
+      end
+
+      def piece(prefix : String) : HostTypes::ChainPiece
+        HostTypes::ChainPiece.new(prefix, sha256, size_bytes, source_disk_virtual_size, source_disk_bytes)
       end
 
       def self.parse(text : String) : Manifest

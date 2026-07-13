@@ -199,12 +199,37 @@ module Hotdish
       include JSON::Serializable
     end
 
+    record ChainPiece,
+      object_prefix : String,
+      sha256 : String,
+      size_bytes : Int64,
+      virtual_size : Int64,
+      source_bytes : Int64 do
+      include JSON::Serializable
+    end
+
+    record ChainParent,
+      object_prefix : String,
+      checkpoint : String,
+      virtual_size : Int64,
+      full_at : Int64,
+      pieces : Array(ChainPiece) do
+      include JSON::Serializable
+    end
+
+    record ChainPlan,
+      checkpoints : Bool,
+      parent : ChainParent? = nil do
+      include JSON::Serializable
+    end
+
     record BackupRequest,
       vm_name : String,
       object_prefix : String,
       s3 : S3Target,
       age_recipient : String,
-      manifest_extra : Hash(String, String) do
+      manifest_extra : Hash(String, String),
+      chain : ChainPlan? = nil do
       include JSON::Serializable
     end
 
@@ -225,12 +250,13 @@ module Hotdish
 
     record RestoreUrls,
       objects : Hash(String, String),
-      expires_at : Int64 do
+      expires_at : Int64,
+      pieces : Hash(String, String) = {} of String => String do
       include JSON::Serializable
 
       def secrets : Array(String)
         found = [] of String
-        objects.each_value do |url|
+        (objects.values + pieces.values).each do |url|
           found << url
           uri = URI.parse(url)
           uri.query.try { |query| found << query }
@@ -256,8 +282,17 @@ module Hotdish
       expected_size_bytes : Int64,
       expected_virtual_size : Int64,
       expected_source_bytes : Int64,
-      urls : RestoreUrls? = nil do
+      urls : RestoreUrls? = nil,
+      chain : Array(ChainPiece) = [] of ChainPiece do
       include JSON::Serializable
+
+      def incremental? : Bool
+        !chain.empty?
+      end
+
+      def target_piece : ChainPiece
+        ChainPiece.new(object_prefix, expected_sha256, expected_size_bytes, expected_virtual_size, expected_source_bytes)
+      end
     end
 
     record SnapshotInfo,

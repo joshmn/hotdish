@@ -271,7 +271,7 @@ describe Hotdish::Backups::LocalPipeline do
       fake = FakeS3.new
       runner = prepare
       runner.on("virsh", ["backup-begin"], stderr: "cannot start", exit_code: 1)
-      expect_raises(Hotdish::Shell::Error, /cannot start/) { backup_into(fake) }
+      expect_raises(Hotdish::Backups::Virsh::BeginFailed, /cannot start/) { backup_into(fake) }
       runner.ran?("virsh", "domfsthaw", "web01").should be_true
       fake.objects.should be_empty
       Dir.children(Hotdish::Paths.scratch).should be_empty

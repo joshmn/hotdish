@@ -9,7 +9,7 @@ module Hotdish
     module Recovery
       Log = ::Log.for("backups.recovery")
 
-      SCRATCH_PATTERNS = [/\Aidentity-/, /-backup\.xml\z/, /\.qcow2\z/, /-netplan\.yaml\z/, /-domain\.xml\z/, /\Ahotdish-drill\.xml\z/]
+      SCRATCH_PATTERNS = [/\Aidentity-/, /-backup\.xml\z/, /-checkpoint\.xml\z/, /\.qcow2\z/, /-netplan\.yaml\z/, /-domain\.xml\z/, /\Ahotdish-drill\.xml\z/]
 
       def self.run : Nil
         step("aborting leftover libvirt backup jobs") { abort_libvirt_jobs }
@@ -46,7 +46,8 @@ module Hotdish
         end
         if Dir.exists?(Paths.disks)
           Dir.each_child(Paths.disks) do |entry|
-            removed += 1 if entry.ends_with?(LocalPipeline::RESTORING_SUFFIX) && File.delete?(File.join(Paths.disks, entry))
+            leftover = entry.ends_with?(LocalPipeline::RESTORING_SUFFIX) || entry.ends_with?(LocalPipeline::PIECE_SUFFIX)
+            removed += 1 if leftover && File.delete?(File.join(Paths.disks, entry))
           end
         end
         removed

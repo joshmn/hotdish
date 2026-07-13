@@ -74,6 +74,21 @@ module Hotdish
         nil
       end
 
+      def self.layered?(xml : String, target : String) : Bool
+        node = disk_node(xml, target) || return true
+        !node.xpath_node("backingStore/source").nil?
+      end
+
+      def self.driver_type(xml : String, target : String) : String?
+        disk_node(xml, target).try(&.xpath_node("driver")).try(&.["type"]?)
+      end
+
+      private def self.disk_node(xml : String, target : String) : XML::Node?
+        parse(xml).xpath_nodes("/domain/devices/disk").find { |node| node.xpath_node("target").try(&.["dev"]?) == target }
+      rescue ex : XML::Error
+        raise Error.new("the domain XML isn't valid: #{ex.message}")
+      end
+
       def self.primary_disk(xml : String, preferred_path : String? = nil) : Disk
         candidates = disks(xml).select { |disk| disk.device == "disk" && !disk.target.empty? }
         raise Error.new("the domain XML lists no disk to back up") if candidates.empty?

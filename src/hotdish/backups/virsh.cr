@@ -74,8 +74,34 @@ module Hotdish
         false
       end
 
-      def self.backup_begin(name : String, xml_path : String) : Nil
-        run!(["backup-begin", name, "--backupxml", xml_path], BEGIN_TIMEOUT)
+      class BeginFailed < Error
+      end
+
+      def self.backup_begin(name : String, xml_path : String, checkpoint_path : String? = nil) : Nil
+        args = ["backup-begin", name, "--backupxml", xml_path]
+        args.concat(["--checkpointxml", checkpoint_path]) if checkpoint_path
+        result = run(args, BEGIN_TIMEOUT)
+        return if result.success?
+        detail = result.stderr.strip.presence || result.stdout.strip.presence || "no output"
+        raise BeginFailed.new("libvirt wouldn't start the backup: #{detail.lines.last(3).join(" ")}")
+      end
+
+      def self.checkpoints(name : String) : Array(String)?
+        result = run(["checkpoint-list", name, "--name"])
+        return nil unless result.success?
+        result.stdout.lines.map(&.strip).reject(&.empty?)
+      end
+
+      def self.checkpoint_size(name : String, checkpoint : String) : Int64?
+        result = run(["checkpoint-dumpxml", name, checkpoint, "--size"], SLOW)
+        return nil unless result.success?
+        sizes = result.stdout.scan(/<disk\b[^>]*\bsize=['"](\d+)['"]/).map { |match| match[1].to_i64 }
+        sizes.empty? ? nil : sizes.sum
+      end
+
+      def self.checkpoint_delete(name : String, checkpoint : String) : Bool
+        return true if run(["checkpoint-delete", name, checkpoint], SLOW).success?
+        run(["checkpoint-delete", name, checkpoint, "--metadata"]).success?
       end
 
       def self.job_info(name : String, completed : Bool = false) : JobInfo?
@@ -109,7 +135,8 @@ module Hotdish
       end
 
       def self.undefine(name : String) : Nil
-        run(["undefine", name, "--nvram"], SLOW)
+        result = run(["undefine", name, "--nvram", "--checkpoints-metadata"], SLOW)
+        run(["undefine", name, "--checkpoints-metadata"], SLOW) unless result.success?
       end
 
       def self.define(xml_path : String) : Nil

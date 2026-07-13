@@ -125,6 +125,12 @@ module Hotdish
             raise Host::Error.new("the panel sent this restore without download links") unless p[:request].urls && p[:request].s3.nil?
             job(p[:job_id], "restore", p[:request].target_vm_name) { |reporter| @host.restore(p[:request], reporter) }
             "null"
+          when "restore_chain"
+            p = params(request, Protocol::Params::Restore)
+            raise Host::Error.new("the panel sent this restore without the earlier backups it builds on") unless p[:request].incremental?
+            raise Host::Error.new("the panel sent this restore without S3 keys or download links") unless p[:request].urls || p[:request].s3
+            job(p[:job_id], "restore", p[:request].target_vm_name) { |reporter| @host.restore(p[:request], reporter) }
+            "null"
           when "restore_urls_ready" then "true"
           when "move_info"          then @host.move_info.to_json
           when "move_source"
@@ -146,6 +152,7 @@ module Hotdish
             p = params(request, Protocol::Params::SetUserPassword)
             @host.set_user_password(p[:name], p[:user], p[:password_hash])
             "null"
+          when "backup_chains_ready" then @host.backup_chains?.to_json
           when "cancel_domain_job"
             @host.cancel_domain_job(params(request, Protocol::Params::Name)[:name])
             "null"

@@ -40,6 +40,7 @@ module Hotdish
       "backup.age_key_confirmed"          => "false",
       "backup.window_start_hour"          => "1",
       "backup.window_end_hour"            => "6",
+      "backup.full_every_days"            => "7",
       "alerts.renotify_hours"             => "4",
       "images.refresh_weekday"            => "0",
       "images.refresh_hour"               => "4",

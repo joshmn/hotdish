@@ -17,6 +17,7 @@ module Hotdish
       domain = fetch(name)
       raise Error.new("#{snapshot} isn't a snapshot name Hot Dish makes") unless SNAPSHOT_NAME.matches?(snapshot)
       fail_snapshots!
+      forget_checkpoint(name)
       nap(0.3)
       info = HostTypes::SnapshotInfo.new(snapshot, description, Time.utc.to_unix, domain.up? ? "running" : "shutoff", 0_i64)
       @mutex.synchronize do
@@ -31,6 +32,7 @@ module Hotdish
       domain = fetch(name)
       index = snapshot_index(domain, name, snapshot)
       fail_snapshots!
+      forget_checkpoint(name)
       was_up = domain.up?
       if was_up
         reporter.phase("stopping #{name}")
@@ -56,6 +58,7 @@ module Hotdish
       domain = fetch(name)
       index = snapshot_index(domain, name, snapshot)
       fail_snapshots!
+      forget_checkpoint(name)
       reporter.phase("merging #{snapshot} into the disk")
       nap(0.4)
       reporter.progress("merging", 100.0)

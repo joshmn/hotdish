@@ -33,6 +33,7 @@ module Hotdish
       base = snapshot_base(entries) || primary.source || raise Error.new("couldn't find the disk file of #{name}")
       overlay = "#{base}.#{snapshot}"
       raise Error.new("#{overlay} already exists, so the snapshot can't be taken. Delete that file first") if File.exists?(overlay)
+      Backups::Checkpoints.invalidate(name, "a snapshot is being taken")
       up = domain_up?(name)
       quiesce = up && agent.ping(name)
       result = run_snapshot_create(name, snapshot, description, rows, primary.target, overlay, up, quiesce)
@@ -54,6 +55,7 @@ module Hotdish
       base = snapshot_base(entries) || raise Error.new("couldn't work out the disk chain of #{name}")
       backing = (index > 0 ? entries[index - 1].overlay : base) || raise Error.new("could not find the layer below #{snapshot}")
       raise Error.new("#{backing} is missing, refusing to roll back") unless File.exists?(backing)
+      Backups::Checkpoints.invalidate(name, "a snapshot is being rolled back", reporter)
       removable = entries[index..]
       was_up = domain_up?(name)
       fresh = "#{overlay}#{REVERT_SUFFIX}"
@@ -91,6 +93,7 @@ module Hotdish
       base = snapshot_base(entries) || raise Error.new("couldn't work out the disk chain of #{name}")
       below = (index > 0 ? entries[index - 1].overlay : base) || raise Error.new("could not find the layer below #{snapshot}")
       above = entries[index + 1]?.try(&.overlay)
+      Backups::Checkpoints.invalidate(name, "a snapshot is being deleted", reporter)
       if domain_up?(name)
         merge_running(name, target, below, overlay, above, reporter)
       else

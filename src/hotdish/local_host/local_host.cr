@@ -14,6 +14,7 @@ require "./streamer"
 require "./image_fetcher"
 require "./virt_install"
 require "./snapshots"
+require "../backups/checkpoints"
 require "./nwfilter"
 require "../runtime"
 require "../realtime/backend"
@@ -225,6 +226,7 @@ module Hotdish
       current = virtual_size(path, force: true)
       raise Error.new("disks can only grow, #{name} is #{current // GIB} GB and you asked for #{disk_gb} GB") if wanted < current
       return if wanted == current
+      Backups::Checkpoints.invalidate(name, "the disk was resized")
       if domain_up?(name)
         rows = Parsers::Domblklist.parse(Virsh.run!(["domblklist", name, "--details"], timeout: Virsh::QUICK).stdout)
         target = Parsers::Domblklist.disk_target(rows, path) || raise Error.new("couldn't find the disk device of #{name}")
@@ -259,17 +261,18 @@ module Hotdish
     def remove_domain(name : String) : Nil
       ignoring_missing(Virsh.run(["destroy", name]))
       sources = disk_sources(name)
-      result = Virsh.run(["undefine", name, "--nvram", "--managed-save", "--snapshots-metadata"])
+      result = Virsh.run(["undefine", name, "--nvram", "--managed-save", "--snapshots-metadata", "--checkpoints-metadata"])
       unless result.success?
         if Virsh.not_found?(result.stderr)
         elsif result.stderr.includes?("nvram") || result.stderr.includes?("unsupported") || result.stderr.includes?("invalid argument")
-          fallback = Virsh.run(["undefine", name, "--managed-save", "--snapshots-metadata"])
+          fallback = Virsh.run(["undefine", name, "--managed-save", "--snapshots-metadata", "--checkpoints-metadata"])
           raise Virsh.failure(fallback) unless fallback.success? || Virsh.not_found?(fallback.stderr)
         else
           raise Virsh.failure(result)
         end
       end
       remove_firewall_filter(name)
+      Backups::Checkpoints.forget(name)
       owned = ([Paths.disk(name)] + sources).uniq
       owned.each do |source|
         if inside_disks?(source)
@@ -473,6 +476,10 @@ module Hotdish
         vcpus_allocated: domains.sum(0, &.vcpus),
         scratch_free_bytes: scratch_free
       )
+    end
+
+    def backup_chains? : Bool
+      true
     end
 
     def backup(request : HostTypes::BackupRequest, reporter : Jobs::Reporter) : HostTypes::BackupResult
