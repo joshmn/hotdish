@@ -228,4 +228,35 @@ describe Hotdish::Backups::AgentJobs do
     Hotdish::Backups::AgentJobs.record(rack, job, event_for(result_for(prefix_for("web01")), kind: "db_backup"))
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM backups", as: Int64).should eq(0)
   end
+
+  it "links an incremental the agent took on its own to the backup it builds on" do
+    rack, _ = setup_hosts
+    vm_id = BackupSpecSupport.add_vm("web01", rack)
+    first_prefix = prefix_for("web01", 1_i64)
+    full = Hotdish::Backups::Manifest.new(1, "x", "web01", "2026-12-01T03:04:05Z", nil, nil, nil, "disk.qcow2.zst.age", 1000_i64, "a" * 64, 4096_i64, 2048_i64, "zstd", "age", "age1", {} of String => String, false, "hotdish-20261201T030405Z-1")
+    Hotdish::Remote::Hooks.agent_job.call(rack, agent_job(rack, vm_id, "web01", ref: "r1"), event_for(Hotdish::HostTypes::BackupResult.new(first_prefix, 1000_i64, "a" * 64, 10_i64, full.to_text), ref: "r1"))
+    second_prefix = prefix_for("web01", 2_i64, stamp: "20261202T030405Z")
+    changes = Hotdish::Backups::Manifest.new(2, "x", "web01", "2026-12-02T03:04:05Z", nil, nil, nil, "disk.qcow2.zst.age", 50_i64, "b" * 64, 4096_i64, 100_i64, "zstd", "age", "age1", {} of String => String, true, "hotdish-20261202T030405Z-2", first_prefix, "hotdish-20261201T030405Z-1", [full.piece(first_prefix)])
+    Hotdish::Remote::Hooks.agent_job.call(rack, agent_job(rack, vm_id, "web01", ref: "r2"), event_for(Hotdish::HostTypes::BackupResult.new(second_prefix, 50_i64, "b" * 64, 10_i64, changes.to_text), ref: "r2"))
+    list = rows(vm_id)
+    list.size.should eq(2)
+    latest = list.find { |row| row.object_prefix == second_prefix }.not_nil!
+    latest.status.should eq("succeeded")
+    latest.incremental.should be_true
+    latest.parent_id.should eq(list.find { |row| row.object_prefix == first_prefix }.not_nil!.id)
+  end
+
+  it "keeps an agent incremental out of the restorable list when the panel doesn't have the backup it builds on" do
+    rack, _ = setup_hosts
+    vm_id = BackupSpecSupport.add_vm("web01", rack)
+    missing = prefix_for("web01", 1_i64)
+    piece = Hotdish::HostTypes::ChainPiece.new(missing, "a" * 64, 1000_i64, 4096_i64, 2048_i64)
+    changes = Hotdish::Backups::Manifest.new(2, "x", "web01", "2026-12-02T03:04:05Z", nil, nil, nil, "disk.qcow2.zst.age", 50_i64, "b" * 64, 4096_i64, 100_i64, "zstd", "age", "age1", {} of String => String, true, "hotdish-20261202T030405Z-2", missing, "hotdish-20261201T030405Z-1", [piece])
+    second_prefix = prefix_for("web01", 2_i64, stamp: "20261202T030405Z")
+    Hotdish::Remote::Hooks.agent_job.call(rack, agent_job(rack, vm_id, "web01"), event_for(Hotdish::HostTypes::BackupResult.new(second_prefix, 50_i64, "b" * 64, 10_i64, changes.to_text)))
+    row = rows(vm_id).first
+    row.status.should eq("failed")
+    row.error.not_nil!.should contain("can't be restored")
+    Hotdish::Monitoring::Alerts.fired("backup_failed").first.message.should contain("can't be restored")
+  end
 end

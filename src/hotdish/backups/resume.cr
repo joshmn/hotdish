@@ -10,7 +10,7 @@ module Hotdish
         backup = ->(job : Jobs::Job, reporter : Jobs::DatabaseReporter, outcome : Jobs::Resume::Outcome) { resume_backup(job, reporter, outcome) }
         restore = ->(job : Jobs::Job, reporter : Jobs::DatabaseReporter, outcome : Jobs::Resume::Outcome) { resume_restore(job, reporter, outcome) }
         Jobs::Resume.register("backup", Jobs::Resume::Handler.new(["backup"], backup, lost: ->(job : Jobs::Job) { Recovery.settle_after_restart(job.id) }))
-        Jobs::Resume.register("restore", Jobs::Resume::Handler.new(["restore", "restore_urls"], restore, lost: ->(job : Jobs::Job) { restore_lost(job) }))
+        Jobs::Resume.register("restore", Jobs::Resume::Handler.new(["restore", "restore_urls", "restore_chain"], restore, lost: ->(job : Jobs::Job) { restore_lost(job) }))
       end
 
       def self.resume_backup(job : Jobs::Job, reporter : Jobs::Reporter, outcome : Jobs::Resume::Outcome) : Nil

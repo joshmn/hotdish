@@ -18,14 +18,18 @@ module Hotdish
       error : String?,
       job_id : Int64?,
       started_at : Int64,
-      finished_at : Int64? do
+      finished_at : Int64?,
+      parent_id : Int64? = nil,
+      incremental : Bool = false,
+      checkpoint : String? = nil do
       include JSON::Serializable
 
-      COLUMNS = "id, host_id, vm_id, vm_name, kind, object_prefix, status, size_bytes, sha256, duration_ms, manifest, error, job_id, started_at, finished_at"
+      COLUMNS = "id, host_id, vm_id, vm_name, kind, object_prefix, status, size_bytes, sha256, duration_ms, manifest, error, job_id, started_at, finished_at, parent_id, incremental, checkpoint"
 
       def self.from_rs(rs : DB::ResultSet) : Backup
         new(rs.read(Int64), rs.read(Int64), rs.read(Int64?), rs.read(String), rs.read(String), rs.read(String), rs.read(String),
-          rs.read(Int64?), rs.read(String?), rs.read(Int64?), rs.read(String?), rs.read(String?), rs.read(Int64?), rs.read(Int64), rs.read(Int64?))
+          rs.read(Int64?), rs.read(String?), rs.read(Int64?), rs.read(String?), rs.read(String?), rs.read(Int64?), rs.read(Int64), rs.read(Int64?),
+          rs.read(Int64?), rs.read(Int64) != 0, rs.read(String?))
       end
 
       def succeeded? : Bool
@@ -38,6 +42,10 @@ module Hotdish
 
       def restorable? : Bool
         succeeded? && kind != "database"
+      end
+
+      def full? : Bool
+        !incremental
       end
 
       def started_time : Time

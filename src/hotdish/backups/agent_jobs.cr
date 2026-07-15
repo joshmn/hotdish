@@ -84,6 +84,10 @@ module Hotdish
           end
           id = Store.insert_agent_backup(host_id, vm_id, vm_name, job.id, "succeeded", result.object_prefix, result, nil, started, finished)
           return unless id
+          unless Store.link(id)
+            fail_alert(host_id, vm_name, "the backup of #{vm_name} taken by its host builds on an earlier backup the panel doesn't have, so it can't be restored")
+            return
+          end
           succeeded(id, vm_id, vm_name, host_id, job.id)
         else
           mapped = BACKUP_STATUSES[status]? || return
@@ -135,6 +139,7 @@ module Hotdish
         manifest = Manifest.parse(result.manifest)
         return reject(host_id, vm_name, "the manifest doesn't match the checksum or size") unless manifest.sha256 == result.sha256 && manifest.size_bytes == result.size_bytes
         return reject(host_id, vm_name, "the manifest has no disk sizes") unless manifest.source_disk_virtual_size > 0 && manifest.source_disk_bytes > 0
+        return reject(host_id, vm_name, "the manifest's list of earlier backups doesn't add up") unless manifest.chain_ok?(result.object_prefix)
         result
       rescue JSON::ParseException | JSON::SerializableError | Error
         reject(host_id, vm_name, "the result couldn't be parsed")

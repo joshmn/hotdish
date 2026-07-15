@@ -2,6 +2,7 @@ require "./backups"
 require "./store"
 require "./retention"
 require "./s3_targets"
+require "./chain"
 
 module Hotdish
   module Backups
@@ -9,7 +10,7 @@ module Hotdish
       def self.run(vm_id : Int64, vm_name : String, reporter : Jobs::Reporter) : Nil
         schedule = Store.schedule(vm_id)
         entries = Store.succeeded(vm_id).map { |backup| Retention::Entry.new(backup.id, backup.started_time) }
-        doomed = Retention.prune(entries, schedule.keep_daily, schedule.keep_weekly)
+        doomed = doomed(vm_id, entries, schedule)
         return if doomed.empty?
         clients = {} of Int64 => S3::Client?
         reporter.phase("prune")
@@ -18,6 +19,10 @@ module Hotdish
           reporter.check_cancelled!
           backup = Store.backup(id)
           next unless backup
+          unless Store.dependents(backup.id).empty?
+            reporter.log("not pruning #{backup.id}, a backup that's being kept builds on it")
+            next
+          end
           client = clients.fetch(backup.host_id) { clients[backup.host_id] = S3Targets.for_host?(backup.host_id).try { |target| S3::Client.new(target) } }
           unless client
             reporter.log("not pruning #{backup.id}, S3 isn't configured for its host")
@@ -30,10 +35,20 @@ module Hotdish
         reporter.log("pruning stopped: #{ex.message}")
       end
 
+      def self.doomed(vm_id : Int64, entries : Array(Retention::Entry), schedule : Schedule) : Array(Int64)
+        kept = Retention.keep(entries, schedule.keep_daily, schedule.keep_weekly)
+        kept.concat(Store.running_parent_ids(vm_id))
+        Retention.prune_with_chains(entries, kept, Store.parents_for(vm_id))
+      end
+
       def self.delete(client : S3::Client, backup : Backup, reporter : Jobs::Reporter) : Nil
         unless Naming.valid_prefix?(backup.object_prefix)
           reporter.log("not pruning #{backup.id}, its prefix #{backup.object_prefix.inspect} doesn't look like a backup prefix")
           return
+        end
+        dependents = Store.dependents(backup.id)
+        unless dependents.empty?
+          raise Error.new("#{dependents.size} later #{dependents.size == 1 ? "backup builds" : "backups build"} on this one and can't be restored without it, delete #{dependents.size == 1 ? "that one" : "those"} first")
         end
         client.delete(backup.object_prefix + Naming::MANIFEST_OBJECT)
         client.delete_prefix(backup.object_prefix)

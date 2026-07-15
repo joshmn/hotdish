@@ -11,6 +11,7 @@ require "./qemu_img"
 require "./netplan"
 require "./mac"
 require "./pruner"
+require "./chain"
 require "../vms/vlans"
 require "../vms/names"
 require "../vms/created_with"
@@ -31,7 +32,9 @@ module Hotdish
         end
         backup_id, prefix = Store.begin_backup(vm.host_id, vm.id, vm.name, kind, target.prefix, Time.utc) || raise Error.new("#{vm.name} already has a backup running")
         begin
-          request = HostTypes::BackupRequest.new(vm.name, prefix, target, Keys.age_recipient, manifest_extra(vm))
+          plan = chain_plan(vm, host)
+          Store.plan_parent(backup_id, plan.try(&.parent).try(&.object_prefix))
+          request = HostTypes::BackupRequest.new(vm.name, prefix, target, Keys.age_recipient, manifest_extra(vm), plan)
           Audit.record("backup.start", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup_id.to_s, "kind" => kind, "prefix" => prefix})
           job_id = Jobs.enqueue("backup", host_id: vm.host_id, actor: actor.name, vm_id: vm.id, vm_name: vm.name, params: {"backup_id" => backup_id.to_s, "kind" => kind}) do |reporter|
             run_backup(backup_id, vm, host, request, actor, reporter)
@@ -80,6 +83,7 @@ module Hotdish
         end
         name = Naming.drill_name(vm.name, Time.utc)
         request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::Drill, vm.name, name, backup.object_prefix, target, Keys.age_identity, nil, vcpus, ram_mb, osinfo(vm.image_id), Settings.string("host.virt_type"), *expected(backup))
+        request = request.copy_with(chain: chain_for(backup, host))
         drill_id = Store.insert_drill(vm.id, backup.id)
         Audit.record("backup.drill", actor, target: "vm:#{vm.name}", details: {"drill_id" => drill_id.to_s, "backup_id" => backup.id.to_s})
         job_id = Jobs.enqueue("drill", host_id: vm.host_id, actor: actor.name, vm_id: vm.id, params: {"drill_id" => drill_id.to_s, "vm" => vm.name, "drill_vm" => name}) do |reporter|
@@ -136,7 +140,9 @@ module Hotdish
         Store.schedule(vm_id)
       end
 
-      def self.update_schedule(vm_id : Int64, frequency : String, hour : Int32, weekday : Int32, keep_daily : Int32, keep_weekly : Int32, drill_interval_days : Int32, actor : Audit::Actor) : Schedule
+      KEEP_FULL_EVERY = -1
+
+      def self.update_schedule(vm_id : Int64, frequency : String, hour : Int32, weekday : Int32, keep_daily : Int32, keep_weekly : Int32, drill_interval_days : Int32, actor : Audit::Actor, full_every_days : Int32? = KEEP_FULL_EVERY) : Schedule
         raise ValidationError.new("frequency has to be daily, weekly or off") unless Schedule::FREQUENCIES.includes?(frequency)
         raise ValidationError.new("hour has to be 0 to 23") unless (0..23).includes?(hour)
         raise ValidationError.new("weekday has to be 0 (Sunday) to 6 (Saturday)") unless (0..6).includes?(weekday)
@@ -144,10 +150,16 @@ module Hotdish
         raise ValidationError.new("keep daily can't be more than 365") if keep_daily > 365
         raise ValidationError.new("keep weekly must be between 0 and 520") unless (0..520).includes?(keep_weekly)
         raise ValidationError.new("drill interval has to be 0 to 365 days, and 0 turns drills off") unless (0..365).includes?(drill_interval_days)
-        schedule = Schedule.new(vm_id, frequency, hour, weekday, keep_daily, keep_weekly, drill_interval_days)
+        full_every_days = Store.schedule(vm_id).full_every_days if full_every_days == KEEP_FULL_EVERY
+        if days = full_every_days
+          unless (0..Schedule::FULL_EVERY_MAX).includes?(days)
+            raise ValidationError.new("full backup interval has to be 0 to #{Schedule::FULL_EVERY_MAX} days, and 0 makes every backup a full copy")
+          end
+        end
+        schedule = Schedule.new(vm_id, frequency, hour, weekday, keep_daily, keep_weekly, drill_interval_days, full_every_days)
         Store.save_schedule(schedule)
         name = VMs::Repo.find?(vm_id).try(&.name) || vm_id.to_s
-        Audit.record("backup.schedule", actor, target: "vm:#{name}", details: {"summary" => schedule.summary, "keep_daily" => keep_daily.to_s, "keep_weekly" => keep_weekly.to_s, "drill_interval_days" => drill_interval_days.to_s})
+        Audit.record("backup.schedule", actor, target: "vm:#{name}", details: {"summary" => schedule.summary, "keep_daily" => keep_daily.to_s, "keep_weekly" => keep_weekly.to_s, "drill_interval_days" => drill_interval_days.to_s, "full_every_days" => full_every_days.try(&.to_s) || "default"})
         schedule
       end
 
@@ -157,6 +169,19 @@ module Hotdish
 
       def self.valid_name?(name : String) : Bool
         VMs::Names.valid?(name)
+      end
+
+      private def self.chain_plan(vm : VMs::VM, host : Host) : HostTypes::ChainPlan?
+        Chain.plan(vm, host, Store.schedule(vm.id))
+      rescue ex
+        Log.warn { "couldn't plan a changes-only backup of #{vm.name}, taking a full one instead: #{ex.message}" }
+        nil
+      end
+
+      def self.chain_for(backup : Backup, host : Host) : Array(HostTypes::ChainPiece)
+        pieces = Chain.earlier_pieces(backup)
+        return pieces if pieces.empty? || host.backup_chains?
+        raise Unavailable.new("update #{host.name} first, its agent is too old to restore a backup that builds on earlier backups")
       end
 
       private def self.preflight(vm : VMs::VM) : {HostTypes::S3Target, Host}
@@ -246,7 +271,9 @@ module Hotdish
 
       def self.settle_backup(backup_id : Int64, vm_name : String, host_id : Int64, actor : Audit::Actor, & : -> HostTypes::BackupResult) : Nil
         result = yield
-        Store.succeed_backup(backup_id, result)
+        unless Store.succeed_backup(backup_id, result)
+          raise Error.new(Store.backup(backup_id).try(&.error) || "the panel couldn't verify the backup's list of earlier backups")
+        end
       rescue ex : Jobs::Cancelled
         Store.fail_backup(backup_id, "cancelled", "cancelled")
         Audit.record("backup.cancelled", actor, target: "vm:#{vm_name}", details: {"backup_id" => backup_id.to_s})
@@ -302,6 +329,8 @@ module Hotdish
         raise ProtectedError.new("#{vm.name} is protected, turn protection off before restoring over it") if vm.protected
         host = online_host(vm.host_id)
         request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::InPlace, vm.name, vm.name, backup.object_prefix, target, Keys.age_identity, nil, vm.vcpus.to_i, vm.ram_mb.to_i64, osinfo(vm.image_id), Settings.string("host.virt_type"), *expected(backup))
+        request = request.copy_with(chain: chain_for(backup, host))
+        Chain.reset(vm.id, "restored in place")
         Audit.record("backup.restore", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup.id.to_s, "mode" => "in_place"})
         Jobs.enqueue("restore", host_id: vm.host_id, actor: actor.name, vm_id: vm.id, vm_name: vm.name, params: {"backup_id" => backup.id.to_s, "mode" => "in_place"}) do |reporter|
           gate = Gate.for(vm.host_id)
@@ -338,6 +367,7 @@ module Hotdish
         raise ValidationError.new("there's no host with id #{host_id}") unless host_name?(host_id)
         raise ValidationError.new(VMs::Intake.message(host_name?(host_id).to_s)) unless VMs::Intake.accepts?(host_id)
         host = online_host(host_id)
+        pieces = chain_for(backup, host)
         source_host = host_name?(backup.host_id) || "host #{backup.host_id}"
         vcpus = source.try(&.vcpus.to_i) || manifest.extra["vcpus"]?.try(&.to_i?) || Settings.int("vm.vcpus")
         ram_mb = source.try(&.ram_mb.to_i64) || manifest.extra["ram_mb"]?.try(&.to_i64?) || Settings.int("vm.ram_mb").to_i64
@@ -376,6 +406,7 @@ module Hotdish
         bridge = Hotdish.db.reader.query_one?("SELECT bridge FROM hosts WHERE id = ?", host_id, as: String?).try(&.presence) || Settings.string("host.bridge")
         network = HostTypes::NetworkSpec.new(bridge, mac, address.address, address.prefix.to_i, address.gateway, address.dns, address.on_link)
         request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, name, backup.object_prefix, cross ? nil : target, Keys.age_identity, network, vcpus, ram_mb, restore_osinfo(source, manifest, image_id), Settings.string("host.virt_type"), *expected(backup))
+        request = request.copy_with(chain: pieces)
         hosts = {"source_host" => source_host, "target_host" => host.name}
         Audit.record("backup.restore", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name, "ip" => address.address}.merge(hosts))
         address_id = address.id
@@ -386,8 +417,12 @@ module Hotdish
       end
 
       def self.with_urls(request : HostTypes::RestoreRequest, source : HostTypes::S3Target, size_bytes : Int64, reporter : Jobs::Reporter) : HostTypes::RestoreRequest
-        ttl = S3::Presign.ttl_for(size_bytes)
+        ttl = S3::Presign.ttl_for(size_bytes + request.chain.sum(&.size_bytes))
         urls = S3::Presign.restore_urls(source, request.object_prefix, Naming::RESTORE_OBJECTS, ttl)
+        unless request.chain.empty?
+          pieces = request.chain.to_h { |piece| {piece.object_prefix, S3::Presign.url(source, piece.object_prefix + Naming::DISK_OBJECT, ttl)} }
+          urls = urls.copy_with(pieces: pieces)
+        end
         reporter.log("made download links for the backup, good for #{ttl.total_hours.round.to_i} hours, so the target host never gets the bucket keys")
         request.copy_with(s3: nil, urls: urls)
       end

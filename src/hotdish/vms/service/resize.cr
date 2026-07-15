@@ -1,4 +1,5 @@
 require "../service"
+require "../../backups/chain_reset"
 
 module Hotdish
   module VMs
@@ -51,6 +52,7 @@ module Hotdish
           )
         end
         if new_disk
+          Backups::ChainReset.mark(current.id, "disk grown")
           host.grow_disk(current.name, new_disk)
           Hotdish.db.writer.exec("UPDATE vms SET disk_gb = ?, updated_at = unixepoch() WHERE id = ?", new_disk, current.id)
         end

@@ -1,6 +1,7 @@
 require "../vms/service"
 require "../jobs/runner"
 require "./errors"
+require "../backups/chain_reset"
 
 module Hotdish
   module Snapshots
@@ -123,6 +124,7 @@ module Hotdish
         details = {"snapshot" => name, "description" => text}
         begin
           check_room!(vm, host.list_snapshots(vm.name))
+          Backups::ChainReset.mark(vm.id, "snapshot taken")
           reporter.phase("taking a snapshot of #{vm.name}")
           info = host.create_snapshot(vm.name, name, text)
           reporter.log("saved #{name}")
@@ -137,11 +139,13 @@ module Hotdish
 
       private def self.run_revert(host : Host, vm : VMs::VM, snapshot : String, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
         details = {"snapshot" => snapshot}
+        Backups::ChainReset.mark(vm.id, "snapshot rolled back")
         completed(host, vm, "snapshot.reverted", actor, details) { host.revert_snapshot(vm.name, snapshot, reporter) }
       end
 
       private def self.run_delete(host : Host, vm : VMs::VM, snapshot : String, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
         details = {"snapshot" => snapshot}
+        Backups::ChainReset.mark(vm.id, "snapshot deleted")
         completed(host, vm, "snapshot.deleted", actor, details) { host.delete_snapshot(vm.name, snapshot, reporter) }
       end
 

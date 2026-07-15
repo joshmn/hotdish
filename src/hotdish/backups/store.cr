@@ -4,6 +4,8 @@ require "./backup"
 require "./schedule"
 require "./drill"
 require "./due"
+require "./manifest"
+require "./naming"
 
 module Hotdish
   module Backups
@@ -77,12 +79,94 @@ module Hotdish
         end
       end
 
+      def self.chain_of(backup : Backup, limit : Int32 = 200) : Array(Backup)?
+        members = [backup]
+        seen = Set{backup.id}
+        current = backup
+        while current.incremental
+          parent_id = current.parent_id || return nil
+          return nil if members.size >= limit || seen.includes?(parent_id)
+          parent = self.backup(parent_id) || return nil
+          return nil unless parent.succeeded? && parent.vm_id == backup.vm_id && parent.kind != "database"
+          seen << parent_id
+          members.unshift(parent)
+          current = parent
+        end
+        members
+      end
+
+      def self.dependents(backup_id : Int64) : Array(Backup)
+        Hotdish.db.reader.query_all("SELECT #{Backup::COLUMNS} FROM backups WHERE parent_id = ? AND status IN ('succeeded', 'running') ORDER BY started_at, id", backup_id) { |rs| Backup.from_rs(rs) }
+      end
+
+      def self.parents_for(vm_id : Int64) : Hash(Int64, Int64?)
+        parents = {} of Int64 => Int64?
+        Hotdish.db.reader.query("SELECT id, parent_id FROM backups WHERE vm_id = ? AND kind != 'database' AND status IN ('succeeded', 'running')", vm_id) do |rs|
+          rs.each { parents[rs.read(Int64)] = rs.read(Int64?) }
+        end
+        parents
+      end
+
+      def self.running_parent_ids(vm_id : Int64) : Array(Int64)
+        Hotdish.db.reader.query_all("SELECT parent_id FROM backups WHERE vm_id = ? AND status = 'running' AND parent_id IS NOT NULL", vm_id, as: Int64)
+      end
+
+      def self.deleting?(backup_id : Int64) : Bool
+        Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE kind = 'backup_delete' AND status IN ('queued', 'running') AND json_extract(params, '$.backup_id') = ?", backup_id.to_s, as: Int64) > 0
+      end
+
+      def self.plan_parent(backup_id : Int64, parent_prefix : String?) : Nil
+        parent_id = parent_prefix.try { |prefix| backup_for_prefix(prefix).try(&.id) }
+        Hotdish.db.writer.exec("UPDATE backups SET parent_id = ? WHERE id = ? AND status = 'running'", parent_id, backup_id)
+      end
+
+      def self.link(id : Int64) : Bool
+        row = backup(id) || return false
+        return true unless row.succeeded?
+        text = row.manifest || return true
+        manifest = begin
+          Manifest.parse(text)
+        rescue Error
+          return true
+        end
+        if manifest.full?
+          Hotdish.db.writer.exec("UPDATE backups SET parent_id = NULL, incremental = 0, checkpoint = ? WHERE id = ?", manifest.checkpoint, id)
+          return true
+        end
+        problem = chain_problem(row, manifest)
+        unless problem
+          parent = backup_for_prefix(manifest.parent.not_nil!).not_nil!
+          Hotdish.db.writer.exec("UPDATE backups SET parent_id = ?, incremental = 1, checkpoint = ? WHERE id = ?", parent.id, manifest.checkpoint, id)
+          return true
+        end
+        message = "this is a changes-only backup and #{problem}, so it can't be restored"
+        Hotdish.db.writer.exec("UPDATE backups SET status = 'failed', error = ?, incremental = 1, checkpoint = NULL WHERE id = ?", message, id)
+        Log.warn { "marked backup #{id} of #{row.vm_name} failed: #{message}" }
+        false
+      end
+
+      private def self.chain_problem(row : Backup, manifest : Manifest) : String?
+        return "its list of earlier backups doesn't add up" unless manifest.chain_ok?(row.object_prefix)
+        parent_prefix = manifest.parent.not_nil!
+        parent = backup_for_prefix(parent_prefix) || return "the panel has no record of the backup it builds on"
+        return "the backup it builds on belongs to another VM" unless parent.vm_id == row.vm_id && parent.host_id == row.host_id
+        return "the backup it builds on is #{parent.status}" unless parent.succeeded?
+        return "the backup it builds on has no checkpoint" unless parent.checkpoint && parent.checkpoint == manifest.parent_checkpoint
+        members = chain_of(parent) || return "an earlier backup in its chain no longer exists"
+        return "its list of earlier backups differs from the panel's" unless members.size == manifest.chain.size
+        members.zip(manifest.chain).each do |(member, link)|
+          return "its list of earlier backups differs from the panel's" unless member.object_prefix == link.object_prefix && member.sha256 == link.sha256 && member.size_bytes == link.size_bytes
+        end
+        nil
+      end
+
       def self.attach_job(backup_id : Int64, job_id : Int64) : Nil
         Hotdish.db.writer.exec("UPDATE backups SET job_id = ? WHERE id = ?", job_id, backup_id)
       end
 
-      def self.succeed_backup(id : Int64, result : HostTypes::BackupResult) : Nil
+      def self.succeed_backup(id : Int64, result : HostTypes::BackupResult) : Bool
         Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = unixepoch() WHERE id = ?", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id)
+        link(id)
       end
 
       def self.fail_backup(id : Int64, status : String, error : String?) : Nil
@@ -106,7 +190,8 @@ module Hotdish
       end
 
       def self.apply_late_result(id : Int64, result : HostTypes::BackupResult) : Bool
-        Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = COALESCE(finished_at, unixepoch()) WHERE id = ? AND status IN ('running', 'failed', 'cancelled')", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id).rows_affected == 1
+        applied = Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = COALESCE(finished_at, unixepoch()) WHERE id = ? AND status IN ('running', 'failed', 'cancelled')", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id).rows_affected == 1
+        applied && link(id)
       end
 
       def self.insert_agent_backup(host_id : Int64, vm_id : Int64, vm_name : String, job_id : Int64, status : String, prefix : String, result : HostTypes::BackupResult?, error : String?, started_at : Int64, finished_at : Int64) : Int64?
@@ -135,8 +220,9 @@ module Hotdish
         Hotdish.db.reader.query_all("SELECT #{Backup::COLUMNS} FROM backups WHERE status = 'running' ORDER BY id") { |rs| Backup.from_rs(rs) }
       end
 
-      def self.recover_backup(id : Int64, result : HostTypes::BackupResult) : Nil
+      def self.recover_backup(id : Int64, result : HostTypes::BackupResult) : Bool
         Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = unixepoch() WHERE id = ? AND status = 'running'", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id)
+        link(id)
       end
 
       def self.interrupted_drills : Nil
@@ -152,10 +238,11 @@ module Hotdish
       end
 
       def self.save_schedule(schedule : Schedule) : Nil
-        Hotdish.db.writer.exec(<<-SQL, schedule.vm_id, schedule.frequency, schedule.hour, schedule.weekday, schedule.keep_daily, schedule.keep_weekly, schedule.drill_interval_days)
-          INSERT INTO backup_schedules (vm_id, frequency, hour, weekday, keep_daily, keep_weekly, drill_interval_days) VALUES (?, ?, ?, ?, ?, ?, ?)
+        Hotdish.db.writer.exec(<<-SQL, schedule.vm_id, schedule.frequency, schedule.hour, schedule.weekday, schedule.keep_daily, schedule.keep_weekly, schedule.drill_interval_days, schedule.full_every_days)
+          INSERT INTO backup_schedules (vm_id, frequency, hour, weekday, keep_daily, keep_weekly, drill_interval_days, full_every_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT (vm_id) DO UPDATE SET frequency = excluded.frequency, hour = excluded.hour, weekday = excluded.weekday,
-            keep_daily = excluded.keep_daily, keep_weekly = excluded.keep_weekly, drill_interval_days = excluded.drill_interval_days, updated_at = unixepoch()
+            keep_daily = excluded.keep_daily, keep_weekly = excluded.keep_weekly, drill_interval_days = excluded.drill_interval_days,
+            full_every_days = excluded.full_every_days, updated_at = unixepoch()
           SQL
       end
 

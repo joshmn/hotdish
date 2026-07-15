@@ -217,12 +217,22 @@ module BackupSpecSupport
       @online
     end
 
+    property chains : Bool = false
+    property results = [] of Proc(BackupRequest, BackupResult)
+
+    def backup_chains? : Bool
+      @chains
+    end
+
     def backup(request : BackupRequest, reporter : Hotdish::Jobs::Reporter) : BackupResult
       @backups << request
       sleep @backup_delay if @backup_delay > 0.seconds
       reporter.check_cancelled!
       if error = @backup_error
         raise error
+      end
+      if maker = @results.shift?
+        return maker.call(request)
       end
       BackupResult.new(request.object_prefix, 1000_i64, "ab" * 32, 1500_i64, %({"vm_name":"#{request.vm_name}"}))
     end

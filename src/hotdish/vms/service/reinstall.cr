@@ -1,6 +1,7 @@
 require "../../firewalls"
 require "../service"
 require "./guest"
+require "../../backups/chain_reset"
 require "../../private_networks/repo"
 require "../../private_networks/netplan"
 
@@ -98,6 +99,7 @@ module Hotdish
           wiped = true
           Passwords.forget(vm.id)
           reporter.phase("removing the old disk")
+          Backups::ChainReset.mark(vm.id, "reinstalled")
           begin
             host.remove_domain(vm.name)
           rescue Host::NotFound
