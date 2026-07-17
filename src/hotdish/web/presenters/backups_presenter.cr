@@ -17,7 +17,13 @@ module Hotdish
         end
       end
 
-      record Item, backup : BK::Backup?, job : ::Hotdish::Jobs::Job? do
+      record ChainInfo, full : Bool, earlier : Int32, restore_bytes : Int64, dependents : Int32, broken : Bool, base_at : Int64? do
+        def needs_others? : Bool
+          !full && earlier > 0
+        end
+      end
+
+      record Item, backup : BK::Backup?, job : ::Hotdish::Jobs::Job?, chain : ChainInfo? = nil do
         def running? : Bool
           if stored = backup
             return stored.running?
@@ -48,7 +54,12 @@ module Hotdish
         end
 
         def restorable? : Bool
-          backup.try(&.restorable?) || false
+          return false unless backup.try(&.restorable?)
+          !chain.try(&.broken)
+        end
+
+        def deletable? : Bool
+          (chain.try(&.dependents) || 0) == 0
         end
 
         def manifest? : Bool
@@ -158,7 +169,48 @@ module Hotdish
         backups = BK::Service.list(vm_id)
         linked = backups.compact_map(&.job_id).to_set
         pending = active.reject { |job| linked.includes?(job.id) }.map { |job| Item.new(nil, job) }
-        pending + backups.map { |backup| Item.new(backup, backup.job_id.try { |id| active.find { |job| job.id == id } }) }
+        chains = chain_infos(backups)
+        pending + backups.map { |backup| Item.new(backup, backup.job_id.try { |id| active.find { |job| job.id == id } }, chains[backup.id]?) }
+      end
+
+      def self.chain_infos(backups : Array(BK::Backup)) : Hash(Int64, ChainInfo)
+        by_id = backups.to_h { |backup| {backup.id, backup} }
+        dependents = Hash(Int64, Int32).new(0)
+        backups.each do |backup|
+          next unless backup.status.in?("succeeded", "running")
+          backup.parent_id.try { |id| dependents[id] += 1 }
+        end
+        infos = {} of Int64 => ChainInfo
+        backups.each do |backup|
+          next unless backup.succeeded?
+          if backup.full?
+            infos[backup.id] = ChainInfo.new(true, 0, backup.size_bytes || 0_i64, dependents[backup.id], false, nil)
+            next
+          end
+          members = walk(backup, by_id)
+          if members
+            earlier = members[0...-1]
+            total = members.sum(0_i64) { |member| member.size_bytes || 0_i64 }
+            infos[backup.id] = ChainInfo.new(false, earlier.size, total, dependents[backup.id], false, members.first.started_at)
+          else
+            infos[backup.id] = ChainInfo.new(false, 0, backup.size_bytes || 0_i64, dependents[backup.id], true, nil)
+          end
+        end
+        infos
+      end
+
+      private def self.walk(backup : BK::Backup, by_id : Hash(Int64, BK::Backup)) : Array(BK::Backup)?
+        members = [backup]
+        current = backup
+        while current.incremental
+          parent_id = current.parent_id || return nil
+          return nil if members.size > BK::Chain::MAX_PIECES * 2
+          parent = by_id[parent_id]? || BK::Store.backup(parent_id) || return nil
+          return nil unless parent.succeeded?
+          members.unshift(parent)
+          current = parent
+        end
+        members
       end
 
       def self.job_kind(job : ::Hotdish::Jobs::Job) : String?
@@ -215,6 +267,20 @@ module Hotdish
         timing = schedule.weekly? ? "Every #{BK::Schedule::WEEKDAYS[schedule.weekday]} at #{hour}" : "Every day at #{hour}"
         weekly = schedule.keep_weekly > 0 ? " and #{schedule.keep_weekly} weekly" : ""
         "#{timing}, keeping #{schedule.keep_daily} daily#{weekly}."
+      end
+
+      def self.needs_text(chain : ChainInfo) : String
+        base = chain.base_at.try { |at| Time.unix(at).to_local.to_s("%b %-d, %Y %H:%M") } || "earlier"
+        return "Builds on the full backup from #{base}." if chain.earlier <= 1
+        between = chain.earlier - 1
+        "Builds on the full backup from #{base} and the #{between == 1 ? "backup" : "#{between} backups"} after it."
+      end
+
+      def self.full_every_text(schedule : BK::Schedule) : String
+        days = schedule.full_every
+        return "Every backup is a full copy." if days <= 0
+        every = days == 1 ? "every day" : "every #{days} days"
+        "A full copy #{every}, with changes only in between."
       end
 
       def self.drill_text(schedule : BK::Schedule) : String

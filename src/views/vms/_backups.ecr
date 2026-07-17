@@ -9,7 +9,7 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <div>
     <h2 class="h4 mb-1">Backups</h2>
-    <p class="text-body-secondary mb-0">Copies of this VM, stored in S3.</p>
+    <p class="text-body-secondary mb-0">Copies of this VM, stored in S3. A full copy can be restored on its own. A backup with changes only is restored together with the backups it builds on.</p>
   </div>
   <% unless tab.empty? %>
   <form class="ms-auto" method="post" action="<%= h(create_path) %>">
@@ -36,6 +36,7 @@
       <tr>
         <th class="ps-0 text-body-secondary">Taken</th>
         <th class="text-body-secondary">Size</th>
+        <th class="text-body-secondary">Contents</th>
         <th class="text-body-secondary d-none d-md-table-cell">Type</th>
         <th class="text-body-secondary">Status</th>
         <th class="pe-0"><span class="visually-hidden">Actions</span></th>
@@ -48,6 +49,24 @@
       <tr>
         <td class="ps-0 text-nowrap"><span title="<%= h(exact) %>"><%= h(time_ago(item.taken_at)) %></span></td>
         <td><%= h(bytes(backup.try(&.size_bytes))) %></td>
+        <td>
+          <% if chain = item.chain %>
+          <% if chain.full %>
+          Full copy
+          <% if chain.dependents > 0 %>
+          <div class="small text-body-secondary"><%= h(chain.dependents == 1 ? "1 later backup needs it." : "#{chain.dependents} later backups need it.") %></div>
+          <% end %>
+          <% elsif chain.broken %>
+          Changes only
+          <div class="small text-danger-emphasis">A backup it needs is gone, so it can't be restored.</div>
+          <% else %>
+          Changes only
+          <div class="small text-body-secondary"><%= h(Hotdish::Web::BackupsPresenter.needs_text(chain)) %> Restoring it downloads <%= h(bytes(chain.restore_bytes)) %>.</div>
+          <% end %>
+          <% else %>
+          <span class="text-body-secondary">-</span>
+          <% end %>
+        </td>
         <td class="d-none d-md-table-cell text-body-secondary"><%= h(item.how) %></td>
         <td class="w-25">
           <% if item.running? %>
@@ -82,7 +101,12 @@
               <li><a class="dropdown-item" href="/backups/<%= h(backup.id) %>/manifest" download>Download manifest</a></li>
               <% end %>
               <li><hr class="dropdown-divider"></li>
+              <% if item.deletable? %>
               <li><button class="dropdown-item text-danger" type="button" data-bs-toggle="modal" data-bs-target="#backup-delete-modal" data-backup-action="/backups/<%= h(backup.id) %>/delete" data-backup-label="<%= h(label) %>"<%= readiness.s3 ? "" : " disabled" %>>Delete</button></li>
+              <% else %>
+              <li><button class="dropdown-item text-danger" type="button" disabled>Delete</button></li>
+              <li><span class="dropdown-item-text small text-body-secondary">Later backups need this one. Delete them first.</span></li>
+              <% end %>
             </ul>
           </div>
           <% end %>
@@ -99,7 +123,7 @@
     <h2 class="h4 mb-0">Schedule</h2>
     <a class="btn btn-sm btn-outline-secondary ms-auto" href="<%= h(Hotdish::Web::BackupsPresenter.schedule_path(vm.name)) %>">Edit</a>
   </div>
-  <p class="mb-1"><%= h(Hotdish::Web::BackupsPresenter.schedule_text(tab.schedule)) %><% if next_at = tab.next_at %> Next backup <span title="<%= h(timestamp(next_at)) %>"><%= h(time_ago(next_at)) %></span>.<% end %></p>
+  <p class="mb-1"><%= h(Hotdish::Web::BackupsPresenter.schedule_text(tab.schedule)) %> <%= h(Hotdish::Web::BackupsPresenter.full_every_text(tab.schedule)) %><% if next_at = tab.next_at %> Next backup <span title="<%= h(timestamp(next_at)) %>"><%= h(time_ago(next_at)) %></span>.<% end %></p>
   <p class="text-body-secondary mb-0">
     <%= h(Hotdish::Web::BackupsPresenter.drill_text(tab.schedule)) %>
     <% if drill = tab.last_drill %>

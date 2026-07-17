@@ -62,6 +62,11 @@
     <input class="form-control" id="schedule_drill" name="drill_interval_days" type="number" min="0" max="365" value="<%= h(schedule.drill_interval_days) %>">
     <div class="form-text">0 turns drills off.</div>
   </div>
+  <div class="col-md-3">
+    <label class="form-label" for="schedule_full_every">Full backup every (days)</label>
+    <input class="form-control" id="schedule_full_every" name="full_every_days" type="number" min="0" max="<%= ::Hotdish::Backups::Schedule::FULL_EVERY_MAX %>" value="<%= h(schedule.full_every_days.try(&.to_s) || "") %>" placeholder="<%= h(::Hotdish::Settings.int("backup.full_every_days")) %>">
+    <div class="form-text">Backups in between hold only the changes. Leave blank to use the default from Defaults, 0 makes every backup full.</div>
+  </div>
   <div class="col-12">
     <button class="btn btn-primary" type="submit">Save schedule</button>
   </div>
@@ -75,7 +80,7 @@
       <button class="btn btn-sm btn-outline-secondary" type="submit"<%= has_backup && readiness.ready? ? "" : " disabled" %>>Run a drill now</button>
     </form>
   </div>
-  <p class="text-body-secondary">A drill restores the latest backup into a throwaway VM on an isolated network, checks that it boots and answers, then deletes it.<% unless has_backup %> There's no backup to test yet.<% end %></p>
+  <p class="text-body-secondary">A drill restores the latest backup, plus any earlier backups it builds on, into a throwaway VM on an isolated network. It checks that the VM boots and answers, then deletes it.<% unless has_backup %> There's no backup to test yet.<% end %></p>
   <div class="table-responsive">
     <table class="table table-hover align-middle">
       <thead class="small">

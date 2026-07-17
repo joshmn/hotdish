@@ -2,6 +2,7 @@ require "kemal"
 require "./integrations"
 require "../../host_hardening/policy"
 require "../../remote/remote"
+require "../../backups/schedule"
 
 module Hotdish
   module Web
@@ -45,11 +46,26 @@ module Hotdish
               SettingsForm::Field.new("terminal.recording_retention_days", "Terminal recordings (days)", "int", min: 1, max: 3650),
               SettingsForm::Field.new("terminal.idle_minutes", "Close idle terminals after (minutes)", "int", min: 1, max: 1440),
             ]),
+            backups_card,
             servers_card,
             checkins_card,
             hardening_card,
             panel_card,
           ]
+        end
+
+        def self.backups_card : SettingsForm::Card
+          SettingsForm::Card.new("backups", "Backups",
+            "Between full backups, Hot Dish uploads only what changed on the disk since the backup before. Those backups are much smaller and faster. Each VM's backup schedule can use its own number instead.",
+            [
+              SettingsForm::Field.new("backup.full_every_days", "Take a full backup every (days)", "int",
+                help: "The backups in between hold only changes. 0 makes every backup a full copy. 7 by default.",
+                min: 0, max: ::Hotdish::Backups::Schedule::FULL_EVERY_MAX.to_f),
+            ],
+            notes: [
+              "A changes-only backup needs the full backup before it and every backup in between to restore. Hot Dish restores them in order, and retention never deletes a backup a kept one still needs, so you may see more backups kept than the schedule says.",
+              "Hot Dish takes a full backup on its own after anything that could make the change tracking wrong: taking, rolling back or deleting a snapshot, growing the disk, restoring in place, moving the VM to another server, the VM being off at backup time, or any error from the server.",
+            ])
         end
 
         def self.servers_card : SettingsForm::Card
@@ -136,6 +152,7 @@ module Hotdish
           "vm"        => "New VMs",
           "capacity"  => "Capacity",
           "retention" => "Retention",
+          "backups"   => "Backups",
           "servers"   => "Host connection",
           "checkins"  => "Check-ins",
           "hardening" => "Hardening",
@@ -180,6 +197,9 @@ module Hotdish
             {Remote.public? ? "Public address" : "Tailscale", !card.warning.nil?}
           when "checkins"
             {"Every #{Checkins.heartbeat_seconds} seconds", false}
+          when "backups"
+            days = Settings.int("backup.full_every_days")
+            {days <= 0 ? "Always full" : "Full every #{days} #{days == 1 ? "day" : "days"}", false}
           when "hardening"
             {Settings.bool("hardening.auto") ? "Automatic" : "Manual", false}
           when "panel"

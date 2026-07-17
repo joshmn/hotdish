@@ -82,7 +82,8 @@ module Hotdish
                 int(form, "hour", 3), int(form, "weekday", 0),
                 int(form, "keep_daily", 7), int(form, "keep_weekly", 4),
                 int(form, "drill_interval_days", 30),
-                actor(env)
+                actor(env),
+                full_every_field(form)
               )
               redirect_with(env, back, "success", "Schedule saved.")
             rescue ex : BK::Error
@@ -257,6 +258,10 @@ module Hotdish
         def self.delete_backup(backup : BK::Backup, actor : ::Hotdish::Audit::Actor) : Int64
           raise BK::Error.new("only successful backups can be deleted") unless backup.restorable?
           raise BK::Error.new("a restore, a drill or another delete is using this backup, wait for it to finish") if Presenter.in_use?(backup.id)
+          dependents = BK::Store.dependents(backup.id)
+          unless dependents.empty?
+            raise BK::Error.new("#{dependents.size} later #{dependents.size == 1 ? "backup builds" : "backups build"} on this one and can't be restored without it, so delete #{dependents.size == 1 ? "that one" : "those"} first")
+          end
           target = BK::S3Targets.for_host(backup.host_id)
           ::Hotdish::Audit.record("backup.delete", actor, target: "vm:#{backup.vm_name}", details: {"backup_id" => backup.id.to_s, "prefix" => backup.object_prefix})
           ::Hotdish::Jobs.enqueue("backup_delete", host_id: backup.host_id, actor: actor.name, vm_id: backup.vm_id, params: {"backup_id" => backup.id.to_s}) do |reporter|
@@ -272,6 +277,7 @@ module Hotdish
         end
 
         def self.backup_json(backup : BK::Backup)
+          earlier = BK::Chain.depends_on(backup)
           {
             id:            backup.id,
             kind:          backup.kind,
@@ -284,6 +290,10 @@ module Hotdish
             job_id:        backup.job_id,
             started_at:    backup.started_at,
             finished_at:   backup.finished_at,
+            full:          backup.full?,
+            parent_id:     backup.parent_id,
+            depends_on:    earlier.map(&.id),
+            restore_bytes: earlier.sum(0_i64) { |member| member.size_bytes || 0_i64 } + (backup.size_bytes || 0_i64),
           }
         end
 
@@ -291,6 +301,14 @@ module Hotdish
           value = raw.try(&.strip).presence || return
           return value.to_i64 if value.to_i64?
           Hotdish.db.reader.query_one?("SELECT id FROM hosts WHERE name = ?", value, as: Int64) || raise BK::ValidationError.new("no host named #{value}")
+        end
+
+        def self.full_every_field(form : HTTP::Params) : Int32?
+          raw = form["full_every_days"]?
+          return BK::Service::KEEP_FULL_EVERY if raw.nil?
+          text = raw.strip
+          return nil if text.empty?
+          text.to_i? || raise BK::ValidationError.new("full backup interval has to be a number of days, or blank to use the default")
         end
 
         def self.form_address(form : HTTP::Params) : String?
