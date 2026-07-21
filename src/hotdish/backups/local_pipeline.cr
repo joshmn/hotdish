@@ -47,27 +47,35 @@ module Hotdish
           decided = true
           parent = decision.parent
           if live
-            begin
-              copy_live(vm, domain_xml, disk, scratch, reporter, parent.try(&.checkpoint), decision.checkpoint)
-            rescue ex : Virsh::BeginFailed
-              raise ex unless parent
-              reporter.log("libvirt couldn't start a changes-only backup (#{ex.message}), taking a full backup instead")
-              Checkpoints.drop_all(vm, reporter)
-              parent = nil
-              File.delete?(scratch)
-              copy_live(vm, domain_xml, disk, scratch, reporter, nil, decision.checkpoint)
-            end
             made = decision.checkpoint
+            loop do
+              begin
+                copy_live(vm, domain_xml, disk, scratch, reporter, parent.try(&.checkpoint), made)
+                break
+              rescue ex : Virsh::BeginFailed
+                File.delete?(scratch)
+                Checkpoints.drop_all(vm, reporter)
+                if parent
+                  reporter.log("libvirt couldn't start a changes-only backup (#{ex.message}), taking a full backup instead")
+                  parent = nil
+                elsif made
+                  reporter.log("libvirt couldn't start a backup with a checkpoint (#{ex.message}), taking a full backup with no checkpoint")
+                  made = nil
+                else
+                  raise ex
+                end
+              end
+            end
           else
             copy_offline(disk, scratch, reporter)
           end
-          copied = true
           reporter.check_cancelled!
           QemuImg.detach(scratch) if parent
           image = QemuImg.info(scratch)
           if parent && image.virtual_size != parent.virtual_size
             raise Error.new("the disk is #{image.virtual_size} bytes but the backup it builds on was #{parent.virtual_size}, this backup couldn't be restored so it wasn't kept")
           end
+          copied = true
           source_bytes = File.size(scratch)
           if parent
             reporter.log("copied #{Backups.human_bytes(source_bytes)} of changes from a #{Backups.human_bytes(image.virtual_size)} disk")

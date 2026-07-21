@@ -22,6 +22,7 @@ module CheckpointSpec
     property checkpoints = [] of String
     property size_ok = true
     property refuse_incremental = false
+    property refuse_checkpoints = false
     property live = true
     property xml : String = VM_XML
     getter begins = [] of {String, String?}
@@ -61,6 +62,7 @@ module CheckpointSpec
         next {"error: checkpoint inconsistent: missing or broken bitmap '#{incremental}' for disk 'vda'", 1}
       end
       checkpoint = args.index("--checkpointxml").try { |index| XML.parse(File.read(args[index + 1])).xpath_node("//name").not_nil!.content }
+      next {"error: unsupported configuration: checkpoints are not supported", 1} if checkpoint && libvirt.refuse_checkpoints
       libvirt.begins << {checkpoint || "", incremental}
       libvirt.checkpoints << checkpoint if checkpoint
       BackupSpecSupport.write_into_qcow2(backup_xml.xpath_node("//target").not_nil!["file"])
@@ -186,6 +188,21 @@ describe Hotdish::Backups::Checkpoints do
       second.checkpoint.should eq("hotdish-20261201T030200Z-2")
       reporter.lines.join("\n").should contain("couldn't start a changes-only backup")
       libvirt.deleted.map { |args| args[2] }.should contain("hotdish-20261201T030100Z-1")
+      fake.close
+    end
+
+    it "still takes the full backup when libvirt won't make a checkpoint at all", tags: "pipeline" do
+      pending!("zstd and qemu-img are needed") unless CheckpointSpec::CHAIN_TOOLS
+      libvirt = CheckpointSpec::Libvirt.new
+      CheckpointSpec.prepare(libvirt)
+      libvirt.refuse_checkpoints = true
+      fake = FakeS3.new
+      reporter = Hotdish::Jobs::MemoryReporter.new
+      manifest = CheckpointSpec.backup(fake, 1, Hotdish::HostTypes::ChainPlan.new(true), reporter)
+      manifest.full?.should be_true
+      manifest.checkpoint.should be_nil
+      reporter.lines.join("\n").should contain("taking a full backup with no checkpoint")
+      Hotdish::Backups::Checkpoints.load("web01").should be_nil
       fake.close
     end
 
