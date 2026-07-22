@@ -107,3 +107,9 @@
     </table>
   </div>
 </section>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Jobs</h2>
+  <%= render "src/views/jobs/_recent.ecr" %>
+  <p class="form-text">The last 20 jobs for <%= h(vm.name) %>'s backups: backups, restores, drills and deletes.</p>
+</section>

@@ -14,19 +14,20 @@ module Hotdish
         EXPORT_PAGE = 1000
         MAX_API     = 5000
 
-        record Filter, actor : String = "", action : String = "", target : String = "", from : String = "", to : String = "" do
+        record Filter, actor : String = "", action : String = "", target : String = "", from : String = "", to : String = "", ip : String = "" do
           def self.from_params(params : Hash(String, String)) : Filter
             new(
               params["actor"]?.try(&.strip) || "",
               params["action"]?.try(&.strip) || "",
               params["target"]?.try(&.strip) || "",
               params["from"]?.try(&.strip) || "",
-              params["to"]?.try(&.strip) || ""
+              params["to"]?.try(&.strip) || "",
+              params["ip"]?.try(&.strip) || ""
             )
           end
 
           def to_query(extra : Hash(String, String) = {} of String => String) : String
-            pairs = {"actor" => actor, "action" => action, "target" => target, "from" => from, "to" => to}.merge(extra).reject { |_, value| value.empty? }
+            pairs = {"actor" => actor, "action" => action, "target" => target, "ip" => ip, "from" => from, "to" => to}.merge(extra).reject { |_, value| value.empty? }
             URI::Params.encode(pairs)
           end
 
@@ -52,6 +53,15 @@ module Hotdish
               next if value.empty?
               clauses << "#{column} LIKE ? ESCAPE '\\'"
               args << "%#{Filter.like_escape(value)}%"
+            end
+            unless ip.empty?
+              if ip.ends_with?('*')
+                clauses << "source_ip LIKE ? ESCAPE '\\'"
+                args << "#{Filter.like_escape(ip.rchop('*'))}%"
+              else
+                clauses << "source_ip = ?"
+                args << ip
+              end
             end
             if lower = since || from_time
               clauses << "ts >= ?"

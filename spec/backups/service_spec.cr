@@ -46,6 +46,10 @@ describe Hotdish::Backups::Service do
       backups.first.sha256.should eq("ab" * 32)
       backups.first.job_id.should eq(job_id)
       Hotdish::Jobs.find(job_id).not_nil!.status.should eq("succeeded")
+      subject = Hotdish::Jobs.find(job_id).not_nil!.subject
+      subject.type.should eq("backup")
+      subject.id.should eq(backups.first.id)
+      subject.label.should match(/\Aweb01 backup \d{8}T\d{6}Z\z/)
       Hotdish::Monitoring::Alerts.calls.map(&.rule).should contain("backup_failed")
       Hotdish::Monitoring::Alerts.calls.any? { |call| call.kind == "resolve" && call.rule == "backup_failed" && call.subject == "vm:web01" }.should be_true
       Hotdish.db.reader.query_one("SELECT COUNT(*) FROM audit_log WHERE action = 'backup.start'", as: Int64).should eq(1)

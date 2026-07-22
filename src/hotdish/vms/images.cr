@@ -120,7 +120,7 @@ module Hotdish
 
       def self.enqueue(image : Image, host : Host, actor : Audit::Actor) : Int64
         Audit.record("image.refresh", actor, image.name, {"host" => host.name})
-        Jobs.enqueue("image.refresh", host_id: host.id, actor: actor.name, params: {"image" => image.name}) do |reporter|
+        Jobs.enqueue("image.refresh", host_id: host.id, actor: actor, params: {"image" => image.name}, subject: Jobs::Subject.image(image.id, image.name)) do |reporter|
           reporter.phase("refreshing #{image.name}")
           sha256 = host.refresh_image(Images.to_spec(image), image.source_url, image.checksum_url, reporter)
           Hotdish.db.writer.exec("UPDATE images SET sha256 = ?, refreshed_at = unixepoch() WHERE id = ?", sha256, image.id)

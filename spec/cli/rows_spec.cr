@@ -23,6 +23,10 @@ describe Hotdish::CLI::Rows do
     line.should contain("1m30s")
     audit = JSON.parse(%({"entries":[{"ts":1700000000,"actor":"josh","action":"vm.create","target":"web01","result":"ok"}]}))
     Hotdish::CLI::Rows.audit(audit).lines.last.should contain("josh   vm.create  web01   ok")
+    from = JSON.parse(%({"entries":[{"ts":1700000000,"actor":"josh","action":"vm.create","target":"web01","result":"ok","source_ip":"203.0.113.9"}]}))
+    table = Hotdish::CLI::Rows.audit(from)
+    table.lines.first.should contain("from")
+    table.lines.last.should contain("203.0.113.9")
   end
 
   it "renders the ip pool" do

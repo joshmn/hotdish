@@ -42,7 +42,12 @@
   <div class="row">
     <div class="col-lg-8 col-xl-6">
       <dl class="row mb-0">
-        <dt class="col-sm-4 fw-normal text-body-secondary">Started by</dt><dd class="col-sm-8"><%= h(job.actor) %></dd>
+        <% about = job.subject %>
+        <dt class="col-sm-4 fw-normal text-body-secondary">What</dt><dd class="col-sm-8"><%= render "src/views/jobs/_subject.ecr" %></dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Started by</dt><dd class="col-sm-8"><%= h(job.actor) %><% if token = job.token_name %> <span class="badge bg-body-secondary text-body-secondary">token: <%= h(token) %></span><% end %></dd>
+        <% if source = job.source_ip %>
+        <dt class="col-sm-4 fw-normal text-body-secondary">From</dt><dd class="col-sm-8"><a class="link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/audit?ip=<%= h(URI.encode_www_form(source)) %>"><%= h(source) %></a></dd>
+        <% end %>
         <dt class="col-sm-4 fw-normal text-body-secondary">Started</dt><dd class="col-sm-8"><%= h(timestamp(job.started_at || job.created_at)) %></dd>
         <% if finished = job.finished_at %>
         <dt class="col-sm-4 fw-normal text-body-secondary">Finished</dt><dd class="col-sm-8"><%= h(timestamp(finished)) %></dd>

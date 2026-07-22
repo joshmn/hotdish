@@ -92,7 +92,7 @@ module Hotdish
         bearer = bearer_token(context.request)
 
         if bearer
-          user = token_user(bearer)
+          user = token_user(bearer, Web.client_ip(context))
           if user
             context.current_user = user
           elsif !public
@@ -130,8 +130,8 @@ module Hotdish
         end
       end
 
-      private def token_user(raw : String) : CurrentUser?
-        token = Auth::APITokens.authenticate(raw)
+      private def token_user(raw : String, ip : String?) : CurrentUser?
+        token = Auth::APITokens.authenticate(raw, ip: ip)
         return unless token
         owner = Hotdish.db.reader.query_one?("SELECT id, username FROM users ORDER BY id LIMIT 1") { |row| {row.read(Int64), row.read(String)} }
         return unless owner

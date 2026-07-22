@@ -36,6 +36,8 @@ module Hotdish
       property free_addresses : Array(FreeAddress) = [] of FreeAddress
       property ssh_keys : Array(Hotdish::SSHKeys::Key) = [] of Hotdish::SSHKeys::Key
       property history : Array(HistoryRow) = [] of HistoryRow
+      property jobs : Array(Hotdish::Jobs::Job) = [] of Hotdish::Jobs::Job
+      property job_paths : Hash({String, Int64}, String) = {} of {String, Int64} => String
       property addresses : Array(Hotdish::VMs::IpPool::Address) = [] of Hotdish::VMs::IpPool::Address
       property private_networks : Array(PrivateMembership) = [] of PrivateMembership
       property private_choices : Array(PrivateChoice) = [] of PrivateChoice

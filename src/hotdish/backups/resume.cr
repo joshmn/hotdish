@@ -16,7 +16,7 @@ module Hotdish
       def self.resume_backup(job : Jobs::Job, reporter : Jobs::Reporter, outcome : Jobs::Resume::Outcome) : Nil
         backup = Store.backup_for_job(job.id) || raise Error.new("there's no backup recorded for this job")
         vm_id = backup.vm_id || job.vm_id || raise Error.new("the VM for this backup no longer exists")
-        actor = Audit::Actor.new(job.actor)
+        actor = job.audit_actor
         Service.settle_backup(backup.id, backup.vm_name, backup.host_id, actor) do
           HostTypes::BackupResult.from_json(outcome.value!.to_json)
         end
@@ -28,7 +28,7 @@ module Hotdish
         backup_id = params["backup_id"]?.try(&.to_i64?) || 0_i64
         vm_id = job.vm_id || raise Error.new("the VM for this restore no longer exists")
         name = job.vm_name || raise Error.new("the VM for this restore no longer exists")
-        actor = Audit::Actor.new(job.actor)
+        actor = job.audit_actor
         if params["mode"]? == "new"
           host = Hosts.get?(job.host_id) || raise Error.new("the host for #{name} isn't connected")
           address_id = Hotdish.db.reader.query_one?("SELECT id FROM ips WHERE vm_id = ? AND state IN ('reserved', 'used') ORDER BY is_primary DESC, id LIMIT 1", vm_id, as: Int64)

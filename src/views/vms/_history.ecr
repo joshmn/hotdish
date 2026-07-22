@@ -1,3 +1,10 @@
+<h2 class="h5 mb-3">Jobs</h2>
+<% recent_jobs = page.jobs %>
+<% subject_paths = page.job_paths %>
+<%= render "src/views/jobs/_recent.ecr" %>
+<p class="form-text mb-5">The last 20 jobs for <%= h(page.vm.name) %>, including its backups, restores and private network changes. Every job is on the <a href="/jobs">Jobs</a> page.</p>
+
+<h2 class="h5 mb-3">Actions</h2>
 <div class="table-responsive">
   <table class="table table-hover align-middle">
     <thead class="small">
@@ -10,7 +17,7 @@
       <% page.history.each do |entry| %>
       <tr>
         <td class="ps-0 text-nowrap"><%= h(timestamp(entry.ts)) %></td>
-        <td><%= h(entry.actor) %></td>
+        <td><%= h(entry.actor) %><% if source = entry.source_ip %><span class="d-block small text-body-secondary">from <%= h(source) %></span><% end %></td>
         <td class="font-monospace small"><%= h(entry.action) %></td>
         <td class="d-none d-md-table-cell text-body-secondary text-break"><%= h(entry.summary) %></td>
         <td class="pe-0"><%= state_badge(entry.result) %></td>

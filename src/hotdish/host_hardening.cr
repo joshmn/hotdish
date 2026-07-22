@@ -21,7 +21,7 @@ module Hotdish
 
     def self.harden(host_id : Int64, name : String, actor : Audit::Actor) : Int64
       Audit.record("host.harden", actor, target: "host:#{name}")
-      Jobs.enqueue("host.harden", host_id: host_id, actor: actor.name) do |reporter|
+      Jobs.enqueue("host.harden", host_id: host_id, actor: actor, subject: Jobs::Subject.host(host_id, name)) do |reporter|
         run_harden(host_id, name, reporter)
       end
     end
@@ -29,7 +29,7 @@ module Hotdish
     def self.undo(host_id : Int64, name : String, actor : Audit::Actor) : Int64
       Audit.record("host.unharden", actor, target: "host:#{name}")
       Hotdish.db.writer.exec("UPDATE hosts SET unhardened_at = unixepoch(), harden_error = NULL, hardened_choices = NULL WHERE id = ?", host_id)
-      Jobs.enqueue("host.unharden", host_id: host_id, actor: actor.name) do |reporter|
+      Jobs.enqueue("host.unharden", host_id: host_id, actor: actor, subject: Jobs::Subject.host(host_id, name)) do |reporter|
         reporter.phase("undoing the hardening on #{name}")
         live(host_id, name).harden("undo").each_line { |line| reporter.log(line) }
         refresh_quietly(host_id)
@@ -142,7 +142,7 @@ module Hotdish
       return nil if before.same_as?(after) && !choices_changed?(host_id)
       return nil unless hardened?(host_id) && Hosts.get?(host_id) && running_job(host_id).nil?
       Audit.record("host.harden", actor, target: "host:#{name}", details: {"reason" => "choices changed"})
-      Jobs.enqueue("host.harden", host_id: host_id, actor: actor.name) do |reporter|
+      Jobs.enqueue("host.harden", host_id: host_id, actor: actor, subject: Jobs::Subject.host(host_id, name)) do |reporter|
         reporter.log("your hardening choices for #{name} changed, so the panel is applying them now. if it can't reach #{name} afterwards, the host rolls the change back by itself")
         run_harden(host_id, name, reporter)
       end
@@ -199,7 +199,7 @@ module Hotdish
       return nil unless claim_automatic(host_id)
       return nil if Checklist.build(checks, choices).fixes.empty?
       Audit.record("host.harden", Audit::Actor.system, target: "host:#{name}", details: {"automatic" => "true"})
-      Jobs.enqueue("host.harden", host_id: host_id, actor: Audit::Actor.system.name) do |reporter|
+      Jobs.enqueue("host.harden", host_id: host_id, actor: Audit::Actor.system, subject: Jobs::Subject.host(host_id, name)) do |reporter|
         reporter.log("#{name} hasn't been hardened yet, so the panel is hardening it now, once. it won't do this again on its own, and you can undo it from the Security section on #{name}'s Maintenance tab")
         run_harden(host_id, name, reporter)
       end
@@ -211,7 +211,7 @@ module Hotdish
       Log.info { "not hardening #{name} automatically, its agent (#{version}) can't use your hardening choices" }
       seen = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE host_id = ? AND kind = 'host.harden' AND params = ?", host_id, params.to_json, as: Int64)
       return nil if seen > 0
-      Jobs.enqueue("host.harden", host_id: host_id, actor: Audit::Actor.system.name, params: params) do |reporter|
+      Jobs.enqueue("host.harden", host_id: host_id, actor: Audit::Actor.system, params: params, subject: Jobs::Subject.host(host_id, name)) do |reporter|
         reporter.log("#{name} hasn't been hardened yet, but its agent (#{version}) is older than the panel and only knows the standard hardening, and your hardening choices aren't the standard ones")
         reporter.log("so the panel left #{name} alone. upgrade the agent from the Agent section on #{name}'s Maintenance tab, and the panel hardens it with your choices once it reconnects")
         raise Host::Error.new(Choices.update_message(name))

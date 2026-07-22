@@ -52,7 +52,7 @@ module Hotdish
         details = {"id" => id.to_s, "rules" => rules.size.to_s}
         details["previous_name"] = existing.name if existing.name != clean
         Audit.record("firewall.update", actor, clean, details)
-        {Repo.find!(id), reapply(Repo.vms(id), actor, clean)}
+        {Repo.find!(id), reapply(Repo.vms(id), actor, clean, Jobs::Subject.firewall(id, clean))}
       end
 
       def self.delete(id : Int64, actor : Audit::Actor) : Nil
@@ -75,19 +75,19 @@ module Hotdish
         raise Error.new("#{current.name} isn't ready yet. Wait for it to finish setting up") unless current.ready?
         Hotdish.db.transaction { |conn| Repo.assign(conn, current.id, chosen.map(&.id)) }
         Audit.record("vm.firewall", actor, current.name, {"firewalls" => chosen.map(&.name).join(", ")})
-        enqueue(current.host_id, [current.id], actor, "vm.firewall", current.id, force: true)
+        enqueue(current.host_id, [current.id], actor, "vm.firewall", current.id, force: true, subject: Jobs::Subject.vm(current.id, current.name))
       end
 
-      def self.reapply(vms : Array(VMs::VM), actor : Audit::Actor, reason : String) : Array(Int64)
+      def self.reapply(vms : Array(VMs::VM), actor : Audit::Actor, reason : String, subject : Jobs::Subject? = nil) : Array(Int64)
         vms.group_by(&.host_id).map do |host_id, group|
-          enqueue(host_id, group.map(&.id), actor, "firewall.apply", nil, reason)
+          enqueue(host_id, group.map(&.id), actor, "firewall.apply", nil, reason, subject: subject)
         end
       end
 
       def self.retry(vm : VMs::VM, actor : Audit::Actor) : Int64
         raise Error.new("#{vm.name} isn't ready yet. Wait for it to finish setting up") unless vm.ready?
         Audit.record("vm.firewall.retry", actor, vm.name)
-        enqueue(vm.host_id, [vm.id], actor, "vm.firewall", vm.id, force: true)
+        enqueue(vm.host_id, [vm.id], actor, "vm.firewall", vm.id, force: true, subject: Jobs::Subject.vm(vm.id, vm.name))
       end
 
       def self.status(vm_id : Int64) : {Status, String?}
@@ -171,7 +171,7 @@ module Hotdish
         return if ids.empty?
         vms = ids.compact_map { |id| VMs::Repo.find?(id) }
         return if vms.empty?
-        reapply(vms, Audit::Actor.system, "after a restart")
+        reapply(vms, job.audit_actor, "after a restart", job.subject_type == Jobs::Subject::FIREWALL ? job.subject : nil)
       end
 
       private def self.job_vm_ids(job : Jobs::Job) : Array(Int64)
@@ -181,10 +181,10 @@ module Hotdish
         [] of Int64
       end
 
-      private def self.enqueue(host_id : Int64, vm_ids : Array(Int64), actor : Audit::Actor, kind : String, vm_id : Int64?, reason : String? = nil, force : Bool = false) : Int64
+      private def self.enqueue(host_id : Int64, vm_ids : Array(Int64), actor : Audit::Actor, kind : String, vm_id : Int64?, reason : String? = nil, force : Bool = false, subject : Jobs::Subject? = nil) : Int64
         params = {"vm_ids" => vm_ids.join(",")}
         params["firewall"] = reason if reason
-        Jobs.enqueue(kind, host_id: host_id, actor: actor.name, vm_id: vm_id, params: params) do |reporter|
+        Jobs.enqueue(kind, host_id: host_id, actor: actor, vm_id: vm_id, params: params, subject: subject) do |reporter|
           failed = [] of String
           vm_ids.each do |id|
             reporter.check_cancelled!

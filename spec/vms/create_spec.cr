@@ -46,6 +46,20 @@ describe Hotdish::VMs::Service do
       Hotdish::VMs::CreatedWith.for(vm.id).should be_nil
     end
 
+    it "records who started it, from where, on the job and on the audit row the job writes" do
+      VMSpec.setup
+      VMSpec.seed_pool
+      actor = Hotdish::Audit::Actor.new("josh", "203.0.113.9", "deploy")
+      vm, job_id = Hotdish::VMs::Service.create(VMSpec.params("web01"), actor)
+      VMSpec.wait_idle
+      job = Hotdish::Jobs.find(job_id).not_nil!
+      job.source_ip.should eq("203.0.113.9")
+      job.token_name.should eq("deploy")
+      job.subject.should eq(Hotdish::Jobs::Subject.vm(vm.id, "web01"))
+      row = Hotdish.db.reader.query_one("SELECT source_ip, token_name FROM audit_log WHERE action = 'vm.created' ORDER BY id DESC LIMIT 1", as: {String?, String?})
+      row.should eq({"203.0.113.9", "deploy"})
+    end
+
     it "enforces global uniqueness" do
       VMSpec.setup
       VMSpec.seed_pool

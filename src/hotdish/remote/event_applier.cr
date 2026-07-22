@@ -130,9 +130,10 @@ module Hotdish
         log = (payload.log || "")
         log = log[-LOG_LIMIT..] if log.size > LOG_LIMIT
         started = payload.started_at || Remote.now
-        result = Hotdish.db.writer.exec(<<-SQL, @host_id, vm_id, vm_name, kind, status, payload.error.try { |error| error[0, FIELD_LIMIT] }, log, command_id, "agent:#{@host_name}", started, payload.finished_at || Remote.now)
-          INSERT OR IGNORE INTO jobs (host_id, vm_id, vm_name, kind, status, params, error, log, command_id, actor, started_at, finished_at)
-          VALUES (?, ?, ?, ?, ?, '{}', ?, ?, ?, ?, ?, ?)
+        subject = Jobs::Subject.derive(@host_id, vm_id, vm_name)
+        result = Hotdish.db.writer.exec(<<-SQL, @host_id, vm_id, vm_name, kind, status, payload.error.try { |error| error[0, FIELD_LIMIT] }, log, command_id, "agent:#{@host_name}", started, payload.finished_at || Remote.now, subject.type, subject.id, subject.label)
+          INSERT OR IGNORE INTO jobs (host_id, vm_id, vm_name, kind, status, params, error, log, command_id, actor, started_at, finished_at, subject_type, subject_id, subject_label)
+          VALUES (?, ?, ?, ?, ?, '{}', ?, ?, ?, ?, ?, ?, ?, ?, ?)
           SQL
         return unless result.rows_affected == 1
         Hooks.agent_job.call(@host_id, result.last_insert_id, payload)

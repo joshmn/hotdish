@@ -376,7 +376,7 @@ module Hotdish
         version = Hotdish::VERSION
         name = remote.name
         Audit.record("host.upgrade_agent", actor, target: "host:#{name}", details: {"version" => version})
-        Jobs.enqueue("host.agent_upgrade", host_id: host_id, actor: actor.name, params: {"version" => version}) do |reporter|
+        Jobs.enqueue("host.agent_upgrade", host_id: host_id, actor: actor, params: {"version" => version}, subject: Jobs::Subject.host(host_id, name)) do |reporter|
           run_agent_upgrade(host_id, name, version, reporter)
         end
       end

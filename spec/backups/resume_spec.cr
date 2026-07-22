@@ -84,6 +84,28 @@ describe "picking backup jobs back up after a panel restart" do
     Hotdish.db.reader.query_one("SELECT details FROM audit_log WHERE action = 'backup.restored'", as: String).should contain("in_place")
   end
 
+  it "keeps the ip and token of whoever started the job on audit rows written after a restart" do
+    resume_setup
+    vm_id = BackupSpecSupport.add_vm("web01")
+    job_id = resumed_job("backup", vm_id, "web01", {"kind" => "manual"})
+    Hotdish.db.writer.exec("UPDATE jobs SET source_ip = '203.0.113.9', token_name = 'deploy' WHERE id = ?", job_id)
+    _, prefix = running_backup(vm_id, job_id)
+    result = Hotdish::HostTypes::BackupResult.new(prefix, 1234_i64, "ab" * 32, 99_i64, manifest_text(1234))
+    resume_with(job_id, Hotdish::Jobs::Resume::Outcome.new(JSON.parse(result.to_json))).status.should eq("succeeded")
+    row = Hotdish.db.reader.query_one("SELECT actor, source_ip, token_name FROM audit_log WHERE action = 'backup.complete'", as: {String, String?, String?})
+    row.should eq({"josh", "203.0.113.9", "deploy"})
+    Hotdish::Audit.verify.should be_nil
+  end
+
+  it "keeps the ip on the audit row of an in place restore finished after a restart" do
+    resume_setup
+    vm_id = BackupSpecSupport.add_vm("web01")
+    job_id = resumed_job("restore", vm_id, "web01", {"backup_id" => "7", "mode" => "in_place"})
+    Hotdish.db.writer.exec("UPDATE jobs SET source_ip = '198.51.100.4' WHERE id = ?", job_id)
+    resume_with(job_id, Hotdish::Jobs::Resume::Outcome.new(JSON::Any.new(nil))).status.should eq("succeeded")
+    Hotdish.db.reader.query_one("SELECT source_ip FROM audit_log WHERE action = 'backup.restored'", as: String?).should eq("198.51.100.4")
+  end
+
   it "finishes a restore as a new vm and makes it ready" do
     resume_setup
     vm_id = BackupSpecSupport.add_vm("web02", status: "provisioning")

@@ -76,6 +76,7 @@ module WebSpec
 
   def render_jobs_index(jobs : Array(Hotdish::Jobs::Job)) : String
     env = self.env
+    subject_paths = Hotdish::Web::JobSubjects.paths_for(jobs)
     io = IO::Memory.new
     ECR.embed "src/views/jobs/index.ecr", io
     io.to_s
@@ -83,6 +84,7 @@ module WebSpec
 
   def render_job_show(job : Hotdish::Jobs::Job) : String
     env = self.env
+    subject_paths = Hotdish::Web::JobSubjects.paths_for([job])
     io = IO::Memory.new
     ECR.embed "src/views/jobs/show.ecr", io
     io.to_s

@@ -250,7 +250,7 @@ module Hotdish
           conn.exec("DELETE FROM subnets WHERE id = ?", id)
         end
         Audit.record("ip_pool.remove_subnet", actor, subnet.cidr, {"host_id" => subnet.host_id.to_s})
-        Vlans.cleanup_unused(subnet.host_id, actor.name)
+        Vlans.cleanup_unused(subnet.host_id, actor)
       end
 
       def self.remove_address(address_id : Int64, actor : Audit::Actor) : Nil
@@ -268,7 +268,7 @@ module Hotdish
           conn.exec("DELETE FROM subnets WHERE id = ?", target.subnet_id) if remaining == 0
         end
         Audit.record("ip_pool.remove_address", actor, target.address, {"host_id" => host_id.to_s})
-        Vlans.cleanup_unused(host_id, actor.name)
+        Vlans.cleanup_unused(host_id, actor)
       end
 
       def self.addresses(subnet_id : Int64) : Array(Address)

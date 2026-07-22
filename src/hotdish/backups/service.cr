@@ -36,7 +36,7 @@ module Hotdish
           Store.plan_parent(backup_id, plan.try(&.parent).try(&.object_prefix))
           request = HostTypes::BackupRequest.new(vm.name, prefix, target, Keys.age_recipient, manifest_extra(vm), plan)
           Audit.record("backup.start", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup_id.to_s, "kind" => kind, "prefix" => prefix})
-          job_id = Jobs.enqueue("backup", host_id: vm.host_id, actor: actor.name, vm_id: vm.id, vm_name: vm.name, params: {"backup_id" => backup_id.to_s, "kind" => kind}) do |reporter|
+          job_id = Jobs.enqueue("backup", host_id: vm.host_id, actor: actor, vm_id: vm.id, vm_name: vm.name, params: {"backup_id" => backup_id.to_s, "kind" => kind}, subject: backup_subject(backup_id, vm.name)) do |reporter|
             run_backup(backup_id, vm, host, request, actor, reporter)
           end
           Store.attach_job(backup_id, job_id)
@@ -45,6 +45,10 @@ module Hotdish
           Store.fail_backup(backup_id, "failed", ex.message || ex.class.name)
           raise ex
         end
+      end
+
+      private def self.backup_subject(backup_id : Int64, vm_name : String) : Jobs::Subject
+        Store.backup(backup_id).try { |row| Jobs::Subject.backup(row.id, row.vm_name, row.started_at) } || Jobs::Subject.backup(backup_id, vm_name, Time.utc.to_unix)
       end
 
       def self.restore(backup_id : Int64, mode : String, confirm : String?, new_name : String?, actor : Audit::Actor, host_id : Int64? = nil, address : String? = nil) : Int64
@@ -86,7 +90,7 @@ module Hotdish
         request = request.copy_with(chain: chain_for(backup, host))
         drill_id = Store.insert_drill(vm.id, backup.id)
         Audit.record("backup.drill", actor, target: "vm:#{vm.name}", details: {"drill_id" => drill_id.to_s, "backup_id" => backup.id.to_s})
-        job_id = Jobs.enqueue("drill", host_id: vm.host_id, actor: actor.name, vm_id: vm.id, params: {"drill_id" => drill_id.to_s, "vm" => vm.name, "drill_vm" => name}) do |reporter|
+        job_id = Jobs.enqueue("drill", host_id: vm.host_id, actor: actor, vm_id: vm.id, params: {"drill_id" => drill_id.to_s, "vm" => vm.name, "drill_vm" => name}, subject: Jobs::Subject.backup(backup.id, backup.vm_name, backup.started_at)) do |reporter|
           run_drill_job(drill_id, vm, host, request, actor, reporter)
         end
         Store.attach_drill_job(drill_id, job_id)
@@ -332,7 +336,7 @@ module Hotdish
         request = request.copy_with(chain: chain_for(backup, host))
         Chain.reset(vm.id, "restored in place")
         Audit.record("backup.restore", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup.id.to_s, "mode" => "in_place"})
-        Jobs.enqueue("restore", host_id: vm.host_id, actor: actor.name, vm_id: vm.id, vm_name: vm.name, params: {"backup_id" => backup.id.to_s, "mode" => "in_place"}) do |reporter|
+        Jobs.enqueue("restore", host_id: vm.host_id, actor: actor, vm_id: vm.id, vm_name: vm.name, params: {"backup_id" => backup.id.to_s, "mode" => "in_place"}, subject: Jobs::Subject.backup(backup.id, backup.vm_name, backup.started_at)) do |reporter|
           gate = Gate.for(vm.host_id)
           acquired = false
           begin
@@ -411,7 +415,7 @@ module Hotdish
         Audit.record("backup.restore", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name, "ip" => address.address}.merge(hosts))
         address_id = address.id
         links_from = cross ? target : nil
-        Jobs.enqueue("restore", host_id: host_id, actor: actor.name, vm_id: vm_id, vm_name: name, params: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name}.merge(hosts)) do |reporter|
+        Jobs.enqueue("restore", host_id: host_id, actor: actor, vm_id: vm_id, vm_name: name, params: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name}.merge(hosts), subject: Jobs::Subject.backup(backup.id, backup.vm_name, backup.started_at)) do |reporter|
           run_restore_new(vm_id, name, address_id, host, request, backup, actor, reporter, links_from)
         end
       end

@@ -75,6 +75,11 @@
 </section>
 
 <section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Jobs</h2>
+  <%= render "src/views/jobs/_recent.ecr" %>
+</section>
+
+<section class="border-top border-dark pt-3 mt-5">
   <h2 class="h4 mb-3">Delete</h2>
   <% if users.empty? %>
   <p class="text-body-secondary">Deletes this firewall and its rules. No VMs use it, so none of them change.</p>

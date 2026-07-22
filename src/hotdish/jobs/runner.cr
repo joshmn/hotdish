@@ -1,6 +1,8 @@
 require "json"
 require "./reporter"
 require "./resume"
+require "./subject"
+require "../audit"
 
 module Hotdish
   module Jobs
@@ -25,15 +27,61 @@ module Hotdish
       actor : String,
       created_at : Int64,
       started_at : Int64?,
-      finished_at : Int64? do
-      include JSON::Serializable
-
-      COLUMNS = "id, host_id, vm_id, vm_name, kind, status, phase, percent, bytes_done, bytes_total, rate, eta_seconds, params, error, log, actor, created_at, started_at, finished_at"
+      finished_at : Int64?,
+      source_ip : String? = nil,
+      token_name : String? = nil,
+      subject_type : String? = nil,
+      subject_id : Int64? = nil,
+      subject_label : String? = nil do
+      COLUMNS = "id, host_id, vm_id, vm_name, kind, status, phase, percent, bytes_done, bytes_total, rate, eta_seconds, params, error, log, actor, created_at, started_at, finished_at, source_ip, token_name, subject_type, subject_id, subject_label"
 
       def self.from_rs(rs : DB::ResultSet) : Job
         new(rs.read(Int64), rs.read(Int64), rs.read(Int64?), rs.read(String?), rs.read(String), rs.read(String),
           rs.read(String?), rs.read(Float64?), rs.read(Int64?), rs.read(Int64?), rs.read(Int64?), rs.read(Int64?),
-          rs.read(String), rs.read(String?), rs.read(String), rs.read(String), rs.read(Int64), rs.read(Int64?), rs.read(Int64?))
+          rs.read(String), rs.read(String?), rs.read(String), rs.read(String), rs.read(Int64), rs.read(Int64?), rs.read(Int64?),
+          rs.read(String?), rs.read(String?), rs.read(String?), rs.read(Int64?), rs.read(String?))
+      end
+
+      def subject : Subject
+        type = subject_type
+        label = subject_label
+        return Subject.new(type, subject_id, label || "#{type.tr("_", " ")} #{subject_id}") if type
+        if id = vm_id
+          return Subject.vm(id, vm_name || "vm #{id}")
+        end
+        return Subject.vm(nil, vm_name.as(String)) if vm_name
+        Subject.new(Subject::HOST, host_id, "host #{host_id}")
+      end
+
+      def audit_actor : Audit::Actor
+        Audit::Actor.new(actor, source_ip, token_name)
+      end
+
+      def to_json(json : JSON::Builder) : Nil
+        json.object do
+          json.field "id", id
+          json.field "host_id", host_id
+          json.field "vm_id", vm_id
+          json.field "vm_name", vm_name
+          json.field "kind", kind
+          json.field "status", status
+          json.field "phase", phase
+          json.field "percent", percent
+          json.field "bytes_done", bytes_done
+          json.field "bytes_total", bytes_total
+          json.field "rate", rate
+          json.field "eta_seconds", eta_seconds
+          json.field "params", params
+          json.field "error", error
+          json.field "log", log
+          json.field "actor", actor
+          json.field "source_ip", source_ip
+          json.field "token_name", token_name
+          json.field "subject", subject
+          json.field "created_at", created_at
+          json.field "started_at", started_at
+          json.field "finished_at", finished_at
+        end
       end
 
       def finished? : Bool
@@ -79,9 +127,12 @@ module Hotdish
       vm_lock(host_id, vm_name).synchronize { yield }
     end
 
-    def self.enqueue(kind : String, *, host_id : Int64, actor : String, vm_id : Int64? = nil, vm_name : String? = nil, params = {} of String => String, command_id : String? = nil, &block : DatabaseReporter -> Nil) : Int64
-      id = Hotdish.db.writer.exec(<<-SQL, host_id, vm_id, vm_name, kind, params.to_json, command_id, actor).last_insert_id
-        INSERT INTO jobs (host_id, vm_id, vm_name, kind, params, command_id, actor) VALUES (?, ?, ?, ?, ?, ?, ?)
+    def self.enqueue(kind : String, *, host_id : Int64, actor : Audit::Actor | String, vm_id : Int64? = nil, vm_name : String? = nil, params = {} of String => String, command_id : String? = nil, subject : Subject? = nil, &block : DatabaseReporter -> Nil) : Int64
+      who = actor.is_a?(String) ? Audit::Actor.new(actor) : actor
+      about = subject || Subject.derive(host_id, vm_id, vm_name)
+      id = Hotdish.db.writer.exec(<<-SQL, host_id, vm_id, vm_name, kind, params.to_json, command_id, who.name, who.source_ip, who.token_name, about.type, about.id, about.label).last_insert_id
+        INSERT INTO jobs (host_id, vm_id, vm_name, kind, params, command_id, actor, source_ip, token_name, subject_type, subject_id, subject_label)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         SQL
       reporter = DatabaseReporter.new(id)
       @@mutex.synchronize { @@reporters[id] = reporter }
@@ -139,6 +190,40 @@ module Hotdish
 
     def self.find(id : Int64) : Job?
       Hotdish.db.reader.query_one?("SELECT #{Job::COLUMNS} FROM jobs WHERE id = ?", id) { |rs| Job.from_rs(rs) }
+    end
+
+    def self.set_subject(job_id : Int64, subject : Subject) : Nil
+      Hotdish.db.writer.exec("UPDATE jobs SET subject_type = ?, subject_id = ?, subject_label = ? WHERE id = ?", subject.type, subject.id, subject.label, job_id)
+    end
+
+    def self.for_subject(type : String, id : Int64, limit : Int32 = 20) : Array(Job)
+      Hotdish.db.reader.query_all("SELECT #{Job::COLUMNS} FROM jobs WHERE subject_type = ? AND subject_id = ? ORDER BY created_at DESC, id DESC LIMIT ?", type, id, limit) { |rs| Job.from_rs(rs) }
+    end
+
+    def self.for_vm_backups(vm_id : Int64, limit : Int32 = 20) : Array(Job)
+      Hotdish.db.reader.query_all("SELECT #{Job::COLUMNS} FROM jobs WHERE subject_type = 'backup' AND subject_id IN (SELECT id FROM backups WHERE vm_id = ?) ORDER BY id DESC LIMIT ?", vm_id, limit) { |rs| Job.from_rs(rs) }
+    end
+
+    def self.for_vm(vm_id : Int64, limit : Int32 = 20) : Array(Job)
+      Hotdish.db.reader.query_all("SELECT #{Job::COLUMNS} FROM jobs WHERE vm_id = ? OR (subject_type = 'vm' AND subject_id = ?) ORDER BY id DESC LIMIT ?", vm_id, vm_id, limit) { |rs| Job.from_rs(rs) }
+    end
+
+    def self.list(limit : Int32 = 50, *, vm_name : String? = nil, status : String? = nil, subject_type : String? = nil, subject_id : Int64? = nil, host_id : Int64? = nil) : Array(Job)
+      clauses = [] of String
+      args = [] of DB::Any
+      {"vm_name" => vm_name, "status" => status, "subject_type" => subject_type}.each do |column, value|
+        next unless value
+        clauses << "#{column} = ?"
+        args << value
+      end
+      {"subject_id" => subject_id, "host_id" => host_id}.each do |column, value|
+        next unless value
+        clauses << "#{column} = ?"
+        args << value
+      end
+      args << limit.to_i64
+      where = clauses.empty? ? "" : "WHERE #{clauses.join(" AND ")}"
+      Hotdish.db.reader.query_all("SELECT #{Job::COLUMNS} FROM jobs #{where} ORDER BY id DESC LIMIT ?", args: args) { |rs| Job.from_rs(rs) }
     end
 
     def self.recent(limit : Int32 = 50, vm_id : Int64? = nil) : Array(Job)

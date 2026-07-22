@@ -153,8 +153,21 @@ describe "host page" do
     local.should_not contain("Remove host")
   end
 
-  it "has nine tabs with Hardware folded into Overview and Bandwidth kept like on a VM" do
-    Hotdish::Web::HostPresenter.tab_keys.should eq(["overview", "charts", "bandwidth", "storage", "security", "updates", "ips", "agent", "settings"])
+  it "lists jobs about the host on its jobs tab" do
+    harden = Hotdish::HostHardening.undo(1_i64, "local", Hotdish::Audit::Actor.new("josh", "203.0.113.9"))
+    vm_job = Hotdish::Jobs.enqueue("vm.restart", host_id: 1_i64, actor: "josh", vm_name: "web01") { |_| }
+    Hotdish::Jobs.wait_for_idle(5.seconds)
+    job = Hotdish::Jobs.find(harden).not_nil!
+    job.subject.should eq(Hotdish::Jobs::Subject.new("host", 1_i64, "local"))
+    job.source_ip.should eq("203.0.113.9")
+    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("jobs"), Hotdish::Web::Routes::Hosts.rows.first)
+    html.should contain("/jobs/#{harden}")
+    html.should contain("from 203.0.113.9")
+    html.should_not contain("/jobs/#{vm_job}")
+  end
+
+  it "has ten tabs with Hardware folded into Overview and Bandwidth kept like on a VM" do
+    Hotdish::Web::HostPresenter.tab_keys.should eq(["overview", "charts", "bandwidth", "storage", "security", "updates", "ips", "agent", "jobs", "settings"])
     Hotdish::Web::VMPresenter.tab_keys.should contain("bandwidth")
     html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("overview"), Hotdish::Web::Routes::Hosts.rows.first)
     html.should contain(%(id="hardware"))

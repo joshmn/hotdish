@@ -3,6 +3,7 @@ require "http/params"
 require "./records"
 require "./vm_page"
 require "./job_text"
+require "./job_subjects"
 require "./snapshots_presenter"
 require "./bandwidth_presenter"
 require "../../vms/service"
@@ -206,10 +207,10 @@ module Hotdish
 
       def self.history(vm_name : String, since : Int64) : Array(HistoryRow)
         Hotdish.db.reader.query_all(
-          "SELECT ts, actor, action, details, result FROM audit_log WHERE (target = ? OR target = ?) AND ts >= ? ORDER BY id DESC LIMIT 100",
+          "SELECT ts, actor, action, details, result, source_ip FROM audit_log WHERE (target = ? OR target = ?) AND ts >= ? ORDER BY id DESC LIMIT 100",
           vm_name, "vm:#{vm_name}", since
         ) do |rs|
-          HistoryRow.new(rs.read(Int64), rs.read(String), rs.read(String), details_summary(rs.read(String)), rs.read(String))
+          HistoryRow.new(rs.read(Int64), rs.read(String), rs.read(String), details_summary(rs.read(String)), rs.read(String), rs.read(String?))
         end
       end
 
@@ -318,6 +319,8 @@ module Hotdish
           page.saved_scripts = Hotdish::VMs::Scripts.all
         when "history"
           page.history = history(vm.name, vm.created_at)
+          page.jobs = Hotdish::Jobs.for_vm(vm.id, 20)
+          page.job_paths = JobSubjects.paths_for(page.jobs)
         end
         page
       end

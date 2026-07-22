@@ -77,6 +77,27 @@ describe "sign in flow" do
     again.post("/login/totp", {"_csrf" => again.hidden_csrf("/login/totp"), "code" => codes.first}).status.should eq(401)
   end
 
+  it "records the source address on sign in, two factor, sign out and failures" do
+    Hotdish::Auth.create_user("admin", "correct horse battery")
+    browser = RouteBrowser.new
+    browser.remote = Socket::IPAddress.new("198.51.100.7", 50000)
+    browser.sign_in("admin", "wrong wrong wrong").status.should eq(401)
+    browser.sign_in("admin", "correct horse battery")
+    page = browser.get("/account/totp/setup")
+    secret = page.body.match(/user-select-all text-break">([A-Z2-7]+)</).as(Regex::MatchData)[1]
+    token = page.body.match(/name="_csrf" value="([^"]+)"/).as(Regex::MatchData)[1]
+    good = browser.post("/account/totp/setup", {"_csrf" => token, "code" => Hotdish::Auth::TOTP.code_at(secret)})
+    good.status.should eq(200)
+    codes = good.body.scan(/user-select-all">([0-9a-f]{5}-[0-9a-f]{5})</).map(&.[1])
+    browser.post("/logout", {"_csrf" => browser.csrf})
+    browser.sign_in("admin", "correct horse battery")
+    browser.post("/login/totp", {"_csrf" => browser.hidden_csrf("/login/totp"), "code" => "000000"}).status.should eq(401)
+    browser.post("/login/totp", {"_csrf" => browser.hidden_csrf("/login/totp"), "code" => codes.first}).status.should eq(303)
+    rows = Hotdish.db.reader.query_all("SELECT action, result, source_ip FROM audit_log WHERE action LIKE 'auth.%' ORDER BY id", as: {String, String, String?})
+    rows.map { |row| {row[0], row[1]} }.should eq([{"auth.login", "failed"}, {"auth.totp_enable", "ok"}, {"auth.logout", "ok"}, {"auth.login", "failed"}, {"auth.login", "ok"}])
+    rows.map(&.[2]).uniq.should eq(["198.51.100.7"])
+  end
+
   it "rotates the session cookie when two factor passes" do
     browser = signed_in_browser
     before = browser.jar["hotdish_session"]

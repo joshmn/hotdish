@@ -98,9 +98,9 @@ module Hotdish
 
       def self.audit(json : JSON::Any) : String
         rows = list(json, "entries").map do |entry|
-          [time(entry, "ts"), cell(entry, "actor"), cell(entry, "action"), cell(entry, "target"), cell(entry, "result")]
+          [time(entry, "ts"), cell(entry, "actor"), cell(entry, "action"), cell(entry, "target"), cell(entry, "result"), cell(entry, "source_ip")]
         end
-        Table.render(["time", "actor", "action", "target", "result"], rows)
+        Table.render(["time", "actor", "action", "target", "result", "from"], rows)
       end
 
       def self.move_destinations(json : JSON::Any) : String

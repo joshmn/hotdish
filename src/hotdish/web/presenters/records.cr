@@ -43,7 +43,7 @@ module Hotdish
     end
     record Spark, key : String, label : String, unit : String, points : Array(Float64)
     record ChartSpec, title : String, unit : String, series_json : String
-    record HistoryRow, ts : Int64, actor : String, action : String, summary : String, result : String
+    record HistoryRow, ts : Int64, actor : String, action : String, summary : String, result : String, source_ip : String? = nil
     record AlertRow, id : Int64, rule_key : String, subject : String, message : String, started_at : Int64, acknowledged : Bool
 
     record SubnetBlock,

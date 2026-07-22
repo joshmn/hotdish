@@ -33,7 +33,8 @@ module Hotdish
           return nil
         end
         row_id = target ? Store.insert_backup(host_id, nil, "_hotdish", "database", Naming.db_key(target.prefix, now)) : nil
-        Jobs.enqueue("db_backup", host_id: host_id, actor: actor.name, params: {"s3" => (!target.nil?).to_s}) do |reporter|
+        subject = row_id.try { |id| Store.backup(id) }.try { |row| Jobs::Subject.backup(row.id, row.vm_name, row.started_at) }
+        Jobs.enqueue("db_backup", host_id: host_id, actor: actor, params: {"s3" => (!target.nil?).to_s}, subject: subject) do |reporter|
           run(row_id, actor, reporter, now)
         end
       end

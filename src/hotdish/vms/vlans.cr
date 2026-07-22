@@ -52,11 +52,11 @@ module Hotdish
         set_up(host_id).reject { |vlan| keep.includes?(vlan) }
       end
 
-      def self.cleanup_unused(host_id : Int64, actor : String = Audit::Actor.system.name) : Int64?
+      def self.cleanup_unused(host_id : Int64, actor : Audit::Actor = Audit::Actor.system) : Int64?
         stale = unused(host_id)
         return nil if stale.empty?
         params = {"vlans" => stale.join(", ")}
-        Jobs.enqueue(CLEANUP_KIND, host_id: host_id, actor: actor, params: params) do |reporter|
+        Jobs.enqueue(CLEANUP_KIND, host_id: host_id, actor: actor, params: params, subject: Jobs::Subject.host(host_id)) do |reporter|
           run_cleanup(host_id, reporter)
         end
       rescue error

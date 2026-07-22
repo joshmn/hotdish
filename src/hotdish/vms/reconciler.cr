@@ -63,7 +63,7 @@ module Hotdish
           when "vm.move"
             Move.settle_interrupted(vm, job, reporter)
           end
-          Audit.record(job.kind, Audit::Actor.system, vm.name, {"error" => INTERRUPTED, "job_id" => job.id.to_s}, Audit::Result::Failed)
+          Audit.record(job.kind, job.audit_actor, vm.name, {"error" => INTERRUPTED, "job_id" => job.id.to_s}, Audit::Result::Failed)
         end
         Jobs.finish(job.id, "failed", INTERRUPTED)
         resume_firewall(job, reporter) if job.kind.in?("vm.firewall", "firewall.apply")

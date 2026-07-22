@@ -5,6 +5,7 @@ require "../../hosts"
 require "../../vms/ip_pool"
 require "../../host_hardening"
 require "../../host_cache"
+require "./job_subjects"
 
 module Hotdish
   module Web
@@ -20,6 +21,8 @@ module Hotdish
       property range_error : String? = nil
       property stats : HostTypes::HostStats? = nil
       property vms : Array(HostVm) = [] of HostVm
+      property jobs : Array(Hotdish::Jobs::Job) = [] of Hotdish::Jobs::Job
+      property job_paths : Hash({String, Int64}, String) = {} of {String, Int64} => String
       property allocated_vcpus : Int32 = 0
       property allocated_ram_mb : Int64 = 0
       property charts : Array(ChartSpec) = [] of ChartSpec
@@ -97,7 +100,7 @@ module Hotdish
     module HostPresenter
       TABS = [
         {"overview", "Overview"}, {"charts", "Monitoring"}, {"bandwidth", "Bandwidth"}, {"storage", "Storage"},
-        {"security", "Security"}, {"updates", "Updates"}, {"ips", "IP addresses"}, {"agent", "Agent"}, {"settings", "Settings"},
+        {"security", "Security"}, {"updates", "Updates"}, {"ips", "IP addresses"}, {"agent", "Agent"}, {"jobs", "Jobs"}, {"settings", "Settings"},
       ]
       LIVE_TABS = ["storage", "security", "updates"]
       MOVED     = {"hardware" => {"overview", "hardware"}}
@@ -163,6 +166,9 @@ module Hotdish
         when "ips"
           page.blocks = Hotdish::VMs::IpPool.subnets(row.id).map { |subnet| SubnetBlock.new(subnet, Hotdish::VMs::IpPool.addresses(subnet.id)) }
           page.vm_names = machines.to_h { |machine| {machine.id, machine.name} }
+        when "jobs"
+          page.jobs = Hotdish::Jobs.for_subject(Hotdish::Jobs::Subject::HOST, row.id, 50)
+          page.job_paths = JobSubjects.paths_for(page.jobs)
         end
         page
       end

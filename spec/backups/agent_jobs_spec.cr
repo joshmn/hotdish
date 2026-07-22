@@ -58,6 +58,9 @@ describe Hotdish::Backups::AgentJobs do
     row.restorable?.should be_true
     Hotdish::Backups::Store.latest_success(vm_id).not_nil!.id.should eq(row.id)
     Hotdish::Monitoring::Alerts.fired("backup_failed").should be_empty
+    subject = Hotdish::Jobs.find(job).not_nil!.subject
+    subject.type.should eq("backup")
+    subject.id.should eq(row.id)
   end
 
   it "uses the host's own s3 prefix when it has custom credentials" do
@@ -167,7 +170,7 @@ describe Hotdish::Backups::AgentJobs do
     rack, _ = setup_hosts
     vm_id = BackupSpecSupport.add_vm("web01", rack)
     prefix = prefix_for("web01", 5_i64)
-    job = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, params, actor) VALUES (?, ?, 'web01', 'backup', 'failed', '{}', 'josh')", rack, vm_id).last_insert_id
+    job = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, params, actor, source_ip) VALUES (?, ?, 'web01', 'backup', 'failed', '{}', 'josh', '203.0.113.9')", rack, vm_id).last_insert_id
     backup_id = Hotdish::Backups::Store.insert_backup(rack, vm_id, "web01", "manual", prefix)
     Hotdish::Backups::Store.attach_job(backup_id, job)
     Hotdish::Backups::Store.fail_backup(backup_id, "failed", "the agent went quiet")
@@ -180,6 +183,8 @@ describe Hotdish::Backups::AgentJobs do
     row.error.should be_nil
     row.kind.should eq("manual")
     rows(vm_id).size.should eq(1)
+    complete = Hotdish.db.reader.query_one("SELECT actor, source_ip FROM audit_log WHERE action = 'backup.complete'", as: {String, String?})
+    complete.should eq({"josh", "203.0.113.9"})
   end
 
   it "leaves a backup the panel already finished alone" do

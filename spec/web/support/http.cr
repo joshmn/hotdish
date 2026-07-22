@@ -28,6 +28,7 @@ class WebBrowser
   property cookie : String? = nil
   property bearer : String? = nil
   property csrf : String? = nil
+  property remote : String? = nil
 
   def self.session : WebBrowser
     user_id = Hotdish::Auth.find_user("admin").try(&.id) || Hotdish::Auth.create_user("admin", "correct horse battery")
@@ -72,6 +73,7 @@ class WebBrowser
     http_headers["Content-Length"] = body.bytesize.to_s if body
     http_headers["Host"] = "panel.test"
     request = HTTP::Request.new(method, path, http_headers, body)
+    remote.try { |address| request.remote_address = Socket::IPAddress.new(address, 40000) }
     io = IO::Memory.new
     response = HTTP::Server::Response.new(io)
     context = HTTP::Server::Context.new(request, response)

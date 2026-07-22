@@ -88,12 +88,14 @@ module Hotdish
             fail_alert(host_id, vm_name, "the backup of #{vm_name} taken by its host builds on an earlier backup the panel doesn't have, so it can't be restored")
             return
           end
-          succeeded(id, vm_id, vm_name, host_id, job.id)
+          Jobs.set_subject(job.id, Jobs::Subject.backup(id, vm_name, started))
+          succeeded(id, vm_id, vm_name, host_id, job.id, agent_actor(host_id))
         else
           mapped = BACKUP_STATUSES[status]? || return
           error = (event.error || mapped).strip[0, MAX_ERROR]
           id = Store.insert_agent_backup(host_id, vm_id, vm_name, job.id, mapped, "", nil, error, started, finished)
           return unless id
+          Jobs.set_subject(job.id, Jobs::Subject.backup(id, vm_name, started))
           fail_alert(host_id, vm_name, "the backup of #{vm_name} failed on its host: #{error}") if mapped == "failed"
         end
       end
@@ -107,12 +109,16 @@ module Hotdish
         return unless Store.apply_late_result(existing.id, result)
         vm_id = existing.vm_id || return
         Log.info { "backup #{existing.id} of #{vm_name} finished after the panel had given up on it, recorded it as a success" }
-        succeeded(existing.id, vm_id, vm_name, existing.host_id, job.id)
+        succeeded(existing.id, vm_id, vm_name, existing.host_id, job.id, job.audit_actor)
       end
 
-      private def self.succeeded(backup_id : Int64, vm_id : Int64, vm_name : String, host_id : Int64, job_id : Int64) : Nil
+      private def self.agent_actor(host_id : Int64) : Audit::Actor
+        Audit::Actor.new("agent:#{host_id}")
+      end
+
+      private def self.succeeded(backup_id : Int64, vm_id : Int64, vm_name : String, host_id : Int64, job_id : Int64, actor : Audit::Actor) : Nil
         backup = Store.backup(backup_id)
-        Audit.record("backup.complete", Audit::Actor.new("agent:#{host_id}"), target: "vm:#{vm_name}", details: {"backup_id" => backup_id.to_s, "size_bytes" => backup.try(&.size_bytes).to_s, "sha256" => backup.try(&.sha256).to_s, "job_id" => job_id.to_s})
+        Audit.record("backup.complete", actor, target: "vm:#{vm_name}", details: {"backup_id" => backup_id.to_s, "size_bytes" => backup.try(&.size_bytes).to_s, "sha256" => backup.try(&.sha256).to_s, "job_id" => job_id.to_s})
         Monitoring::Alerts.resolve(DEFAULT_ALERT, "vm:#{vm_name}")
         spawn(name: "backups-agent-prune") do
           Pruner.run(vm_id, vm_name, Jobs::MemoryReporter.new)
@@ -167,6 +173,7 @@ module Hotdish
         backup_id = drilled_backup(event, host_id, vm_id, vm_name)
         id = Store.insert_agent_drill(vm_id, backup_id, job.id, mapped, error, started, finished)
         return unless id
+        backup_id.try { |known| Store.backup(known) }.try { |row| Jobs.set_subject(job.id, Jobs::Subject.backup(row.id, row.vm_name, row.started_at)) }
         Audit.record("backup.drill_result", Audit::Actor.new("agent:#{host_id}"), target: "vm:#{vm_name}", details: {"drill_id" => id.to_s, "result" => mapped}, result: mapped == "passed" ? Audit::Result::Ok : Audit::Result::Failed)
         if mapped == "passed"
           Monitoring::Alerts.resolve(DRILL_ALERT, "vm:#{vm_name}")

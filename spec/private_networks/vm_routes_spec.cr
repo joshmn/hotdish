@@ -22,6 +22,11 @@ describe "private networks from the vm page" do
     PrivateNetworkSpec.wait_idle
     Hotdish::PrivateNetworks::Repo.member?(network.id, vm.id).should_not be_nil
     host.nic_count("web01").should eq(1)
+    join_job = Hotdish::Jobs.for_subject("private_network", network.id).first
+    join_job.kind.should eq("private_network.join")
+    join_job.vm_id.should eq(vm.id)
+    join_job.subject.label.should eq("backend")
+    browser.get("/network/private/#{network.id}").body.should contain("/jobs/#{join_job.id}")
 
     left = browser.post("/vms/web01/private-networks/#{network.id}/remove")
     left.status.should eq(302)

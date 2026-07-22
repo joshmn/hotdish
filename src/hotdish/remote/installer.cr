@@ -41,7 +41,7 @@ module Hotdish
 
       def self.start(request : Request, actor : Audit::Actor, panel_url : String, pending_id : Int64? = nil) : Int64
         local_id = Hotdish.db.reader.query_one("SELECT id FROM hosts WHERE kind = 'local' LIMIT 1", as: Int64)
-        job_id = Jobs.enqueue(KIND, host_id: local_id, actor: actor.name, params: request.to_params) do |reporter|
+        job_id = Jobs.enqueue(KIND, host_id: local_id, actor: actor, params: request.to_params, subject: Jobs::Subject.host_install(pending_id, request.name.presence || request.address)) do |reporter|
           begin
             new(request, actor, panel_url, reporter).run
             pending_id.try { |id| Pending.delete(id) }

@@ -54,6 +54,16 @@ describe AuditRoutes::Filter do
     AuditRoutes::Filter.new.to_query.should eq("")
   end
 
+  it "filters by exact ip or by an ip prefix ending in a star" do
+    seed_audit
+    AuditRoutes.entries(AuditRoutes::Filter.new(ip: "10.0.0.1"), 50).map(&.action).should eq(["vm.delete", "vm.create"])
+    AuditRoutes.entries(AuditRoutes::Filter.new(ip: "10.0.0."), 50).should be_empty
+    AuditRoutes.entries(AuditRoutes::Filter.new(ip: "10.0.0.*"), 50).size.should eq(4)
+    AuditRoutes.entries(AuditRoutes::Filter.new(ip: "10.0.0.3", actor: "admin"), 50).map(&.action).should eq(["vm.start"])
+    AuditRoutes::Filter.new(ip: "10.0.0.2").to_query.should eq("ip=10.0.0.2")
+    AuditRoutes::Filter.from_params({"ip" => " 10.0.0.2 "}).ip.should eq("10.0.0.2")
+  end
+
   it "reads params" do
     filter = AuditRoutes::Filter.from_params({"actor" => " admin ", "from" => "2026-12-01"})
     filter.actor.should eq("admin")
@@ -142,5 +152,21 @@ describe AuditRoutes do
   it "keeps the chain verifiable after filtered reads" do
     seed_audit
     Hotdish::Audit.verify.should be_nil
+  end
+end
+
+describe "audit chain across the ip change" do
+  it "verifies old rows written without an ip next to new rows with one" do
+    old_ts = Time.utc.to_unix - 86400 * 400
+    prev = Hotdish::Audit::GENESIS
+    details = %({"via":"old panel"})
+    old_hash = Hotdish::Audit.row_hash(prev, old_ts, "josh", nil, nil, "vm.start", "web01", details, "ok")
+    Hotdish.db.writer.exec("INSERT INTO audit_log (ts, actor, token_name, source_ip, action, target, details, result, prev_hash, hash) VALUES (?, 'josh', NULL, NULL, 'vm.start', 'web01', ?, 'ok', ?, ?)", old_ts, details, prev, old_hash)
+    Hotdish::Audit.record("vm.stop", Hotdish::Audit::Actor.new("josh", "203.0.113.9", "deploy"), target: "web01")
+    job_id = Hotdish::Jobs.enqueue("drift.refresh", host_id: 1_i64, actor: Hotdish::Audit::Actor.new("josh", "203.0.113.9")) { |_| }
+    Hotdish::Jobs.wait_for_idle(2.seconds)
+    Hotdish::Audit.record("drift.done", Hotdish::Jobs.find(job_id).not_nil!.audit_actor, target: "host:local")
+    Hotdish::Audit.verify.should be_nil
+    Hotdish.db.reader.query_all("SELECT source_ip FROM audit_log ORDER BY id", as: String?).should eq([nil, "203.0.113.9", "203.0.113.9"])
   end
 end

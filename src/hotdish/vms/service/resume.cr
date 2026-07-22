@@ -17,7 +17,7 @@ module Hotdish
       def self.resume_create(job : Jobs::Job, reporter : Jobs::Reporter, outcome : Jobs::Resume::Outcome) : Nil
         vm = resumed_vm(job)
         params = job_params(job)
-        actor = Audit::Actor.new(job.actor)
+        actor = job.audit_actor
         address = IpPool.address_for(vm.id)
         complete_create(vm.id, vm.name, address.try(&.id), address.try(&.address) || params["address"]? || "", actor, reporter) do
           provisioned_uuid(outcome, vm)
@@ -29,7 +29,7 @@ module Hotdish
       def self.resume_reinstall(job : Jobs::Job, reporter : Jobs::Reporter, outcome : Jobs::Resume::Outcome) : Nil
         vm = resumed_vm(job)
         params = job_params(job)
-        actor = Audit::Actor.new(job.actor)
+        actor = job.audit_actor
         complete_reinstall(host_for(vm), vm, params["image"]? || "", params["address"]? || IpPool.address_for(vm.id).try(&.address) || "", actor, reporter) do
           provisioned_uuid(outcome, vm)
         end

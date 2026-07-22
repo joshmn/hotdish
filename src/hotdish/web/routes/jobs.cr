@@ -4,6 +4,7 @@ require "../helpers"
 require "../presenters/vm_presenter"
 require "../presenters/api"
 require "../presenters/pages"
+require "../presenters/job_subjects"
 
 module Hotdish
   module Web
@@ -61,24 +62,30 @@ module Hotdish
           {
             id: job.id, host_id: job.host_id, vm_id: job.vm_id, vm_name: job.vm_name, kind: job.kind, status: job.status,
             phase: job.phase, percent: job.percent, error: job.error, actor: job.actor,
+            source_ip: job.source_ip, token_name: job.token_name, subject: job.subject,
             created_at: job.created_at, started_at: job.started_at, finished_at: job.finished_at,
           }
         end
 
         def self.api_index(env : HTTP::Server::Context) : String
-          limit = (env.params.query["limit"]?.try(&.to_i?) || 50).clamp(1, MAX_LIST)
-          vm = env.params.query["vm"]?.presence
-          status = env.params.query["status"]?.presence
-          jobs = Hotdish::Jobs.recent(MAX_LIST).select do |job|
-            (vm.nil? || job.vm_name == vm) && (status.nil? || job.status == status)
-          end
-          {jobs: jobs.first(limit).map { |job| summary(job) }}.to_json
+          query = env.params.query
+          limit = (query["limit"]?.try(&.to_i?) || 50).clamp(1, MAX_LIST)
+          subject_id = query["subject_id"]?.presence
+          parsed_id = subject_id.try(&.to_i64?)
+          raise Hotdish::VMs::ValidationError.new("subject_id must be a number") if subject_id && parsed_id.nil?
+          jobs = Hotdish::Jobs.list(limit,
+            vm_name: query["vm"]?.presence,
+            status: query["status"]?.presence,
+            subject_type: query["subject_type"]?.presence,
+            subject_id: parsed_id)
+          {jobs: jobs.map { |job| summary(job) }}.to_json
         end
 
         def self.index(env : HTTP::Server::Context) : String
           title = "Jobs"
           nav = "jobs"
           jobs = Hotdish::Jobs.recent(100)
+          subject_paths = JobSubjects.paths_for(jobs)
           render "src/views/jobs/index.ecr", "src/views/layout.ecr"
         end
 
@@ -87,6 +94,7 @@ module Hotdish
           return not_found(env) unless job
           title = "Job #{job.id}"
           nav = "jobs"
+          subject_paths = JobSubjects.paths_for([job])
           env.set "scripts", "js/vms.js"
           render "src/views/jobs/show.ecr", "src/views/layout.ecr"
         end

@@ -57,7 +57,7 @@ module Hotdish
         host = Hosts.get(network.host_id)
         check_joinable!(host, network, vm)
         params = {"network" => network.name, "network_id" => network.id.to_s}
-        Jobs.enqueue("private_network.join", host_id: network.host_id, actor: actor.name, vm_id: vm.id, vm_name: vm.name, params: params) do |reporter|
+        Jobs.enqueue("private_network.join", host_id: network.host_id, actor: actor, vm_id: vm.id, vm_name: vm.name, params: params, subject: Jobs::Subject.private_network(network.id, network.name)) do |reporter|
           perform_join(network, vm, actor, reporter)
         end
       end
@@ -65,7 +65,7 @@ module Hotdish
       def self.leave(network : Network, vm : VMs::VM, actor : Audit::Actor) : Int64
         raise NotFoundError.new("#{vm.name} isn't on #{network.name}") unless Repo.member?(network.id, vm.id)
         params = {"network" => network.name, "network_id" => network.id.to_s}
-        Jobs.enqueue("private_network.leave", host_id: network.host_id, actor: actor.name, vm_id: vm.id, vm_name: vm.name, params: params) do |reporter|
+        Jobs.enqueue("private_network.leave", host_id: network.host_id, actor: actor, vm_id: vm.id, vm_name: vm.name, params: params, subject: Jobs::Subject.private_network(network.id, network.name)) do |reporter|
           perform_leave(network, vm, actor, reporter)
         end
       end
@@ -73,7 +73,7 @@ module Hotdish
       def self.delete(network : Network, actor : Audit::Actor) : Int64
         Repo.find!(network.id)
         params = {"network" => network.name, "network_id" => network.id.to_s}
-        Jobs.enqueue("private_network.delete", host_id: network.host_id, actor: actor.name, params: params) do |reporter|
+        Jobs.enqueue("private_network.delete", host_id: network.host_id, actor: actor, params: params, subject: Jobs::Subject.private_network(network.id, network.name)) do |reporter|
           perform_delete(network, actor, reporter)
         end
       end

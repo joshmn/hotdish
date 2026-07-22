@@ -4,6 +4,8 @@ require "uri"
 require "../helpers"
 require "../presenters/api"
 require "../presenters/pages"
+require "../presenters/job_text"
+require "../presenters/job_subjects"
 require "../../private_networks"
 
 module Hotdish
@@ -300,6 +302,8 @@ module Hotdish
           host_name = hosts.find { |host| host.id == network.host_id }.try(&.name) || "unknown"
           candidates = self.candidates(network)
           host_vm_count = Hotdish::VMs::Repo.for_host(network.host_id).size
+          recent_jobs = Hotdish::Jobs.for_subject(Hotdish::Jobs::Subject::PRIVATE_NETWORK, network.id, 20)
+          subject_paths = JobSubjects.paths_for(recent_jobs)
           render "src/views/private_networks/show.ecr", "src/views/layout.ecr"
         end
 

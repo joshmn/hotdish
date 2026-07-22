@@ -215,7 +215,7 @@ module Hotdish
           reporter.log("#{vm.name} now uses #{fresh.address}, and #{old.address} is released")
           Repo.publish_state(vm.id)
           Audit.record("vm.changed_ip", actor, vm.name, details)
-          Vlans.cleanup_unused(host.id, actor.name)
+          Vlans.cleanup_unused(host.id, actor)
         rescue error
           IpPool.release_address(fresh.id)
           restore_network(host, vm, IpPool.addresses_for(vm.id), reporter)
@@ -264,7 +264,7 @@ module Hotdish
           reporter.log("#{vm.name} no longer uses #{target.address}")
           Repo.publish_state(vm.id)
           Audit.record("vm.removed_ip", actor, vm.name, details)
-          Vlans.cleanup_unused(host.id, actor.name)
+          Vlans.cleanup_unused(host.id, actor)
         rescue error
           restore_network(host, vm, IpPool.addresses_for(vm.id), reporter)
           Audit.record("vm.removed_ip", actor, vm.name, details.merge({"error" => error.message.to_s}), Audit::Result::Failed)

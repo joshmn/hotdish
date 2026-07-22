@@ -4,6 +4,8 @@ require "uri"
 require "../helpers"
 require "../presenters/api"
 require "../presenters/pages"
+require "../presenters/job_text"
+require "../presenters/job_subjects"
 require "../../firewalls"
 
 module Hotdish
@@ -191,6 +193,8 @@ module Hotdish
           title = firewall ? firewall.name : "New firewall"
           nav = "firewalls"
           users = firewall ? Hotdish::Firewalls::Repo.vms(firewall.id) : [] of Hotdish::VMs::VM
+          recent_jobs = firewall ? Hotdish::Jobs.for_subject(Hotdish::Jobs::Subject::FIREWALL, firewall.id, 20) : [] of Hotdish::Jobs::Job
+          subject_paths = JobSubjects.paths_for(recent_jobs)
           action = firewall ? "#{PATH}/#{firewall.id}" : PATH
           env.set "scripts", "js/firewalls.js"
           render "src/views/firewalls/edit.ecr", "src/views/layout.ecr"

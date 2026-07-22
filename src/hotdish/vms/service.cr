@@ -445,7 +445,7 @@ module Hotdish
       def self.enqueue_claimed(kind : String, host : Host, vm_id : Int64, name : String, actor : Audit::Actor, params : Hash(String, String), &block : Jobs::DatabaseReporter -> Nil) : Int64
         Locks.claim(host.id, name)
         begin
-          Jobs.enqueue(kind, host_id: host.id, actor: actor.name, vm_id: vm_id, vm_name: name, params: params) do |reporter|
+          Jobs.enqueue(kind, host_id: host.id, actor: actor, vm_id: vm_id, vm_name: name, params: params, subject: Jobs::Subject.vm(vm_id, name)) do |reporter|
             begin
               block.call(reporter)
             ensure
@@ -519,7 +519,7 @@ module Hotdish
           end
           Events.publish("vm:#{vm.name}", "deleted", {name: vm.name})
           Audit.record(done_action, actor, vm.name, {"host" => host.name})
-          Vlans.cleanup_unused(host.id, actor.name)
+          Vlans.cleanup_unused(host.id, actor)
         rescue error
           Repo.set_status(vm.id, "failed")
           Audit.record(done_action, actor, vm.name, {"error" => error.message.to_s}, Audit::Result::Failed)

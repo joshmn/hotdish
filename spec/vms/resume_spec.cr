@@ -60,6 +60,18 @@ describe "picking vm jobs back up after a panel restart" do
     Hotdish::Jobs::Resume.holding?(job_id).should be_false
   end
 
+  it "writes the created audit row with the ip of whoever started the create" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    host.add_domain("web01")
+    _, job_id = resumable_vm
+    Hotdish.db.writer.exec("UPDATE jobs SET source_ip = '203.0.113.9', token_name = 'ci' WHERE id = ?", job_id)
+    resume_with(job_id, Hotdish::Jobs::Resume::Outcome.new(JSON::Any.new("uuid-web01")))
+    wait_finished(job_id).status.should eq("succeeded")
+    row = Hotdish.db.reader.query_one("SELECT actor, source_ip, token_name FROM audit_log WHERE action = 'vm.created' ORDER BY id DESC LIMIT 1", as: {String, String?, String?})
+    row.should eq({"josh", "203.0.113.9", "ci"})
+  end
+
   it "fails the create and the vm when the host reported an error" do
     VMSpec.setup
     VMSpec.seed_pool

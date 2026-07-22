@@ -6,6 +6,8 @@ require "../../backups/service"
 require "../../backups/scheduler"
 require "../../backups/pruner"
 require "../presenters/backups_presenter"
+require "../presenters/job_text"
+require "../presenters/job_subjects"
 
 module Hotdish
   module Web
@@ -38,6 +40,8 @@ module Hotdish
             _, next_at = BK::Service.last_and_next(vm.id)
             has_backup = !BK::Store.latest_success(vm.id).nil?
             readiness = Presenter.readiness(vm.host_id)
+            recent_jobs = ::Hotdish::Jobs.for_vm_backups(vm.id, 20)
+            subject_paths = JobSubjects.paths_for(recent_jobs)
             render "src/views/backups/vm.ecr", "src/views/layout.ecr"
           end
 
@@ -264,7 +268,7 @@ module Hotdish
           end
           target = BK::S3Targets.for_host(backup.host_id)
           ::Hotdish::Audit.record("backup.delete", actor, target: "vm:#{backup.vm_name}", details: {"backup_id" => backup.id.to_s, "prefix" => backup.object_prefix})
-          ::Hotdish::Jobs.enqueue("backup_delete", host_id: backup.host_id, actor: actor.name, vm_id: backup.vm_id, params: {"backup_id" => backup.id.to_s}) do |reporter|
+          ::Hotdish::Jobs.enqueue("backup_delete", host_id: backup.host_id, actor: actor, vm_id: backup.vm_id, params: {"backup_id" => backup.id.to_s}, subject: ::Hotdish::Jobs::Subject.backup(backup.id, backup.vm_name, backup.started_at)) do |reporter|
             BK::Pruner.delete(::Hotdish::S3::Client.new(target), backup, reporter)
           end
         end

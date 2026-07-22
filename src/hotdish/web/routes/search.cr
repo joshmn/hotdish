@@ -234,8 +234,8 @@ module Hotdish
         def self.jobs(term : String, words : Array(String)) : Array(Result)
           args = [] of DB::Any
           clauses = words.map do |word|
-            checks = ["j.kind LIKE ? #{ESCAPE}", "j.vm_name LIKE ? #{ESCAPE}"]
-            args << contains(word) << contains(word)
+            checks = ["j.kind LIKE ? #{ESCAPE}", "j.vm_name LIKE ? #{ESCAPE}", "j.subject_label LIKE ? #{ESCAPE}"]
+            args << contains(word) << contains(word) << contains(word)
             kinds = job_kinds(word)
             unless kinds.empty?
               checks << "j.kind IN (#{Array.new(kinds.size, "?").join(", ")})"
@@ -251,7 +251,7 @@ module Hotdish
           end
           args.concat([id, LIMIT] of DB::Any)
           Hotdish.db.reader.query_all(<<-SQL, args: args) do |row|
-            SELECT j.id, j.kind, j.status, j.vm_name, j.vm_id
+            SELECT j.id, j.kind, j.status, j.vm_name, j.vm_id, j.subject_label
             FROM jobs j
             WHERE #{where}
             ORDER BY CASE WHEN j.id = ? THEN 0 ELSE 1 END, j.id DESC
@@ -262,7 +262,8 @@ module Hotdish
             status = row.read(String)
             vm_name = row.read(String?)
             vm_id = row.read(Int64?)
-            title = [JobText.label(kind), vm_name].compact.join(" ")
+            subject_label = row.read(String?)
+            title = [JobText.label(kind), vm_name || subject_label].compact.join(" ")
             path = "/jobs/#{job_id}"
             actions = [Link.new("Open", path)]
             related = [] of Related

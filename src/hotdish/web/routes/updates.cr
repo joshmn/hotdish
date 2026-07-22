@@ -52,7 +52,7 @@ module Hotdish
             return redirect_with(env, updates_path(host.id), "error", "#{host.name} is already upgrading.")
           end
           who = actor(env)
-          job_id = Hotdish::Jobs.enqueue("host.upgrade", host_id: host.id, actor: who.name, params: {host: host.name}) do |reporter|
+          job_id = Hotdish::Jobs.enqueue("host.upgrade", host_id: host.id, actor: who, params: {host: host.name}, subject: Hotdish::Jobs::Subject.host(host.id, host.name)) do |reporter|
             host.apt_upgrade(reporter)
           end
           Hotdish::Audit.record("host.upgrade", who, target: host.name, details: {job_id: job_id})

@@ -84,6 +84,11 @@
 </section>
 
 <section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Jobs</h2>
+  <%= render "src/views/jobs/_recent.ecr" %>
+</section>
+
+<section class="border-top border-dark pt-3 mt-5">
   <h2 class="h4 mb-3">Delete</h2>
   <p class="text-body-secondary">Takes every VM off this network, then deletes it. The VMs keep running and keep their public addresses, but they lose their private addresses and stop reaching each other on them.</p>
   <button class="btn btn-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_delete_private_network">Delete network</button>

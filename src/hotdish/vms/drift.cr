@@ -115,7 +115,7 @@ module Hotdish
 
       def self.refresh(host_id : Int64, actor : Audit::Actor) : Int64
         host = Hosts.get?(host_id) || raise ValidationError.new("host #{host_id} isn't connected")
-        Jobs.enqueue("drift.refresh", host_id: host.id, actor: actor.name) do |reporter|
+        Jobs.enqueue("drift.refresh", host_id: host.id, actor: actor, subject: Jobs::Subject.host(host.id, host.name)) do |reporter|
           reporter.phase("checking #{host.name} against libvirt")
           fresh = report(host.id)
           store_report(host.id, fresh)

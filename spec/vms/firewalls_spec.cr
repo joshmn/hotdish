@@ -131,6 +131,7 @@ describe Hotdish::Firewalls::Service do
     host.firewalls.map(&.[0]).sort.should eq(["web01", "web02"])
     host.firewalls.each { |entry| entry[3].not_nil!.size.should eq(3) }
     Hotdish::Jobs.find(jobs.first).not_nil!.status.should eq("succeeded")
+    Hotdish::Jobs.find(jobs.first).not_nil!.subject.should eq(Hotdish::Jobs::Subject.firewall(web.id, "Web"))
   end
 
   it "records a failure, fails the job and lets you retry" do
