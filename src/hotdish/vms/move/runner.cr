@@ -224,6 +224,7 @@ module Hotdish
 
         private def after_switch : Nil
           @firewall.try { |rules| Firewalls::Repo.record_applied(@vm.id, rules) }
+          Backups::ChainReset.mark(@vm.id, "moved")
           @reporter.log("#{name} now runs on #{@target.name} at #{@address.address}")
           Audit.record("vm.moved", @actor, name, details)
           notify(@source.id)

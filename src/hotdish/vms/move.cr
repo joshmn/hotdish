@@ -4,6 +4,7 @@ require "./moving"
 require "./netplan"
 require "./vlans"
 require "../remote/pki"
+require "../backups/chain_reset"
 
 module Hotdish
   module VMs
