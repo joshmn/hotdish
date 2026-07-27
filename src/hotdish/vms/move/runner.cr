@@ -229,7 +229,7 @@ module Hotdish
           Audit.record("vm.moved", @actor, name, details)
           notify(@source.id)
           notify(@target.id)
-          Vlans.cleanup_unused(@source.id, @actor.name)
+          Vlans.cleanup_unused(@source.id, @actor)
           @reporter.phase("removing the old copy from #{@source.name}")
           begin
             @source.remove_domain(name)
@@ -267,7 +267,7 @@ module Hotdish
           Moving.finish(@move_id, "failed", reason)
           Repo.publish_state(@vm.id)
           Audit.record("vm.moved", @actor, name, details.merge({"error" => reason}), Audit::Result::Failed)
-          Vlans.cleanup_unused(@target.id, @actor.name) if @address.vlan
+          Vlans.cleanup_unused(@target.id, @actor) if @address.vlan
         rescue nested
           Log.error(exception: nested) { "rolling back the move of #{name} failed" }
           @reporter.log("couldn't finish putting #{name} back: #{nested.message}")
