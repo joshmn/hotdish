@@ -7,6 +7,8 @@ export LC_ALL=C
 SELF=/usr/local/lib/hotdish/hotdish-helper
 HOST_DIR=/var/lib/hotdish/host
 CONSOLE_DIR="$HOST_DIR/console"
+SCRATCH_DIR="$HOST_DIR/scratch"
+AGENT_USER=hotdish
 BIN_PATH=/usr/local/bin/hotdish
 UNIT_PATH=/etc/systemd/system/hotdish.service
 SUDOERS_PATH=/etc/sudoers.d/hotdish
@@ -14,6 +16,7 @@ MINISIGN_PUBLIC_KEY="RWTcycSBSQfEuQfaO+zURERiFbIzZfkRFmvRPOLHFiIvq49GT98+9oHi"
 APT_UNIT=hotdish-apt-upgrade
 NAME_PATTERN='^[a-z][a-z0-9-]{0,62}$'
 MAX_CONSOLE_BYTES=262144
+BACKUP_COPY_PATTERN='^[a-z][a-z0-9-]{0,62}-[0-9]{8}T[0-9]{6}Z\.qcow2$'
 
 die() {
   echo "hotdish-helper: $*" >&2
@@ -29,7 +32,7 @@ need_tool() {
 }
 
 usage() {
-  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status|on|off | harden apply|confirm|undo | host-shell | vlan-bridge <bridge> <vlan> | vlan-bridge-remove <vlan>"
+  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | own-backup-copy <path> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status|on|off | harden apply|confirm|undo | host-shell | vlan-bridge <bridge> <vlan> | vlan-bridge-remove <vlan>"
 }
 
 apt_upgrade() {
@@ -569,6 +572,34 @@ console_read() {
   fi
   exec {fd}<&-
   echo "$size" >&2
+}
+
+own_backup_copy() {
+  [ "$#" -eq 1 ] || usage
+  local path=$1 name uid gid dir_info fd real info
+  [ "${path%/*}" = "$SCRATCH_DIR" ] || die "$path isn't in $SCRATCH_DIR, not touching it"
+  name=${path##*/}
+  [[ "$name" =~ $BACKUP_COPY_PATTERN ]] || die "$name isn't a backup copy hotdish makes, not touching it"
+  uid=$(id -u "$AGENT_USER" 2>/dev/null) || die "the $AGENT_USER user doesn't exist"
+  gid=$(id -g "$AGENT_USER")
+  dir_info=$(stat -c '%u|%F' -- "$SCRATCH_DIR" 2>/dev/null || true)
+  [ "$dir_info" = "$uid|directory" ] || die "$SCRATCH_DIR isn't a directory owned by $AGENT_USER, not touching anything in it"
+  if [ -L "$path" ] || [ ! -f "$path" ]; then
+    die "$path isn't a plain file, not touching it"
+  fi
+  if ! { exec {fd}<"$path"; } 2>/dev/null; then
+    die "couldn't open $path"
+  fi
+  real=$(readlink "/proc/$$/fd/$fd" 2>/dev/null || true)
+  [ "$real" = "$path" ] || die "$path resolves somewhere else, not touching it"
+  info=$(stat -L -c '%u|%h|%F' "/proc/$$/fd/$fd")
+  case "$info" in
+    "0|1|regular file" | "0|1|regular empty file" | "$uid|1|regular file" | "$uid|1|regular empty file") ;;
+    *) die "$path isn't a plain file left by a finished backup job, not touching it" ;;
+  esac
+  chown "$uid:$gid" "/proc/$$/fd/$fd"
+  chmod 0600 "/proc/$$/fd/$fd"
+  exec {fd}<&-
 }
 
 host_shell() {
@@ -2031,6 +2062,7 @@ main() {
     smart) smart_report "$@" ;;
     harden-check) harden_check "$@" ;;
     console-read) console_read "$@" ;;
+    own-backup-copy) own_backup_copy "$@" ;;
     install-release) install_release "$@" ;;
     converge) converge "$@" ;;
     tailscale-ssh) tailscale_ssh "$@" ;;

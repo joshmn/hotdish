@@ -28,7 +28,7 @@ module Hotdish
         vm = request.vm_name
         prefix = request.object_prefix
         raise Error.new("#{prefix.inspect} isn't a valid backup prefix, not backing up") unless Naming.valid_prefix?(prefix)
-        Dir.mkdir_p(Paths.scratch)
+        prepare_scratch
         clean_stale_scratch(vm)
         client = S3::Client.new(request.s3)
         created_at = Time.utc
@@ -193,6 +193,21 @@ module Hotdish
         ensure
           Virsh.job_abort(vm) if begun && !finished
         end
+        take_copy(scratch)
+      end
+
+      SCRATCH_MODE = 0o711
+
+      private def self.prepare_scratch : Nil
+        Dir.mkdir_p(Paths.scratch)
+        File.chmod(Paths.scratch, SCRATCH_MODE) unless File.info(Paths.scratch).permissions.value == SCRATCH_MODE
+      end
+
+      private def self.take_copy(scratch : String) : Nil
+        result = Shell.run("sudo", ["-n", Paths.helper, "own-backup-copy", scratch], timeout: Virsh::QUICK)
+        return if result.success?
+        detail = result.stderr.strip.lines.last?.try(&.lchop("hotdish-helper: ")) || "no output"
+        raise Error.new("libvirt left the copy owned by root and the root helper couldn't give it to hotdish: #{detail}")
       end
 
       private def self.wait_for_copy(vm : String, scratch : String, reporter : Jobs::Reporter) : Nil

@@ -43,6 +43,7 @@ module CheckpointSpec
     runner.on("virsh", ["domfsfreeze"], stdout: "Froze 2 filesystem(s)\n")
     runner.on("virsh", ["domfsthaw"], stdout: "Thawed 2 filesystem(s)\n")
     runner.on("virsh", ["domjobabort"])
+    runner.on("sudo", ["-n", Hotdish::Paths.helper, "own-backup-copy"])
     runner.handle("virsh", ["checkpoint-list"]) { |_| {libvirt.checkpoints.map { |name| name + "\n" }.join, 0} }
     runner.handle("virsh", ["checkpoint-dumpxml"]) do |_|
       libvirt.size_ok ? {"<domaincheckpoint>\n  <disks>\n    <disk name='vda' checkpoint='bitmap' bitmap='x' size='1048576'/>\n  </disks>\n</domaincheckpoint>\n", 0} : {"", 1}
@@ -100,7 +101,7 @@ describe Hotdish::Backups::Checkpoints do
     it "takes a full backup with a checkpoint, then an incremental that builds on it", tags: "pipeline" do
       pending!("zstd and qemu-img are needed") unless CheckpointSpec::CHAIN_TOOLS
       libvirt = CheckpointSpec::Libvirt.new
-      CheckpointSpec.prepare(libvirt)
+      runner = CheckpointSpec.prepare(libvirt)
       fake = FakeS3.new
       first = CheckpointSpec.backup(fake, 1, Hotdish::HostTypes::ChainPlan.new(true))
       first.full?.should be_true
@@ -112,9 +113,14 @@ describe Hotdish::Backups::Checkpoints do
       state.disk_path.should eq("/var/lib/hotdish/host/disks/web01.qcow2")
 
       reporter = Hotdish::Jobs::MemoryReporter.new
+      runner.calls.clear
       second = CheckpointSpec.backup(fake, 2, Hotdish::HostTypes::ChainPlan.new(true, CheckpointSpec.parent(first, 1)), reporter)
       second.incremental.should be_true
       second.version.should eq(2)
+      took = runner.calls.index { |call| call.command == "sudo" && call.args[0, 3] == ["-n", Hotdish::Paths.helper, "own-backup-copy"] }.not_nil!
+      detached = runner.calls.index { |call| call.command == "qemu-img" && call.args.first == "rebase" }.not_nil!
+      took.should be < detached
+      runner.calls[took].args.last.should eq(runner.calls[detached].args.last)
       second.parent.should eq(CheckpointSpec.prefix(1))
       second.parent_checkpoint.should eq("hotdish-20261201T030100Z-1")
       second.chain.should eq([first.piece(CheckpointSpec.prefix(1))])

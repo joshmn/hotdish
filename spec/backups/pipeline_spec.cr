@@ -21,6 +21,7 @@ private def build_runner(job_states : Array(String) = ["Unbounded", "None"]) : S
   runner.on("virsh", ["domjobabort"])
   runner.on("virsh", ["qemu-agent-command"], stdout: %({"return":{}}\n))
   runner.on("virsh", ["dominfo"], exit_code: 1)
+  runner.on("sudo", ["-n", Hotdish::Paths.helper, "own-backup-copy"])
   remaining = job_states.dup
   runner.handle("virsh", ["domjobinfo"]) do |args|
     if args.includes?("--completed")
@@ -343,6 +344,40 @@ describe Hotdish::Backups::LocalPipeline do
       fake.close
     end
 
+    it "has the root helper hand libvirt's copy to hotdish before reading it", tags: "pipeline" do
+      pending!("zstd and qemu-img are needed") unless HAVE_TOOLS
+      fake = FakeS3.new
+      runner = prepare
+      File.chmod(Hotdish::Paths.scratch, 0o750)
+      backup_into(fake)
+      helper = runner.calls.select { |call| call.command == "sudo" }
+      helper.size.should eq(1)
+      helper.first.args[0, 3].should eq(["-n", Hotdish::Paths.helper, "own-backup-copy"])
+      helper.first.args.last.should match(/\A#{Regex.escape(Hotdish::Paths.scratch)}\/web01-\d{8}T\d{6}Z\.qcow2\z/)
+      helper.first.args.size.should eq(4)
+      helper.first.timeout.should eq(30.seconds)
+      order = runner.calls.map { |call| {call.command, call.args} }
+      took = order.index { |(command, _)| command == "sudo" }.not_nil!
+      completed = order.index { |(command, args)| command == "virsh" && args.includes?("--completed") }.not_nil!
+      read = order.index { |(command, args)| command == "qemu-img" && args.includes?(helper.first.args.last) }.not_nil!
+      took.should be > completed
+      took.should be < read
+      File.info(Hotdish::Paths.scratch).permissions.value.should eq(0o711)
+      fake.close
+    end
+
+    it "fails cleanly when the root helper won't hand the copy over", tags: "pipeline" do
+      pending!("zstd and qemu-img are needed") unless HAVE_TOOLS
+      fake = FakeS3.new
+      runner = prepare
+      runner.on("sudo", ["-n", Hotdish::Paths.helper, "own-backup-copy"], stderr: "sudo: a password is required\n", exit_code: 1)
+      expect_raises(Hotdish::Backups::Error, /libvirt left the copy owned by root and the root helper couldn't give it to hotdish: sudo: a password is required/) { backup_into(fake) }
+      runner.calls.any? { |call| call.command == "qemu-img" }.should be_false
+      fake.objects.should be_empty
+      Dir.children(Hotdish::Paths.scratch).should be_empty
+      fake.close
+    end
+
     it "copies a stopped vm directly", tags: "pipeline" do
       pending!("zstd and qemu-img are needed") unless HAVE_TOOLS
       fake = FakeS3.new
@@ -355,6 +390,7 @@ describe Hotdish::Backups::LocalPipeline do
       backup_into(fake)
       runner.ran?("virsh", "backup-begin").should be_false
       runner.ran?("virsh", "domfsfreeze").should be_false
+      runner.calls.any? { |call| call.command == "sudo" }.should be_false
       fake.objects.has_key?("hotdish/web01/20261201T030405Z-7/manifest.json").should be_true
       fake.close
     end

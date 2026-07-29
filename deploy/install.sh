@@ -437,7 +437,7 @@ create_user_and_dirs() {
     ensure_dir 0711 hotdish:hotdish "$HOST_DIR/disks"
     ensure_dir 0711 hotdish:hotdish "$HOST_DIR/images"
     ensure_dir 0711 hotdish:hotdish "$HOST_DIR/seeds"
-    ensure_dir 0750 hotdish:hotdish "$HOST_DIR/scratch"
+    ensure_dir 0711 hotdish:hotdish "$HOST_DIR/scratch"
     ensure_dir 0750 root:hotdish "$HOST_DIR/console"
     ensure_dir 0700 hotdish:hotdish "$HOST_DIR/keys"
     local mounted

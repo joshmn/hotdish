@@ -42,14 +42,14 @@ module Hotdish
     end
 
     def self.make_directories(role : Role) : Nil
-      modes = {Paths.keys => 0o700, Paths.agent_keys => 0o700, Paths.disks => 0o711, Paths.images => 0o711, Paths.seeds => 0o711}
+      modes = {Paths.keys => 0o700, Paths.agent_keys => 0o700, Paths.disks => 0o711, Paths.images => 0o711, Paths.seeds => 0o711, Paths.scratch => 0o711}
       dirs = [] of String
       dirs.concat(Paths.controller_dirs) if controller?(role)
       dirs.concat(Paths.host_dirs) if host?(role)
       dirs.each do |dir|
         existed = Dir.exists?(dir)
         Dir.mkdir_p(dir, modes[dir]? || 0o750)
-        File.chmod(dir, modes[dir]) if !existed && modes[dir]?
+        File.chmod(dir, modes[dir]) if (!existed || dir == Paths.scratch) && modes[dir]?
       end
     end
 
