@@ -5,20 +5,22 @@ module Hotdish
   class LocalHost < Host
     module Tuning
       DISCARD = "unmap"
+      RNG     = "/dev/urandom"
 
-      record Flags, discard : Bool
+      record Flags, discard : Bool, rng : Bool
 
       def self.flags(xml : String) : Flags
         document = parse(xml)
         driver = primary_disk(document).try(&.xpath_node("driver"))
-        Flags.new(discard: driver.try(&.[]?("discard")) == DISCARD)
+        rng = document.xpath_nodes("/domain/devices/rng").any? { |node| node["model"]? == "virtio" }
+        Flags.new(discard: driver.try(&.[]?("discard")) == DISCARD, rng: rng)
       end
 
       def self.features(inactive : String, live : String?) : HostTypes::VmFeatures
         saved = flags(inactive)
         running = live ? flags(live) : nil
-        pending = !running.nil? && saved.discard && !running.discard
-        HostTypes::VmFeatures.new(discard: saved.discard, running: !live.nil?, pending_restart: pending)
+        pending = !running.nil? && ((saved.discard && !running.discard) || (saved.rng && !running.rng))
+        HostTypes::VmFeatures.new(discard: saved.discard, rng: saved.rng, running: !live.nil?, pending_restart: pending)
       end
 
       def self.upgrade(xml : String) : String
@@ -27,7 +29,17 @@ module Hotdish
         driver = disk.xpath_node("driver") || raise Host::Error.new("this VM's disk has no driver settings to change")
         driver["discard"] = DISCARD
         driver["detect_zeroes"] = DISCARD
-        document.to_xml
+        devices = [] of String
+        devices << %(<rng model="virtio"><backend model="random">#{RNG}</backend></rng>) unless flags(xml).rng
+        with_devices(document.to_xml, devices)
+      end
+
+      def self.with_devices(xml : String, devices : Array(String)) : String
+        return xml if devices.empty?
+        index = xml.rindex("</devices>") || raise Host::Error.new("this VM's definition has no devices section")
+        result = xml.insert(index, devices.join("\n") + "\n")
+        parse(result)
+        result
       end
 
       def self.primary_disk(document : XML::Node) : XML::Node?

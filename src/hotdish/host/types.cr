@@ -318,12 +318,13 @@ module Hotdish
 
     record VmFeatures,
       discard : Bool = false,
+      rng : Bool = false,
       running : Bool = false,
       pending_restart : Bool = false do
       include JSON::Serializable
 
       def complete? : Bool
-        discard
+        discard && rng
       end
     end
   end

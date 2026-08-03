@@ -43,6 +43,25 @@ describe Hotdish::LocalHost::Tuning do
     Hotdish::LocalHost::Tuning.features(tuned_xml, nil).discard.should be_true
   end
 
+  it "adds a virtio random number device backed by /dev/urandom once" do
+    document = XML.parse(tuned_xml)
+    rngs = document.xpath_nodes("/domain/devices/rng")
+    rngs.size.should eq(1)
+    rngs.first["model"].should eq("virtio")
+    rngs.first.xpath_node("backend").not_nil!["model"].should eq("random")
+    rngs.first.xpath_node("backend").not_nil!.content.should eq("/dev/urandom")
+    XML.parse(Hotdish::LocalHost::Tuning.upgrade(tuned_xml)).xpath_nodes("/domain/devices/rng").size.should eq(1)
+    Hotdish::LocalHost::Tuning.features(old_xml, nil).rng.should be_false
+    Hotdish::LocalHost::Tuning.features(tuned_xml, nil).rng.should be_true
+  end
+
+  it "keeps every device the VM already had" do
+    before = XML.parse(old_xml).xpath_nodes("/domain/devices/*").map(&.name)
+    after = XML.parse(tuned_xml).xpath_nodes("/domain/devices/*").map(&.name)
+    (before - after).should be_empty
+    XML.parse(tuned_xml).xpath_node("/domain/devices/interface/filterref").not_nil!["filter"].should eq("clean-traffic")
+  end
+
   it "says a restart is pending when only the saved setup has it" do
     features = Hotdish::LocalHost::Tuning.features(tuned_xml, old_xml)
     features.running.should be_true

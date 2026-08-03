@@ -33,6 +33,7 @@ module Hotdish
           "--serial", "pty,log.file=#{console_log_path}",
           "--channel", "unix,target.type=virtio,target.name=org.qemu.guest_agent.0",
           "--memballoon", "model=virtio,stats.period=5",
+          "--rng", "/dev/urandom",
           "--noautoconsole",
           "--autostart",
         ])

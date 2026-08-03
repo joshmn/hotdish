@@ -22,6 +22,12 @@ describe "restoring a VM keeps how it was set up" do
     driver["detect_zeroes"].should eq("unmap")
   end
 
+  it "keeps the virtio random number device" do
+    rng = restored.xpath_node("/domain/devices/rng").not_nil!
+    rng["model"].should eq("virtio")
+    rng.xpath_node("backend").not_nil!.content.should eq("/dev/urandom")
+  end
+
   it "doesn't add discard to a VM that never had it" do
     driver = restored(tuned.gsub(" discard='unmap' detect_zeroes='unmap'", "")).xpath_node("/domain/devices/disk/driver").not_nil!
     driver["discard"]?.should be_nil

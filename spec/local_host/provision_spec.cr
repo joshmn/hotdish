@@ -27,6 +27,7 @@ describe Hotdish::LocalHost::VirtInstall do
       "--serial", "pty,log.file=/var/lib/hotdish/host/console/web01.log",
       "--channel", "unix,target.type=virtio,target.name=org.qemu.guest_agent.0",
       "--memballoon", "model=virtio,stats.period=5",
+      "--rng", "/dev/urandom",
       "--noautoconsole",
       "--autostart",
     ])

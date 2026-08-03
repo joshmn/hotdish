@@ -254,6 +254,7 @@ module Hotdish
       def self.feature_rows(features : HostTypes::VmFeatures) : Array({String, String, Bool})
         [
           {"Give freed disk space back to the host", "When files are deleted inside the VM, Ubuntu tells the server once a week and the VM's disk file shrinks.", features.discard},
+          {"Random numbers from the host", "Gives the VM a fast source of randomness, so SSH keys and TLS don't stall right after boot.", features.rng},
         ]
       end
 
