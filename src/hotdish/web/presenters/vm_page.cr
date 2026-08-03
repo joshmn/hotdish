@@ -53,6 +53,8 @@ module Hotdish
       property firewall_status : Hotdish::Firewalls::Status = Hotdish::Firewalls::Status::Off
       property firewall_error : String? = nil
       property moving_to : String? = nil
+      property features : HostTypes::VmFeatures? = nil
+      property features_error : String? = nil
 
       def initialize(@vm : Hotdish::VMs::VM, @tab : String = "overview", @range : String = "1h")
       end

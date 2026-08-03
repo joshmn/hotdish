@@ -16,6 +16,7 @@ require "../../vms/service/run_scripts"
 require "../../vms/service/reinstall"
 require "../../vms/move"
 require "../../vms/service/password"
+require "../../vms/service/setup"
 require "../../firewalls"
 
 module Hotdish
@@ -161,6 +162,10 @@ module Hotdish
             end
           end
 
+          post "/vms/:name/features" do |env|
+            enable_features(env)
+          end
+
           get "/api/v1/vms" do |env|
             Api.call(env) { {vms: VMPresenter.rows(Hotdish::VMs::Repo.all).map { |row| VMPresenter.json(row) }}.to_json }
           end
@@ -268,6 +273,17 @@ module Hotdish
               job_id = Hotdish::VMs::Service.reinstall(vm, Params.reinstall(fields), Params.confirm_name(fields), actor(env))
               env.response.status_code = 202
               {job_id: job_id}.to_json
+            end
+          end
+
+          get "/api/v1/vms/:name/features" do |env|
+            Api.vm(env) { |vm| {features: Hotdish::VMs::Service.features(vm)}.to_json }
+          end
+
+          post "/api/v1/vms/:name/features" do |env|
+            Api.vm(env) do |vm|
+              features = Hotdish::VMs::Service.enable_features(vm, actor(env))
+              {ok: true, features: features, restart_needed: features.pending_restart}.to_json
             end
           end
 
@@ -646,6 +662,20 @@ module Hotdish
             force_off = Params.bool(Params.text(fields, "force_off"), false)
             job_id = Hotdish::VMs::Move.start(vm, host_id, Params.text(fields, "address"), force_off, Params.confirm_name(fields), actor(env))
             redirect_with(env, "/jobs/#{job_id}", "success", "Moving #{vm.name}. It stays off until it starts on the new host.")
+          end
+        end
+
+        def self.enable_features(env : HTTP::Server::Context) : String
+          with_vm(env) do |vm|
+            features = Hotdish::VMs::Service.enable_features(vm, actor(env))
+            message = if features.pending_restart
+                        "Saved. The new features apply the next time #{vm.name} is fully stopped and started. A reboot doesn't count, so use Stop, then Start."
+                      elsif features.running
+                        "Saved. #{vm.name} is already running with the new features."
+                      else
+                        "Saved. #{vm.name} picks up the new features when it starts."
+                      end
+            redirect_with(env, VMPresenter.path(vm.name, "?tab=settings#vm-setup"), "success", message)
           end
         end
 

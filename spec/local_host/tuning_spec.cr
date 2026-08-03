@@ -1,0 +1,84 @@
+require "../spec_helper"
+require "xml"
+require "./support/harness"
+
+private def old_xml : String
+  SpecSupport.fixture("local_host/dumpxml_tuning_old.xml")
+end
+
+private def tuned_xml : String
+  Hotdish::LocalHost::Tuning.upgrade(old_xml)
+end
+
+private def tuning_harness(inactive : String, live : String?, state : String = "running") : SpecSupport::Harness
+  harness = SpecSupport::Harness.new(state)
+  harness.runner.handle do |command, args, _|
+    next unless command == "virsh" && args[2]? == "dumpxml"
+    text = args[3]? == "--inactive" ? inactive : (live || inactive)
+    SpecSupport::ScriptedRunner.result(text)
+  end
+  harness
+end
+
+private def defined_xml(harness : SpecSupport::Harness) : XML::Node
+  call = harness.runner.find("virsh", "-c", "qemu:///system", "define", "/dev/stdin").not_nil!
+  XML.parse(call.input.not_nil!)
+end
+
+describe Hotdish::LocalHost::Tuning do
+  it "sees an older VM without discard" do
+    features = Hotdish::LocalHost::Tuning.features(old_xml, nil)
+    features.discard.should be_false
+    features.complete?.should be_false
+    features.pending_restart.should be_false
+  end
+
+  it "turns on discard and zero detection on the main disk only" do
+    document = XML.parse(tuned_xml)
+    driver = document.xpath_node("/domain/devices/disk[@device='disk']/driver").not_nil!
+    driver["discard"].should eq("unmap")
+    driver["detect_zeroes"].should eq("unmap")
+    driver["type"].should eq("qcow2")
+    document.xpath_node("/domain/devices/disk/source").not_nil!["file"].should eq("/var/lib/hotdish/host/disks/web01.qcow2")
+    Hotdish::LocalHost::Tuning.features(tuned_xml, nil).discard.should be_true
+  end
+
+  it "says a restart is pending when only the saved setup has it" do
+    features = Hotdish::LocalHost::Tuning.features(tuned_xml, old_xml)
+    features.running.should be_true
+    features.pending_restart.should be_true
+    Hotdish::LocalHost::Tuning.features(tuned_xml, tuned_xml).pending_restart.should be_false
+  end
+
+  it "refuses something that isn't a domain" do
+    expect_raises(Hotdish::Host::Error, /isn't readable/) do
+      Hotdish::LocalHost::Tuning.features("<network/>", nil)
+    end
+  end
+end
+
+describe "Hotdish::LocalHost#enable_vm_features" do
+  it "saves the new setup with virsh define and never restarts the VM" do
+    harness = tuning_harness(old_xml, old_xml)
+    features = harness.host.enable_vm_features("web01")
+    defined_xml(harness).xpath_node("/domain/devices/disk[@device='disk']/driver").not_nil!["discard"].should eq("unmap")
+    harness.runner.ran?("virsh", "-c", "qemu:///system", "destroy").should be_false
+    harness.runner.ran?("virsh", "-c", "qemu:///system", "shutdown").should be_false
+    harness.runner.ran?("virsh", "-c", "qemu:///system", "reboot").should be_false
+    features.running.should be_true
+  end
+
+  it "doesn't define anything when the VM already has everything" do
+    harness = tuning_harness(tuned_xml, tuned_xml)
+    harness.host.enable_vm_features("web01").complete?.should be_true
+    harness.runner.ran?("virsh", "-c", "qemu:///system", "define").should be_false
+  end
+
+  it "reads a stopped VM from its saved setup only" do
+    harness = tuning_harness(tuned_xml, nil, "shut off")
+    features = harness.host.vm_features("web01")
+    features.running.should be_false
+    features.pending_restart.should be_false
+    features.discard.should be_true
+  end
+end

@@ -20,7 +20,7 @@ module Hotdish
           "--memory", spec.ram_mb.to_s,
           "--vcpus", spec.vcpus.to_s,
           "--import",
-          "--disk", "path=#{disk_path},format=qcow2,bus=virtio",
+          "--disk", "path=#{disk_path},format=qcow2,bus=virtio,discard=unmap,detect_zeroes=unmap",
           "--disk", "path=#{seed_path},device=cdrom",
           "--osinfo", spec.image.osinfo,
           "--virt-type", virt_type,

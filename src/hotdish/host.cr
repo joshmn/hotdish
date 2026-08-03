@@ -126,6 +126,14 @@ module Hotdish
       raise Error.new("update #{@name} first, its agent is too old to apply firewalls")
     end
 
+    def vm_features(name : String) : VmFeatures
+      raise Error.new("update #{@name} first, its agent is too old to check this VM's settings")
+    end
+
+    def enable_vm_features(name : String) : VmFeatures
+      raise Error.new("update #{@name} first, its agent is too old to change this VM's settings")
+    end
+
     def list_snapshots(name : String) : Array(SnapshotInfo)
       raise Error.new("update #{@name} first, its agent is too old for snapshots")
     end

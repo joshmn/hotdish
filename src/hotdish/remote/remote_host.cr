@@ -632,6 +632,24 @@ module Hotdish
         raise Host::Error.new(old_agent?(error) ? "update #{@name} first, its agent is too old to remove VLANs" : error.message)
       end
 
+      def vm_features(name : String) : VmFeatures
+        call("vm_features", Protocol::Params::Name.new(name: name), VmFeatures, 15.seconds)
+      rescue error : Host::Error
+        raise OutdatedAgent.new(too_old_for_vm_setup) if old_agent?(error)
+        raise error
+      end
+
+      def enable_vm_features(name : String) : VmFeatures
+        call("enable_vm_features", Protocol::Params::Name.new(name: name), VmFeatures)
+      rescue error : Host::Error
+        raise OutdatedAgent.new(too_old_for_vm_setup) if old_agent?(error)
+        raise error
+      end
+
+      def too_old_for_vm_setup : String
+        "update #{@name} first, its agent is too old to change how VMs are set up"
+      end
+
       private def old_agent?(error : Exception) : Bool
         error.message.to_s.includes?("unknown method")
       end

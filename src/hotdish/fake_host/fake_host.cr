@@ -9,6 +9,7 @@ require "./fake_snapshots"
 require "./fake_move"
 require "../backups/manifest"
 require "../s3/upload"
+require "./fake_tuning"
 
 module Hotdish
   class FakeHost < Host
@@ -130,6 +131,7 @@ module Hotdish
       domain = fetch(name)
       case action
       in .start?
+        domain.setup_pending = false unless domain.up?
         domain.state = HostTypes::DomainState::Running
         domain.console << boot_banner(name)
       in .shutdown?, .force_off?

@@ -315,5 +315,16 @@ module Hotdish
     record HardeningCheck, key : String, label : String, ok : Bool, detail : String, fix : String? = nil do
       include JSON::Serializable
     end
+
+    record VmFeatures,
+      discard : Bool = false,
+      running : Bool = false,
+      pending_restart : Bool = false do
+      include JSON::Serializable
+
+      def complete? : Bool
+        discard
+      end
+    end
   end
 end

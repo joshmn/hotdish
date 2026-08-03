@@ -103,6 +103,7 @@ module Hotdish
         "list_snapshots", "tailscale_ssh", "set_tailscale_ssh", "harden", "call_status", "hardening_with", "harden_with", "set_panel_url", "restore_urls_ready",
         "move_info", "move_source",
         "vm_passwords_ready", "backup_chains_ready",
+        "vm_features",
       }
 
       AGENT_RESTARTED = "agent_restarted"
@@ -147,6 +148,8 @@ module Hotdish
         "remove_vlan_bridge"   => 4.minutes,
         "set_firewall"         => 1.minute,
         "set_user_password"    => 1.minute,
+        "vm_features"          => 1.minute,
+        "enable_vm_features"   => 2.minutes,
         "pending_updates"      => 1.minute,
         "replay"               => 30.minutes,
         "self_upgrade"         => 10.minutes,

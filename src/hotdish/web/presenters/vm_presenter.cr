@@ -7,6 +7,7 @@ require "./job_subjects"
 require "./snapshots_presenter"
 require "./bandwidth_presenter"
 require "../../vms/service"
+require "../../vms/service/setup"
 require "../../hosts"
 require "../../snapshots"
 require "../../monitoring/period"
@@ -238,6 +239,24 @@ module Hotdish
         page.snapshot_error = sentence(error.message)
       end
 
+      def self.load_features(page : VmPage, vm : Hotdish::VMs::VM) : Nil
+        return unless vm.ready?
+        host = Hotdish::Hosts.get?(vm.host_id)
+        unless host && host.online?
+          page.features_error = "#{page.host_name} is offline, so Hot Dish can't read this VM's features right now."
+          return
+        end
+        page.features = Hotdish::VMs::Service.features(vm)
+      rescue error : Hotdish::Host::Error | Hotdish::VMs::Error
+        page.features_error = sentence(error.message)
+      end
+
+      def self.feature_rows(features : HostTypes::VmFeatures) : Array({String, String, Bool})
+        [
+          {"Give freed disk space back to the host", "When files are deleted inside the VM, Ubuntu tells the server once a week and the VM's disk file shrinks.", features.discard},
+        ]
+      end
+
       def self.load_network(page : VmPage, vm : Hotdish::VMs::VM) : Nil
         page.addresses = Hotdish::VMs::IpPool.addresses_for(vm.id)
         page.vlan = page.addresses.find(&.is_primary).try(&.vlan) || page.addresses.first?.try(&.vlan)
@@ -315,6 +334,7 @@ module Hotdish
           page.images = Hotdish::VMs::Images.enabled
           page.saved_scripts = Hotdish::VMs::Scripts.all.reject(&.builtin?)
           page.script_ids = Hotdish::VMs::Scripts.for_vm(vm.id).map(&.id)
+          load_features(page, vm)
         when "run"
           page.saved_scripts = Hotdish::VMs::Scripts.all
         when "history"

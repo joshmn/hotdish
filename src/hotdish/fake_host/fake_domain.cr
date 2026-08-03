@@ -18,6 +18,8 @@ module Hotdish
       getter snapshots = [] of HostTypes::SnapshotInfo
       property filter_addresses : Array(String) = [] of String
       property firewall_rules : Array(HostTypes::FirewallRule)? = nil
+      property older_setup : Bool = false
+      property setup_pending : Bool = false
 
       def filter_address : String?
         filter_addresses.first?

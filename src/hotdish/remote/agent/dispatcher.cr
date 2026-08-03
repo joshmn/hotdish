@@ -195,6 +195,10 @@ module Hotdish
           when "remove_vlan_bridge"
             @host.remove_vlan_bridge(params(request, Protocol::Params::VlanRemove)[:vlan])
             "null"
+          when "vm_features"
+            @host.vm_features(params(request, Protocol::Params::Name)[:name]).to_json
+          when "enable_vm_features"
+            @host.enable_vm_features(params(request, Protocol::Params::Name)[:name]).to_json
           when "journal" then @host.journal(params(request, Protocol::Params::Journal)[:lines]).to_json
           when "cancel_job"
             cancel(params(request, Protocol::Params::CancelJob)[:job_id]).to_json
