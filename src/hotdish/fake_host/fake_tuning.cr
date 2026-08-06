@@ -6,7 +6,7 @@ module Hotdish
     def vm_features(name : String) : HostTypes::VmFeatures
       domain = fetch(name)
       on = !domain.older_setup
-      HostTypes::VmFeatures.new(discard: on, rng: on, running: domain.up?, pending_restart: domain.up? && domain.setup_pending)
+      HostTypes::VmFeatures.new(discard: on, rng: on, cpu_weight: on, running: domain.up?, pending_restart: domain.up? && domain.setup_pending)
     end
 
     def enable_vm_features(name : String) : HostTypes::VmFeatures

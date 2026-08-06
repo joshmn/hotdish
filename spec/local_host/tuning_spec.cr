@@ -10,6 +10,10 @@ private def tuned_xml : String
   Hotdish::LocalHost::Tuning.upgrade(old_xml)
 end
 
+private def full_xml : String
+  tuned_xml.sub(%(<vcpu placement="static">2</vcpu>), %(<vcpu placement="static">2</vcpu><cputune><shares>200</shares></cputune>))
+end
+
 private def tuning_harness(inactive : String, live : String?, state : String = "running") : SpecSupport::Harness
   harness = SpecSupport::Harness.new(state)
   harness.runner.handle do |command, args, _|
@@ -76,7 +80,57 @@ describe Hotdish::LocalHost::Tuning do
   end
 end
 
+describe "CPU weight" do
+  it "gives 100 per vCPU and stays inside cgroup v2's cpu.weight range" do
+    Hotdish::HostTypes.cpu_shares(1).should eq(100)
+    Hotdish::HostTypes.cpu_shares(4).should eq(400)
+    Hotdish::HostTypes.cpu_shares(0).should eq(100)
+    Hotdish::HostTypes.cpu_shares(256).should eq(10_000)
+  end
+
+  it "puts the weight on new VMs at create" do
+    args = Hotdish::LocalHost::VirtInstall.args(SpecSupport::Builders.spec(arch: "amd64", virt_type: "kvm"), "kvm", "/d.qcow2", "/s.iso", "/c.log")
+    args[args.index("--xml").not_nil! + 1].should eq("./cputune/shares=200")
+  end
+
+  it "follows the vCPU count on a running VM, saved and live" do
+    harness = tuning_harness(old_xml, old_xml)
+    harness.host.set_resources("web01", 4, nil)
+    harness.runner.commands.select(&.includes?("schedinfo")).should eq([
+      "virsh -c qemu:///system schedinfo web01 --config --set cpu_shares=400",
+      "virsh -c qemu:///system schedinfo web01 --live --set cpu_shares=400",
+    ])
+  end
+
+  it "only saves it on a stopped VM" do
+    harness = tuning_harness(old_xml, nil, "shut off")
+    harness.host.set_resources("web01", 3, nil)
+    harness.runner.commands.select(&.includes?("schedinfo")).should eq(["virsh -c qemu:///system schedinfo web01 --config --set cpu_shares=300"])
+  end
+
+  it "leaves the weight alone when only RAM changes" do
+    harness = tuning_harness(old_xml, old_xml)
+    harness.host.set_resources("web01", nil, 4096_i64)
+    harness.runner.commands.none?(&.includes?("schedinfo")).should be_true
+  end
+
+  it "reads the weight from the saved setup" do
+    Hotdish::LocalHost::Tuning.features(old_xml, nil).cpu_weight.should be_false
+    with_weight = old_xml.sub("<vcpu placement='static'>2</vcpu>", "<vcpu placement='static'>2</vcpu><cputune><shares>200</shares></cputune>")
+    Hotdish::LocalHost::Tuning.features(with_weight, nil).cpu_weight.should be_true
+  end
+end
+
 describe "Hotdish::LocalHost#enable_vm_features" do
+  it "sets the CPU weight for an older VM right away" do
+    harness = tuning_harness(old_xml, old_xml)
+    harness.host.enable_vm_features("web01")
+    harness.runner.commands.select(&.includes?("schedinfo")).should eq([
+      "virsh -c qemu:///system schedinfo web01 --config --set cpu_shares=200",
+      "virsh -c qemu:///system schedinfo web01 --live --set cpu_shares=200",
+    ])
+  end
+
   it "saves the new setup with virsh define and never restarts the VM" do
     harness = tuning_harness(old_xml, old_xml)
     features = harness.host.enable_vm_features("web01")
@@ -88,9 +142,11 @@ describe "Hotdish::LocalHost#enable_vm_features" do
   end
 
   it "doesn't define anything when the VM already has everything" do
-    harness = tuning_harness(tuned_xml, tuned_xml)
+    full_xml.should contain("<shares>200</shares>")
+    harness = tuning_harness(full_xml, full_xml)
     harness.host.enable_vm_features("web01").complete?.should be_true
     harness.runner.ran?("virsh", "-c", "qemu:///system", "define").should be_false
+    harness.runner.ran?("virsh", "-c", "qemu:///system", "schedinfo").should be_false
   end
 
   it "reads a stopped VM from its saved setup only" do

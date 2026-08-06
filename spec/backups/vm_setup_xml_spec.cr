@@ -28,6 +28,15 @@ describe "restoring a VM keeps how it was set up" do
     rng.xpath_node("backend").not_nil!.content.should eq("/dev/urandom")
   end
 
+  it "keeps the CPU weight and sizes it for the restored vCPU count" do
+    restored.xpath_node("/domain/cputune/shares").not_nil!.content.should eq("400")
+    restored.xpath_nodes("/domain/cputune/*").map(&.name).should eq(["shares"])
+  end
+
+  it "doesn't add a CPU weight to a VM that never had one" do
+    restored(tuned.sub(/<cputune>.*?<\/cputune>/m, "")).xpath_node("/domain/cputune").should be_nil
+  end
+
   it "doesn't add discard to a VM that never had it" do
     driver = restored(tuned.gsub(" discard='unmap' detect_zeroes='unmap'", "")).xpath_node("/domain/devices/disk/driver").not_nil!
     driver["discard"]?.should be_nil

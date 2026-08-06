@@ -3,6 +3,13 @@ require "uri"
 
 module Hotdish
   module HostTypes
+    CPU_WEIGHT_PER_VCPU =    100
+    CPU_WEIGHT_MAX      = 10_000
+
+    def self.cpu_shares(vcpus : Int32) : Int32
+      (vcpus.clamp(1, CPU_WEIGHT_MAX // CPU_WEIGHT_PER_VCPU) * CPU_WEIGHT_PER_VCPU).to_i32
+    end
+
     enum PowerAction
       Start
       Shutdown
@@ -319,12 +326,13 @@ module Hotdish
     record VmFeatures,
       discard : Bool = false,
       rng : Bool = false,
+      cpu_weight : Bool = false,
       running : Bool = false,
       pending_restart : Bool = false do
       include JSON::Serializable
 
       def complete? : Bool
-        discard && rng
+        discard && rng && cpu_weight
       end
     end
   end

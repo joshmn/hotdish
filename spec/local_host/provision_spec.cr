@@ -28,6 +28,7 @@ describe Hotdish::LocalHost::VirtInstall do
       "--channel", "unix,target.type=virtio,target.name=org.qemu.guest_agent.0",
       "--memballoon", "model=virtio,stats.period=5",
       "--rng", "/dev/urandom",
+      "--xml", "./cputune/shares=200",
       "--noautoconsole",
       "--autostart",
     ])

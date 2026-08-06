@@ -34,7 +34,7 @@ describe "vm setup on the settings tab" do
   end
 
   it "says it's waiting for a full stop and start" do
-    html = WebSpec.render_vm_show(setup_page(Hotdish::HostTypes::VmFeatures.new(discard: true, rng: true, running: true, pending_restart: true)))
+    html = WebSpec.render_vm_show(setup_page(Hotdish::HostTypes::VmFeatures.new(discard: true, rng: true, cpu_weight: true, running: true, pending_restart: true)))
     html.should contain("waiting for web01 to be fully stopped and started")
     html.should_not contain(%(action="/vms/web01/features"))
   end

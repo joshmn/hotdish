@@ -205,6 +205,7 @@ module Hotdish
           Virsh.run!(["setvcpus", name, vcpus.to_s, "--config", "--maximum"])
           Virsh.run!(["setvcpus", name, vcpus.to_s, "--config"])
         end
+        set_cpu_weight(name, vcpus)
       end
       if ram_mb
         raise Error.new("a VM needs at least 128 MB of memory") if ram_mb < 128

@@ -107,6 +107,7 @@ module Hotdish
             text(builder, "memory", options.ram_mb.to_s, {"unit" => "MiB"})
             text(builder, "currentMemory", options.ram_mb.to_s, {"unit" => "MiB"})
             text(builder, "vcpu", options.vcpus.to_s, {"placement" => "static"})
+            write_cputune(root, builder, options)
             write_os(root, builder, options)
             write_features(root, builder)
             write_cpu(root, builder)
@@ -201,6 +202,11 @@ module Hotdish
           end
           empty(builder, "boot", {"dev" => "hd"})
         end
+      end
+
+      private def self.write_cputune(root : XML::Node, builder : XML::Builder, options : Options) : Nil
+        return unless root.xpath_node("cputune/shares")
+        builder.element("cputune") { text(builder, "shares", HostTypes.cpu_shares(options.vcpus).to_s) }
       end
 
       private def self.write_features(root : XML::Node, builder : XML::Builder) : Nil
