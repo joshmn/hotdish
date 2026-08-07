@@ -32,12 +32,52 @@ module Hotdish
         getter guest_agent_package : String
         getter password_hash : String?
         getter ssh_password : Bool
+        getter watchdog : Bool
 
-        def initialize(@name : String, @username : String, @ssh_keys : Array(String), @guest_agent_package : String, @password_hash : String? = nil, @ssh_password : Bool = false)
+        WATCHDOG_CONFIG = "[Manager]\nRuntimeWatchdogSec=30s\nRebootWatchdogSec=2min\n"
+
+        WATCHDOG_SCRIPT = <<-SH
+          #!/bin/sh
+          modprobe i6300esb 2>/dev/null && exit 0
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=600 "linux-modules-extra-$(uname -r)" || true
+          modprobe i6300esb 2>/dev/null || true
+          exit 0
+
+          SH
+
+        WATCHDOG_UNIT = <<-UNIT
+          [Unit]
+          Description=Hot Dish watchdog driver
+          Wants=network-online.target
+          After=network-online.target
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/sbin/hotdish-watchdog
+          TimeoutStartSec=15min
+
+          [Install]
+          WantedBy=multi-user.target
+
+          UNIT
+
+        def initialize(@name : String, @username : String, @ssh_keys : Array(String), @guest_agent_package : String, @password_hash : String? = nil, @ssh_password : Bool = false, @watchdog : Bool = false)
         end
 
         def guest_agent_service : String
           "qemu-guest-agent"
+        end
+
+        def watchdog_config : String
+          WATCHDOG_CONFIG
+        end
+
+        def watchdog_script : String
+          WATCHDOG_SCRIPT
+        end
+
+        def watchdog_unit : String
+          WATCHDOG_UNIT
         end
 
         ECR.def_to_s "#{__DIR__}/../../templates/ubuntu/user-data.ecr"
@@ -79,7 +119,7 @@ module Hotdish
         network = spec.network
         mac = network.mac.downcase
         {
-          user_data:      UserData.new(spec.name, spec.username, keys, spec.image.guest_agent_package, spec.password_hash.presence, spec.ssh_password).to_s,
+          user_data:      UserData.new(spec.name, spec.username, keys, spec.image.guest_agent_package, spec.password_hash.presence, spec.ssh_password, spec.watchdog).to_s,
           meta_data:      MetaData.new(spec.name, "hotdish-#{spec.name}-#{mac.delete(':')}").to_s,
           network_config: NetworkConfig.new(mac, network.address, network.prefix, network.gateway, network.dns, network.on_link).to_s,
         }

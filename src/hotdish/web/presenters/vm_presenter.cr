@@ -258,6 +258,7 @@ module Hotdish
           {"Give freed disk space back to the host", "When files are deleted inside the VM, Ubuntu tells the server once a week and the VM's disk file shrinks.", features.discard},
           {"Random numbers from the host", "Gives the VM a fast source of randomness, so SSH keys and TLS don't stall right after boot.", features.rng},
           {"A fair share of the host's CPU", "When VMs compete for CPU, each one gets time in proportion to its vCPUs, so a 4 vCPU VM gets 4 times what a 1 vCPU VM gets. This one applies right away and follows the vCPU count when you resize.", features.cpu_weight},
+          {"Crash recovery", "If Ubuntu inside the VM crashes, the server restarts the VM and Hot Dish raises an alert. A watchdog does the same when the VM freezes, once Ubuntu inside is set up to use it, which Hot Dish does for VMs it creates.", features.crash_recovery},
         ]
       end
 

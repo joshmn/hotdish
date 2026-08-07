@@ -343,6 +343,10 @@ module Hotdish
     end
 
     def domain_stats : Array(HostTypes::DomainStats)
+      with_crashes(sampled_domain_stats)
+    end
+
+    private def sampled_domain_stats : Array(HostTypes::DomainStats)
       now = Time.utc.to_unix
       domains = @mutex.synchronize { @domains.values }
       domains.map do |domain|

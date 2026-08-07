@@ -17,6 +17,7 @@ require "./snapshots"
 require "../backups/checkpoints"
 require "./nwfilter"
 require "./tuning"
+require "./crash_watch"
 require "../runtime"
 require "../realtime/backend"
 require "../realtime/root_shell"
@@ -460,7 +461,7 @@ module Hotdish
 
     def domain_stats : Array(HostTypes::DomainStats)
       args = ["domstats", "--raw", "--state", "--cpu-total", "--balloon", "--vcpu", "--interface", "--block"]
-      domain_sampler.sample(Virsh.run!(args, timeout: Virsh::QUICK).stdout)
+      with_crashes(domain_sampler.sample(Virsh.run!(args, timeout: Virsh::QUICK).stdout))
     end
 
     def capacity : HostTypes::Capacity

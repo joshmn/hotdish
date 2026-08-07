@@ -6,7 +6,7 @@ require "../../src/hotdish/local_host/local_host"
 
 describe Hotdish::LocalHost::CloudInit do
   it "renders user-data with the expected structure" do
-    rendered = Hotdish::LocalHost::CloudInit.render(SpecSupport::Builders.spec)
+    rendered = Hotdish::LocalHost::CloudInit.render(SpecSupport::Builders.spec.copy_with(watchdog: false))
     rendered[:user_data].should start_with("#cloud-config\n")
     data = YAML.parse(rendered[:user_data])
     data["hostname"].as_s.should eq("web01")
@@ -27,7 +27,7 @@ describe Hotdish::LocalHost::CloudInit do
     files.size.should eq(1)
     files.first["path"].as_s.should eq("/etc/cloud/cloud.cfg.d/99-hotdish.cfg")
     files.first["content"].as_s.should eq("network: {config: disabled}\n")
-    data["runcmd"].as_a.map(&.as_s).should eq(["systemctl start qemu-guest-agent"])
+    data["runcmd"].as_a.map(&.as_s).should eq(["systemctl start qemu-guest-agent", "systemctl enable --now fstrim.timer"])
   end
 
   it "keeps secrets and scripts out of user-data" do

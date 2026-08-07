@@ -13,6 +13,10 @@ module Hotdish
         virt_type == "kvm" ? "host-model" : "max"
       end
 
+      def self.panic_model(arch : String) : String
+        arm?(arch) ? "pvpanic" : "isa"
+      end
+
       def self.args(spec : HostTypes::ProvisionSpec, virt_type : String, disk_path : String, seed_path : String, console_log_path : String) : Array(String)
         args = [
           "--connect", Virsh::CONNECT_URI,
@@ -35,9 +39,12 @@ module Hotdish
           "--memballoon", "model=virtio,stats.period=5",
           "--rng", "/dev/urandom",
           "--xml", "./cputune/shares=#{HostTypes.cpu_shares(spec.vcpus)}",
+          "--panic", "model=#{panic_model(spec.image.arch)}",
+          "--events", "on_crash=restart",
           "--noautoconsole",
           "--autostart",
         ])
+        args.concat(["--watchdog", "i6300esb,action=reset"]) if spec.watchdog
         args
       end
     end

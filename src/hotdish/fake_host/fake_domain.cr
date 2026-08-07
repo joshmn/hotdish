@@ -21,6 +21,7 @@ module Hotdish
       property older_setup : Bool = false
       property setup_pending : Bool = false
       property limits : HostTypes::VmLimits = HostTypes::VmLimits.new
+      property crash : {Int64, String}? = nil
 
       def filter_address : String?
         filter_addresses.first?

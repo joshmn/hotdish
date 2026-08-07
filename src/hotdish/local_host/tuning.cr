@@ -7,21 +7,30 @@ module Hotdish
       DISCARD = "unmap"
       RNG     = "/dev/urandom"
 
-      record Flags, discard : Bool, rng : Bool, cpu_weight : Bool
+      WATCHDOG = %(<watchdog model="i6300esb" action="reset"/>)
+
+      record Flags, discard : Bool, rng : Bool, cpu_weight : Bool, watchdog : Bool, panic : Bool, restarts_on_crash : Bool do
+        def crash_recovery? : Bool
+          panic && restarts_on_crash
+        end
+      end
 
       def self.flags(xml : String) : Flags
         document = parse(xml)
         driver = primary_disk(document).try(&.xpath_node("driver"))
         rng = document.xpath_nodes("/domain/devices/rng").any? { |node| node["model"]? == "virtio" }
         shares = document.xpath_node("/domain/cputune/shares").try(&.content.strip.to_i?)
-        Flags.new(discard: driver.try(&.[]?("discard")) == DISCARD, rng: rng, cpu_weight: !shares.nil?)
+        watchdog = !document.xpath_node("/domain/devices/watchdog").nil?
+        panic = !document.xpath_node("/domain/devices/panic").nil?
+        restarts = document.xpath_node("/domain/on_crash").try(&.content.strip) == "restart"
+        Flags.new(discard: driver.try(&.[]?("discard")) == DISCARD, rng: rng, cpu_weight: !shares.nil?, watchdog: watchdog, panic: panic, restarts_on_crash: restarts)
       end
 
       def self.features(inactive : String, live : String?) : HostTypes::VmFeatures
         saved = flags(inactive)
         running = live ? flags(live) : nil
-        pending = !running.nil? && ((saved.discard && !running.discard) || (saved.rng && !running.rng))
-        HostTypes::VmFeatures.new(discard: saved.discard, rng: saved.rng, cpu_weight: saved.cpu_weight, running: !live.nil?, pending_restart: pending)
+        pending = !running.nil? && ((saved.discard && !running.discard) || (saved.rng && !running.rng) || (saved.crash_recovery? && !running.crash_recovery?))
+        HostTypes::VmFeatures.new(discard: saved.discard, rng: saved.rng, cpu_weight: saved.cpu_weight, crash_recovery: saved.crash_recovery?, running: !live.nil?, pending_restart: pending)
       end
 
       def self.upgrade(xml : String) : String
@@ -30,9 +39,22 @@ module Hotdish
         driver = disk.xpath_node("driver") || raise Host::Error.new("this VM's disk has no driver settings to change")
         driver["discard"] = DISCARD
         driver["detect_zeroes"] = DISCARD
+        before = flags(xml)
+        if crash = document.xpath_node("/domain/on_crash")
+          crash.content = "restart"
+        end
         devices = [] of String
-        devices << %(<rng model="virtio"><backend model="random">#{RNG}</backend></rng>) unless flags(xml).rng
-        with_devices(document.to_xml, devices)
+        devices << %(<rng model="virtio"><backend model="random">#{RNG}</backend></rng>) unless before.rng
+        devices << WATCHDOG unless before.watchdog
+        devices << %(<panic model="#{VirtInstall.panic_model(arch(document))}"/>) unless before.panic
+        text = with_devices(document.to_xml, devices)
+        return text if document.xpath_node("/domain/on_crash")
+        index = text.index("<devices>") || raise Host::Error.new("this VM's definition has no devices section")
+        text.insert(index, "<on_crash>restart</on_crash>\n  ")
+      end
+
+      def self.arch(document : XML::Node) : String
+        document.xpath_node("/domain/os/type").try(&.[]?("arch")) || "x86_64"
       end
 
       def self.with_devices(xml : String, devices : Array(String)) : String
@@ -77,7 +99,7 @@ module Hotdish
     def enable_vm_features(name : String) : HostTypes::VmFeatures
       inactive = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
       before = Tuning.features(inactive, nil)
-      unless before.discard && before.rng
+      unless before.discard && before.rng && before.crash_recovery
         Virsh.run!(["define", "/dev/stdin"], input: Tuning.upgrade(inactive), timeout: Virsh::QUICK)
       end
       set_cpu_weight(name, Tuning.vcpus(inactive)) unless before.cpu_weight

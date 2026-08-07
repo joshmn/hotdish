@@ -141,6 +141,7 @@ module Hotdish
         box = SecretBox.load(Files.secret)
         database = open_database
         host = Hotdish::LocalHost.new(link.host_id, link.host_name)
+        host.crash_watch.start if host.responds_to?(:crash_watch)
         urls = link.dial_urls(config.panel_url)
         connector = TLSConnector.new(urls)
         @@connector = connector

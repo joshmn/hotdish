@@ -3,7 +3,7 @@ require "./monitoring"
 module Hotdish
   module Monitoring
     module Engine
-      LOCAL_RULES = %w(host_disk host_ram smart_failure vm_stopped agent_unresponsive check_failing ip_pool_low libvirtd_down mdraid_degraded host_offline)
+      LOCAL_RULES = %w(host_disk host_ram smart_failure vm_stopped agent_unresponsive check_failing ip_pool_low libvirtd_down mdraid_degraded host_offline vm_crashed)
 
       FRESH_SECONDS        =   30_i64
       SAMPLE_SLOP          =    4_i64
@@ -85,6 +85,7 @@ module Hotdish
         when "libvirtd_down"      then libvirtd_down
         when "mdraid_degraded"    then mdraid_degraded
         when "host_offline"       then host_offline(rule, now)
+        when "vm_crashed"         then Crashes.findings(now)
         else                           Findings.new(Set(Int64).new)
         end
       end

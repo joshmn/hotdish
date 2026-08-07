@@ -34,6 +34,7 @@ module Hotdish
               SettingsForm::Field.new("vm.disk_gb", "Disk (GB)", "int", min: 1, max: 65536),
               SettingsForm::Field.new("vm.dns", "DNS servers", "text", help: "IP addresses, separated by commas.", rule: "dns"),
               SettingsForm::Field.new("vm.baseline_default", "Apply the guest baseline to new VMs", "bool"),
+              SettingsForm::Field.new("vm.watchdog", "Restart the VM if it freezes", "bool", help: "Gives new VMs a watchdog: if Ubuntu inside the VM stops responding for 30 seconds, the server restarts the VM and Hot Dish raises an alert. Ubuntu needs an extra driver package for this, so each new VM downloads about 120 MB more on its first boot. Crash alerts work either way."),
             ]),
             limits_card,
             SettingsForm::Card.new("capacity", "Capacity", "Hot Dish refuses to create or resize a VM that would push past these limits. They're checked only at that moment, so changing them never touches a VM that's already running.", [

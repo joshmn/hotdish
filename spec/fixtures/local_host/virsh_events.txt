@@ -1,0 +1,10 @@
+2026-12-03 11:44:47.572+0000: event 'agent-lifecycle' for domain 'web01': state: 'disconnected' reason: 'domain started'
+2026-12-03 11:44:47.575+0000: event 'lifecycle' for domain 'web01': Resumed Unpaused
+2026-12-03 11:44:47.575+0000: event 'lifecycle' for domain 'web01': Started Booted
+2026-12-03 11:44:51.602+0000: event 'reboot' for domain 'web01'
+2026-12-03 11:50:02.118+0000: event 'lifecycle' for domain 'web01': Crashed Panicked
+2026-12-03 11:50:02.130+0000: event 'lifecycle' for domain 'web01': Stopped Crashed
+2026-12-03 11:50:02.411+0000: event 'lifecycle' for domain 'web01': Started Booted
+2026-12-03 11:58:30.004+0000: event 'watchdog' for domain 'db-02': reset
+2026-12-03 11:59:53.833+0000: event 'lifecycle' for domain 'db-02': Shutdown Finished after host request
+2026-12-03 11:59:53.840+0000: event 'lifecycle' for domain 'db-02': Stopped Destroyed

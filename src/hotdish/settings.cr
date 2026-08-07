@@ -9,6 +9,7 @@ module Hotdish
       "vm.image"                          => "ubuntu-24.04",
       "vm.baseline_default"               => "true",
       "vm.move_port"                      => "8042",
+      "vm.watchdog"                       => "true",
       "vm.limit_disk_read_mbps"           => "0",
       "vm.limit_disk_write_mbps"          => "0",
       "vm.limit_disk_read_iops"           => "0",

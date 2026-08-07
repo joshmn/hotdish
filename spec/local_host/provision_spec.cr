@@ -29,8 +29,11 @@ describe Hotdish::LocalHost::VirtInstall do
       "--memballoon", "model=virtio,stats.period=5",
       "--rng", "/dev/urandom",
       "--xml", "./cputune/shares=200",
+      "--panic", "model=pvpanic",
+      "--events", "on_crash=restart",
       "--noautoconsole",
       "--autostart",
+      "--watchdog", "i6300esb,action=reset",
     ])
   end
 

@@ -306,6 +306,16 @@ module Hotdish
               text(builder, "backend", "/dev/urandom", {"model" => "random"})
             end
           end
+          if watchdog = devices.xpath_node("watchdog")
+            model = watchdog["model"]?
+            if model && {"i6300esb", "itco", "ib700"}.includes?(model)
+              empty(builder, "watchdog", {"model" => model, "action" => choose(watchdog["action"]?, {"reset", "shutdown", "poweroff", "pause", "none", "dump", "inject-nmi"}, "reset")})
+            end
+          end
+          if panic = devices.xpath_node("panic")
+            model = panic["model"]?
+            empty(builder, "panic", {"model" => model}) if model && {"isa", "pvpanic"}.includes?(model)
+          end
           if balloon = devices.xpath_node("memballoon")
             empty(builder, "memballoon", {"model" => choose(balloon["model"]?, {"virtio", "none"}, "virtio")})
           end

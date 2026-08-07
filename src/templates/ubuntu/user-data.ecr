@@ -23,5 +23,21 @@ packages:
 write_files:
   - path: /etc/cloud/cloud.cfg.d/99-hotdish.cfg
     content: "network: {config: disabled}\n"
+<% if watchdog -%>
+  - path: /etc/systemd/system.conf.d/60-hotdish-watchdog.conf
+    content: <%= quote(watchdog_config) %>
+  - path: /usr/local/sbin/hotdish-watchdog
+    permissions: "0755"
+    content: <%= quote(watchdog_script) %>
+  - path: /etc/systemd/system/hotdish-watchdog.service
+    content: <%= quote(watchdog_unit) %>
+<% end -%>
 runcmd:
   - systemctl start <%= guest_agent_service %>
+  - systemctl enable --now fstrim.timer
+<% if watchdog -%>
+  - systemctl daemon-reload
+  - systemctl enable hotdish-watchdog.service
+  - systemctl start hotdish-watchdog.service
+  - systemctl daemon-reexec
+<% end -%>

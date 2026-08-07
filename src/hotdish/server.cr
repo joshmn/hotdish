@@ -131,6 +131,7 @@ module Hotdish
     def self.register_local_host(config : Config) : Nil
       host = config.host_driver == "fake" ? FakeHost.new(1_i64, "local") : LocalHost.new(1_i64, "local")
       Hosts.register(host)
+      host.crash_watch.start if host.is_a?(LocalHost)
     end
 
     def self.start_doctor(config : Config) : Nil

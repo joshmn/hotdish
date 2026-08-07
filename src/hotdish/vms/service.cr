@@ -427,7 +427,8 @@ module Hotdish
           startup_scripts: scripts,
           virt_type: Settings.string("host.virt_type"),
           firewall_rules: Firewalls::Repo.rules_for(firewalls.map(&.id)).try { |rules| rules.map(&.to_host).uniq },
-          limits: limits.none? ? nil : limits
+          limits: limits.none? ? nil : limits,
+          watchdog: Settings.bool("vm.watchdog")
         )
       end
 

@@ -66,4 +66,25 @@ describe "restoring a VM keeps how it was set up" do
     driver = restored(tuned.gsub(" discard='unmap' detect_zeroes='unmap'", "")).xpath_node("/domain/devices/disk/driver").not_nil!
     driver["discard"]?.should be_nil
   end
+
+  it "keeps the watchdog, the panic device and restart on crash" do
+    xml = restored
+    watchdog = xml.xpath_node("/domain/devices/watchdog").not_nil!
+    watchdog["model"].should eq("i6300esb")
+    watchdog["action"].should eq("reset")
+    watchdog.xpath_node("alias").should be_nil
+    xml.xpath_node("/domain/devices/panic").not_nil!["model"].should eq("isa")
+    xml.xpath_node("/domain/on_crash").not_nil!.content.should eq("restart")
+  end
+
+  it "keeps an arm64 pvpanic device and drops panic models it doesn't know" do
+    restored(tuned.sub("<panic model='isa'>", "<panic model='pvpanic'>")).xpath_node("/domain/devices/panic").not_nil!["model"].should eq("pvpanic")
+    restored(tuned.sub("<panic model='isa'>", "<panic model='hyperv'>")).xpath_node("/domain/devices/panic").should be_nil
+  end
+
+  it "doesn't add crash devices to a VM that never had them" do
+    plain = tuned.sub(/<watchdog.*?<\/watchdog>/m, "").sub(/<panic.*?<\/panic>/m, "")
+    restored(plain).xpath_node("//watchdog").should be_nil
+    restored(plain).xpath_node("//panic").should be_nil
+  end
 end

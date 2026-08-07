@@ -60,6 +60,7 @@ module Hotdish
           Monitoring.store.record_domains(host.id, domains, now)
           domains.each { |domain| Events.publish("vm:#{domain.name}", "stats", domain) }
           observe_domains(host.id, domains, now)
+          Crashes.observe(host.id, domains)
         end
         !stats.nil? || !domains.nil?
       end

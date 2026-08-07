@@ -113,7 +113,9 @@ module Hotdish
       disk_read_bps : Int64,
       disk_write_bps : Int64,
       net_rx_bps : Int64,
-      net_tx_bps : Int64 do
+      net_tx_bps : Int64,
+      crash_at : Int64? = nil,
+      crash_kind : String? = nil do
       include JSON::Serializable
     end
 
@@ -225,7 +227,8 @@ module Hotdish
       firewall_rules : Array(FirewallRule)? = nil,
       password_hash : String? = nil,
       ssh_password : Bool = false,
-      limits : VmLimits? = nil do
+      limits : VmLimits? = nil,
+      watchdog : Bool = true do
       include JSON::Serializable
     end
 
@@ -361,12 +364,13 @@ module Hotdish
       discard : Bool = false,
       rng : Bool = false,
       cpu_weight : Bool = false,
+      crash_recovery : Bool = false,
       running : Bool = false,
       pending_restart : Bool = false do
       include JSON::Serializable
 
       def complete? : Bool
-        discard && rng && cpu_weight
+        discard && rng && cpu_weight && crash_recovery
       end
     end
   end

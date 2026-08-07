@@ -6,7 +6,7 @@ module Hotdish
     def vm_features(name : String) : HostTypes::VmFeatures
       domain = fetch(name)
       on = !domain.older_setup
-      HostTypes::VmFeatures.new(discard: on, rng: on, cpu_weight: on, running: domain.up?, pending_restart: domain.up? && domain.setup_pending)
+      HostTypes::VmFeatures.new(discard: on, rng: on, cpu_weight: on, crash_recovery: on, running: domain.up?, pending_restart: domain.up? && domain.setup_pending)
     end
 
     def enable_vm_features(name : String) : HostTypes::VmFeatures
@@ -30,6 +30,21 @@ module Hotdish
 
     def vm_limits(name : String) : HostTypes::VmLimits
       fetch(name).limits
+    end
+
+    def crash(name : String, kind : String = "panic") : Nil
+      domain = fetch(name)
+      domain.crash = {Time.utc.to_unix, kind}
+      domain.console << (kind == "watchdog" ? "[  412.000000] i6300esb: watchdog expired, resetting\r\n" : "[  412.000000] Kernel panic - not syncing: sysrq triggered crash\r\n")
+      domain.console << boot_banner(name)
+    end
+
+    def with_crashes(stats : Array(HostTypes::DomainStats)) : Array(HostTypes::DomainStats)
+      crashes = @mutex.synchronize { @domains.transform_values(&.crash) }
+      stats.map do |entry|
+        found = crashes[entry.name]?
+        found ? entry.copy_with(crash_at: found[0], crash_kind: found[1]) : entry
+      end
     end
 
     def make_older_setup(name : String) : Nil
