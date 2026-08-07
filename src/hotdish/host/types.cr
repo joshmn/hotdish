@@ -176,6 +176,39 @@ module Hotdish
       include JSON::Serializable
     end
 
+    record VmLimits,
+      disk_read_mbps : Int32 = 0,
+      disk_write_mbps : Int32 = 0,
+      disk_read_iops : Int32 = 0,
+      disk_write_iops : Int32 = 0,
+      net_in_mbit : Int32 = 0,
+      net_out_mbit : Int32 = 0,
+      net_in_burst_mb : Int32 = 0,
+      net_out_burst_mb : Int32 = 0 do
+      include JSON::Serializable
+
+      def none? : Bool
+        disk_read_mbps == 0 && disk_write_mbps == 0 && disk_read_iops == 0 && disk_write_iops == 0 && net_in_mbit == 0 && net_out_mbit == 0
+      end
+
+      def read_bytes_per_second : Int64
+        disk_read_mbps.to_i64 * 1_000_000
+      end
+
+      def write_bytes_per_second : Int64
+        disk_write_mbps.to_i64 * 1_000_000
+      end
+
+      def self.kib_per_second(mbit : Int32) : Int64
+        return 0_i64 if mbit <= 0
+        {(mbit.to_i64 * 1_000_000 // 8 // 1024), 1_i64}.max
+      end
+
+      def self.kib(mb : Int32) : Int64
+        mb <= 0 ? 0_i64 : mb.to_i64 * 1_000_000 // 1024
+      end
+    end
+
     record ProvisionSpec,
       name : String,
       vcpus : Int32,
@@ -191,7 +224,8 @@ module Hotdish
       virt_type : String,
       firewall_rules : Array(FirewallRule)? = nil,
       password_hash : String? = nil,
-      ssh_password : Bool = false do
+      ssh_password : Bool = false,
+      limits : VmLimits? = nil do
       include JSON::Serializable
     end
 

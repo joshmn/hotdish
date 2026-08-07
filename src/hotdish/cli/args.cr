@@ -24,6 +24,7 @@ module Hotdish
       record VMPassword, name : String, source : String, json : Bool
       record VMPower, action : String, name : String, force : Bool, yes : Bool, wait : Bool, json : Bool
       record VMResize, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, restart : Bool, wait : Bool, json : Bool
+      record VMLimits, name : String, values : Hash(String, Int64), none : Bool, json : Bool
       record VMIP, name : String, address : String, wait : Bool, json : Bool
       record VMMove, name : String, to : String?, address : String?, force_off : Bool, check : Bool, yes : Bool, wait : Bool, json : Bool
       record VMExec, name : String, command : String, json : Bool
@@ -294,6 +295,33 @@ module Hotdish
         name = vm_name!(exactly(parsed, 1, banner).first)
         raise UsageError.new("give at least one of --cpu, --ram or --disk to change") unless vcpus || ram || disk
         VMResize.new(name, vcpus, ram, disk, restart, wait, json)
+      end
+
+      LIMIT_FLAGS = {
+        "disk-read"      => {"disk_read_mbps", "disk read speed in MB/s"},
+        "disk-write"     => {"disk_write_mbps", "disk write speed in MB/s"},
+        "disk-read-ops"  => {"disk_read_iops", "disk reads per second"},
+        "disk-write-ops" => {"disk_write_iops", "disk writes per second"},
+        "net-in"         => {"net_in_mbit", "download speed in Mbit/s"},
+        "net-in-burst"   => {"net_in_burst_mb", "download burst in MB"},
+        "net-out"        => {"net_out_mbit", "upload speed in Mbit/s"},
+        "net-out-burst"  => {"net_out_burst_mb", "upload burst in MB"},
+      }
+
+      def self.vm_limits(argv : Array(String)) : VMLimits
+        values = {} of String => Int64
+        none = false
+        json = false
+        banner = "vm limits <name> [--disk-read MB] [--disk-write MB] [--disk-read-ops N] [--disk-write-ops N] [--net-in MBIT] [--net-out MBIT] [--net-in-burst MB] [--net-out-burst MB] [--none] [--json]"
+        parsed = scan(argv, banner) do |parser|
+          LIMIT_FLAGS.each do |flag, (key, help)|
+            parser.on("--#{flag} N", "#{help} (0 means no limit)") { |value| values[key] = int!(value, flag).to_i64 }
+          end
+          parser.on("--none", "remove all of this vm's limits") { none = true }
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        name = vm_name!(exactly(parsed, 1, banner).first)
+        VMLimits.new(name, values, none, json)
       end
 
       def self.vm_ip(argv : Array(String)) : VMIP

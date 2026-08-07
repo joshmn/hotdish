@@ -17,6 +17,7 @@ require "../../vms/service/reinstall"
 require "../../vms/move"
 require "../../vms/service/password"
 require "../../vms/service/setup"
+require "../../vms/service/limits"
 require "../../firewalls"
 
 module Hotdish
@@ -166,6 +167,10 @@ module Hotdish
             enable_features(env)
           end
 
+          post "/vms/:name/limits" do |env|
+            set_limits(env)
+          end
+
           get "/api/v1/vms" do |env|
             Api.call(env) { {vms: VMPresenter.rows(Hotdish::VMs::Repo.all).map { |row| VMPresenter.json(row) }}.to_json }
           end
@@ -273,6 +278,17 @@ module Hotdish
               job_id = Hotdish::VMs::Service.reinstall(vm, Params.reinstall(fields), Params.confirm_name(fields), actor(env))
               env.response.status_code = 202
               {job_id: job_id}.to_json
+            end
+          end
+
+          get "/api/v1/vms/:name/limits" do |env|
+            Api.vm(env) { |vm| {limits: Hotdish::VMs::Service.limits(vm)}.to_json }
+          end
+
+          post "/api/v1/vms/:name/limits" do |env|
+            Api.vm(env) do |vm|
+              limits = Params.limits(Params.from_request(env), Hotdish::VMs::Service.limits(vm))
+              {ok: true, limits: Hotdish::VMs::Service.set_limits(vm, limits, actor(env))}.to_json
             end
           end
 
@@ -662,6 +678,15 @@ module Hotdish
             force_off = Params.bool(Params.text(fields, "force_off"), false)
             job_id = Hotdish::VMs::Move.start(vm, host_id, Params.text(fields, "address"), force_off, Params.confirm_name(fields), actor(env))
             redirect_with(env, "/jobs/#{job_id}", "success", "Moving #{vm.name}. It stays off until it starts on the new host.")
+          end
+        end
+
+        def self.set_limits(env : HTTP::Server::Context) : String
+          with_vm(env) do |vm|
+            limits = Params.limits(Params.from_form(env.params.body), Hotdish::VMs::Service.limits(vm))
+            Hotdish::VMs::Service.set_limits(vm, limits, actor(env))
+            message = limits.none? ? "#{vm.name} has no speed limits now." : "Saved. Speed limits are in effect on #{vm.name}."
+            redirect_with(env, VMPresenter.path(vm.name, "?tab=settings#speed-limits"), "success", message)
           end
         end
 

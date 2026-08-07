@@ -646,6 +646,24 @@ module Hotdish
         raise error
       end
 
+      def set_vm_limits(name : String, mac : String, limits : VmLimits) : Nil
+        call("set_vm_limits", Protocol::Params::VmLimits.new(name: name, mac: mac, limits: limits), Nil)
+      rescue error : Host::Error
+        raise OutdatedAgent.new(too_old_for_limits) if old_agent?(error)
+        raise error
+      end
+
+      def sets_vm_limits? : Bool
+        call("vm_limits_ready", nil, Bool, 15.seconds)
+      rescue error : Host::Error
+        raise error unless old_agent?(error)
+        false
+      end
+
+      def too_old_for_limits : String
+        "update #{@name} first, its agent is too old to set speed limits"
+      end
+
       def too_old_for_vm_setup : String
         "update #{@name} first, its agent is too old to change how VMs are set up"
       end

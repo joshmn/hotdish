@@ -75,6 +75,33 @@ describe "VM setup over the agent connection" do
     after.result["pending_restart"].as_bool.should be_true
   end
 
+  it "sends speed limits and treats an old agent as unable to set them" do
+    host = Hotdish::Remote::RemoteHost.new(2_i64, "rack")
+    answering(host) { |request| unknown(request) }
+    host.sets_vm_limits?.should be_false
+    expect_raises(Hotdish::Remote::RemoteHost::OutdatedAgent, "update rack first, its agent is too old to set speed limits") do
+      host.set_vm_limits("web01", "52:54:00:aa:bb:10", Hotdish::HostTypes::VmLimits.new(net_in_mbit: 10))
+    end
+    newer = Hotdish::Remote::RemoteHost.new(3_i64, "shelf")
+    seen = answering(newer) { |request| Hotdish::Remote::Protocol::Response.new(request.id, JSON.parse(request.method == "vm_limits_ready" ? "true" : "null")) }
+    newer.sets_vm_limits?.should be_true
+    newer.set_vm_limits("web01", "52:54:00:aa:bb:10", Hotdish::HostTypes::VmLimits.new(net_in_mbit: 10))
+    seen.receive.method.should eq("vm_limits_ready")
+    request = seen.receive
+    request.method.should eq("set_vm_limits")
+    request.params["limits"]["net_in_mbit"].as_i.should eq(10)
+    request.params["mac"].as_s.should eq("52:54:00:aa:bb:10")
+  end
+
+  it "answers the limits methods on the agent side" do
+    agent = dispatcher(SetupAgentHost.new(2_i64, "rack"))
+    ready = agent.handle(Hotdish::Remote::Protocol::Request.new("1", "vm_limits_ready")).as(Hotdish::Remote::Protocol::Response)
+    ready.result.as_bool.should be_true
+    params = JSON.parse({name: "web01", mac: "52:54:00:aa:bb:10", limits: Hotdish::HostTypes::VmLimits.new(net_in_mbit: 10)}.to_json)
+    set = agent.handle(Hotdish::Remote::Protocol::Request.new("2", "set_vm_limits", params))
+    set.as(Hotdish::Remote::Protocol::ErrorFrame).message.should contain("too old to set speed limits")
+  end
+
   it "reads features from an agent that doesn't send every field" do
     Hotdish::HostTypes::VmFeatures.from_json(%({"discard": true})).running.should be_false
   end

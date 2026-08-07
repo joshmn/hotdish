@@ -18,6 +18,20 @@ module Hotdish
       vm_features(name)
     end
 
+    def sets_vm_limits? : Bool
+      true
+    end
+
+    def set_vm_limits(name : String, mac : String, limits : HostTypes::VmLimits) : Nil
+      domain = fetch(name)
+      raise Error.new("#{name} has no network interface with MAC #{mac}") unless domain.mac == mac.downcase
+      domain.limits = limits
+    end
+
+    def vm_limits(name : String) : HostTypes::VmLimits
+      fetch(name).limits
+    end
+
     def make_older_setup(name : String) : Nil
       fetch(name).older_setup = true
     end

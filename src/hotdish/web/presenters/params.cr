@@ -5,6 +5,7 @@ require "../../vms/images"
 require "../../vms/scripts"
 require "../../vms/service/reinstall"
 require "../../vms/password"
+require "../../vms/limits"
 require "../../firewalls"
 
 module Hotdish
@@ -286,6 +287,19 @@ module Hotdish
           disk_gb: disk_gb(text(fields, "disk_gb", "disk")),
           restart: bool(text(fields, "restart"), false)
         )
+      end
+
+      def self.limits(fields : Fields, current : Hotdish::HostTypes::VmLimits) : Hotdish::HostTypes::VmLimits
+        return Hotdish::HostTypes::VmLimits.new if bool(text(fields, "none"), false)
+        values = Hotdish::VMs::Limits.to_hash(current)
+        Hotdish::VMs::Limits::FIELDS.each do |field|
+          next unless fields.has_key?(field.key)
+          value = int(text(fields, field.key), field.label) || 0_i64
+          raise Hotdish::VMs::ValidationError.new("#{field.label} can be at most #{field.max} #{field.unit}") if value > field.max
+          raise Hotdish::VMs::ValidationError.new("#{field.label} can't be negative") if value < 0
+          values[field.key] = value.to_i32
+        end
+        Hotdish::VMs::Limits.validate!(Hotdish::VMs::Limits.from_hash(values))
       end
 
       def self.confirm_name(fields : Fields) : String

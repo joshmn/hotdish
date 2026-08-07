@@ -134,6 +134,14 @@ module Hotdish
       raise Error.new("update #{@name} first, its agent is too old to change this VM's settings")
     end
 
+    def set_vm_limits(name : String, mac : String, limits : VmLimits) : Nil
+      raise Error.new("update #{@name} first, its agent is too old to set speed limits")
+    end
+
+    def sets_vm_limits? : Bool
+      false
+    end
+
     def list_snapshots(name : String) : Array(SnapshotInfo)
       raise Error.new("update #{@name} first, its agent is too old for snapshots")
     end

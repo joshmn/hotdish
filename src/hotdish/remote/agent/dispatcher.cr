@@ -199,6 +199,12 @@ module Hotdish
             @host.vm_features(params(request, Protocol::Params::Name)[:name]).to_json
           when "enable_vm_features"
             @host.enable_vm_features(params(request, Protocol::Params::Name)[:name]).to_json
+          when "set_vm_limits"
+            p = params(request, Protocol::Params::VmLimits)
+            @host.set_vm_limits(p[:name], p[:mac], p[:limits])
+            "null"
+          when "vm_limits_ready"
+            "true"
           when "journal" then @host.journal(params(request, Protocol::Params::Journal)[:lines]).to_json
           when "cancel_job"
             cancel(params(request, Protocol::Params::CancelJob)[:job_id]).to_json

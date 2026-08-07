@@ -10,6 +10,7 @@ require "./passwords"
 require "./intake"
 require "./locks"
 require "./vlans"
+require "./limits"
 require "../private_networks"
 require "../ssh_keys"
 require "../keys"
@@ -297,6 +298,7 @@ module Hotdish
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 'provisioning', ?)
             SQL
           CreatedWith.record(conn, id)
+          Limits.store(conn, id, Limits.defaults)
           Scripts.assign(conn, id, scripts)
           Firewalls::Repo.assign(conn, id, firewalls.map(&.id))
           reserved = IpPool.assign(conn, row_id, id, true)
@@ -409,6 +411,8 @@ module Hotdish
         end
         chosen.each { |script| scripts << HostTypes::StartupScript.new(script.name, script.body) }
         image_spec = Images.to_spec(image)
+        limits = Limits.for_name(name)
+        Limits.check_host!(host, limits)
         HostTypes::ProvisionSpec.new(
           name: name,
           vcpus: params.vcpus,
@@ -422,7 +426,8 @@ module Hotdish
           tailscale_auth_key: nil,
           startup_scripts: scripts,
           virt_type: Settings.string("host.virt_type"),
-          firewall_rules: Firewalls::Repo.rules_for(firewalls.map(&.id)).try { |rules| rules.map(&.to_host).uniq }
+          firewall_rules: Firewalls::Repo.rules_for(firewalls.map(&.id)).try { |rules| rules.map(&.to_host).uniq },
+          limits: limits.none? ? nil : limits
         )
       end
 

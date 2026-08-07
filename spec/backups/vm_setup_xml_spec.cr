@@ -37,6 +37,31 @@ describe "restoring a VM keeps how it was set up" do
     restored(tuned.sub(/<cputune>.*?<\/cputune>/m, "")).xpath_node("/domain/cputune").should be_nil
   end
 
+  it "keeps the disk speed limits and drops anything else in iotune" do
+    iotune = restored.xpath_node("/domain/devices/disk/iotune").not_nil!
+    iotune.children.select(&.element?).map { |node| {node.name, node.content} }.should eq([
+      {"read_bytes_sec", "50000000"}, {"write_bytes_sec", "20000000"}, {"read_iops_sec", "2000"}, {"write_iops_sec", "500"},
+    ])
+  end
+
+  it "keeps the network limits on the new interface" do
+    bandwidth = restored.xpath_node("/domain/devices/interface/bandwidth").not_nil!
+    inbound = bandwidth.xpath_node("inbound").not_nil!
+    inbound["average"].should eq("12207")
+    inbound["burst"].should eq("97656")
+    outbound = bandwidth.xpath_node("outbound").not_nil!
+    outbound["average"].should eq("6103")
+    outbound["peak"].should eq("9999")
+    outbound["floor"]?.should be_nil
+    restored.xpath_node("/domain/devices/interface/mac").not_nil!["address"].should eq("52:54:00:11:22:33")
+  end
+
+  it "leaves out limits a VM never had" do
+    plain = tuned.sub(/<iotune>.*?<\/iotune>/m, "").sub(/<bandwidth>.*?<\/bandwidth>/m, "")
+    restored(plain).xpath_node("//iotune").should be_nil
+    restored(plain).xpath_node("//bandwidth").should be_nil
+  end
+
   it "doesn't add discard to a VM that never had it" do
     driver = restored(tuned.gsub(" discard='unmap' detect_zeroes='unmap'", "")).xpath_node("/domain/devices/disk/driver").not_nil!
     driver["discard"]?.should be_nil

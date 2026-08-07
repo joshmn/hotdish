@@ -17,6 +17,7 @@ require "../vms/names"
 require "../vms/created_with"
 require "../vms/intake"
 require "../vms/moving"
+require "../vms/limits"
 
 module Hotdish
   module Backups
@@ -231,6 +232,8 @@ module Hotdish
         extra["vcpus"] = vm.vcpus.to_s
         extra["ram_mb"] = vm.ram_mb.to_s
         extra["disk_gb"] = vm.disk_gb.to_s
+        limits = VMs::Limits.for(vm.id)
+        extra["limits"] = limits.to_json unless limits.none?
         extra
       end
 
@@ -345,6 +348,7 @@ module Hotdish
               acquired = true
               host.restore(request, reporter)
             end
+            VMs::Limits.reapply(host, vm.id, reporter)
           ensure
             gate.release if acquired
           end
@@ -394,7 +398,11 @@ module Hotdish
         username = source.try(&.username).presence || VMs::Images.find?(image_id).try { |image| VMs::Images.username_for(image) } || Settings.string("vm.username")
         Hotdish.db.writer.exec("UPDATE vms SET username = ? WHERE id = ?", username, vm_id)
         Hotdish.db.writer.exec("UPDATE vms SET created_with = ? WHERE id = ?", VMs::CreatedWith.snapshot, vm_id)
+        if source.nil? && (saved = manifest.extra["limits"]?)
+          VMs::Limits.save(vm_id, VMs::Limits.parse(saved))
+        end
         if source
+          VMs::Limits.copy(source.id, vm_id)
           Hotdish.db.writer.exec("INSERT INTO vm_scripts (vm_id, script_id, position) SELECT ?, script_id, position FROM vm_scripts WHERE vm_id = ?", vm_id, source.id)
         end
         address = begin
@@ -496,6 +504,7 @@ module Hotdish
         Hotdish.db.writer.exec("UPDATE vms SET status = 'ready', uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm_id)
         address_id.try { |id| VMs::IpPool.mark_used(id) }
         join_tailscale(host, name, reporter)
+        VMs::Limits.reapply(host, vm_id, reporter)
         Audit.record("backup.restored", actor, target: "vm:#{name}", details: {"backup_id" => backup_id.to_s, "mode" => "new"})
       rescue ex
         Hotdish.db.writer.exec("UPDATE vms SET status = 'failed', updated_at = unixepoch() WHERE id = ?", vm_id)

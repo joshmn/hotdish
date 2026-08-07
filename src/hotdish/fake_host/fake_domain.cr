@@ -20,6 +20,7 @@ module Hotdish
       property firewall_rules : Array(HostTypes::FirewallRule)? = nil
       property older_setup : Bool = false
       property setup_pending : Bool = false
+      property limits : HostTypes::VmLimits = HostTypes::VmLimits.new
 
       def filter_address : String?
         filter_addresses.first?

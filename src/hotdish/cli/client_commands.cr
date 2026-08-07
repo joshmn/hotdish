@@ -125,6 +125,28 @@ module Hotdish
         job_result(api, api.post("/api/v1/vms/#{URI.encode_path_segment(options.name)}/resize", body), options.wait, options.json, "resize #{options.name}")
       end
 
+      def self.vm_limits(options : Args::VMLimits) : Int32
+        api = client
+        path = "/api/v1/vms/#{URI.encode_path_segment(options.name)}/limits"
+        response = if options.values.empty? && !options.none
+                     api.get(path)
+                   else
+                     body = options.values.transform_values { |value| JSON::Any.new(value) }
+                     body["none"] = JSON::Any.new(true) if options.none
+                     api.post(path, body)
+                   end
+        if options.json
+          puts response.to_pretty_json
+          return 0
+        end
+        limits = response["limits"]
+        Args::LIMIT_FLAGS.each do |flag, (key, help)|
+          value = limits[key]?.try(&.as_i64?) || 0_i64
+          puts "#{flag}: #{value == 0 ? "no limit" : value.to_s} (#{help})"
+        end
+        0
+      end
+
       def self.vm_ip(options : Args::VMIP) : Int32
         api = client
         job_result(api, api.post("/api/v1/vms/#{URI.encode_path_segment(options.name)}/ip", {"address" => options.address}), options.wait, options.json, "change ip for #{options.name}")

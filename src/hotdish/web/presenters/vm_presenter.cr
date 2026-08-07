@@ -8,6 +8,7 @@ require "./snapshots_presenter"
 require "./bandwidth_presenter"
 require "../../vms/service"
 require "../../vms/service/setup"
+require "../../vms/limits"
 require "../../hosts"
 require "../../snapshots"
 require "../../monitoring/period"
@@ -126,6 +127,7 @@ module Hotdish
           memory_total_kb: stats.try(&.memory_total_kb),
           last_backup_at:  row.last_backup,
           next_backup_at:  row.next_backup,
+          limits:          Hotdish::VMs::Limits.for(vm.id),
         }
       end
 

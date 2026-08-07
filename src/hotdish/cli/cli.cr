@@ -29,7 +29,7 @@ module Hotdish
 
       against a panel's api
         login <panel-url>
-        vm list|create|start|stop|reboot|delete|resize|ip|move|exec|ssh|console|password
+        vm list|create|start|stop|reboot|delete|resize|limits|ip|move|exec|ssh|console|password
         provision <name> ...
         backup now|list|restore
         ip list
@@ -157,12 +157,13 @@ module Hotdish
       when "resize"                            then ClientCommands.vm_resize(Args.vm_resize(args))
       when "ip"                                then ClientCommands.vm_ip(Args.vm_ip(args))
       when "move"                              then ClientCommands.vm_move(Args.vm_move(args))
+      when "limits"                            then ClientCommands.vm_limits(Args.vm_limits(args))
       when "exec"                              then ClientCommands.vm_exec(Args.vm_exec(args))
       when "ssh"                               then ClientCommands.vm_ssh(Args.vm_session("ssh", args))
       when "console"                           then ClientCommands.vm_console(Args.vm_session("console", args))
       when "password"                          then ClientCommands.vm_password(Args.vm_password(args))
       else
-        raise UsageError.new("usage: hotdish vm list|create|start|stop|reboot|delete|resize|ip|move|exec|ssh|console|password")
+        raise UsageError.new("usage: hotdish vm list|create|start|stop|reboot|delete|resize|limits|ip|move|exec|ssh|console|password")
       end
     end
 

@@ -333,7 +333,35 @@ module Hotdish
           empty(builder, "source", {"file" => options.disk_path})
           target = node.xpath_node("target")
           empty(builder, "target", {"dev" => token(target.try(&.["dev"]?)) || "vda", "bus" => choose(target.try(&.["bus"]?), {"virtio", "scsi", "sata", "ide"}, "virtio")})
+          write_iotune(node, builder)
         end
+      end
+
+      IOTUNE = {"read_bytes_sec", "write_bytes_sec", "read_iops_sec", "write_iops_sec"}
+
+      private def self.write_iotune(disk : XML::Node, builder : XML::Builder) : Nil
+        iotune = disk.xpath_node("iotune") || return
+        values = IOTUNE.compact_map do |name|
+          value = digits(iotune.xpath_node(name).try(&.content.strip))
+          value && value != "0" ? {name, value} : nil
+        end
+        return if values.empty?
+        builder.element("iotune") { values.each { |(name, value)| text(builder, name, value) } }
+      end
+
+      private def self.write_bandwidth(interface : XML::Node?, builder : XML::Builder) : Nil
+        bandwidth = interface.try(&.xpath_node("bandwidth")) || return
+        directions = {"inbound", "outbound"}.compact_map do |direction|
+          node = bandwidth.xpath_node(direction) || next
+          attributes = {} of String => String
+          {"average", "peak", "burst"}.each do |key|
+            value = digits(node[key]?)
+            attributes[key] = value if value
+          end
+          attributes.has_key?("average") ? {direction, attributes} : nil
+        end
+        return if directions.empty?
+        builder.element("bandwidth") { directions.each { |(direction, attributes)| empty(builder, direction, attributes) } }
       end
 
       private def self.write_interface(devices : XML::Node, builder : XML::Builder, options : Options) : Nil
@@ -343,6 +371,7 @@ module Hotdish
         builder.element("interface", {"type" => interface.kind}) do
           empty(builder, "mac", {"address" => options.mac})
           empty(builder, "source", {interface.kind => interface.source})
+          write_bandwidth(node, builder)
           empty(builder, "model", {"type" => model})
           if ip = interface.filter_ip
             builder.element("filterref", {"filter" => "clean-traffic"}) do

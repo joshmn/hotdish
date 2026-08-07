@@ -103,7 +103,7 @@ module Hotdish
         "list_snapshots", "tailscale_ssh", "set_tailscale_ssh", "harden", "call_status", "hardening_with", "harden_with", "set_panel_url", "restore_urls_ready",
         "move_info", "move_source",
         "vm_passwords_ready", "backup_chains_ready",
-        "vm_features",
+        "vm_features", "vm_limits_ready",
       }
 
       AGENT_RESTARTED = "agent_restarted"
@@ -150,6 +150,7 @@ module Hotdish
         "set_user_password"    => 1.minute,
         "vm_features"          => 1.minute,
         "enable_vm_features"   => 2.minutes,
+        "set_vm_limits"        => 1.minute,
         "pending_updates"      => 1.minute,
         "replay"               => 30.minutes,
         "self_upgrade"         => 10.minutes,
@@ -216,6 +217,7 @@ module Hotdish
         alias MovePlace = NamedTuple(request: HostTypes::MovePlace)
         alias MoveDiscard = NamedTuple(name: String, domain: Bool)
         alias SetUserPassword = NamedTuple(name: String, user: String, password_hash: String?)
+        alias VmLimits = NamedTuple(name: String, mac: String, limits: HostTypes::VmLimits)
       end
 
       record CallState, state : String, response : String? = nil do

@@ -70,6 +70,7 @@ module Hotdish
 
       reporter.phase("creating the VM on #{spec.virt_type == "kvm" ? "kvm" : "qemu"}")
       domain = FakeDomain.new(name, new_uuid, HostTypes::DomainState::Running, spec.vcpus, spec.ram_mb, spec.disk_gb, spec.network.mac.downcase, spec.network.address)
+      spec.limits.try { |limits| domain.limits = limits }
       domain.console << boot_banner(name)
       spec.password_hash.presence.try { |hash| domain.passwords[spec.username] = hash }
       domain.ssh_password = spec.ssh_password

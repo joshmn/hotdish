@@ -3,6 +3,7 @@ require "./integrations"
 require "../../host_hardening/policy"
 require "../../remote/remote"
 require "../../backups/schedule"
+require "../../vms/limits"
 
 module Hotdish
   module Web
@@ -34,6 +35,7 @@ module Hotdish
               SettingsForm::Field.new("vm.dns", "DNS servers", "text", help: "IP addresses, separated by commas.", rule: "dns"),
               SettingsForm::Field.new("vm.baseline_default", "Apply the guest baseline to new VMs", "bool"),
             ]),
+            limits_card,
             SettingsForm::Card.new("capacity", "Capacity", "Hot Dish refuses to create or resize a VM that would push past these limits. They're checked only at that moment, so changing them never touches a VM that's already running.", [
               SettingsForm::Field.new("capacity.disk_overcommit", "Disk overcommit ratio", "float", help: "How much VM disk you can hand out per GB of real disk. A VM's disk only uses what the VM has written to it, so going above 1 is normal.", min: 1, max: 10),
               SettingsForm::Field.new("capacity.disk_min_free_percent", "Minimum free disk (%)", "int", help: "Real free space has to stay above this after the change.", min: 1, max: 90),
@@ -66,6 +68,16 @@ module Hotdish
               "A changes-only backup needs the full backup before it and every backup in between to restore. Hot Dish restores them in order, and retention never deletes a backup a kept one still needs, so you may see more backups kept than the schedule says.",
               "Hot Dish takes a full backup on its own after anything that could make the change tracking wrong: taking, rolling back or deleting a snapshot, growing the disk, restoring in place, moving the VM to another server, the VM being off at backup time, or any error from the server.",
             ])
+        end
+
+        def self.limits_card : SettingsForm::Card
+          fields = Hotdish::VMs::Limits::FIELDS.map do |field|
+            SettingsForm::Field.new(Hotdish::VMs::Limits.setting_key(field.key), "#{field.label} (#{field.unit})", "int", help: "#{field.help} 0 means no limit.", min: 0, max: field.max.to_f)
+          end
+          SettingsForm::Card.new("limits", "Speed limits for new VMs",
+            "Caps on how hard one VM can use the server's disk and network, so a busy VM can't slow down the others. They're off (0) by default. New VMs start with these. VMs you already have keep theirs, change them on each VM's Settings tab.",
+            fields,
+            notes: ["MB/s is megabytes per second, Mbit/s is megabits per second. 8 Mbit/s is 1 MB/s."])
         end
 
         def self.servers_card : SettingsForm::Card
@@ -150,6 +162,7 @@ module Hotdish
 
         TAB_LABELS = {
           "vm"        => "New VMs",
+          "limits"    => "Speed limits",
           "capacity"  => "Capacity",
           "retention" => "Retention",
           "backups"   => "Backups",
@@ -195,6 +208,8 @@ module Hotdish
           case card.id
           when "servers"
             {Remote.public? ? "Public address" : "Tailscale", !card.warning.nil?}
+          when "limits"
+            {Hotdish::VMs::Limits.defaults.none? ? "Off" : "On", false}
           when "checkins"
             {"Every #{Checkins.heartbeat_seconds} seconds", false}
           when "backups"

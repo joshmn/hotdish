@@ -145,6 +145,7 @@ module Hotdish
 
       begin
         reporter.check_cancelled!
+        apply_new_limits(spec, reporter)
         if rules = spec.firewall_rules
           reporter.phase("applying the firewall")
           begin
