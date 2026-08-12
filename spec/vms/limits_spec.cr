@@ -139,16 +139,17 @@ describe Hotdish::VMs::Limits do
 end
 
 describe "the watchdog default" do
-  it "gives new VMs a watchdog unless Defaults turns it off, and records the choice" do
+  it "leaves the watchdog off unless Defaults turns it on, and records the choice" do
     host = LimitsHost.new
     VMSpec.setup(host)
     VMSpec.seed_pool
     first = made_vm(host, "web01")
-    host.provisioned.last.watchdog.should be_true
-    Hotdish::VMs::CreatedWith.for(first.id).not_nil!["vm.watchdog"].should eq("true")
-    Hotdish::Settings.set("vm.watchdog", "false")
-    made_vm(host, "web02")
     host.provisioned.last.watchdog.should be_false
+    Hotdish::VMs::CreatedWith.for(first.id).not_nil!["vm.watchdog"].should eq("false")
+    Hotdish::Settings.set("vm.watchdog", "true")
+    second = made_vm(host, "web02")
+    host.provisioned.last.watchdog.should be_true
+    Hotdish::VMs::CreatedWith.for(second.id).not_nil!["vm.watchdog"].should eq("true")
     Hotdish::VMs::CreatedWith::LABELS["vm.watchdog"].should eq("Restart the VM if it freezes")
   end
 end

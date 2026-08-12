@@ -7,9 +7,7 @@ module Hotdish
       DISCARD = "unmap"
       RNG     = "/dev/urandom"
 
-      WATCHDOG = %(<watchdog model="i6300esb" action="reset"/>)
-
-      record Flags, discard : Bool, rng : Bool, cpu_weight : Bool, watchdog : Bool, panic : Bool, restarts_on_crash : Bool do
+      record Flags, discard : Bool, rng : Bool, cpu_weight : Bool, panic : Bool, restarts_on_crash : Bool do
         def crash_recovery? : Bool
           panic && restarts_on_crash
         end
@@ -20,10 +18,9 @@ module Hotdish
         driver = primary_disk(document).try(&.xpath_node("driver"))
         rng = document.xpath_nodes("/domain/devices/rng").any? { |node| node["model"]? == "virtio" }
         shares = document.xpath_node("/domain/cputune/shares").try(&.content.strip.to_i?)
-        watchdog = !document.xpath_node("/domain/devices/watchdog").nil?
         panic = !document.xpath_node("/domain/devices/panic").nil?
         restarts = document.xpath_node("/domain/on_crash").try(&.content.strip) == "restart"
-        Flags.new(discard: driver.try(&.[]?("discard")) == DISCARD, rng: rng, cpu_weight: !shares.nil?, watchdog: watchdog, panic: panic, restarts_on_crash: restarts)
+        Flags.new(discard: driver.try(&.[]?("discard")) == DISCARD, rng: rng, cpu_weight: !shares.nil?, panic: panic, restarts_on_crash: restarts)
       end
 
       def self.features(inactive : String, live : String?) : HostTypes::VmFeatures
@@ -45,7 +42,6 @@ module Hotdish
         end
         devices = [] of String
         devices << %(<rng model="virtio"><backend model="random">#{RNG}</backend></rng>) unless before.rng
-        devices << WATCHDOG unless before.watchdog
         devices << %(<panic model="#{VirtInstall.panic_model(arch(document))}"/>) unless before.panic
         text = with_devices(document.to_xml, devices)
         return text if document.xpath_node("/domain/on_crash")

@@ -33,7 +33,6 @@ describe Hotdish::LocalHost::VirtInstall do
       "--events", "on_crash=restart",
       "--noautoconsole",
       "--autostart",
-      "--watchdog", "i6300esb,action=reset",
     ])
   end
 

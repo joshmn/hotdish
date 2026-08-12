@@ -50,22 +50,28 @@ describe Hotdish::LocalHost::CrashWatch do
 end
 
 describe "crash recovery on new VMs" do
-  it "adds a pvpanic device, restart on crash and the watchdog on arm64" do
-    args = Hotdish::LocalHost::VirtInstall.args(SpecSupport::Builders.spec(arch: "arm64"), "qemu", "/d.qcow2", "/s.iso", "/c.log")
+  it "adds a pvpanic device, restart on crash and, when asked, the watchdog on arm64" do
+    args = Hotdish::LocalHost::VirtInstall.args(SpecSupport::Builders.spec(arch: "arm64").copy_with(watchdog: true), "qemu", "/d.qcow2", "/s.iso", "/c.log")
     args[args.index("--panic").not_nil! + 1].should eq("model=pvpanic")
     args[args.index("--events").not_nil! + 1].should eq("on_crash=restart")
     args[args.index("--watchdog").not_nil! + 1].should eq("i6300esb,action=reset")
   end
 
-  it "uses the ISA panic device on amd64 and leaves the watchdog off when Defaults says so" do
-    spec = SpecSupport::Builders.spec(arch: "amd64", virt_type: "kvm").copy_with(watchdog: false)
+  it "uses the ISA panic device on amd64 and leaves the watchdog off by default" do
+    spec = SpecSupport::Builders.spec(arch: "amd64", virt_type: "kvm")
     args = Hotdish::LocalHost::VirtInstall.args(spec, "kvm", "/d.qcow2", "/s.iso", "/c.log")
     args[args.index("--panic").not_nil! + 1].should eq("model=isa")
     args.should_not contain("--watchdog")
   end
 
-  it "sets Ubuntu up to use the watchdog in cloud-init" do
+  it "doesn't download the watchdog driver unless the watchdog is on" do
     data = YAML.parse(Hotdish::LocalHost::CloudInit.render(SpecSupport::Builders.spec)[:user_data])
+    data["write_files"].as_a.size.should eq(1)
+    data["runcmd"].as_a.map(&.as_s).should eq(["systemctl start qemu-guest-agent", "systemctl enable --now fstrim.timer"])
+  end
+
+  it "sets Ubuntu up to use the watchdog in cloud-init when it's on" do
+    data = YAML.parse(Hotdish::LocalHost::CloudInit.render(SpecSupport::Builders.spec.copy_with(watchdog: true))[:user_data])
     files = data["write_files"].as_a.to_h { |file| {file["path"].as_s, file} }
     files["/etc/systemd/system.conf.d/60-hotdish-watchdog.conf"]["content"].as_s.should eq("[Manager]\nRuntimeWatchdogSec=30s\nRebootWatchdogSec=2min\n")
     script = files["/usr/local/sbin/hotdish-watchdog"]
@@ -88,11 +94,10 @@ end
 describe "crash recovery on older VMs" do
   old = SpecSupport.fixture("local_host/dumpxml_tuning_old.xml")
 
-  it "adds the watchdog, an ISA panic device and restart on crash for x86" do
+  it "adds an ISA panic device and restart on crash for x86, and no watchdog" do
     document = XML.parse(Hotdish::LocalHost::Tuning.upgrade(old))
     document.xpath_node("/domain/on_crash").not_nil!.content.should eq("restart")
-    document.xpath_node("/domain/devices/watchdog").not_nil!["model"].should eq("i6300esb")
-    document.xpath_node("/domain/devices/watchdog").not_nil!["action"].should eq("reset")
+    document.xpath_node("/domain/devices/watchdog").should be_nil
     document.xpath_node("/domain/devices/panic").not_nil!["model"].should eq("isa")
     Hotdish::LocalHost::Tuning.features(old, nil).crash_recovery.should be_false
     Hotdish::LocalHost::Tuning.features(document.to_xml, nil).crash_recovery.should be_true
@@ -107,20 +112,18 @@ describe "crash recovery on older VMs" do
     document.xpath_node("/domain/on_crash").not_nil!.content.should eq("restart")
   end
 
-  it "doesn't add a second watchdog or panic device" do
+  it "doesn't add a second panic device" do
     once = Hotdish::LocalHost::Tuning.upgrade(old)
     twice = XML.parse(Hotdish::LocalHost::Tuning.upgrade(once))
-    twice.xpath_nodes("/domain/devices/watchdog").size.should eq(1)
     twice.xpath_nodes("/domain/devices/panic").size.should eq(1)
   end
 end
 
 describe "crash recovery without a watchdog" do
-  it "counts a VM created with the watchdog off as having crash recovery" do
+  it "counts a VM with a panic device and restart on crash as having crash recovery" do
     old = SpecSupport.fixture("local_host/dumpxml_tuning_old.xml")
     upgraded = Hotdish::LocalHost::Tuning.upgrade(old)
-    no_watchdog = upgraded.sub(/<watchdog[^>]*\/>/, "")
-    no_watchdog.should_not contain("<watchdog")
-    Hotdish::LocalHost::Tuning.features(no_watchdog, nil).crash_recovery.should be_true
+    upgraded.should_not contain("<watchdog")
+    Hotdish::LocalHost::Tuning.features(upgraded, nil).crash_recovery.should be_true
   end
 end

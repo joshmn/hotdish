@@ -6,7 +6,7 @@ require "../../src/hotdish/local_host/local_host"
 
 describe Hotdish::LocalHost::CloudInit do
   it "renders user-data with the expected structure" do
-    rendered = Hotdish::LocalHost::CloudInit.render(SpecSupport::Builders.spec.copy_with(watchdog: false))
+    rendered = Hotdish::LocalHost::CloudInit.render(SpecSupport::Builders.spec)
     rendered[:user_data].should start_with("#cloud-config\n")
     data = YAML.parse(rendered[:user_data])
     data["hostname"].as_s.should eq("web01")

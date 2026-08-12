@@ -228,7 +228,7 @@ module Hotdish
       password_hash : String? = nil,
       ssh_password : Bool = false,
       limits : VmLimits? = nil,
-      watchdog : Bool = true do
+      watchdog : Bool = false do
       include JSON::Serializable
     end
 
