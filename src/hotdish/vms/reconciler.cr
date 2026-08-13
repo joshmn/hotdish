@@ -86,7 +86,7 @@ module Hotdish
         rescue Host::Error
           [] of HostTypes::GuestInterface
         end
-        seen = interfaces.flat_map(&.addresses).map { |entry| IPv4.strip_prefix(entry) }
+        seen = interfaces.flat_map(&.addresses).map { |entry| text = IPv4.strip_prefix(entry); IPv6.normalize_any(text) || text }
         if seen.empty?
           reporter.log("the guest agent isn't answering, so #{pending.address} stays reserved next to the current address until Hot Dish can check")
         elsif seen.includes?(pending.address) && old && old.id != pending.id
@@ -113,7 +113,7 @@ module Hotdish
         rescue Host::Error
           [] of HostTypes::GuestInterface
         end
-        seen = interfaces.flat_map(&.addresses).map { |entry| IPv4.strip_prefix(entry) }
+        seen = interfaces.flat_map(&.addresses).map { |entry| text = IPv4.strip_prefix(entry); IPv6.normalize_any(text) || text }
         if seen.empty?
           reporter.log("the guest agent isn't answering, so #{pending.address} stays reserved until Hot Dish can check")
         elsif seen.includes?(pending.address)

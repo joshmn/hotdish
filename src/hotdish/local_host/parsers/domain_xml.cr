@@ -23,7 +23,7 @@ module Hotdish
             source = node.xpath_node("source")
             attribute, value = source_pair(node["type"]? || "", source)
             filter = node.xpath_node("filterref")
-            ips = filter ? filter.xpath_nodes("parameter").select { |parameter| parameter["name"]? == "IP" }.compact_map { |parameter| parameter["value"]? } : [] of String
+            ips = filter ? filter.xpath_nodes("parameter").select { |parameter| {"IP", "IPV6"}.includes?(parameter["name"]?) }.compact_map { |parameter| parameter["value"]? } : [] of String
             Interface.new(
               type: node["type"]? || "bridge",
               mac: mac.downcase,
@@ -49,7 +49,7 @@ module Hotdish
           node.xpath_nodes("filterref").each(&.unlink)
           snippet = XML.build_fragment do |builder|
             builder.element("filterref", filter: filter) do
-              addresses.each { |address| builder.element("parameter", name: "IP", value: address) }
+              addresses.each { |address| builder.element("parameter", name: address.includes?(%(:)) ? "IPV6" : "IP", value: address) }
             end
           end
           node.to_xml(indent: 0).strip.sub(/<\/interface>\s*\z/, "#{snippet.strip}</interface>")

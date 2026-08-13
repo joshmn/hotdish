@@ -4,13 +4,22 @@ ethernets:
     match:
       macaddress: <%= quote(mac) %>
     set-name: eth0
+<% if ipv6? -%>
+    dhcp4: false
+    dhcp6: false
+    accept-ra: false
+<% end -%>
     addresses:
-      - <%= quote("#{address}/#{prefix}") %>
+<% entries.each do |entry| -%>
+      - <%= quote("#{entry.address}/#{entry.prefix}") %>
+<% end -%>
     routes:
+<% entries.each do |entry| -%>
       - to: default
-        via: <%= quote(gateway) %>
-<% if on_link -%>
+        via: <%= quote(entry.gateway) %>
+<% if entry.on_link || entry.ipv6? -%>
         on-link: true
+<% end -%>
 <% end -%>
 <% unless dns.empty? -%>
     nameservers:

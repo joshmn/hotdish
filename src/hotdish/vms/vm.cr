@@ -26,7 +26,8 @@ module Hotdish
       created_at : Int64,
       updated_at : Int64,
       ip_address : String?,
-      username : String do
+      username : String,
+      ipv6_address : String? = nil do
       include JSON::Serializable
 
       def self.from_rs(rs : DB::ResultSet) : VM
@@ -34,7 +35,8 @@ module Hotdish
           rs.read(Int64), rs.read(Int64), rs.read(String), rs.read(String?), rs.read(String),
           rs.read(Int64), rs.read(Int64?), rs.read(Int64) == 1, rs.read(Int64) == 1,
           rs.read(Int32), rs.read(Int64), rs.read(Int64), rs.read(String), rs.read(String),
-          rs.read(String?), rs.read(String?), rs.read(String), rs.read(Int64), rs.read(Int64), rs.read(String?), rs.read(String)
+          rs.read(String?), rs.read(String?), rs.read(String), rs.read(Int64), rs.read(Int64), rs.read(String?), rs.read(String),
+          rs.read(String?)
         )
       end
 
@@ -72,9 +74,11 @@ module Hotdish
         SELECT v.id, v.host_id, v.name, v.uuid, v.mac, v.image_id, v.script_id, v.baseline, v.protected,
           v.vcpus, v.ram_mb, v.disk_gb, v.desired_state, v.status, v.tailscale_ip, v.tailscale_device_id,
           v.notes, v.created_at, v.updated_at,
-          (SELECT i.address FROM ips i WHERE i.vm_id = v.id AND i.state IN ('used', 'reserved')
+          (SELECT i.address FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE i.vm_id = v.id AND s.family = 4 AND i.state IN ('used', 'reserved')
            ORDER BY i.is_primary DESC, i.state = 'reserved', i.id LIMIT 1),
-          v.username
+          v.username,
+          (SELECT i.address FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE i.vm_id = v.id AND s.family = 6 AND i.state IN ('used', 'reserved')
+           ORDER BY i.state = 'reserved', i.id LIMIT 1)
         FROM vms v
         SQL
 

@@ -49,6 +49,7 @@ module Hotdish
     property agent_wait_override : Time::Span? = nil
     property skip_ip_filter : Bool = ENV["HOTDISH_SKIP_NWFILTER"]? == "1"
     property bridge_filter_switch : String = "/proc/sys/net/bridge/bridge-nf-call-iptables"
+    property bridge_filter6_switch : String = "/proc/sys/net/bridge/bridge-nf-call-ip6tables"
     getter proc_root : String = "/proc"
     getter agent : GuestAgent = GuestAgent.new
     getter host_sampler : HostSampler = HostSampler.new
@@ -150,14 +151,14 @@ module Hotdish
         if rules = spec.firewall_rules
           reporter.phase("applying the firewall")
           begin
-            set_firewall(name, spec.network.mac, [spec.network.address], rules)
+            set_firewall(name, spec.network.mac, spec.network.addresses, rules)
           rescue error : Host::Error
             reporter.log("couldn't apply the firewall, so #{name} has the basic traffic filter for now: #{error.message}")
-            set_ip_filter(name, spec.network.mac, [spec.network.address])
+            set_ip_filter(name, spec.network.mac, spec.network.addresses)
           end
         else
           reporter.phase("locking the VM to its address")
-          set_ip_filter(name, spec.network.mac, [spec.network.address])
+          set_ip_filter(name, spec.network.mac, spec.network.addresses)
         end
         reporter.check_cancelled!
 
@@ -303,8 +304,51 @@ module Hotdish
       xml = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
       check_filter_addresses!(addresses)
       current = Parsers::DomainXml.find_interface(xml, mac)
-      filter = Nwfilter.ours?(current.try(&.filter), name) ? Nwfilter.name_for(name) : Nwfilter::BASE
+      base = Nwfilter.base_for(addresses)
+      ensure_base_filters(base)
+      if Nwfilter.ours?(current.try(&.filter), name)
+        filter = Nwfilter.name_for(name)
+        rebase_firewall(filter, base, addresses)
+      else
+        filter = base
+      end
       point_interface(name, xml, mac, filter, addresses)
+    end
+
+    def ipv6? : Bool
+      true
+    end
+
+    def prepare_ipv6(bridge : String, routed : Array(String)) : Nil
+      return if routed.empty?
+      raise Error.new("#{bridge} isn't a valid bridge name") unless bridge.matches?(BRIDGE_NAME)
+      routed.each { |address| raise Error.new("#{address} isn't a valid IPv6 address") unless Socket::IPAddress.valid_v6?(address) }
+      command, args = privileged(["ipv6-routed", bridge] + routed)
+      result = Shell.run(command, args, timeout: HELPER_TIMEOUT)
+      return if result.success?
+      raise Error.new(result.stderr.strip.lines.last?.try(&.lchop("hotdish-helper: ")).presence || "couldn't set up routed IPv6 on #{bridge}")
+    end
+
+    private def rebase_firewall(filter : String, base : String, addresses : Array(String)) : Nil
+      existing = Virsh.run(["nwfilter-dumpxml", filter], timeout: Virsh::QUICK)
+      return unless existing.success?
+      current = Nwfilter.base_of(existing.stdout)
+      return unless Nwfilter.base?(current)
+      return if current == base && (base == Nwfilter::BASE || existing.stdout.includes?("all-ipv6"))
+      check_bridge_filtering!(addresses)
+      Virsh.run!(["nwfilter-define", "/dev/stdin"], input: Nwfilter.rebase(existing.stdout, base), timeout: Virsh::QUICK)
+    end
+
+    private def ensure_base_filters(base : String) : Nil
+      return if base == Nwfilter::BASE
+      define_filter(Nwfilter::V6_GUARD) { |uuid| Nwfilter.guard_xml(uuid) }
+      define_filter(base) { |uuid| Nwfilter.base_xml(base, uuid) }
+    end
+
+    private def define_filter(filter : String, & : String? -> String) : Nil
+      existing = Virsh.run(["nwfilter-dumpxml", filter], timeout: Virsh::QUICK)
+      uuid = existing.success? ? Nwfilter.uuid(existing.stdout) : nil
+      Virsh.run!(["nwfilter-define", "/dev/stdin"], input: yield(uuid), timeout: Virsh::QUICK)
     end
 
     def set_firewall(name : String, mac : String, addresses : Array(String), rules : Array(HostTypes::FirewallRule)?) : Nil
@@ -318,15 +362,20 @@ module Hotdish
       xml = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
       current = Parsers::DomainXml.find_interface(xml, mac) || raise Error.new("#{name} has no network interface with MAC #{mac}")
       held = current.filter_ips.empty? ? addresses : current.filter_ips
+      base = Nwfilter.base_for(held)
       unless rules
-        point_interface(name, xml, mac, Nwfilter::BASE, held) unless current.filter == Nwfilter::BASE && !current.filter_ips.empty?
+        unless current.filter == base && !current.filter_ips.empty?
+          ensure_base_filters(base)
+          point_interface(name, xml, mac, base, held)
+        end
         undefine_firewall(filter)
         return
       end
-      check_bridge_filtering!
+      check_bridge_filtering!(held)
+      ensure_base_filters(base)
       existing = Virsh.run(["nwfilter-dumpxml", filter], timeout: Virsh::QUICK)
       uuid = existing.success? ? Nwfilter.uuid(existing.stdout) : nil
-      Virsh.run!(["nwfilter-define", "/dev/stdin"], input: Nwfilter.render(filter, rules, uuid), timeout: Virsh::QUICK)
+      Virsh.run!(["nwfilter-define", "/dev/stdin"], input: Nwfilter.render(filter, rules, uuid, base), timeout: Virsh::QUICK)
       point_interface(name, xml, mac, filter, held) unless current.filter == filter && !current.filter_ips.empty?
     end
 
@@ -357,14 +406,19 @@ module Hotdish
       text.includes?("no nwfilter with matching name") || text.includes?("Network filter not found")
     end
 
-    private def check_bridge_filtering! : Nil
-      value = begin
-        File.read(bridge_filter_switch).strip
-      rescue File::Error
-        "missing"
+    private def check_bridge_filtering!(addresses : Array(String) = [] of String) : Nil
+      unless switch_on?(bridge_filter_switch)
+        raise Error.new("#{@name} can't enforce firewalls because bridge filtering is off. Update hotdish on #{@name} first. If it's already up to date, Docker or a host firewall that drops forwarded traffic is installed, and turning bridge filtering on would cut every VM off the network")
       end
-      return if value == "1"
-      raise Error.new("#{@name} can't enforce firewalls because bridge filtering is off. Update hotdish on #{@name} first. If it's already up to date, Docker or a host firewall that drops forwarded traffic is installed, and turning bridge filtering on would cut every VM off the network")
+      return unless addresses.any?(&.includes?(':'))
+      return if switch_on?(bridge_filter6_switch)
+      raise Error.new("#{@name} can't enforce firewalls on IPv6 because IPv6 bridge filtering is off. Update hotdish on #{@name} first. If it's already up to date, Docker or a host firewall drops forwarded IPv6 traffic there")
+    end
+
+    private def switch_on?(path : String) : Bool
+      File.read(path).strip == "1"
+    rescue File::Error
+      false
     end
 
     def ensure_private_network(key : String) : Nil

@@ -122,6 +122,18 @@ module Hotdish
       raise Error.new("update #{@name} first, its agent is too old to remove VLANs")
     end
 
+    def prepare_ipv6(bridge : String, routed : Array(String)) : Nil
+      raise Error.new(ipv6_update_message)
+    end
+
+    def ipv6? : Bool
+      false
+    end
+
+    def ipv6_update_message : String
+      "update #{@name} first, its agent is too old to give VMs IPv6 addresses"
+    end
+
     def set_firewall(name : String, mac : String, addresses : Array(String), rules : Array(FirewallRule)?) : Nil
       raise Error.new("update #{@name} first, its agent is too old to apply firewalls")
     end

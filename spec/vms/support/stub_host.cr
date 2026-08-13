@@ -25,6 +25,19 @@ module VMSpec
     getter private_networks = Set(String).new
     getter private_nics = [] of {String, String, String}
 
+    property ipv6_ok = true
+    getter routed = [] of {String, Array(String)}
+
+    def ipv6? : Bool
+      @ipv6_ok
+    end
+
+    def prepare_ipv6(bridge : String, routed : Array(String)) : Nil
+      raise Hotdish::Host::Error.new(ipv6_update_message) unless @ipv6_ok
+      @calls << "prepare_ipv6 #{bridge} #{routed.join(",")}"
+      @routed << {bridge, routed}
+    end
+
     def ensure_vlan_bridge(bridge : String, vlan : Int32) : String
       @calls << "ensure_vlan_bridge #{bridge} #{vlan}"
       if message = @vlan_error
@@ -87,7 +100,7 @@ module VMSpec
       add_domain(spec.name, DomainState::Running, uuid, [spec.network.mac])
       @interfaces[spec.name] = [
         GuestInterface.new("lo", nil, ["127.0.0.1"]),
-        GuestInterface.new("eth0", spec.network.mac, [spec.network.address]),
+        GuestInterface.new("eth0", spec.network.mac, spec.network.addresses),
         GuestInterface.new("tailscale0", nil, ["100.101.102.103/32"]),
       ]
       uuid
@@ -249,6 +262,10 @@ module VMSpec
     Hotdish::VMs::IpPool.add_subnet(host_id, cidr, gateway, ["1.1.1.1", "9.9.9.9"], excluded, actor)
   end
 
+  def self.seed_ipv6(host_id : Int64 = 1_i64, cidr : String = "2001:db8:5:6::/64", gateway : String = "fe80::1", routed : Bool = false, vlan : Int32? = nil) : Int64
+    Hotdish::VMs::IpPool.add_ipv6_block(host_id, cidr, gateway, ["2606:4700:4700::1111"], routed, actor, vlan)
+  end
+
   def self.seed_key(name : String = "laptop", blob : String = "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqetwdRsQSdUQ7CgrKHZxkY5vQS0cYQ7vYUJPnWvA") : Hotdish::SSHKeys::Key
     fingerprint = "SHA256:#{name}"
     id = Hotdish.db.writer.exec("INSERT INTO ssh_keys (name, public_key, fingerprint) VALUES (?, ?, ?)", name, "ssh-ed25519 #{blob} #{name}", fingerprint).last_insert_id
@@ -280,8 +297,8 @@ module VMSpec
     host
   end
 
-  def self.params(name : String = "web01", host_id : Int64? = nil, image_id : Int64? = nil, vcpus : Int32 = 2, ram_mb : Int64 = 2048_i64, disk_gb : Int64 = 20_i64, address : String? = nil, ssh_key_ids : Array(Int64)? = nil, script_id : Int64? = nil, baseline : Bool = true, protect : Bool = true, script_ids : Array(Int64) = [] of Int64, firewall_ids : Array(Int64) = [] of Int64) : Hotdish::VMs::Service::CreateParams
+  def self.params(name : String = "web01", host_id : Int64? = nil, image_id : Int64? = nil, vcpus : Int32 = 2, ram_mb : Int64 = 2048_i64, disk_gb : Int64 = 20_i64, address : String? = nil, ssh_key_ids : Array(Int64)? = nil, script_id : Int64? = nil, baseline : Bool = true, protect : Bool = true, script_ids : Array(Int64) = [] of Int64, firewall_ids : Array(Int64) = [] of Int64, ip_version : String = "both", address6 : String? = nil) : Hotdish::VMs::Service::CreateParams
     ids = script_id ? [script_id] + script_ids : script_ids
-    Hotdish::VMs::Service::CreateParams.new(name, host_id, image_id, vcpus, ram_mb, disk_gb, address, ssh_key_ids, ids, baseline, protect, firewall_ids: firewall_ids)
+    Hotdish::VMs::Service::CreateParams.new(name, host_id, image_id, vcpus, ram_mb, disk_gb, address, ssh_key_ids, ids, baseline, protect, firewall_ids: firewall_ids, ip_version: ip_version, address6: address6)
   end
 end

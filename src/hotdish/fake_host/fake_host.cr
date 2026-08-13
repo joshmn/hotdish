@@ -83,10 +83,10 @@ module Hotdish
 
       if rules = spec.firewall_rules
         reporter.phase("applying the firewall")
-        set_firewall(name, spec.network.mac, [spec.network.address], rules)
+        set_firewall(name, spec.network.mac, spec.network.addresses, rules)
       else
         reporter.phase("locking the VM to its address")
-        set_ip_filter(name, spec.network.mac, [spec.network.address])
+        set_ip_filter(name, spec.network.mac, spec.network.addresses)
       end
       nap(0.2)
       reporter.check_cancelled!
@@ -233,6 +233,18 @@ module Hotdish
       @mutex.synchronize { @vlan_bridges.delete(vlan) }
     end
 
+    property ipv6_supported : Bool = true
+    getter routed_ipv6 = [] of {String, String}
+
+    def ipv6? : Bool
+      ipv6_supported
+    end
+
+    def prepare_ipv6(bridge : String, routed : Array(String)) : Nil
+      raise Error.new(ipv6_update_message) unless ipv6_supported
+      @mutex.synchronize { routed.each { |address| @routed_ipv6 << {bridge, address} unless @routed_ipv6.includes?({bridge, address}) } }
+    end
+
     def vlan_bridges : Hash(Int32, String)
       @mutex.synchronize { @vlan_bridges.dup }
     end
@@ -298,7 +310,7 @@ module Hotdish
       domain = require_agent(name)
       interfaces = [
         HostTypes::GuestInterface.new("lo", "00:00:00:00:00:00", ["127.0.0.1", "::1"]),
-        HostTypes::GuestInterface.new("eth0", domain.mac, [domain.address, "fe80::5054:ff:fe#{domain.mac.split(":")[3..].join(":").delete(':')[0, 2]}:#{domain.mac.split(":")[4..].join}"]),
+        HostTypes::GuestInterface.new("eth0", domain.mac, ([domain.address] + domain.filter_addresses).uniq + ["fe80::5054:ff:fe#{domain.mac.split(":")[3..].join(":").delete(':')[0, 2]}:#{domain.mac.split(":")[4..].join}"]),
       ]
       if tailscale = domain.tailscale_ip
         interfaces << HostTypes::GuestInterface.new("tailscale0", nil, [tailscale])

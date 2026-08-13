@@ -44,19 +44,32 @@ module Hotdish
         rm -f "$tmp"
         BASH
 
-      def self.change_ip(vm : VM, address : String?, actor : Audit::Actor) : Int64
+      def self.change_ip(vm : VM, address : String?, actor : Audit::Actor, family : Int32? = nil) : Int64
         details = {"requested" => address.presence || "next free"}
         guarded(vm, actor, "vm.change_ip", details) do |current|
           host = host_for(current)
-          old = IpPool.address_for(current.id) || raise Error.new("#{current.name} has no address in the IP pool, so there's nothing to change")
+          main = IpPool.address_for(current.id) || raise Error.new("#{current.name} has no address in the IP pool, so there's nothing to change")
+          wanted_family = address.presence.try { |text| IPv6.family(text) } || family || main.family
+          old = if wanted_family == main.family
+                  main
+                elsif wanted_family == 6
+                  IpPool.ipv6_for(current.id) || raise ValidationError.new("#{current.name} has no IPv6 address yet. Add one instead")
+                else
+                  raise ValidationError.new("#{current.name} has no IPv4 address, so there's none to change")
+                end
           if pending = IpPool.reserved_for(current.id)
             raise Error.new("#{current.name} still has #{pending.address} reserved from an earlier change. Check the jobs page and clear it by hand before trying again")
           end
-          if address && IPv4.parse?(address) == IPv4.parse?(old.address)
+          if address && IPv6.normalize_any(address) == old.address
             raise ValidationError.new("#{current.name} already uses #{old.address}")
           end
+          raise ValidationError.new(host.ipv6_update_message) if old.ipv6? && !host.ipv6?
           ensure_agent!(host, current, "the address can't be changed from here")
-          fresh = IpPool.reserve(host.id, current.id, address, false, current.mac, IpPool::VlanMatch.only(old.vlan))
+          fresh = if old.ipv6?
+                    IpPool.reserve_ipv6(host.id, current.id, address, IpPool::VlanMatch.only(old.vlan))
+                  else
+                    IpPool.reserve(host.id, current.id, address, false, current.mac, IpPool::VlanMatch.only(old.vlan))
+                  end
           params = {"from" => old.address, "to" => fresh.address}
           begin
             enqueue_claimed("vm.change_ip", host, current.id, current.name, actor, params) do |reporter|
@@ -69,14 +82,27 @@ module Hotdish
         end
       end
 
-      def self.add_ip(vm : VM, address : String?, actor : Audit::Actor) : Int64
+      def self.add_ip(vm : VM, address : String?, actor : Audit::Actor, family : Int32? = nil) : Int64
         guarded(vm, actor, "vm.add_ip", {"requested" => address.presence || "next free"}) do |current|
           host = host_for(current)
           if pending = IpPool.reserved_for(current.id)
             raise Error.new("#{current.name} still has #{pending.address} reserved from an earlier change. Check the jobs page before adding another")
           end
+          ipv6 = (address.presence.try { |text| IPv6.family(text) } || family || 4) == 6
+          if ipv6
+            if existing = IpPool.ipv6_for(current.id)
+              raise ValidationError.new("#{current.name} already has the IPv6 address #{existing.address}. A VM gets one IPv6 address. Use Change to pick another")
+            end
+            raise ValidationError.new(host.ipv6_update_message) unless host.ipv6?
+          elsif IpPool.address_for(current.id).try(&.ipv6?)
+            raise ValidationError.new("#{current.name} is IPv6-only, so it can't take IPv4 addresses")
+          end
           ensure_agent!(host, current, "an address can't be added from here")
-          fresh = IpPool.reserve(host.id, current.id, address, false, current.mac, IpPool.vlan_match_for(current.id))
+          fresh = if ipv6
+                    IpPool.reserve_ipv6(host.id, current.id, address, IpPool.vlan_match_for(current.id))
+                  else
+                    IpPool.reserve(host.id, current.id, address, false, current.mac, IpPool.vlan_match_for(current.id))
+                  end
           begin
             enqueue_claimed("vm.add_ip", host, current.id, current.name, actor, {"address" => fresh.address}) do |reporter|
               run_add_ip(host, current, fresh, actor, reporter)
@@ -91,7 +117,7 @@ module Hotdish
       def self.remove_ip(vm : VM, address : String, actor : Audit::Actor) : Int64
         guarded(vm, actor, "vm.remove_ip", {"address" => address}) do |current|
           host = host_for(current)
-          wanted = IPv4.parse?(address).try { |value| IPv4.format(value) } || raise ValidationError.new("#{address.strip.inspect} doesn't look like an IP address")
+          wanted = IPv6.normalize_any(address) || raise ValidationError.new("#{address.strip.inspect} doesn't look like an IP address")
           held = IpPool.addresses_for(current.id)
           target = held.find { |entry| entry.address == wanted } || raise ValidationError.new("#{current.name} doesn't use #{wanted}")
           raise ValidationError.new("#{wanted} is #{current.name}'s main address. Change the main address instead") if target.is_primary
@@ -201,6 +227,7 @@ module Hotdish
         begin
           reporter.phase("writing the network config")
           extras = IpPool.addresses_for(vm.id).reject { |entry| entry.id == old.id || entry.id == fresh.id }
+          route_ipv6(host, vm, fresh, reporter)
           yaml = Netplan.render_for(vm.mac, [fresh] + extras)
           write_network(host, vm, yaml)
           reporter.phase("applying the network config")
@@ -228,6 +255,7 @@ module Hotdish
         details = {"address" => fresh.address}
         begin
           held = IpPool.addresses_for(vm.id)
+          route_ipv6(host, vm, fresh, reporter)
           reporter.phase("writing the network config")
           write_network(host, vm, Netplan.render_for(vm.mac, held))
           reporter.phase("applying the network config")
@@ -288,7 +316,8 @@ module Hotdish
           rescue Host::Error
             [] of HostTypes::GuestInterface
           end
-          return true if interfaces.any? { |interface| interface.addresses.any? { |entry| IPv4.strip_prefix(entry) == address } }
+          wanted = IPv6.normalize_any(address) || address
+          return true if interfaces.any? { |interface| interface.addresses.any? { |entry| IPv6.normalize_any(IPv4.strip_prefix(entry)) == wanted } }
           return false if Time.instant >= deadline
           sleep poll_interval
         end
@@ -307,6 +336,17 @@ module Hotdish
         reporter.log("restored the previous network config on #{vm.name}")
       rescue error
         reporter.log("couldn't restore the previous network config: #{error.message}")
+      end
+
+      private def self.route_ipv6(host : Host, vm : VM, fresh : IpPool::Address, reporter : Jobs::Reporter) : Nil
+        return unless fresh.ipv6? && fresh.routed
+        reporter.phase("routing #{fresh.address} to #{vm.name} on #{host.name}")
+        host.prepare_ipv6(vm_bridge(host, vm), [fresh.address])
+      end
+
+      def self.vm_bridge(host : Host, vm : VM) : String
+        vlan = IpPool.address_for(vm.id).try(&.vlan)
+        vlan ? "hdbr#{vlan}" : bridge_for(host)
       end
 
       private def self.ensure_agent!(host : Host, vm : VM, consequence : String) : Nil

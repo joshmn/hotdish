@@ -486,7 +486,7 @@ module Hotdish
           reporter.phase("resetting identity")
           reset_identity(name, disk, network)
           reporter.phase("creating the vm")
-          interface = DomainXml::Interface.new("bridge", network.bridge, network.address)
+          interface = DomainXml::Interface.new("bridge", network.bridge, network.address.includes?(":") ? nil : network.address)
           define_and_start(request, client, network.mac, interface, true, reporter)
           wait_for_agent(name, request.virt_type, reporter)
           reporter.log("restored #{request.source_vm_name} as the new VM #{name}")

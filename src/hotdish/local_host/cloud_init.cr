@@ -99,13 +99,21 @@ module Hotdish
         include Quoting
 
         getter mac : String
-        getter address : String
-        getter prefix : Int32
-        getter gateway : String
-        getter dns : Array(String)
-        getter on_link : Bool
+        getter entries : Array(HostTypes::AddressSpec)
 
-        def initialize(@mac : String, @address : String, @prefix : Int32, @gateway : String, @dns : Array(String), @on_link : Bool = false)
+        def initialize(@mac : String, @entries : Array(HostTypes::AddressSpec))
+        end
+
+        def initialize(mac : String, address : String, prefix : Int32, gateway : String, dns : Array(String), on_link : Bool = false)
+          initialize(mac, [HostTypes::AddressSpec.new(address, prefix, gateway, dns, on_link)])
+        end
+
+        def ipv6? : Bool
+          entries.any?(&.ipv6?)
+        end
+
+        def dns : Array(String)
+          entries.flat_map(&.dns).uniq
         end
 
         ECR.def_to_s "#{__DIR__}/../../templates/ubuntu/network-config.ecr"
@@ -121,7 +129,7 @@ module Hotdish
         {
           user_data:      UserData.new(spec.name, spec.username, keys, spec.image.guest_agent_package, spec.password_hash.presence, spec.ssh_password, spec.watchdog).to_s,
           meta_data:      MetaData.new(spec.name, "hotdish-#{spec.name}-#{mac.delete(':')}").to_s,
-          network_config: NetworkConfig.new(mac, network.address, network.prefix, network.gateway, network.dns, network.on_link).to_s,
+          network_config: NetworkConfig.new(mac, network.entries).to_s,
         }
       end
 
@@ -133,11 +141,16 @@ module Hotdish
       end
 
       private def self.validate_network(network : HostTypes::NetworkSpec) : Nil
-        address_family = family(network.address) || raise Error.new("invalid address #{network.address}")
-        family(network.gateway) || raise Error.new("invalid gateway #{network.gateway}")
-        limit = address_family.inet6? ? 128 : 32
-        raise Error.new("invalid prefix #{network.prefix}") unless (1..limit).includes?(network.prefix)
-        network.dns.each { |server| family(server) || raise Error.new("#{server} isn't a valid dns server address") }
+        network.entries.each do |entry|
+          address_family = family(entry.address) || raise Error.new("#{entry.address} isn't a valid address")
+          family(entry.gateway) || raise Error.new("#{entry.gateway} isn't a valid gateway address")
+          limit = address_family.inet6? ? 128 : 32
+          raise Error.new("#{entry.prefix} isn't a valid prefix length for #{entry.address}") unless (1..limit).includes?(entry.prefix)
+          entry.dns.each { |server| family(server) || raise Error.new("#{server} isn't a valid dns server address") }
+        end
+        if (extra = network.ipv6) && !extra.ipv6?
+          raise Error.new("#{extra.address} was given as the ipv6 address but isn't an ipv6 address")
+        end
       end
 
       private def self.validate(spec : HostTypes::ProvisionSpec) : Nil

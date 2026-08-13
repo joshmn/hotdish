@@ -626,6 +626,20 @@ module Hotdish
         raise Host::Error.new(old_agent?(error) ? "update #{@name} first, its agent is too old to put VMs on a VLAN" : error.message)
       end
 
+      def prepare_ipv6(bridge : String, routed : Array(String)) : Nil
+        call("prepare_ipv6", Protocol::Params::PrepareIpv6.new(bridge: bridge, routed: routed), Nil)
+      rescue error : Host::Error
+        raise Host::Error.new(old_agent?(error) ? ipv6_update_message : error.message)
+      end
+
+      def ipv6? : Bool
+        call("prepare_ipv6", Protocol::Params::PrepareIpv6.new(bridge: "", routed: [] of String), Nil)
+        true
+      rescue error : Host::Error
+        raise error unless old_agent?(error)
+        false
+      end
+
       def remove_vlan_bridge(vlan : Int32) : Nil
         call("remove_vlan_bridge", Protocol::Params::VlanRemove.new(vlan: vlan), Nil)
       rescue error : Host::Error

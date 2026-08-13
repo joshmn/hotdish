@@ -11,6 +11,7 @@ require "./intake"
 require "./locks"
 require "./vlans"
 require "./limits"
+require "./networking"
 require "../private_networks"
 require "../ssh_keys"
 require "../keys"
@@ -41,7 +42,11 @@ module Hotdish
         firewall_ids : Array(Int64) = [] of Int64,
         password : String? = nil,
         password_hash : String? = nil,
-        ssh_password : Bool = false
+        ssh_password : Bool = false,
+        ip_version : String = "both",
+        address6 : String? = nil
+
+      IP_VERSIONS = {"both", "ipv4", "ipv6"}
 
       record HostCandidate, host : Host, free_ram_mb : Int64, reasons : Array(String)
 
@@ -196,21 +201,24 @@ module Hotdish
         end
         firewalls = Firewalls::Service.resolve(params.firewall_ids)
         password_hash = create_password_hash(params)
+        check_ip_version!(params)
 
-        host, image, vm_id, address, mac = @@create_lock.synchronize do
+        host, image, vm_id, address, mac, skipped_v6 = @@create_lock.synchronize do
           chosen = select_host(params)
           raise ValidationError.new("#{chosen.name} already has a VM named #{name} that Hot Dish doesn't manage. Adopt it from Settings, Drift instead") if chosen.domain(name)
           chosen_image = resolve_image(params.image_id, chosen)
-          new_id, reserved, new_mac = insert_vm(name, params, chosen, chosen_image, scripts, firewalls)
-          {chosen, chosen_image, new_id, reserved, new_mac}
+          v6_note = ipv6_gate(chosen, params)
+          wanted = v6_note ? params.copy_with(ip_version: "ipv4", address6: nil) : params
+          new_id, reserved, new_mac = insert_vm(name, wanted, chosen, chosen_image, scripts, firewalls)
+          {chosen, chosen_image, new_id, reserved, new_mac, v6_note}
         end
 
         begin
           raise ValidationError.new(host.passwords_too_old) if password_hash && !host.sets_vm_passwords?
-          spec = build_spec(name, params, host, image, address, mac, keys, scripts, firewalls)
+          spec = build_spec(name, params, host, image, address, mac, keys, scripts, firewalls, IpPool.ipv6_for(vm_id))
           spec = spec.copy_with(password_hash: password_hash, ssh_password: params.ssh_password) if password_hash
           Passwords.record(vm_id, "set", params.ssh_password) if password_hash
-          job_id = enqueue_create(host, vm_id, spec, address, networks, actor)
+          job_id = enqueue_create(host, vm_id, spec, address, networks, actor, skipped_v6)
         rescue error
           abort_create(vm_id)
           raise error
@@ -220,6 +228,7 @@ module Hotdish
           "host"      => host.name,
           "image"     => image.name,
           "address"   => address.address,
+          "ipv6"      => IpPool.ipv6_for(vm_id).try(&.address) || "",
           "vcpus"     => params.vcpus.to_s,
           "ram_mb"    => params.ram_mb.to_s,
           "disk_gb"   => params.disk_gb.to_s,
@@ -291,7 +300,8 @@ module Hotdish
       private def self.insert_vm(name : String, params : CreateParams, host : Host, image : Image, scripts : Array(Script), firewalls : Array(Firewalls::Firewall)) : {Int64, IpPool::Address, String}
         Hotdish.db.transaction do |conn|
           raise ValidationError.new("there's already a VM named #{name}") if conn.query_one?("SELECT 1 FROM vms WHERE name = ?", name, as: Int32)
-          row_id, provider_mac = IpPool.pick(conn, host.id, params.address)
+          v6_only = params.ip_version == "ipv6"
+          row_id, provider_mac = v6_only ? {nil, nil} : IpPool.pick(conn, host.id, params.address)
           new_mac = provider_mac || unique_mac(conn)
           id = conn.exec(<<-SQL, host.id, name, new_mac, image.id, scripts.first?.try(&.id), params.baseline ? 1 : 0, params.protected ? 1 : 0, params.vcpus, params.ram_mb, params.disk_gb, Images.username_for(image)).last_insert_id
             INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, username)
@@ -301,7 +311,14 @@ module Hotdish
           Limits.store(conn, id, Limits.defaults)
           Scripts.assign(conn, id, scripts)
           Firewalls::Repo.assign(conn, id, firewalls.map(&.id))
-          reserved = IpPool.assign(conn, row_id, id, true)
+          reserved = if row_id
+                       IpPool.assign(conn, row_id, id, true)
+                     else
+                       IpPool.reserve_ipv6_in(conn, host.id, id, params.address6, IpPool::VlanMatch.any, true)
+                     end
+          if !v6_only && params.ip_version == "both" && (params.address6.presence || IpPool.ipv6_block_in?(conn, host.id, IpPool::VlanMatch.only(reserved.vlan)))
+            IpPool.reserve_ipv6_in(conn, host.id, id, params.address6, IpPool::VlanMatch.only(reserved.vlan))
+          end
           conn.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", id)
           {id, reserved, new_mac}
         end
@@ -350,13 +367,16 @@ module Hotdish
           raise ValidationError.new(Intake.message(online.first.name)) if online.size == 1
           raise ValidationError.new("none of the online hosts are taking new VMs. Turn on Accept new VMs on a host's Settings tab")
         end
-        addressable = open.select { |host| address_available?(host, params.address) }
+        addressable = open.select { |host| address_available?(host, params) }
         if addressable.empty?
           if requested = params.address.presence
             if owner = online.find { |host| closed.includes?(host.id) && address_available?(host, requested) }
               raise ValidationError.new(Intake.message(owner.name))
             end
             raise ValidationError.new("#{requested} isn't in any online host's IP pool")
+          end
+          if params.ip_version == "ipv6"
+            raise PoolEmptyError.new("none of the online hosts has an IPv6 block. Add the block your provider gave you on the Network page")
           end
           raise PoolEmptyError.new("no online host has a free address in its IP pool. Add a subnet or free one up on the Network page")
         end
@@ -381,6 +401,36 @@ module Hotdish
         false
       end
 
+      private def self.check_ip_version!(params : CreateParams) : Nil
+        unless IP_VERSIONS.includes?(params.ip_version)
+          raise ValidationError.new("ip_version must be both, ipv4 or ipv6")
+        end
+        if params.ip_version == "ipv6" && params.address.presence
+          raise ValidationError.new("IPv6-only VMs don't get an IPv4 address, so leave it empty")
+        end
+        if params.ip_version == "ipv4" && params.address6.presence
+          raise ValidationError.new("IPv4-only VMs don't get an IPv6 address, so leave it empty")
+        end
+        if (wanted = params.address6.presence) && !IPv6.valid?(wanted)
+          raise ValidationError.new("#{wanted.strip} isn't an IPv6 address")
+        end
+      end
+
+      private def self.ipv6_gate(host : Host, params : CreateParams) : String?
+        return nil if params.ip_version == "ipv4"
+        return nil unless IpPool.ipv6_block?(host.id)
+        return nil if host.ipv6?
+        raise ValidationError.new(host.ipv6_update_message) if params.ip_version == "ipv6" || params.address6.presence
+        "#{host.name} has an IPv6 block but its agent is too old for IPv6, so this VM gets IPv4 only. Update the agent to give VMs IPv6"
+      end
+
+      private def self.address_available?(host : Host, params : CreateParams) : Bool
+        if params.ip_version == "ipv6"
+          return IpPool.ipv6_block?(host.id)
+        end
+        address_available?(host, params.address)
+      end
+
       private def self.address_available?(host : Host, address : String?) : Bool
         if requested = address.presence
           found = IpPool.find_address?(host.id, requested)
@@ -403,7 +453,15 @@ module Hotdish
         stored.try(&.presence) || Settings.string("host.bridge")
       end
 
-      private def self.build_spec(name : String, params : CreateParams, host : Host, image : Image, address : IpPool::Address, mac : String, keys : Array(SSHKeys::Key), chosen : Array(Script), firewalls : Array(Firewalls::Firewall)) : HostTypes::ProvisionSpec
+      def self.network_spec(bridge : String, mac : String, main : IpPool::Address, ipv6 : IpPool::Address?) : HostTypes::NetworkSpec
+        Networking.network_spec(bridge, mac, main, ipv6)
+      end
+
+      def self.prepare_ipv6(host : Host, network : HostTypes::NetworkSpec, reporter : Jobs::Reporter) : Nil
+        Networking.prepare_ipv6(host, network, reporter)
+      end
+
+      private def self.build_spec(name : String, params : CreateParams, host : Host, image : Image, address : IpPool::Address, mac : String, keys : Array(SSHKeys::Key), chosen : Array(Script), firewalls : Array(Firewalls::Firewall), ipv6 : IpPool::Address? = nil) : HostTypes::ProvisionSpec
         scripts = [] of HostTypes::StartupScript
         if params.baseline
           baseline = Scripts.baseline
@@ -419,7 +477,7 @@ module Hotdish
           ram_mb: params.ram_mb,
           disk_gb: params.disk_gb,
           image: image_spec,
-          network: HostTypes::NetworkSpec.new(bridge_for(host), mac, address.address, address.prefix, address.gateway, address.dns, address.on_link),
+          network: network_spec(bridge_for(host), mac, address, ipv6),
           username: image_spec.username,
           ssh_keys: keys.map(&.public_key),
           hotdish_public_key: Keys.ssh_public_key,
@@ -439,10 +497,12 @@ module Hotdish
         end
       end
 
-      private def self.enqueue_create(host : Host, vm_id : Int64, spec : HostTypes::ProvisionSpec, address : IpPool::Address, networks : Array(PrivateNetworks::Network), actor : Audit::Actor) : Int64
+      private def self.enqueue_create(host : Host, vm_id : Int64, spec : HostTypes::ProvisionSpec, address : IpPool::Address, networks : Array(PrivateNetworks::Network), actor : Audit::Actor, note : String? = nil) : Int64
         params = {"image" => spec.image.name, "address" => address.address, "vcpus" => spec.vcpus.to_s, "ram_mb" => spec.ram_mb.to_s, "disk_gb" => spec.disk_gb.to_s}
+        spec.network.ipv6.try { |extra| params["ipv6"] = extra.address }
         params["private_network_ids"] = networks.map(&.id).join(",") unless networks.empty?
         enqueue_claimed("vm.create", host, vm_id, spec.name, actor, params.merge(create_extras(address, networks))) do |reporter|
+          note.try { |text| reporter.log(text) }
           run_create(host, vm_id, spec, address, actor, reporter)
           join_private_networks(vm_id, networks, actor, reporter)
         end
@@ -469,6 +529,7 @@ module Hotdish
           key = Tailscale.auth_key_for(spec.name)
           reporter.log("no Tailscale key is set, so #{spec.name} won't join the tailnet") unless key
           network = Vlans.network_for(host, spec.network, address.vlan, reporter)
+          prepare_ipv6(host, network, reporter)
           final_spec = spec.copy_with(tailscale_auth_key: key, network: network)
           host.provision(final_spec, reporter)
         end
@@ -478,6 +539,7 @@ module Hotdish
         uuid = yield
         Hotdish.db.writer.exec("UPDATE vms SET uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm_id)
         address_id.try { |id| IpPool.mark_used(id) }
+        IpPool.mark_reserved_used(vm_id)
         reporter.phase("reading the VM's network info")
         Repo.find?(vm_id).try { |created| refresh_guest_info(created) }
         Repo.set_status(vm_id, "ready")

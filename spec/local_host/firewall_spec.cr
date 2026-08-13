@@ -47,16 +47,94 @@ describe Hotdish::LocalHost::Nwfilter do
 
   it "denies everything inbound with no rules but keeps outbound, replies and tailscale" do
     document = XML.parse(Hotdish::LocalHost::Nwfilter.render("hotdish-fw-web01", [] of Hotdish::HostTypes::FirewallRule))
-    rules = document.xpath_nodes("/filter/rule")
+    rules = document.xpath_nodes("/filter/rule").reject { |node| node.children.select(&.element?).first.name == "icmpv6" }
     rules.map { |node| {node["action"], node["direction"], node.children.select(&.element?).first.name} }.should eq([
       {"accept", "out", "all"},
       {"accept", "in", "all"},
       {"accept", "in", "udp"},
+      {"accept", "out", "all-ipv6"},
+      {"accept", "in", "all-ipv6"},
+      {"accept", "in", "udp-ipv6"},
       {"drop", "in", "all"},
+      {"drop", "in", "all-ipv6"},
     ])
     rules[1].xpath_node("all").not_nil!["state"].should eq("ESTABLISHED,RELATED")
     rules[2].xpath_node("udp").not_nil!["dstportstart"].should eq("41641")
+    rules[5].xpath_node("udp-ipv6").not_nil!["dstportstart"].should eq("41641")
     document.xpath_node("/filter/filterref").not_nil!["filter"].should eq("clean-traffic")
+  end
+
+  it "lets neighbor discovery through both ways without connection tracking" do
+    document = XML.parse(Hotdish::LocalHost::Nwfilter.render("hotdish-fw-web01", [] of Hotdish::HostTypes::FirewallRule))
+    ndp = document.xpath_nodes("/filter/rule").select { |node| node.children.select(&.element?).first.name == "icmpv6" }
+    ndp.map { |node| {node["direction"], node["statematch"], node.xpath_node("icmpv6").not_nil!["type"]} }.should eq(
+      {"out", "in"}.to_a.flat_map { |direction| %w(1 2 3 4 135 136).map { |type| {direction, "false", type} } }
+    )
+  end
+
+  it "applies anywhere rules to both families and address rules only to their own" do
+    document = XML.parse(Hotdish::LocalHost::Nwfilter.render("hotdish-fw-web01", [rule("tcp", 22), rule("tcp", 443, source: "2001:db8::/32"), rule("udp", 53, source: "203.0.113.0/24"), rule("icmp")]))
+    allowed = document.xpath_nodes("/filter/rule[@priority='200']").map do |node|
+      child = node.children.select(&.element?).first
+      {child.name, child["srcipaddr"]?, child["dstportstart"]?}
+    end
+    allowed.should eq([
+      {"tcp", nil, "22"},
+      {"tcp-ipv6", nil, "22"},
+      {"tcp-ipv6", "2001:db8::", "443"},
+      {"udp", "203.0.113.0", "53"},
+      {"icmp", nil, nil},
+      {"icmpv6", nil, nil},
+    ])
+  end
+
+  it "accepts IPv6 sources and treats ::/0 as anywhere" do
+    Hotdish::LocalHost::Nwfilter.validate!([rule("tcp", 22, source: "2001:db8::/32"), rule("tcp", 22, source: "2001:db8::1")])
+    xml = Hotdish::LocalHost::Nwfilter.render("hotdish-fw-web01", [rule("tcp", 22, source: "::/0")])
+    XML.parse(xml).xpath_node("/filter/rule/tcp-ipv6").not_nil!["srcipaddr"]?.should be_nil
+    expect_raises(Hotdish::Host::Error, /source/) { Hotdish::LocalHost::Nwfilter.validate!([rule("tcp", 22, source: "2001:db8::/32' foo='")]) }
+  end
+
+  it "picks the base filter from the address families" do
+    Hotdish::LocalHost::Nwfilter.base_for(["10.0.0.5"]).should eq("clean-traffic")
+    Hotdish::LocalHost::Nwfilter.base_for(["10.0.0.5", "2001:db8::5"]).should eq("hotdish-clean-traffic")
+    Hotdish::LocalHost::Nwfilter.base_for(["2001:db8::5"]).should eq("hotdish-clean-traffic-v6")
+  end
+
+  it "locks IPv6 to the vm's addresses and stops router advertisements and redirects" do
+    document = XML.parse(Hotdish::LocalHost::Nwfilter.guard_xml)
+    filter = document.xpath_node("/filter").not_nil!
+    filter["chain"].should eq("ipv6-hotdish")
+    rules = document.xpath_nodes("/filter/rule").map do |node|
+      child = node.children.find(&.element?)
+      {node["action"], node["direction"], child.try(&.["srcipaddr"]?), child.try(&.["type"]?)}
+    end
+    rules.should eq([
+      {"drop", "out", nil, "134"},
+      {"drop", "out", nil, "137"},
+      {"drop", "in", nil, "137"},
+      {"return", "out", "::", nil},
+      {"return", "out", "fe80::", nil},
+      {"return", "out", "$IPV6", nil},
+      {"drop", "out", nil, nil},
+    ])
+  end
+
+  it "builds the dual stack base like clean-traffic plus the IPv6 guard" do
+    refs = XML.parse(Hotdish::LocalHost::Nwfilter.base_xml("hotdish-clean-traffic")).xpath_nodes("/filter/filterref").map(&.["filter"])
+    refs.should eq(["no-mac-spoofing", "no-ip-spoofing", "allow-incoming-ipv4", "no-arp-spoofing", "hotdish-no-ipv6-spoofing", "allow-incoming-ipv6", "no-other-l2-traffic", "qemu-announce-self"])
+    v6 = XML.parse(Hotdish::LocalHost::Nwfilter.base_xml("hotdish-clean-traffic-v6"))
+    v6.xpath_nodes("/filter/filterref").map(&.["filter"]).should eq(["no-mac-spoofing", "hotdish-no-ipv6-spoofing", "allow-incoming-ipv6", "no-other-l2-traffic", "qemu-announce-self"])
+    v6.xpath_nodes("/filter/rule/mac").map(&.["protocolid"]).should eq(["ipv6"])
+  end
+
+  it "re-renders an older firewall on a new base and keeps its rules" do
+    old = Hotdish::LocalHost::Nwfilter.render("hotdish-fw-web01", starter_rules, "acab6bd9-19f1-4802-a338-7fd8a589c786")
+    Hotdish::LocalHost::Nwfilter.rules_of(old).map(&.protocol).should eq(starter_rules.map(&.protocol))
+    rebased = Hotdish::LocalHost::Nwfilter.rebase(old, "hotdish-clean-traffic")
+    Hotdish::LocalHost::Nwfilter.base_of(rebased).should eq("hotdish-clean-traffic")
+    Hotdish::LocalHost::Nwfilter.uuid(rebased).should eq("acab6bd9-19f1-4802-a338-7fd8a589c786")
+    Hotdish::LocalHost::Nwfilter.rules_of(rebased).should eq(Hotdish::LocalHost::Nwfilter.rules_of(old))
   end
 
   it "drops duplicate rules from overlapping policies" do
@@ -76,7 +154,7 @@ describe Hotdish::LocalHost::Nwfilter do
     expect_raises(Hotdish::Host::Error, /ends before it starts/) { Hotdish::LocalHost::Nwfilter.validate!([rule("tcp", 90, 80)]) }
     expect_raises(Hotdish::Host::Error, /can't have ports/) { Hotdish::LocalHost::Nwfilter.validate!([rule("icmp", 1)]) }
     expect_raises(Hotdish::Host::Error, /source/) { Hotdish::LocalHost::Nwfilter.validate!([rule("tcp", 22, source: "10.0.0.0/33")]) }
-    expect_raises(Hotdish::Host::Error, /source/) { Hotdish::LocalHost::Nwfilter.validate!([rule("tcp", 22, source: "fd00::/8")]) }
+    expect_raises(Hotdish::Host::Error, /source/) { Hotdish::LocalHost::Nwfilter.validate!([rule("tcp", 22, source: "fd00::/129")]) }
     expect_raises(Hotdish::Host::Error, /source/) { Hotdish::LocalHost::Nwfilter.validate!([rule("tcp", 22, source: "10.0.0.1' foo='")]) }
   end
 
@@ -202,6 +280,75 @@ describe "Hotdish::LocalHost#set_firewall" do
     update = harness.runner.find("virsh", host_args("update-device")).not_nil!
     XML.parse(update.input.not_nil!).xpath_node("/interface/filterref").not_nil!["filter"].should eq("clean-traffic")
     harness.reporter.lines.any?(&.includes?("couldn't apply the firewall")).should be_true
+  end
+
+  it "defines the IPv6 filters and points a dual stack vm at them" do
+    harness = SpecSupport::Harness.new(domain_state: "running")
+    with_filter(harness, "clean-traffic")
+    harness.host.set_ip_filter("web01", "52:54:00:aa:bb:10", ["10.77.0.10", "2001:db8::10"])
+    defined = harness.runner.calls.select { |call| call.args.includes?("nwfilter-define") }.map { |call| XML.parse(call.input.not_nil!).xpath_node("/filter").not_nil!["name"] }
+    defined.should eq(["hotdish-no-ipv6-spoofing", "hotdish-clean-traffic"])
+    device = XML.parse(harness.runner.find("virsh", host_args("update-device")).not_nil!.input.not_nil!)
+    device.xpath_node("/interface/filterref").not_nil!["filter"].should eq("hotdish-clean-traffic")
+    device.xpath_nodes("/interface/filterref/parameter").map { |node| {node["name"], node["value"]} }.should eq([{"IP", "10.77.0.10"}, {"IPV6", "2001:db8::10"}])
+  end
+
+  it "uses the IPv6-only base for a vm without IPv4" do
+    harness = SpecSupport::Harness.new(domain_state: "running")
+    with_filter(harness, "clean-traffic")
+    harness.host.set_ip_filter("web01", "52:54:00:aa:bb:10", ["2001:db8::10"])
+    device = XML.parse(harness.runner.find("virsh", host_args("update-device")).not_nil!.input.not_nil!)
+    device.xpath_node("/interface/filterref").not_nil!["filter"].should eq("hotdish-clean-traffic-v6")
+  end
+
+  it "refuses an IPv6 firewall while IPv6 bridge filtering is off" do
+    harness = SpecSupport::Harness.new(domain_state: "running")
+    bridge_switch(harness, "1")
+    path = File.join(harness.root, "bridge-nf-call-ip6tables")
+    File.write(path, "0\n")
+    harness.host.bridge_filter6_switch = path
+    with_filter(harness, "hotdish-clean-traffic", ["10.77.0.10", "2001:db8::10"])
+    expect_raises(Hotdish::Host::Error, /IPv6 bridge filtering is off/) do
+      harness.host.set_firewall("web01", "52:54:00:aa:bb:10", ["10.77.0.10", "2001:db8::10"], [rule("tcp", 22)])
+    end
+  end
+
+  it "renders the firewall on the IPv6 base when the vm has IPv6" do
+    harness = SpecSupport::Harness.new(domain_state: "running")
+    bridge_switch(harness, "1")
+    path = File.join(harness.root, "bridge-nf-call-ip6tables")
+    File.write(path, "1\n")
+    harness.host.bridge_filter6_switch = path
+    harness.runner.on("virsh", host_args("nwfilter-dumpxml"), stderr: "error: Network filter not found: no nwfilter with matching name", exit_code: 1)
+    harness.host.set_firewall("web01", "52:54:00:aa:bb:10", ["2001:db8::10"], [rule("tcp", 22)])
+    define = harness.runner.calls.select { |call| call.args.includes?("nwfilter-define") }.last
+    XML.parse(define.input.not_nil!).xpath_node("/filter/filterref").not_nil!["filter"].should eq("hotdish-clean-traffic-v6")
+  end
+
+  it "re-renders the firewall when a vm gains IPv6" do
+    harness = SpecSupport::Harness.new(domain_state: "running")
+    bridge_switch(harness, "1")
+    path = File.join(harness.root, "bridge-nf-call-ip6tables")
+    File.write(path, "1\n")
+    harness.host.bridge_filter6_switch = path
+    old = Hotdish::LocalHost::Nwfilter.render("hotdish-fw-web01", [rule("tcp", 22)], "acab6bd9-19f1-4802-a338-7fd8a589c786").gsub(/<rule[^>]*>\s*<(all|udp|icmpv6)-ipv6[^>]*\/>\s*<\/rule>/, "")
+    harness.runner.on("virsh", host_args("nwfilter-dumpxml", "hotdish-fw-web01"), stdout: old)
+    with_filter(harness, "hotdish-fw-web01")
+    harness.host.set_ip_filter("web01", "52:54:00:aa:bb:10", ["10.77.0.10", "2001:db8::10"])
+    define = harness.runner.calls.select { |call| call.args.includes?("nwfilter-define") }.last
+    filter = XML.parse(define.input.not_nil!)
+    filter.xpath_node("/filter").not_nil!["name"].should eq("hotdish-fw-web01")
+    filter.xpath_node("/filter/filterref").not_nil!["filter"].should eq("hotdish-clean-traffic")
+    filter.xpath_node("/filter/rule/tcp-ipv6").not_nil!["dstportstart"].should eq("22")
+  end
+
+  it "asks the helper to route IPv6 only for routed addresses" do
+    harness = SpecSupport::Harness.new
+    harness.host.prepare_ipv6("br0", [] of String)
+    harness.runner.calls.any?(&.args.includes?("ipv6-routed")).should be_false
+    harness.host.prepare_ipv6("br0", ["2001:db8::100"])
+    harness.runner.calls.find(&.args.includes?("ipv6-routed")).not_nil!.args.last(3).should eq(["ipv6-routed", "br0", "2001:db8::100"])
+    expect_raises(Hotdish::Host::Error, /isn't a valid IPv6 address/) { harness.host.prepare_ipv6("br0", ["10.0.0.1"]) }
   end
 
   it "is skipped with the traffic filter" do

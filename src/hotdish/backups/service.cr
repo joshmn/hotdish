@@ -13,6 +13,7 @@ require "./mac"
 require "./pruner"
 require "./chain"
 require "../vms/vlans"
+require "../vms/networking"
 require "../vms/names"
 require "../vms/created_with"
 require "../vms/intake"
@@ -405,9 +406,25 @@ module Hotdish
           VMs::Limits.copy(source.id, vm_id)
           Hotdish.db.writer.exec("INSERT INTO vm_scripts (vm_id, script_id, position) SELECT ?, script_id, position FROM vm_scripts WHERE vm_id = ?", vm_id, source.id)
         end
-        address = begin
-          VMs::IpPool.reserve(host_id, vm_id, picked)
+        v6_only = picked.nil? && source.try { |vm| vm.ip_address.nil? && !vm.ipv6_address.nil? } || false
+        picked_v6 = picked.try { |text| VMs::IPv6.family(text) == 6 } || false
+        v6_ready = (v6_only || picked_v6 || VMs::IpPool.ipv6_block?(host_id)) && host.ipv6?
+        if (v6_only || picked_v6) && !v6_ready
+          Hotdish.db.writer.exec("DELETE FROM vms WHERE id = ?", vm_id)
+          raise Unavailable.new(host.ipv6_update_message)
+        end
+        address, ipv6 = begin
+          main = if v6_only || picked_v6
+                   VMs::IpPool.reserve_ipv6(host_id, vm_id, picked, VMs::IpPool::VlanMatch.any, true)
+                 else
+                   VMs::IpPool.reserve(host_id, vm_id, picked)
+                 end
+          extra = if !main.ipv6? && v6_ready && VMs::IpPool.ipv6_block?(host_id, VMs::IpPool::VlanMatch.only(main.vlan))
+                    VMs::IpPool.reserve_ipv6(host_id, vm_id, nil, VMs::IpPool::VlanMatch.only(main.vlan))
+                  end
+          {main, extra}
         rescue ex
+          VMs::IpPool.release(vm_id)
           Hotdish.db.writer.exec("DELETE FROM vms WHERE id = ?", vm_id)
           raise ex
         end
@@ -416,11 +433,11 @@ module Hotdish
           Hotdish.db.writer.exec("UPDATE vms SET mac = ? WHERE id = ?", mac, vm_id)
         end
         bridge = Hotdish.db.reader.query_one?("SELECT bridge FROM hosts WHERE id = ?", host_id, as: String?).try(&.presence) || Settings.string("host.bridge")
-        network = HostTypes::NetworkSpec.new(bridge, mac, address.address, address.prefix.to_i, address.gateway, address.dns, address.on_link)
+        network = VMs::Networking.network_spec(bridge, mac, address, ipv6)
         request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, name, backup.object_prefix, cross ? nil : target, Keys.age_identity, network, vcpus, ram_mb, restore_osinfo(source, manifest, image_id), Settings.string("host.virt_type"), *expected(backup))
         request = request.copy_with(chain: pieces)
         hosts = {"source_host" => source_host, "target_host" => host.name}
-        Audit.record("backup.restore", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name, "ip" => address.address}.merge(hosts))
+        Audit.record("backup.restore", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name, "ip" => address.address, "ipv6" => ipv6.try(&.address) || ""}.merge(hosts))
         address_id = address.id
         links_from = cross ? target : nil
         Jobs.enqueue("restore", host_id: host_id, actor: actor, vm_id: vm_id, vm_name: name, params: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name}.merge(hosts), subject: Jobs::Subject.backup(backup.id, backup.vm_name, backup.started_at)) do |reporter|
@@ -490,8 +507,15 @@ module Hotdish
             gate.acquire(reporter)
             acquired = true
             ready = on_vlan(host, request, vm_id, reporter)
+            ready.network.try { |network| VMs::Networking.prepare_ipv6(host, network, reporter) }
             ready = with_urls(ready, links_from, ready.expected_size_bytes, reporter) if links_from
             redacting(ready) { host.restore(ready, reporter) }
+            ready.network.try do |network|
+              if network.uses_ipv6?
+                reporter.phase("locking the vm to its ipv6 address")
+                host.set_ip_filter(ready.target_vm_name, network.mac, network.addresses)
+              end
+            end
           end
         ensure
           gate.release if acquired
@@ -503,6 +527,7 @@ module Hotdish
         uuid = host.domain(name).try(&.uuid)
         Hotdish.db.writer.exec("UPDATE vms SET status = 'ready', uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm_id)
         address_id.try { |id| VMs::IpPool.mark_used(id) }
+        VMs::IpPool.mark_reserved_used(vm_id)
         join_tailscale(host, name, reporter)
         VMs::Limits.reapply(host, vm_id, reporter)
         Audit.record("backup.restored", actor, target: "vm:#{name}", details: {"backup_id" => backup_id.to_s, "mode" => "new"})

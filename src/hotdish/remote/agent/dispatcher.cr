@@ -192,6 +192,10 @@ module Hotdish
           when "ensure_vlan_bridge"
             p = params(request, Protocol::Params::VlanBridge)
             @host.ensure_vlan_bridge(p[:bridge], p[:vlan]).to_json
+          when "prepare_ipv6"
+            p = params(request, Protocol::Params::PrepareIpv6)
+            @host.prepare_ipv6(p[:bridge], p[:routed])
+            "null"
           when "remove_vlan_bridge"
             @host.remove_vlan_bridge(params(request, Protocol::Params::VlanRemove)[:vlan])
             "null"

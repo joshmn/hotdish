@@ -100,7 +100,7 @@ module Hotdish
         "list_domains", "domain", "agent_ping", "guest_interfaces", "host_stats", "domain_stats",
         "capacity", "console_log", "console_read", "pending_updates", "smart", "hardening",
         "journal", "adopt_info", "cancel_job", "replay", "config_sync", "stream_open", "renew",
-        "list_snapshots", "tailscale_ssh", "set_tailscale_ssh", "harden", "call_status", "hardening_with", "harden_with", "set_panel_url", "restore_urls_ready",
+        "list_snapshots", "tailscale_ssh", "set_tailscale_ssh", "harden", "call_status", "hardening_with", "harden_with", "set_panel_url", "restore_urls_ready", "prepare_ipv6",
         "move_info", "move_source",
         "vm_passwords_ready", "backup_chains_ready",
         "vm_features", "vm_limits_ready",
@@ -146,6 +146,7 @@ module Hotdish
         "set_tailscale_ssh"    => 1.minute,
         "ensure_vlan_bridge"   => 4.minutes,
         "remove_vlan_bridge"   => 4.minutes,
+        "prepare_ipv6"         => 2.minutes,
         "set_firewall"         => 1.minute,
         "set_user_password"    => 1.minute,
         "vm_features"          => 1.minute,
@@ -201,6 +202,7 @@ module Hotdish
         alias HardeningWith = NamedTuple(choices: HostHardening::Choices)
         alias VlanBridge = NamedTuple(bridge: String, vlan: Int32)
         alias VlanRemove = NamedTuple(vlan: Int32)
+        alias PrepareIpv6 = NamedTuple(bridge: String, routed: Array(String))
         alias Replay = NamedTuple(from_seq: Int64)
         alias SelfUpgrade = NamedTuple(version: String)
         alias Renew = NamedTuple(csr: String)

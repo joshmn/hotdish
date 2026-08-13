@@ -1,6 +1,7 @@
 require "json"
 require "./errors"
 require "./ipv4"
+require "./ipv6"
 require "./vlans"
 
 module Hotdish
@@ -23,19 +24,26 @@ module Hotdish
         kind : String = "block",
         prefix : Int32 = 24,
         on_link : Bool = false,
-        vlan : Int32? = nil do
+        vlan : Int32? = nil,
+        family : Int32 = 4,
+        routed : Bool = false do
         include JSON::Serializable
 
-        COLUMNS = "id, host_id, cidr, gateway, dns, excluded, created_at, kind, COALESCE(prefix, 32), on_link, vlan"
+        COLUMNS = "id, host_id, cidr, gateway, dns, excluded, created_at, kind, COALESCE(prefix, 32), on_link, vlan, family, routed"
 
         def self.from_rs(rs : DB::ResultSet) : Subnet
           new(rs.read(Int64), rs.read(Int64), rs.read(String), rs.read(String),
             Array(String).from_json(rs.read(String)), Array(String).from_json(rs.read(String)), rs.read(Int64),
-            rs.read(String), rs.read(Int64).to_i32, rs.read(Int64) == 1, rs.read(Int64?).try(&.to_i32))
+            rs.read(String), rs.read(Int64).to_i32, rs.read(Int64) == 1, rs.read(Int64?).try(&.to_i32),
+            rs.read(Int64).to_i32, rs.read(Int64) == 1)
         end
 
         def list? : Bool
           kind == "list"
+        end
+
+        def ipv6? : Bool
+          family == 6
         end
       end
 
@@ -51,7 +59,9 @@ module Hotdish
         on_link : Bool = false,
         provider_mac : String? = nil,
         is_primary : Bool = false,
-        vlan : Int32? = nil do
+        vlan : Int32? = nil,
+        family : Int32 = 4,
+        routed : Bool = false do
         include JSON::Serializable
 
         def self.from_rs(rs : DB::ResultSet) : Address
@@ -67,11 +77,22 @@ module Hotdish
           provider_mac = rs.read(String?)
           primary = rs.read(Int64) == 1
           vlan = rs.read(Int64?).try(&.to_i32)
-          new(id, subnet_id, address, state, vm_id, prefix, gateway, dns, on_link, provider_mac, primary, vlan)
+          family = rs.read(Int64).to_i32
+          routed = rs.read(Int64) == 1
+          prefix = 128 if family == 6 && routed
+          new(id, subnet_id, address, state, vm_id, prefix, gateway, dns, on_link, provider_mac, primary, vlan, family, routed)
         end
 
         def free? : Bool
           state == "free"
+        end
+
+        def ipv6? : Bool
+          family == 6
+        end
+
+        def to_spec : HostTypes::AddressSpec
+          HostTypes::AddressSpec.new(address, prefix, gateway, dns, on_link, routed)
         end
       end
 
@@ -96,13 +117,15 @@ module Hotdish
       end
 
       ADDRESS_SELECT = <<-SQL
-        SELECT i.id, i.subnet_id, i.address, i.state, i.vm_id, COALESCE(s.prefix, 32), s.gateway, s.dns, s.on_link, i.provider_mac, i.is_primary, s.vlan
+        SELECT i.id, i.subnet_id, i.address, i.state, i.vm_id, COALESCE(s.prefix, 32), s.gateway, s.dns, s.on_link, i.provider_mac, i.is_primary, s.vlan, s.family, s.routed
         FROM ips i JOIN subnets s ON s.id = i.subnet_id
         SQL
 
       RELEASE_VM_SQL = "UPDATE ips SET state = 'free', vm_id = NULL, is_primary = 0, updated_at = unixepoch() WHERE vm_id = ? AND state IN ('reserved', 'used')"
 
       RELEASE_ADDRESS_SQL = "UPDATE ips SET state = 'free', vm_id = NULL, is_primary = 0, updated_at = unixepoch() WHERE id = ? AND state IN ('reserved', 'used')"
+
+      DROP_FREE_V6_SQL = "DELETE FROM ips WHERE state = 'free' AND subnet_id IN (SELECT id FROM subnets WHERE family = 6)"
 
       def self.add_subnet(host_id : Int64, cidr : String, gateway : String, dns : Array(String), excluded : Array(String), actor : Audit::Actor, vlan : Int32? = nil) : Int64
         check_vlan!(vlan)
@@ -294,7 +317,7 @@ module Hotdish
       end
 
       def self.find_address?(host_id : Int64, address : String) : Address?
-        normalized = IPv4.parse?(address).try { |value| IPv4.format(value) } || return nil
+        normalized = IPv6.normalize_any(address) || return nil
         Hotdish.db.reader.query_one?(
           "#{ADDRESS_SELECT} WHERE s.host_id = ? AND i.address = ?", host_id, normalized
         ) { |rs| Address.from_rs(rs) }
@@ -311,6 +334,9 @@ module Hotdish
 
       def self.pick(conn : DB::Connection, host_id : Int64, address : String? = nil, vm_mac : String? = nil, same_vlan : VlanMatch = VlanMatch.any) : {Int64, String?}
         if address && !address.strip.empty?
+          if IPv6.family(address) == 6
+            raise ValidationError.new("#{address.strip} is an IPv6 address. Pick it as the IPv6 address instead")
+          end
           claim_specific(conn, host_id, IPv4.normalize(address), vm_mac, same_vlan)
         else
           claim_next(conn, host_id, vm_mac, same_vlan)
@@ -348,27 +374,33 @@ module Hotdish
       end
 
       def self.release(vm_id : Int64) : Nil
-        Hotdish.db.writer.exec(RELEASE_VM_SQL, vm_id)
+        Hotdish.db.transaction { |conn| release_in(conn, vm_id) }
       end
 
       def self.release_in(conn : DB::Connection, vm_id : Int64) : Nil
         conn.exec(RELEASE_VM_SQL, vm_id)
+        conn.exec(DROP_FREE_V6_SQL)
       end
 
       def self.release_address(address_id : Int64) : Nil
-        Hotdish.db.writer.exec(RELEASE_ADDRESS_SQL, address_id)
+        Hotdish.db.transaction do |conn|
+          conn.exec(RELEASE_ADDRESS_SQL, address_id)
+          conn.exec(DROP_FREE_V6_SQL)
+        end
       end
 
       def self.complete_change(old_address_id : Int64, new_address_id : Int64, vm_id : Int64) : Nil
         Hotdish.db.transaction do |conn|
+          primary = conn.query_one?("SELECT is_primary FROM ips WHERE id = ? AND vm_id = ?", old_address_id, vm_id, as: Int64) || 1_i64
           conn.exec("#{RELEASE_ADDRESS_SQL} AND vm_id = ?", old_address_id, vm_id)
-          conn.exec("UPDATE ips SET state = 'used', is_primary = 1, updated_at = unixepoch() WHERE id = ? AND vm_id = ?", new_address_id, vm_id)
+          conn.exec("UPDATE ips SET state = 'used', is_primary = ?, updated_at = unixepoch() WHERE id = ? AND vm_id = ?", primary, new_address_id, vm_id)
+          conn.exec(DROP_FREE_V6_SQL)
         end
       end
 
       def self.free_count(host_id : Int64) : Int32
         Hotdish.db.reader.scalar(
-          "SELECT COUNT(*) FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE s.host_id = ? AND i.state = 'free'", host_id
+          "SELECT COUNT(*) FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE s.host_id = ? AND s.family = 4 AND i.state = 'free'", host_id
         ).as(Int64).to_i32
       end
 
@@ -487,7 +519,7 @@ module Hotdish
       end
 
       private def self.claim_next(conn : DB::Connection, host_id : Int64, vm_mac : String?, same_vlan : VlanMatch) : {Int64, String?}
-        sql = "SELECT i.id, i.provider_mac FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE s.host_id = ? AND i.state = 'free'"
+        sql = "SELECT i.id, i.provider_mac FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE s.host_id = ? AND s.family = 4 AND i.state = 'free'"
         args = [host_id] of DB::Any
         if vm_mac
           sql += " AND (i.provider_mac IS NULL OR i.provider_mac = ?)"
@@ -507,3 +539,5 @@ module Hotdish
     end
   end
 end
+
+require "./ip_pool_v6"

@@ -155,6 +155,20 @@ module Hotdish
       include JSON::Serializable
     end
 
+    record AddressSpec,
+      address : String,
+      prefix : Int32,
+      gateway : String,
+      dns : Array(String),
+      on_link : Bool = false,
+      routed : Bool = false do
+      include JSON::Serializable
+
+      def ipv6? : Bool
+        address.includes?(':')
+      end
+    end
+
     record NetworkSpec,
       bridge : String,
       mac : String,
@@ -162,8 +176,32 @@ module Hotdish
       prefix : Int32,
       gateway : String,
       dns : Array(String),
-      on_link : Bool = false do
+      on_link : Bool = false,
+      routed : Bool = false,
+      ipv6 : AddressSpec? = nil do
       include JSON::Serializable
+
+      def main : AddressSpec
+        AddressSpec.new(address, prefix, gateway, dns, on_link, routed)
+      end
+
+      def entries : Array(AddressSpec)
+        list = [main]
+        ipv6.try { |extra| list << extra }
+        list
+      end
+
+      def addresses : Array(String)
+        entries.map(&.address)
+      end
+
+      def uses_ipv6? : Bool
+        entries.any?(&.ipv6?)
+      end
+
+      def routed_ipv6 : Array(String)
+        entries.select { |entry| entry.ipv6? && entry.routed }.map(&.address)
+      end
     end
 
     record StartupScript, name : String, body : String do

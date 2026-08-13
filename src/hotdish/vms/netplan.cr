@@ -1,5 +1,6 @@
 require "./errors"
 require "./ipv4"
+require "./ipv6"
 require "./ip_pool"
 
 module Hotdish
@@ -10,19 +11,39 @@ module Hotdish
 
       record Entry, address : String, prefix : Int32
 
+      record Family, entries : Array(Entry), gateway : String, dns : Array(String), on_link : Bool
+
       def self.render(mac : String, address : String, prefix : Int32, gateway : String, dns : Array(String), on_link : Bool = false) : String
         render(mac, [Entry.new(address, prefix)], gateway, dns, on_link)
       end
 
       def self.render(mac : String, entries : Array(Entry), gateway : String, dns : Array(String), on_link : Bool = false) : String
+        render(mac, entries, gateway, dns, on_link, nil)
+      end
+
+      def self.render(mac : String, entries : Array(Entry), gateway : String, dns : Array(String), on_link : Bool, ipv6 : Family?) : String
         raise ValidationError.new("#{mac.inspect} isn't a MAC address") unless mac.matches?(/\A([0-9a-f]{2}:){5}[0-9a-f]{2}\z/i)
-        raise ValidationError.new("a VM needs at least one address") if entries.empty?
+        raise ValidationError.new("a VM needs at least one address") if entries.empty? && ipv6.nil?
         addresses = entries.map do |entry|
           raise ValidationError.new("prefix #{entry.prefix} is out of range, IPv4 prefixes run from 1 to 32") unless entry.prefix >= 1 && entry.prefix <= 32
           "#{IPv4.normalize(entry.address)}/#{entry.prefix}"
         end
-        via = IPv4.normalize(gateway)
-        servers = dns.map { |entry| IPv4.normalize(entry) }
+        routes = [] of {String, Bool}
+        servers = [] of String
+        unless entries.empty?
+          routes << {IPv4.normalize(gateway), on_link}
+          servers.concat(dns.map { |entry| IPv4.normalize(entry) })
+        end
+        if v6 = ipv6
+          raise ValidationError.new("IPv6 needs at least one address") if v6.entries.empty?
+          v6.entries.each do |entry|
+            raise ValidationError.new("prefix #{entry.prefix} is out of range, IPv6 prefixes run from 1 to 128") unless entry.prefix >= 1 && entry.prefix <= 128
+            addresses << "#{IPv6.normalize(entry.address)}/#{entry.prefix}"
+          end
+          routes << {IPv6.normalize(v6.gateway), true}
+          servers.concat(v6.dns.map { |entry| IPv6.normalize(entry) })
+        end
+        servers.uniq!
         String.build do |io|
           io << "network:\n"
           io << "  version: 2\n"
@@ -32,12 +53,18 @@ module Hotdish
           io << "        macaddress: \"" << mac.downcase << "\"\n"
           io << "      set-name: eth0\n"
           io << "      dhcp4: false\n"
+          if ipv6
+            io << "      dhcp6: false\n"
+            io << "      accept-ra: false\n"
+          end
           io << "      addresses:\n"
           addresses.each { |entry| io << "        - \"" << entry << "\"\n" }
           io << "      routes:\n"
-          io << "        - to: default\n"
-          io << "          via: \"" << via << "\"\n"
-          io << "          on-link: true\n" if on_link
+          routes.each do |via, link|
+            io << "        - to: default\n"
+            io << "          via: \"" << via << "\"\n"
+            io << "          on-link: true\n" if link
+          end
           unless servers.empty?
             io << "      nameservers:\n"
             io << "        addresses:\n"
@@ -47,8 +74,17 @@ module Hotdish
       end
 
       def self.render_for(mac : String, addresses : Array(IpPool::Address)) : String
-        primary = addresses.find(&.is_primary) || addresses.first
-        render(mac, addresses.map { |entry| Entry.new(entry.address, entry.prefix) }, primary.gateway, primary.dns, primary.on_link)
+        v4 = addresses.reject(&.ipv6?)
+        v6 = addresses.select(&.ipv6?)
+        family = v6.first?.try do |first|
+          Family.new(v6.map { |entry| Entry.new(entry.address, entry.prefix) }, first.gateway, first.dns, true)
+        end
+        primary = v4.find(&.is_primary) || v4.first?
+        if primary
+          render(mac, v4.map { |entry| Entry.new(entry.address, entry.prefix) }, primary.gateway, primary.dns, primary.on_link, family)
+        else
+          render(mac, [] of Entry, "", [] of String, false, family)
+        end
       end
     end
   end

@@ -21,7 +21,8 @@ module Hotdish
       created_at : Int64,
       updated_at : Int64,
       ip_address : String?,
-      username : String
+      username : String,
+      ipv6_address : String? = nil
 
     module Repo
       def self.row(rs : DB::ResultSet) : VM
@@ -84,7 +85,27 @@ module Hotdish
     end
 
     module IpPool
-      record Address, id : Int64, subnet_id : Int64, address : String, state : String, vm_id : Int64?, prefix : Int32, gateway : String, dns : Array(String), on_link : Bool = false, provider_mac : String? = nil
+      record Address, id : Int64, subnet_id : Int64, address : String, state : String, vm_id : Int64?, prefix : Int32, gateway : String, dns : Array(String), on_link : Bool = false, provider_mac : String? = nil,
+        is_primary : Bool = false, vlan : Int32? = nil, family : Int32 = 4, routed : Bool = false
+
+      class_property ipv6_blocks : Bool = false
+      class_getter released = [] of Int64
+
+      def self.ipv6_block?(host_id : Int64, same_vlan : VlanMatch = VlanMatch.any) : Bool
+        @@ipv6_blocks
+      end
+
+      def self.reserve_ipv6(host_id : Int64, vm_id : Int64, address : String? = nil, same_vlan : VlanMatch = VlanMatch.any, primary : Bool = false) : Address
+        @@reserved << {host_id, vm_id, address}
+        Address.new(900_i64 + vm_id, 2_i64, address || "2001:db8:#{host_id}::#{vm_id + 256}", "reserved", vm_id, 64, "fe80::1", ["2606:4700:4700::1111"], true, nil, primary, nil, 6, false)
+      end
+
+      def self.release(vm_id : Int64) : Nil
+        @@released << vm_id
+      end
+
+      def self.mark_reserved_used(vm_id : Int64) : Nil
+      end
 
       class_property provider_mac : String? = nil
 
@@ -111,6 +132,8 @@ module Hotdish
         @@reserved.clear
         @@next_host = 50
         @@provider_mac = nil
+        @@ipv6_blocks = false
+        @@released.clear
       end
     end
 

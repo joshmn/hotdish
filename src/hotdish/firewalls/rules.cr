@@ -1,6 +1,7 @@
 require "json"
 require "../host/types"
 require "../vms/ipv4"
+require "../vms/ipv6"
 require "./errors"
 
 module Hotdish
@@ -97,10 +98,11 @@ module Hotdish
       def self.source(text : String) : String
         value = text.strip
         case value.downcase
-        when "", "any", "anywhere", "0.0.0.0/0" then return "any"
-        when "tailnet", "my tailnet"            then return "tailnet"
-        when "custom"                           then raise ValidationError.new("type the addresses this rule allows, like 203.0.113.0/24")
+        when "", "any", "anywhere", "0.0.0.0/0", "::/0" then return "any"
+        when "tailnet", "my tailnet"                    then return "tailnet"
+        when "custom"                                   then raise ValidationError.new("type the addresses this rule allows, like 203.0.113.0/24")
         end
+        return source6(text, value) if value.includes?(':')
         value = "#{value}/32" unless value.includes?('/')
         cidr = begin
           VMs::IPv4::Cidr.parse(value)
@@ -109,6 +111,17 @@ module Hotdish
         end
         return "any" if cidr.prefix == 0
         "#{VMs::IPv4.format(cidr.network)}/#{cidr.prefix}"
+      end
+
+      private def self.source6(text : String, value : String) : String
+        value = "#{value}/128" unless value.includes?('/')
+        cidr = begin
+          VMs::IPv6::Cidr.parse(value)
+        rescue VMs::ValidationError
+          raise ValidationError.new("#{text.strip} isn't an address or range like 2001:db8::/32")
+        end
+        return "any" if cidr.prefix == 0
+        "#{VMs::IPv6.format(cidr.network)}/#{cidr.prefix}"
       end
 
       private def self.ports(protocol : String, text : String) : {Int32?, Int32?}

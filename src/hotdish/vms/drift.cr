@@ -168,7 +168,7 @@ module Hotdish
           end
           next none if interfaces.empty?
           actual = interfaces.reject { |interface| interface.name == "lo" || interface.name == "tailscale0" }
-            .flat_map(&.addresses).map { |entry| IPv4.strip_prefix(entry) }.select { |entry| IPv4.valid?(entry) }
+            .flat_map(&.addresses).compact_map { |entry| IPv6.normalize_any(IPv4.strip_prefix(entry)) }.reject { |entry| IPv6.link_local?(entry) }
           (expected - actual).map { |missing| IpMismatch.new(vm.name, missing, actual) }
         end
       end

@@ -256,7 +256,7 @@ describe "Hotdish::LocalHost domains" do
       update = harness.runner.find("virsh", host_args("update-device")).not_nil!
       xml = XML.parse(update.input.not_nil!)
       xml.xpath_nodes("/interface/filterref").size.should eq(1)
-      xml.xpath_nodes("/interface/filterref/parameter").map { |node| {node["name"], node["value"]} }.should eq([{"IP", "10.77.0.10"}, {"IP", "10.77.0.11"}, {"IP", "fd00::10"}])
+      xml.xpath_nodes("/interface/filterref/parameter").map { |node| {node["name"], node["value"]} }.should eq([{"IP", "10.77.0.10"}, {"IP", "10.77.0.11"}, {"IPV6", "fd00::10"}])
     end
 
     it "rejects an empty or invalid address list before calling virsh" do

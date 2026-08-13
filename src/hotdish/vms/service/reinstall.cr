@@ -71,7 +71,8 @@ module Hotdish
         )
         scripts = startup_scripts(create_params)
         keys = resolve_keys(params.ssh_key_ids)
-        spec = build_spec(vm.name, create_params, host, image, address, vm.mac, keys, scripts, Firewalls::Repo.for_vm(vm.id))
+        spec = build_spec(vm.name, create_params, host, image, address, vm.mac, keys, scripts, Firewalls::Repo.for_vm(vm.id), IpPool.ipv6_for(vm.id))
+        raise ValidationError.new(host.ipv6_update_message) if spec.network.uses_ipv6? && !host.ipv6?
         ReinstallPlan.new(vm, host, image, address, scripts, baseline, spec)
       end
 
@@ -109,6 +110,7 @@ module Hotdish
           forget_known_hosts(vm, reporter)
           key = Tailscale.auth_key_for(vm.name)
           reporter.log("no Tailscale key is set, so #{vm.name} won't join the tailnet") unless key
+          prepare_ipv6(host, plan.spec.network.copy_with(bridge: vm_bridge(host, vm)), reporter)
           uuid = host.provision(plan.spec.copy_with(tailscale_auth_key: key), reporter)
           finish_reinstall(host, vm, uuid, plan.image.name, plan.address.address, actor, reporter)
         rescue error
@@ -179,7 +181,7 @@ module Hotdish
       private def self.restore_extra_networking(host : Host, vm : VM, reporter : Jobs::Reporter) : Array(String)
         warnings = [] of String
         held = IpPool.addresses_for(vm.id).select { |entry| entry.state == "used" }
-        extras = held.reject(&.is_primary)
+        extras = held.reject { |entry| entry.is_primary || entry.ipv6? }
         memberships = PrivateNetworks::Repo.memberships(vm.id)
         return warnings if extras.empty? && memberships.empty?
 

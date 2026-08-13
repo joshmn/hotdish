@@ -102,6 +102,54 @@ describe Hotdish::LocalHost::CloudInit do
     data["ethernets"]["eth0"]["routes"].as_a.first.as_h.has_key?("on-link").should be_false
   end
 
+  it "adds an on-link IPv6 address and route for an on-link block" do
+    v6 = Hotdish::HostTypes::AddressSpec.new("2001:db8:5:6::a1b2", 64, "fe80::1", ["2606:4700:4700::1111"], true, false)
+    network = SpecSupport::Builders.network.copy_with(ipv6: v6)
+    rendered = Hotdish::LocalHost::CloudInit.render(SpecSupport::Builders.spec(network: network))[:network_config]
+    eth0 = YAML.parse(rendered)["ethernets"]["eth0"]
+    eth0["dhcp4"].as_bool.should be_false
+    eth0["dhcp6"].as_bool.should be_false
+    eth0["accept-ra"].as_bool.should be_false
+    eth0["addresses"].as_a.map(&.as_s).should eq(["10.77.0.10/24", "2001:db8:5:6::a1b2/64"])
+    routes = eth0["routes"].as_a
+    routes.map { |route| {route["to"].as_s, route["via"].as_s, route["on-link"]?.try(&.as_bool)} }.should eq([
+      {"default", "10.77.0.1", nil},
+      {"default", "fe80::1", true},
+    ])
+    eth0["nameservers"]["addresses"].as_a.map(&.as_s).should eq(["1.1.1.1", "9.9.9.9", "2606:4700:4700::1111"])
+  end
+
+  it "gives a routed IPv6 address a /128 and the server as its gateway" do
+    v6 = Hotdish::HostTypes::AddressSpec.new("2a01:4f8:1:2::77", 128, "2a01:4f8:1:2::2", ["2a01:4ff:ff00::add:1"], true, true)
+    network = SpecSupport::Builders.network.copy_with(ipv6: v6)
+    eth0 = YAML.parse(Hotdish::LocalHost::CloudInit.render(SpecSupport::Builders.spec(network: network))[:network_config])["ethernets"]["eth0"]
+    eth0["addresses"].as_a.map(&.as_s).should eq(["10.77.0.10/24", "2a01:4f8:1:2::77/128"])
+    eth0["routes"].as_a.last["via"].as_s.should eq("2a01:4f8:1:2::2")
+    eth0["routes"].as_a.last["on-link"].as_bool.should be_true
+  end
+
+  it "renders an IPv6-only vm with no IPv4 at all" do
+    network = Hotdish::HostTypes::NetworkSpec.new("br0", "52:54:00:aa:bb:10", "2001:db8:5:6::a1b2", 64, "fe80::1", ["2606:4700:4700::1111", "2620:fe::fe"], true)
+    rendered = Hotdish::LocalHost::CloudInit.render(SpecSupport::Builders.spec(network: network))[:network_config]
+    eth0 = YAML.parse(rendered)["ethernets"]["eth0"]
+    eth0["addresses"].as_a.map(&.as_s).should eq(["2001:db8:5:6::a1b2/64"])
+    eth0["routes"].as_a.map { |route| route["via"].as_s }.should eq(["fe80::1"])
+    eth0["accept-ra"].as_bool.should be_false
+    eth0["nameservers"]["addresses"].as_a.map(&.as_s).should eq(["2606:4700:4700::1111", "2620:fe::fe"])
+    rendered.should_not contain("10.")
+  end
+
+  it "keeps the IPv4-only network-config exactly as before" do
+    rendered = Hotdish::LocalHost::CloudInit.render(SpecSupport::Builders.spec)[:network_config]
+    rendered.should_not contain("accept-ra")
+    rendered.should_not contain("dhcp")
+  end
+
+  it "rejects an IPv6 slot that holds an IPv4 address" do
+    bad = SpecSupport::Builders.network.copy_with(ipv6: Hotdish::HostTypes::AddressSpec.new("10.0.0.9", 24, "10.0.0.1", ["1.1.1.1"]))
+    expect_raises(Hotdish::LocalHost::CloudInit::Error, /ipv6/) { Hotdish::LocalHost::CloudInit.render(SpecSupport::Builders.spec(network: bad)) }
+  end
+
   it "rejects an invalid mac and a missing key set" do
     spec = SpecSupport::Builders.spec
     bad_network = Hotdish::HostTypes::NetworkSpec.new("br0", "nope", "10.0.0.2", 24, "10.0.0.1", ["1.1.1.1"])

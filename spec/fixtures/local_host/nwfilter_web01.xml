@@ -9,11 +9,62 @@
   <rule action="accept" direction="in" priority="120">
     <udp dstportstart="41641"/>
   </rule>
+  <rule action="accept" direction="out" priority="100">
+    <all-ipv6 state="NEW,ESTABLISHED,RELATED"/>
+  </rule>
+  <rule action="accept" direction="in" priority="110">
+    <all-ipv6 state="ESTABLISHED,RELATED"/>
+  </rule>
+  <rule action="accept" direction="out" priority="110" statematch="false">
+    <icmpv6 type="1"/>
+  </rule>
+  <rule action="accept" direction="out" priority="110" statematch="false">
+    <icmpv6 type="2"/>
+  </rule>
+  <rule action="accept" direction="out" priority="110" statematch="false">
+    <icmpv6 type="3"/>
+  </rule>
+  <rule action="accept" direction="out" priority="110" statematch="false">
+    <icmpv6 type="4"/>
+  </rule>
+  <rule action="accept" direction="out" priority="110" statematch="false">
+    <icmpv6 type="135"/>
+  </rule>
+  <rule action="accept" direction="out" priority="110" statematch="false">
+    <icmpv6 type="136"/>
+  </rule>
+  <rule action="accept" direction="in" priority="110" statematch="false">
+    <icmpv6 type="1"/>
+  </rule>
+  <rule action="accept" direction="in" priority="110" statematch="false">
+    <icmpv6 type="2"/>
+  </rule>
+  <rule action="accept" direction="in" priority="110" statematch="false">
+    <icmpv6 type="3"/>
+  </rule>
+  <rule action="accept" direction="in" priority="110" statematch="false">
+    <icmpv6 type="4"/>
+  </rule>
+  <rule action="accept" direction="in" priority="110" statematch="false">
+    <icmpv6 type="135"/>
+  </rule>
+  <rule action="accept" direction="in" priority="110" statematch="false">
+    <icmpv6 type="136"/>
+  </rule>
+  <rule action="accept" direction="in" priority="120">
+    <udp-ipv6 dstportstart="41641"/>
+  </rule>
   <rule action="accept" direction="in" priority="200">
     <tcp dstportstart="80"/>
   </rule>
   <rule action="accept" direction="in" priority="200">
+    <tcp-ipv6 dstportstart="80"/>
+  </rule>
+  <rule action="accept" direction="in" priority="200">
     <tcp dstportstart="443"/>
+  </rule>
+  <rule action="accept" direction="in" priority="200">
+    <tcp-ipv6 dstportstart="443"/>
   </rule>
   <rule action="accept" direction="in" priority="200">
     <tcp srcipaddr="203.0.113.0" srcipmask="24" dstportstart="8000" dstportend="8100"/>
@@ -25,9 +76,16 @@
     <icmp/>
   </rule>
   <rule action="accept" direction="in" priority="200">
+    <icmpv6/>
+  </rule>
+  <rule action="accept" direction="in" priority="200">
     <all srcipaddr="100.64.0.0" srcipmask="10"/>
   </rule>
   <rule action="drop" direction="in" priority="900">
     <all/>
   </rule>
+  <rule action="drop" direction="in" priority="900">
+    <all-ipv6/>
+  </rule>
 </filter>
+

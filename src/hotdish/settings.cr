@@ -6,6 +6,7 @@ module Hotdish
       "vm.ram_mb"                         => "2048",
       "vm.disk_gb"                        => "20",
       "vm.dns"                            => "1.1.1.1,9.9.9.9",
+      "vm.dns6"                           => "2606:4700:4700::1111,2620:fe::fe",
       "vm.image"                          => "ubuntu-24.04",
       "vm.baseline_default"               => "true",
       "vm.move_port"                      => "8042",
