@@ -32,7 +32,7 @@ need_tool() {
 }
 
 usage() {
-  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | own-backup-copy <path> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status|on|off | harden apply|confirm|undo | host-shell | vlan-bridge <bridge> <vlan> | vlan-bridge-remove <vlan>"
+  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | own-backup-copy <path> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status | on | off | harden apply | confirm | undo | host-shell | vlan-bridge <bridge> <vlan> | vlan-bridge-remove <vlan> | ipv6-routed <bridge> [address...]"
 }
 
 apt_upgrade() {
@@ -252,13 +252,30 @@ bridge_wanted() {
       echo "net.bridge.bridge-nf-call-iptables 1"
     fi
   fi
-  echo "net.bridge.bridge-nf-call-ip6tables 0"
+  if ! vm_firewall_ipv6; then
+    echo "net.bridge.bridge-nf-call-ip6tables 0"
+  fi
   echo "net.bridge.bridge-nf-call-arptables 0"
 }
 
+vm_firewall_ipv6() {
+  grep -qx 'net.bridge.bridge-nf-call-ip6tables = 1' "$VM_FIREWALL_SYSCTL" 2>/dev/null
+}
+
+forward6_drops() {
+  if command -v ip6tables >/dev/null 2>&1 && ip6tables -S FORWARD 2>/dev/null | grep -qx -- '-P FORWARD DROP'; then
+    echo "the host firewall (ufw or similar) drops forwarded ipv6 traffic"
+    return 0
+  fi
+  return 1
+}
+
 check_bridge_filtering() {
-  local name value bad="" reason label="VM firewalls can work"
-  for name in net.bridge.bridge-nf-call-ip6tables net.bridge.bridge-nf-call-arptables; do
+  local name value bad="" reason label="VM firewalls can work" names="net.bridge.bridge-nf-call-ip6tables net.bridge.bridge-nf-call-arptables"
+  if vm_firewall_ipv6; then
+    names="net.bridge.bridge-nf-call-arptables"
+  fi
+  for name in $names; do
     value=$(sysctl_value "$name")
     if [ "$value" = "1" ]; then
       bad="$bad $name"
@@ -275,6 +292,8 @@ check_bridge_filtering() {
     item bridge_nf "$label" false "these are still on:${bad}" harden
   elif [ "$value" != "1" ]; then
     item bridge_nf "$label" false "net.bridge.bridge-nf-call-iptables is ${value}, so VM firewalls have no effect" harden
+  elif vm_firewall_ipv6; then
+    item bridge_nf "$label" true "bridge filtering is on for iptables and ip6tables (VM firewalls), off for arptables" harden
   else
     item bridge_nf "$label" true "bridge filtering is on for iptables (VM firewalls), off for ip6tables and arptables" harden
   fi
@@ -996,6 +1015,7 @@ CONVERGE_STEPS=(
   001-tailscale-ssh
   002-vm-firewall
   003-harden-fixes
+  004-vm-firewall-ipv6
 )
 
 step_001-tailscale-ssh() {
@@ -1049,6 +1069,60 @@ step_003-harden-fixes() {
     echo "turned packet forwarding back on because $reason"
   fi
   return 0
+}
+
+step_004-vm-firewall-ipv6() {
+  local reason
+  [ -f "$VM_FIREWALL_SYSCTL" ] || return 0
+  if reason=$(forward_drops) || reason=$(forward6_drops); then
+    echo "left VM firewalls off for ipv6 because ${reason}"
+    return 0
+  fi
+  if ! vm_firewall_ipv6; then
+    printf 'net.bridge.bridge-nf-call-ip6tables = 1\n' >>"$VM_FIREWALL_SYSCTL" || return 1
+  fi
+  if [ -f "$SYSCTL_FILE" ]; then
+    sed -i '/^net\.bridge\.bridge-nf-call-ip6tables = 0$/d' "$SYSCTL_FILE" || return 1
+  fi
+  sysctl -q -w net.bridge.bridge-nf-call-ip6tables=1 >/dev/null
+}
+
+IPV6_SYSCTL=/etc/sysctl.d/92-hotdish-ipv6.conf
+
+ipv6_routed() {
+  [ "$#" -ge 1 ] || usage
+  local bridge=$1 address route file reason
+  shift
+  [[ "$bridge" =~ ^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,14}$ ]] || die "that isn't a valid bridge name"
+  for address in "$@"; do
+    [[ "$address" =~ ^[0-9a-fA-F:]{2,39}$ ]] || die "$address isn't a valid ipv6 address"
+  done
+  [ "$#" -eq 0 ] && { echo "ready"; return 0; }
+  outside_sandbox ipv6-routed "$bridge" "$@"
+  need_tool ip
+  [ -d "/sys/class/net/$bridge" ] || die "there's no network bridge named $bridge on this host"
+  if reason=$(forward6_drops); then
+    die "${reason}, so ipv6 can't reach VMs through it. allow forwarded ipv6 in that firewall first"
+  fi
+  for file in /proc/sys/net/ipv6/conf/*/accept_ra; do
+    if [ "$(cat "$file")" = "1" ]; then
+      printf '2\n' >"$file" || die "couldn't keep router advertisements on for $file"
+    fi
+  done
+  printf 'net.ipv6.conf.all.accept_ra = 2\nnet.ipv6.conf.default.accept_ra = 2\nnet.ipv6.conf.all.forwarding = 1\n' >"$IPV6_SYSCTL.tmp" || die "couldn't write $IPV6_SYSCTL"
+  if ! cmp -s "$IPV6_SYSCTL.tmp" "$IPV6_SYSCTL"; then
+    mv -f "$IPV6_SYSCTL.tmp" "$IPV6_SYSCTL" || die "couldn't write $IPV6_SYSCTL"
+  else
+    rm -f "$IPV6_SYSCTL.tmp"
+  fi
+  sysctl -q -w net.ipv6.conf.all.forwarding=1 >/dev/null || die "couldn't turn on ipv6 forwarding"
+  for address in "$@"; do
+    route=$(ip -6 route get "$address" 2>/dev/null || true)
+    if ! grep -q " dev $bridge " <<<"$route "; then
+      die "this host doesn't send $address to $bridge. give $bridge an address from the same block, like ::2/64, in this host's netplan config, then try again"
+    fi
+  done
+  echo "ready"
 }
 
 tailscale_ssh() {
@@ -2070,6 +2144,7 @@ main() {
     host-shell) host_shell "$@" ;;
     vlan-bridge) vlan_bridge "$@" ;;
     vlan-bridge-remove) vlan_bridge_remove "$@" ;;
+    ipv6-routed) ipv6_routed "$@" ;;
     *) usage ;;
   esac
 }

@@ -8,3 +8,5 @@ Cmnd_Alias HOTDISH_VLAN_REMOVE = /usr/local/lib/hotdish/hotdish-helper vlan-brid
 hotdish ALL=(root) NOPASSWD: HOTDISH_VLAN_REMOVE
 Cmnd_Alias HOTDISH_BACKUP_COPY = /usr/local/lib/hotdish/hotdish-helper own-backup-copy /var/lib/hotdish/host/scratch/*
 hotdish ALL=(root) NOPASSWD: HOTDISH_BACKUP_COPY
+Cmnd_Alias HOTDISH_IPV6 = /usr/local/lib/hotdish/hotdish-helper ipv6-routed *
+hotdish ALL=(root) NOPASSWD: HOTDISH_IPV6
