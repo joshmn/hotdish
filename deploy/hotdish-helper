@@ -1104,6 +1104,12 @@ ipv6_routed() {
   if reason=$(forward6_drops); then
     die "${reason}, so ipv6 can't reach VMs through it. allow forwarded ipv6 in that firewall first"
   fi
+  for address in "$@"; do
+    route=$(ip -6 route get "$address" 2>/dev/null || true)
+    if ! grep -q " dev $bridge " <<<"$route "; then
+      die "this host doesn't send $address to $bridge. give $bridge an address from the same block, like ::2/64, in this host's netplan config, then try again"
+    fi
+  done
   for file in /proc/sys/net/ipv6/conf/*/accept_ra; do
     if [ "$(cat "$file")" = "1" ]; then
       printf '2\n' >"$file" || die "couldn't keep router advertisements on for $file"
@@ -1116,12 +1122,6 @@ ipv6_routed() {
     rm -f "$IPV6_SYSCTL.tmp"
   fi
   sysctl -q -w net.ipv6.conf.all.forwarding=1 >/dev/null || die "couldn't turn on ipv6 forwarding"
-  for address in "$@"; do
-    route=$(ip -6 route get "$address" 2>/dev/null || true)
-    if ! grep -q " dev $bridge " <<<"$route "; then
-      die "this host doesn't send $address to $bridge. give $bridge an address from the same block, like ::2/64, in this host's netplan config, then try again"
-    fi
-  done
   echo "ready"
 }
 
