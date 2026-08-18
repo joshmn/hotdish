@@ -120,7 +120,7 @@
         <tr data-vm-row="<%= h(row.vm.name) %>" data-status="<%= h(row.state == "moving" ? "moving" : row.vm.status) %>" data-desired="<%= h(row.vm.desired_state) %>" data-ram-total-kb="<%= row.vm.ram_mb * 1024 %>">
           <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="<%= h(Hotdish::Web::VMPresenter.path(row.vm.name)) %>"><%= h(row.vm.name) %></a></td>
           <td data-vm-field="state"><%= state_badge(row.state == "shut_off" ? "stopped" : row.state) %></td>
-          <td class="font-monospace small" data-vm-field="ip_address"><%= h(row.vm.ip_address || "-") %></td>
+          <td class="font-monospace small"><span data-vm-field="ip_address"><%= h(row.vm.ip_address || (row.vm.ipv6_address ? "" : "-")) %></span><% if v6 = row.vm.ipv6_address %><div class="text-body-secondary text-break"><%= h(v6) %></div><% end %></td>
           <td class="d-none d-lg-table-cell font-monospace small" data-vm-field="tailscale_ip"><%= h(row.vm.tailscale_ip || "-") %></td>
           <td class="text-end" data-live="vm:<%= h(row.vm.name) %>|cpu_percent|percent"><%= h(stats ? percent(stats.cpu_percent) : "-") %></td>
           <td class="text-end d-none d-md-table-cell text-nowrap" data-vm-field="ram"><%= h(stats && (used = stats.memory_used_kb) ? "#{bytes(used * 1024)} of #{bytes(row.vm.ram_mb * 1024 * 1024)}" : bytes(row.vm.ram_mb * 1024 * 1024)) %></td>

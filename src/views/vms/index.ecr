@@ -46,7 +46,7 @@
         <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="<%= h(path) %>"><%= h(row.vm.name) %></a><% if row.vm.protected? %> <span class="badge bg-body-secondary text-body-secondary">Protected</span><% end %></td>
         <td><%= state_badge(row.state == "shut_off" ? "stopped" : row.state) %></td>
         <% if hosts.size > 1 %><td class="d-none d-md-table-cell"><%= h(row.host_name) %></td><% end %>
-        <td class="font-monospace small"><%= h(row.vm.ip_address || "-") %><% if tailscale = row.vm.tailscale_ip %><div class="text-body-secondary"><%= h(tailscale) %></div><% end %></td>
+        <td class="font-monospace small"><%= h(row.vm.ip_address || (row.vm.ipv6_address ? "" : "-")) %><% if v6 = row.vm.ipv6_address %><div class="text-body-secondary text-break"><%= h(v6) %></div><% end %><% if tailscale = row.vm.tailscale_ip %><div class="text-body-secondary"><%= h(tailscale) %></div><% end %></td>
         <td class="d-none d-lg-table-cell text-body-secondary text-nowrap"><%= row.vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(row.vm.ram_mb)) %>, <%= row.vm.disk_gb %> GB</td>
         <td class="d-none d-xl-table-cell text-body-secondary text-nowrap"><%= h(timestamp(row.vm.created_at)) %></td>
         <td class="pe-0 text-end">

@@ -1,0 +1,109 @@
+<section class="border-top border-dark pt-3 mt-5" id="ipv6">
+  <h2 class="h4 mb-3">IPv6 blocks</h2>
+  <p class="text-body-secondary">Providers give IPv6 as a block, usually a /64 for each server. A VM on that server gets one address from the block next to its IPv4 address, or instead of it. Hot Dish picks addresses at random inside the block, so they're hard to guess.</p>
+  <% if v6_blocks.empty? %>
+  <p class="text-body-secondary">No IPv6 blocks yet. VMs only get IPv4 until you add one.</p>
+  <% else %>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small">
+        <tr><th class="ps-0 text-body-secondary">Block</th><% if v6_show_host %><th class="text-body-secondary">Host</th><% end %><th class="text-body-secondary">How it reaches the server</th><th class="text-body-secondary d-none d-md-table-cell">Gateway</th><th class="text-body-secondary d-none d-lg-table-cell">DNS</th><th class="text-body-secondary">In use</th><th class="pe-0"></th></tr>
+      </thead>
+      <tbody>
+        <% v6_blocks.each do |(v6_host_id, v6_host_name, block)| %>
+        <% in_use = block.count("used") + block.count("reserved") %>
+        <tr>
+          <td class="ps-0 font-monospace small"><%= h(block.subnet.cidr) %><% if vlan = block.subnet.vlan %> <span class="badge bg-body-secondary text-body-secondary">VLAN <%= vlan %></span><% end %></td>
+          <% if v6_show_host %><td><a href="/hosts/<%= v6_host_id %>?tab=ips"><%= h(v6_host_name) %></a></td><% end %>
+          <td><%= block.subnet.routed ? "Routed to the server" : "On the server's network" %></td>
+          <td class="d-none d-md-table-cell font-monospace small"><%= h(block.subnet.gateway) %></td>
+          <td class="d-none d-lg-table-cell font-monospace small"><%= h(block.subnet.dns.join(", ")) %></td>
+          <td><%= in_use %></td>
+          <td class="pe-0 text-end">
+            <% if in_use > 0 %>
+            <button class="btn btn-sm btn-outline-secondary" type="button" disabled>Remove</button>
+            <% else %>
+            <form method="post" action="/system/network/subnets/<%= block.subnet.id %>/remove">
+              <%= csrf_field(env) %>
+              <input type="hidden" name="back" value="<%= h(v6_back) %>">
+              <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
+            </form>
+            <% end %>
+          </td>
+        </tr>
+        <% unless block.addresses.empty? %>
+        <tr>
+          <td class="ps-0 pe-0 small text-body-secondary" colspan="<%= v6_show_host ? 7 : 6 %>">
+            <% block.addresses.each_with_index do |address, index| %><%= index > 0 ? ", " : "" %><span class="font-monospace"><%= h(address.address) %></span><% if (vm_id = address.vm_id) && (name = v6_vm_names[vm_id]?) %> (<a href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a>)<% end %><% end %>
+          </td>
+        </tr>
+        <% end %>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <p class="form-text">You can remove a block once no VM uses an address from it.</p>
+  <% end %>
+
+  <h3 class="h5 mt-4 mb-3">Add an IPv6 block</h3>
+  <% if v6_error %>
+  <div class="alert alert-danger" role="alert"><%= h(v6_error) %></div>
+  <% end %>
+  <form method="post" action="/system/network/ipv6">
+    <%= csrf_field(env) %>
+    <input type="hidden" name="back" value="<%= h(v6_back) %>">
+    <div class="row g-3">
+      <% if v6_hosts.size == 1 %>
+      <input type="hidden" name="host_id" value="<%= v6_hosts.first.id %>">
+      <% else %>
+      <div class="col-md-4 col-lg-3">
+        <label class="form-label" for="ipv6_host">Host</label>
+        <select class="form-select" id="ipv6_host" name="host_id">
+          <% v6_hosts.each do |host| %>
+          <option value="<%= host.id %>"<%= selected(host.id == v6_form.host_id) %>><%= h(host.name) %></option>
+          <% end %>
+        </select>
+      </div>
+      <% end %>
+      <div class="col-md-8 col-lg-5">
+        <label class="form-label" for="ipv6_cidr">IPv6 block</label>
+        <input class="form-control font-monospace" id="ipv6_cidr" name="cidr" type="text" placeholder="2001:db8:1234:5678::/64" autocomplete="off" spellcheck="false" value="<%= h(v6_form.cidr) %>" required>
+        <div class="form-text">Paste the block the way your provider lists it, like 2001:db8:1234:5678::/64.</div>
+      </div>
+      <div class="col-12">
+        <span class="form-label d-block">How your provider sends it to this server</span>
+        <div class="form-check">
+          <input class="form-check-input" type="radio" name="mode" id="ipv6_mode_routed" value="routed"<%= checked(v6_form.mode == "routed") %>>
+          <label class="form-check-label" for="ipv6_mode_routed">Routed to the server</label>
+          <div class="form-text mt-0">The provider sends the whole block to this server, and the server passes each address on to its VM. Hetzner dedicated servers work this way. The gateway is this server's own address in the block, usually the one ending in ::2. Hot Dish turns on IPv6 forwarding on the server for you.</div>
+        </div>
+        <div class="form-check mt-2">
+          <input class="form-check-input" type="radio" name="mode" id="ipv6_mode_on_link" value="on_link"<%= checked(v6_form.mode != "routed") %>>
+          <label class="form-check-label" for="ipv6_mode_on_link">On the server's network</label>
+          <div class="form-text mt-0">The provider's router finds each address on the network by itself, so it reaches VMs directly, the same way it reaches their IPv4 addresses. OVH works this way. The gateway is the one your provider lists for IPv6, often fe80::1 or an address ending in ff:ff:ff:ff.</div>
+        </div>
+        <div class="form-text">Not sure? Look in your provider's docs for the word routed. If they say the block is routed to your server, pick routed.</div>
+      </div>
+      <div class="col-md-6 col-lg-4">
+        <label class="form-label" for="ipv6_gateway">Gateway</label>
+        <input class="form-control font-monospace" id="ipv6_gateway" name="gateway" type="text" placeholder="fe80::1" autocomplete="off" spellcheck="false" value="<%= h(v6_form.gateway) %>" required>
+      </div>
+      <div class="col-md-6 col-lg-8">
+        <label class="form-label" for="ipv6_dns">DNS servers</label>
+        <input class="form-control font-monospace" id="ipv6_dns" name="dns" type="text" autocomplete="off" spellcheck="false" value="<%= h(v6_form.dns) %>" required>
+        <div class="form-text">IPv6 addresses only, so VMs with no IPv4 address can still look up names.</div>
+      </div>
+      <div class="col-md-6 col-lg-8">
+        <label class="form-label" for="ipv6_excluded">Excluded addresses <span class="text-body-secondary fw-normal">(optional)</span></label>
+        <input class="form-control font-monospace" id="ipv6_excluded" name="excluded" type="text" autocomplete="off" spellcheck="false" placeholder="2001:db8:1234:5678::2" value="<%= h(v6_form.excluded) %>">
+        <div class="form-text">Addresses in the block that are already in use, like the server's own. The gateway is always left out.</div>
+      </div>
+      <div class="col-md-6 col-lg-4">
+        <label class="form-label" for="ipv6_vlan">VLAN ID <span class="text-body-secondary fw-normal">(optional)</span></label>
+        <input class="form-control font-monospace" id="ipv6_vlan" name="vlan" type="number" min="1" max="4094" step="1" inputmode="numeric" autocomplete="off" value="<%= h(v6_form.vlan) %>">
+        <div class="form-text">Fill this in only if your provider gave you a VLAN ID for this block.</div>
+      </div>
+    </div>
+    <button class="btn btn-primary mt-3" type="submit">Add IPv6 block</button>
+  </form>
+</section>

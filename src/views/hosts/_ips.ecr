@@ -1,11 +1,12 @@
 <% form = page.form %>
 <p class="text-body-secondary">The addresses VMs on <%= h(row.name) %> can use. A new VM gets the next free one unless you pick one.</p>
 
-<% if page.blocks.empty? %>
+<% v4_blocks = page.blocks.reject(&.subnet.ipv6?) %>
+<% if v4_blocks.empty? %>
 <p class="text-body-secondary">No addresses yet. Add the ones your provider gave you below before you create a VM.</p>
 <% end %>
 
-<% page.blocks.each do |block| %>
+<% v4_blocks.each do |block| %>
 <% panel = "pool_#{block.subnet.id}" %>
 <% open = block.addresses.size <= 16 %>
 <section class="mb-4">
@@ -97,3 +98,12 @@
     </div>
   </div>
 </section>
+
+<% v6_blocks = page.blocks.select(&.subnet.ipv6?).map { |block| {row.id, row.name, block} } %>
+<% v6_show_host = false %>
+<% v6_hosts = [row] %>
+<% v6_form = Hotdish::Web::Ipv6Form.defaults %>
+<% v6_error = nil %>
+<% v6_back = "/hosts/#{row.id}?tab=ips#ipv6" %>
+<% v6_vm_names = page.vm_names %>
+<%= render "src/views/network/_ipv6.ecr" %>

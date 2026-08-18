@@ -235,7 +235,7 @@ describe "pages inside the layout" do
     Hotdish::Web::Routes::Jobs.index(WebSpec.env).should contain("<title>Jobs - Hot Dish</title>")
     Hotdish::Web::Routes::Scripts.index(WebSpec.env).should contain("Guest baseline")
     Hotdish::Web::Routes::Scripts.form_page(WebSpec.env, nil).should contain("New startup script")
-    Hotdish::Web::Routes::Network.page(WebSpec.env).should contain("Add a subnet")
+    Hotdish::Web::Routes::Network.page(WebSpec.env).should contain("Add an IPv4 subnet")
     Hotdish::Web::Routes::Drift.page(WebSpec.env).should contain("No check has run")
   end
 end

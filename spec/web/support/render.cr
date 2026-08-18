@@ -104,9 +104,14 @@ module WebSpec
     io.to_s
   end
 
-  def render_network(networks : Array(Hotdish::Web::HostNetwork), vm_names : Hash(Int64, String), form : Hotdish::Web::SubnetForm = Hotdish::Web::SubnetForm.defaults, error : String? = nil) : String
+  def render_network(networks : Array(Hotdish::Web::HostNetwork), vm_names : Hash(Int64, String), form : Hotdish::Web::SubnetForm = Hotdish::Web::SubnetForm.defaults, error : String? = nil, v6_form : Hotdish::Web::Ipv6Form = Hotdish::Web::Ipv6Form.defaults, v6_error : String? = nil) : String
     env = self.env
     hosts = networks.map(&.host)
+    v6_blocks = Hotdish::Web::NetworkPresenter.ipv6_rows(networks)
+    v6_show_host = true
+    v6_hosts = hosts
+    v6_back = "/system/network#ipv6"
+    v6_vm_names = vm_names
     io = IO::Memory.new
     ECR.embed "src/views/network/index.ecr", io
     io.to_s

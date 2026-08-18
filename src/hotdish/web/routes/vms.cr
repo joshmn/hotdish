@@ -220,14 +220,16 @@ module Hotdish
 
           post "/api/v1/vms/:name/ip" do |env|
             Api.vm(env) do |vm|
-              job_id = Hotdish::VMs::Service.change_ip(vm, Params.address(Params.from_request(env)), actor(env))
+              fields = Params.from_request(env)
+              job_id = Hotdish::VMs::Service.change_ip(vm, Params.address(fields), actor(env), Params.family(fields))
               {job_id: job_id}.to_json
             end
           end
 
           post "/api/v1/vms/:name/ips" do |env|
             Api.vm(env) do |vm|
-              job_id = Hotdish::VMs::Service.add_ip(vm, Params.address(Params.from_request(env)), actor(env))
+              fields = Params.from_request(env)
+              job_id = Hotdish::VMs::Service.add_ip(vm, Params.address(fields), actor(env), Params.family(fields))
               env.response.status_code = 202
               {job_id: job_id}.to_json
             end
@@ -536,7 +538,8 @@ module Hotdish
         def self.change_ip(env : HTTP::Server::Context) : String
           with_vm(env) do |vm|
             begin
-              job_id = Hotdish::VMs::Service.change_ip(vm, Params.address(Params.from_form(env.params.body)), actor(env))
+              fields = Params.from_form(env.params.body)
+              job_id = Hotdish::VMs::Service.change_ip(vm, Params.address(fields), actor(env), Params.family(fields))
               redirect_with(env, VMPresenter.path(vm.name), "success", "Changing the address of #{vm.name} (job #{job_id}).")
             rescue error : Hotdish::VMs::AgentDeadError
               env.response.status_code = 409
@@ -547,7 +550,8 @@ module Hotdish
 
         def self.add_ip(env : HTTP::Server::Context) : String
           with_vm(env) do |vm|
-            job_id = Hotdish::VMs::Service.add_ip(vm, Params.address(Params.from_form(env.params.body)), actor(env))
+            fields = Params.from_form(env.params.body)
+            job_id = Hotdish::VMs::Service.add_ip(vm, Params.address(fields), actor(env), Params.family(fields))
             redirect_with(env, "/jobs/#{job_id}", "success", "Adding another address to #{vm.name}.")
           end
         end

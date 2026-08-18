@@ -73,6 +73,24 @@ module Hotdish
       end
     end
 
+    record Ipv6Form, host_id : Int64?, cidr : String, mode : String, gateway : String, dns : String, excluded : String, vlan : String = "" do
+      def self.defaults : Ipv6Form
+        new(nil, "", "routed", "", Hotdish::Settings.get("vm.dns6", "").split(',').map(&.strip).reject(&.empty?).join(", "), "")
+      end
+
+      def self.from_fields(fields : Params::Fields) : Ipv6Form
+        new(
+          Params.text(fields, "host_id").try(&.to_i64?),
+          Params.text(fields, "cidr") || "",
+          Params.text(fields, "mode") == "on_link" ? "on_link" : "routed",
+          Params.text(fields, "gateway") || "",
+          Params.words(fields, "dns").join(", "),
+          Params.words(fields, "excluded").join(", "),
+          Params.text(fields, "vlan") || ""
+        )
+      end
+    end
+
     record HostDrift, host : HostRow, report : Hotdish::VMs::Drift::Report?, checked_at : Int64?, problem : String?
 
     record CreateForm,
@@ -90,7 +108,9 @@ module Hotdish
       private_network_ids : Array(Int64) = [] of Int64,
       firewall_ids : Array(Int64) = [] of Int64,
       password_mode : String = "none",
-      ssh_password : Bool = false do
+      ssh_password : Bool = false,
+      ip_version : String = "both",
+      address6 : String? = nil do
       PASSWORD_MODES = {"none", "set", "generate"}
 
       def self.defaults : CreateForm
@@ -120,7 +140,9 @@ module Hotdish
           (Params.list(fields, "private_network_ids") || [] of String).compact_map(&.to_i64?),
           (Params.list(fields, "firewall_ids") || [] of String).compact_map(&.to_i64?),
           Params.text(fields, "password_mode").try { |mode| mode if PASSWORD_MODES.includes?(mode) } || "none",
-          (Params.bool(Params.text(fields, "ssh_password"), false) rescue false)
+          (Params.bool(Params.text(fields, "ssh_password"), false) rescue false),
+          {"both", "ipv4", "ipv6"}.includes?(Params.text(fields, "ip_version")) ? Params.text(fields, "ip_version").not_nil! : "both",
+          Params.text(fields, "address6")
         )
       end
     end

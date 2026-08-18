@@ -3,9 +3,9 @@
   <a class="btn btn-outline-secondary ms-auto" href="/network/private">Private networks</a>
 </div>
 
-<% blocks = networks.flat_map { |network| network.blocks.map { |block| {network.host, block} } } %>
+<% blocks = networks.flat_map { |network| network.blocks.reject(&.subnet.ipv6?).map { |block| {network.host, block} } } %>
 <section>
-  <h2 class="h4 mb-3">Subnets</h2>
+  <h2 class="h4 mb-3">IPv4 subnets</h2>
   <% if blocks.empty? %>
   <p class="text-body-secondary">No subnets yet. Add one below before you create a VM.</p>
   <% else %>
@@ -44,7 +44,7 @@
 </section>
 
 <section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Add a subnet</h2>
+  <h2 class="h4 mb-3">Add an IPv4 subnet</h2>
   <% if error %>
   <div class="alert alert-danger" role="alert"><%= h(error) %></div>
   <% end %>
@@ -86,6 +86,8 @@
     <button class="btn btn-primary mt-3" type="submit">Add subnet</button>
   </form>
 </section>
+
+<%= render "src/views/network/_ipv6.ecr" %>
 
 <% unless blocks.empty? %>
 <section class="border-top border-dark pt-3 mt-5">

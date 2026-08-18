@@ -28,6 +28,18 @@ module Hotdish
             remove(env)
           end
 
+          post "/system/network/ipv6" do |env|
+            add_ipv6(env)
+          end
+
+          post "/api/v1/ipv6-blocks" do |env|
+            Api.call(env) do
+              subnet_id = add_ipv6_block(Params.from_request(env), actor(env))
+              env.response.status_code = 201
+              {subnet_id: subnet_id}.to_json
+            end
+          end
+
           get "/api/v1/ips" do |env|
             Api.call(env) { api_ips(env) }
           end
@@ -57,13 +69,51 @@ module Hotdish
           Hotdish::VMs::IpPool.add_subnet(host_id, cidr, gateway, Params.words(fields, "dns"), Params.words(fields, "excluded"), actor, vlan)
         end
 
-        def self.page(env : HTTP::Server::Context, form : SubnetForm = SubnetForm.defaults, error : String? = nil) : String
+        def self.add_ipv6_block(fields : Params::Fields, actor : Hotdish::Audit::Actor) : Int64
+          host_id = Params.existing_host_id(fields)
+          cidr = Params.text(fields, "cidr") || ""
+          gateway = Params.text(fields, "gateway") || ""
+          mode = Params.text(fields, "mode") || "routed"
+          unless {"routed", "on_link"}.includes?(mode)
+            raise Hotdish::VMs::ValidationError.new("mode must be routed or on_link")
+          end
+          vlan = Hotdish::VMs::IpPool.parse_vlan(Params.text(fields, "vlan"))
+          Hotdish::VMs::IpPool.add_ipv6_block(host_id, cidr, gateway, Params.words(fields, "dns"), mode == "routed", actor, vlan, Params.words(fields, "excluded"))
+        end
+
+        def self.back_path(fields : Params::Fields) : String
+          back = Params.text(fields, "back") || ""
+          back.matches?(/\A\/hosts\/\d+\?tab=ips(#ipv6)?\z/) ? back : "/system/network#ipv6"
+        end
+
+        def self.page(env : HTTP::Server::Context, form : SubnetForm = SubnetForm.defaults, error : String? = nil, v6_form : Ipv6Form = Ipv6Form.defaults, v6_error : String? = nil) : String
           title = "Network"
           nav = "network"
           networks = NetworkPresenter.networks
           vm_names = NetworkPresenter.vm_names
           hosts = networks.map(&.host)
+          v6_blocks = NetworkPresenter.ipv6_rows(networks)
+          v6_show_host = true
+          v6_hosts = hosts
+          v6_back = "/system/network#ipv6"
+          v6_vm_names = vm_names
           render "src/views/network/index.ecr", "src/views/layout.ecr"
+        end
+
+        def self.add_ipv6(env : HTTP::Server::Context) : String
+          fields = Params.from_form(env.params.body)
+          back = back_path(fields)
+          begin
+            add_ipv6_block(fields, actor(env))
+            redirect_with(env, back, "success", "Added the IPv6 block #{Params.text(fields, "cidr")}.")
+          rescue error : Hotdish::VMs::Error
+            Log.warn { "couldn't add an ipv6 block: #{error.message}" }
+            if back.starts_with?("/hosts/")
+              return redirect_with(env, back, "error", VMPresenter.sentence(error.message))
+            end
+            env.response.status_code = 422
+            page(env, v6_form: Ipv6Form.from_fields(fields), v6_error: VMPresenter.sentence(error.message))
+          end
         end
 
         def self.add(env : HTTP::Server::Context) : String
@@ -81,12 +131,13 @@ module Hotdish
         def self.remove(env : HTTP::Server::Context) : String
           id = env.params.url["id"]?.try(&.to_i64?)
           subnet = id ? Hotdish::VMs::IpPool.find_subnet?(id) : nil
+          back = subnet.try(&.ipv6?) ? back_path(Params.from_form(env.params.body)) : "/system/network"
           return redirect_with(env, "/system/network", "error", "No subnet with that ID.") unless id && subnet
           begin
             Hotdish::VMs::IpPool.remove_subnet(id, actor(env))
-            redirect_with(env, "/system/network", "success", "Removed the subnet #{subnet.cidr}.")
+            redirect_with(env, back, "success", "Removed the subnet #{subnet.cidr}.")
           rescue error : Hotdish::VMs::Error
-            redirect_with(env, "/system/network", "error", VMPresenter.sentence(error.message))
+            redirect_with(env, back, "error", VMPresenter.sentence(error.message))
           end
         end
 

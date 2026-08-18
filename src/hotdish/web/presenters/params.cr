@@ -208,6 +208,25 @@ module Hotdish
         value
       end
 
+      def self.family(fields : Fields) : Int32?
+        case text(fields, "family").try(&.downcase)
+        when nil         then nil
+        when "6", "ipv6" then 6
+        when "4", "ipv4" then 4
+        else                  raise Hotdish::VMs::ValidationError.new("family must be 4 or 6")
+        end
+      end
+
+      def self.ip_version(fields : Fields) : String
+        value = text(fields, "ip_version", "addresses").try(&.downcase) || "both"
+        case value
+        when "both", "ipv4", "ipv6" then value
+        when "4"                    then "ipv4"
+        when "6"                    then "ipv6"
+        else                             raise Hotdish::VMs::ValidationError.new("ip_version must be both, ipv4 or ipv6")
+        end
+      end
+
       def self.ssh_key_ids(fields : Fields) : Array(Int64)?
         items = list(fields, "ssh_key_ids")
         if items.nil?
@@ -260,7 +279,9 @@ module Hotdish
           firewall_ids: firewall_ids(fields),
           password: choice.password,
           password_hash: choice.password_hash,
-          ssh_password: bool(text(fields, "ssh_password"), false)
+          ssh_password: bool(text(fields, "ssh_password"), false),
+          ip_version: ip_version(fields),
+          address6: text(fields, "address6", "ipv6")
         )
       end
 

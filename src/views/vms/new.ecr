@@ -79,10 +79,26 @@
       </div>
 
       <div class="mb-3">
-        <span class="form-label d-block">IP address</span>
+        <label class="form-label" for="vm_ip_version">Addresses</label>
+        <select class="form-select" id="vm_ip_version" name="ip_version">
+          <option value="both"<%= selected(form.ip_version == "both") %>>IPv4, plus IPv6 when the server has an IPv6 block</option>
+          <option value="ipv4"<%= selected(form.ip_version == "ipv4") %>>IPv4 only</option>
+          <option value="ipv6"<%= selected(form.ip_version == "ipv6") %>>IPv6 only</option>
+        </select>
+        <div class="form-text">IPv6 only saves an IPv4 address, and those are scarce and cost extra. But a VM without IPv4 can't reach anything that's IPv4 only (GitHub, some package mirrors, plenty of APIs), and people on IPv4-only connections can't reach it. Pick it only if everything it talks to has IPv6.</div>
+      </div>
+
+      <div class="mb-3">
+        <span class="form-label d-block">IPv4 address</span>
         <% ip_id = "vm_ip" %>
         <% ip_address = form.address %>
         <%= render "src/views/vms/_ip_picker.ecr" %>
+      </div>
+
+      <div class="mb-3">
+        <label class="form-label" for="vm_address6">IPv6 address <span class="text-body-secondary fw-normal">(optional)</span></label>
+        <input class="form-control font-monospace" id="vm_address6" name="address6" type="text" autocomplete="off" spellcheck="false" placeholder="Empty picks one at random" value="<%= h(form.address6 || "") %>">
+        <div class="form-text">Only used when the VM gets IPv6. It has to be inside the server's IPv6 block.</div>
       </div>
 
       <fieldset class="mb-3">

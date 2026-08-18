@@ -1,5 +1,7 @@
 <% vm = page.vm %>
 <% vm_path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<% v6_entry = page.addresses.find(&.ipv6?) %>
+<% v6_only = vm.ip_address.nil? && !v6_entry.nil? %>
 <div class="row">
   <div class="col-lg-8">
     <section>
@@ -44,8 +46,9 @@
           </tbody>
         </table>
       </div>
+      <% unless v6_only %>
       <h3 class="h6 mt-4 mb-2">Add an IP</h3>
-      <p class="text-body-secondary">Gives the VM another address on the same network card. Hot Dish sets it up inside the VM through the guest agent. The job finishes once the VM confirms it.</p>
+      <p class="text-body-secondary">Gives the VM another IPv4 address on the same network card. Hot Dish sets it up inside the VM through the guest agent. The job finishes once the VM confirms it.</p>
       <form method="post" action="<%= h(vm_path) %>/ips">
         <%= csrf_field(env) %>
         <input type="hidden" name="tab" value="network">
@@ -58,8 +61,45 @@
         </div>
         <button class="btn btn-outline-secondary" type="submit">Add IP</button>
       </form>
+      <% end %>
     </section>
 
+    <section class="border-top border-dark pt-3 mt-5" id="ipv6">
+      <h2 class="h4 mb-3">IPv6 address</h2>
+      <% has_block = Hotdish::VMs::IpPool.ipv6_block?(vm.host_id, Hotdish::VMs::IpPool::VlanMatch.only(page.vlan)) %>
+      <% if v6_entry %>
+      <p class="text-body-secondary">Now <span class="font-monospace text-break"><%= h(v6_entry.address) %></span><%= v6_entry.routed ? ", routed through " + h(page.host_name) : "" %>. A VM has one IPv6 address. Changing it updates the VM's network settings through the guest agent.</p>
+      <% if v6_entry.routed %>
+      <p class="text-body-secondary">This address is routed through the server, so the firewall on this tab doesn't filter traffic coming in to it yet. Use a firewall inside the VM, like ufw, for IPv6.</p>
+      <% end %>
+      <form method="post" action="<%= h(vm_path) %>/ip">
+        <%= csrf_field(env) %>
+        <input type="hidden" name="tab" value="network">
+        <input type="hidden" name="family" value="6">
+        <div class="mb-3">
+          <label class="form-label" for="change_ipv6_address">New address <span class="text-body-secondary fw-normal">(optional)</span></label>
+          <input class="form-control font-monospace" id="change_ipv6_address" name="address" type="text" autocomplete="off" spellcheck="false" placeholder="Leave blank for a random one">
+        </div>
+        <button class="btn btn-outline-secondary" type="submit">Change IPv6 address</button>
+      </form>
+      <% elsif has_block %>
+      <p class="text-body-secondary">This VM has no IPv6 address yet. Adding one takes an address from the IPv6 block on <%= h(page.host_name) %> and configures it inside the VM through the guest agent.</p>
+      <form method="post" action="<%= h(vm_path) %>/ips">
+        <%= csrf_field(env) %>
+        <input type="hidden" name="tab" value="network">
+        <input type="hidden" name="family" value="6">
+        <div class="mb-3">
+          <label class="form-label" for="add_ipv6_address">Address <span class="text-body-secondary fw-normal">(optional)</span></label>
+          <input class="form-control font-monospace" id="add_ipv6_address" name="address" type="text" autocomplete="off" spellcheck="false" placeholder="Leave blank for a random one">
+        </div>
+        <button class="btn btn-outline-secondary" type="submit">Add IPv6 address</button>
+      </form>
+      <% else %>
+      <p class="text-body-secondary">This VM has no IPv6 address, and <%= h(page.host_name) %> has no IPv6 block<%= page.vlan ? " on VLAN #{page.vlan}" : "" %>. Add the block your provider gave you on the <a href="/system/network#ipv6">Network</a> page first.</p>
+      <% end %>
+    </section>
+
+    <% unless v6_only %>
     <section class="border-top border-dark pt-3 mt-5">
       <h2 class="h4 mb-3">Main address</h2>
       <p class="text-body-secondary">Now <span class="font-monospace"><%= h(vm.ip_address || "-") %></span>. Changing it updates the VM's network settings through the guest agent. If the agent isn't answering, use the <a href="<%= h(vm_path) %>/vnc">VNC console</a> instead.</p>
@@ -76,6 +116,7 @@
         <button class="btn btn-outline-secondary" type="submit">Change address</button>
       </form>
     </section>
+    <% end %>
 
     <section class="border-top border-dark pt-3 mt-5">
       <h2 class="h4 mb-3">Private networks</h2>

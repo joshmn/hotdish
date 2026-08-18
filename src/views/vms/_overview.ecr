@@ -4,7 +4,10 @@
     <dl class="row mb-0">
       <dt class="col-sm-4 fw-normal text-body-secondary">State</dt><dd class="col-sm-8"><%= state_badge(page.state == "shut_off" ? "stopped" : page.state) %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Host</dt><dd class="col-sm-8"><%= h(page.host_name) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">IP address</dt><dd class="col-sm-8 font-monospace"><%= h(vm.ip_address || "-") %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">IP address</dt><% if ip = vm.ip_address %><dd class="col-sm-8 font-monospace"><%= h(ip) %></dd><% elsif vm.ipv6_address %><dd class="col-sm-8 text-body-secondary">None, this VM is IPv6 only</dd><% else %><dd class="col-sm-8 font-monospace">-</dd><% end %>
+      <% if v6 = vm.ipv6_address %>
+      <dt class="col-sm-4 fw-normal text-body-secondary">IPv6 address</dt><dd class="col-sm-8 font-monospace text-break"><%= h(v6) %></dd>
+      <% end %>
       <dt class="col-sm-4 fw-normal text-body-secondary">Tailscale IP</dt><dd class="col-sm-8 font-monospace"><%= h(vm.tailscale_ip || "-") %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Login user</dt><dd class="col-sm-8 font-monospace"><%= h(vm.username) %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Image</dt><dd class="col-sm-8"><%= h(page.image_name) %></dd>

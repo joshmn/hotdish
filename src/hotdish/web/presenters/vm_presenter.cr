@@ -113,6 +113,7 @@ module Hotdish
           state:           row.state,
           desired_state:   vm.desired_state,
           ip_address:      vm.ip_address,
+          ipv6_address:    vm.ipv6_address,
           tailscale_ip:    vm.tailscale_ip,
           vcpus:           vm.vcpus,
           ram_mb:          vm.ram_mb,
