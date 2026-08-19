@@ -41,6 +41,8 @@ module Hotdish
         options.ram_mb.try { |value| body["ram_mb"] = JSON::Any.new(value) }
         options.disk_gb.try { |value| body["disk_gb"] = JSON::Any.new(value) }
         options.address.try { |value| body["address"] = JSON::Any.new(value) }
+        options.address6.try { |value| body["address6"] = JSON::Any.new(value) }
+        options.ip_version.try { |value| body["ip_version"] = JSON::Any.new(value) }
         options.image.try { |value| body["image"] = JSON::Any.new(value) }
         options.script.try { |value| body["script"] = JSON::Any.new(value) }
         options.host.try { |value| body["host"] = JSON::Any.new(value) }
@@ -149,7 +151,9 @@ module Hotdish
 
       def self.vm_ip(options : Args::VMIP) : Int32
         api = client
-        job_result(api, api.post("/api/v1/vms/#{URI.encode_path_segment(options.name)}/ip", {"address" => options.address}), options.wait, options.json, "change ip for #{options.name}")
+        body = {"address" => options.address}
+        options.family.try { |family| body["family"] = family.to_s }
+        job_result(api, api.post("/api/v1/vms/#{URI.encode_path_segment(options.name)}/ip", body), options.wait, options.json, "change ip for #{options.name}")
       end
 
       def self.vm_move(options : Args::VMMove) : Int32

@@ -130,6 +130,20 @@ describe Hotdish::CLI::Args do
     options = A.vm_ip(["web01", "10.0.0.9"])
     options.address.should eq("10.0.0.9")
     expect_raises(Hotdish::CLI::UsageError) { A.vm_ip(["web01"]) }
+    options.family.should be_nil
+  end
+
+  it "parses ipv6 for vm ip and vm create" do
+    A.vm_ip(["web01", "2001:db8::9"]).family.should eq(6)
+    random = A.vm_ip(["web01", "auto-ipv6"])
+    random.address.should eq("auto")
+    random.family.should eq(6)
+    options = A.vm_create(["web01", "--ipv6", "2001:db8::9", "--only-ipv6"])
+    options.address6.should eq("2001:db8::9")
+    options.ip_version.should eq("ipv6")
+    A.vm_create(["web01", "--only-ipv4"]).ip_version.should eq("ipv4")
+    A.vm_create(["web01", "--ipv6", "auto"]).address6.should be_nil
+    A.vm_create(["web01"]).ip_version.should be_nil
   end
 
   it "parses vm exec with and without quoting" do

@@ -20,12 +20,12 @@ module Hotdish
       record Login, url : String, token_stdin : Bool
       record Upgrade, check : Bool, version : String?, force : Bool, allow_downgrade : Bool
       record VMList, json : Bool
-      record VMCreate, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, address : String?, image : String?, script : String?, host : String?, baseline : Bool, protected : Bool, wait : Bool, json : Bool, password : String? = nil, ssh_password : Bool = false
+      record VMCreate, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, address : String?, image : String?, script : String?, host : String?, baseline : Bool, protected : Bool, wait : Bool, json : Bool, password : String? = nil, ssh_password : Bool = false, ip_version : String? = nil, address6 : String? = nil
       record VMPassword, name : String, source : String, json : Bool
       record VMPower, action : String, name : String, force : Bool, yes : Bool, wait : Bool, json : Bool
       record VMResize, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, restart : Bool, wait : Bool, json : Bool
       record VMLimits, name : String, values : Hash(String, Int64), none : Bool, json : Bool
-      record VMIP, name : String, address : String, wait : Bool, json : Bool
+      record VMIP, name : String, address : String, wait : Bool, json : Bool, family : Int32? = nil
       record VMMove, name : String, to : String?, address : String?, force_off : Bool, check : Bool, yes : Bool, wait : Bool, json : Bool
       record VMExec, name : String, command : String, json : Bool
       record VMSession, name : String
@@ -215,12 +215,17 @@ module Hotdish
         json = false
         password = nil
         ssh_password = false
-        banner = "vm create <name> [--cpu 2] [--ram 4G] [--disk 40G] [--ip auto|address] [--image name] [--script name] [--host name] [--no-baseline] [--unprotected] [--password-prompt|--password-stdin|--password-hash-stdin|--generate-password] [--ssh-password] [--wait] [--json]"
+        ip_version = nil
+        address6 = nil
+        banner = "vm create <name> [--cpu 2] [--ram 4G] [--disk 40G] [--ip auto|address] [--ipv6 auto|address] [--only-ipv4|--only-ipv6] [--image name] [--script name] [--host name] [--no-baseline] [--unprotected] [--password-prompt|--password-stdin|--password-hash-stdin|--generate-password] [--ssh-password] [--wait] [--json]"
         parsed = scan(argv, banner) do |parser|
           parser.on("--cpu N", "number of virtual cpus") { |value| vcpus = int!(value, "cpu") }
           parser.on("--ram SIZE", "memory size, like 4G or 2048M") { |value| ram = Size.ram_mb(value) }
           parser.on("--disk SIZE", "disk size in whole gigabytes, like 40G") { |value| disk = Size.disk_gb(value) }
           parser.on("--ip ADDRESS", "an address from the pool, or auto to pick the next free one") { |value| address = value == "auto" ? nil : value }
+          parser.on("--ipv6 ADDRESS", "an address from the host's ipv6 block, or auto to pick one") { |value| address6 = value == "auto" ? nil : value }
+          parser.on("--only-ipv4", "no ipv6 address, even if the host has a block") { ip_version = "ipv4" }
+          parser.on("--only-ipv6", "no ipv4 address (the vm can't reach ipv4-only sites)") { ip_version = "ipv6" }
           parser.on("--image NAME", "base image name") { |value| image = value }
           parser.on("--script NAME", "name of a saved startup script to run on first boot") { |value| script = value }
           parser.on("--host NAME", "host to create the vm on") { |value| host = value }
@@ -233,7 +238,7 @@ module Hotdish
         end
         name = vm_name!(exactly(parsed, 1, banner).first)
         raise UsageError.new("--ssh-password needs a password to go with it: add --password-prompt, --password-stdin or --generate-password") if ssh_password && password.nil?
-        VMCreate.new(name, vcpus, ram, disk, address, image, script, host, baseline, protect, wait, json, password, ssh_password)
+        VMCreate.new(name, vcpus, ram, disk, address, image, script, host, baseline, protect, wait, json, password, ssh_password, ip_version, address6)
       end
 
       def self.vm_password(argv : Array(String)) : VMPassword
@@ -327,13 +332,14 @@ module Hotdish
       def self.vm_ip(argv : Array(String)) : VMIP
         wait = false
         json = false
-        banner = "vm ip <name> <address> [--wait] [--json]"
+        banner = "vm ip <name> <address|auto-ipv6> [--wait] [--json]"
         parsed = scan(argv, banner) do |parser|
           parser.on("--wait", "stay and show progress until the job finishes") { wait = true }
           parser.on("--json", "print the raw api response as json") { json = true }
         end
         name, address = exactly(parsed, 2, banner)
-        VMIP.new(vm_name!(name), address, wait, json)
+        return VMIP.new(vm_name!(name), "auto", wait, json, 6) if address == "auto-ipv6"
+        VMIP.new(vm_name!(name), address, wait, json, address.includes?(':') ? 6 : nil)
       end
 
       def self.vm_move(argv : Array(String)) : VMMove

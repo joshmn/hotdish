@@ -46,7 +46,8 @@ module Hotdish
 
           post "/api/v1/subnets" do |env|
             Api.call(env) do
-              subnet_id = add_subnet(Params.from_request(env), actor(env))
+              fields = Params.from_request(env)
+              subnet_id = (Params.text(fields, "cidr") || "").includes?(':') ? add_ipv6_block(fields, actor(env)) : add_subnet(fields, actor(env))
               env.response.status_code = 201
               {subnet_id: subnet_id}.to_json
             end

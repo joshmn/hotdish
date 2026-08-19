@@ -57,6 +57,16 @@ describe "IPv6 on the Network page" do
     end
   end
 
+  it "lists IPv6 addresses in the ips API with their family" do
+    Hotdish::VMs::IpPool.add_ipv6_block(1_i64, "2001:db8:5:6::/64", "fe80::1", ["2606:4700:4700::1111"], false, actor)
+    vm = v6_vm
+    Hotdish::VMs::IpPool.reserve_ipv6(1_i64, vm.id, "2001:db8:5:6::77")
+    rows, _ = Hotdish::Web::NetworkPresenter.ips(1_i64)
+    row = rows.find { |entry| entry[:address] == "2001:db8:5:6::77" }.not_nil!
+    row[:family].should eq(6)
+    row[:vm].should eq("web01")
+  end
+
   it "only sends people back to a host's IP tab or the Network page" do
     Hotdish::Web::Routes::Network.back_path(fields({"back" => "/hosts/3?tab=ips#ipv6"})).should eq("/hosts/3?tab=ips#ipv6")
     Hotdish::Web::Routes::Network.back_path(fields({"back" => "https://evil.example/"})).should eq("/system/network#ipv6")
