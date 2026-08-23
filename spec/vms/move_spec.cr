@@ -308,3 +308,110 @@ class NoTailscaleFake < Hotdish::FakeHost
     Hotdish::HostTypes::MoveInfo.new(nil, ["203.0.113.50"], 900_i64 * 1024 * 1024 * 1024)
   end
 end
+
+describe "moving a vm with IPv6" do
+  it "shows the target's IPv6 block in the plan and refuses a target without one" do
+    MoveSpec.setup
+    VMSpec.seed_ipv6(1_i64, "2001:db8:1:1::/64")
+    vm = MoveSpec.vm
+    Hotdish::VMs::IpPool.ipv6_for(vm.id).should_not be_nil
+    plan = Hotdish::VMs::Move.check(vm, 2_i64)
+    plan.ready?.should be_false
+    plan.problems.join.should contain("rack has no IPv6 block with a free address")
+    Hotdish::VMs::Move.destinations(vm).first.reason.to_s.should contain("no IPv6 block")
+    VMSpec.seed_ipv6(2_i64, "2001:db8:2:2::/64")
+    plan = Hotdish::VMs::Move.check(vm, 2_i64)
+    plan.problems.should be_empty
+    plan.ipv6_block.should eq("2001:db8:2:2::/64")
+    plan.old_ipv6.should eq(Hotdish::VMs::IpPool.ipv6_for(vm.id).not_nil!.address)
+    plan.ipv6_only.should be_false
+  end
+
+  it "refuses a target whose agent is too old for IPv6" do
+    _, target = MoveSpec.setup
+    VMSpec.seed_ipv6(1_i64, "2001:db8:1:1::/64")
+    VMSpec.seed_ipv6(2_i64, "2001:db8:2:2::/64")
+    vm = MoveSpec.vm
+    target.ipv6_supported = false
+    Hotdish::VMs::Move.check(vm, 2_i64).problems.join.should contain("update rack first, its agent is too old to give VMs IPv6 addresses")
+  end
+
+  it "gives the vm a new IPv6 address on the target and moves both allocations" do
+    source, target = MoveSpec.setup
+    VMSpec.seed_ipv6(1_i64, "2001:db8:1:1::/64")
+    VMSpec.seed_ipv6(2_i64, "2a01:4f8:2:2::/64", "2a01:4f8:2:2::2", routed: true)
+    firewall = Hotdish::Firewalls::Service.create("web6", [Hotdish::Firewalls::RuleInput.new("tcp", "443", "any")], VMSpec.actor)
+    vm = MoveSpec.vm(firewall_ids: [firewall.id])
+    old6 = Hotdish::VMs::IpPool.ipv6_for(vm.id).not_nil!.address
+    job = MoveSpec.job(Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor))
+    job.status.should eq("succeeded"), job.log
+    moved = Hotdish::VMs::Repo.find!(vm.id)
+    moved.ip_address.should eq("10.0.1.2")
+    new6 = moved.ipv6_address.not_nil!
+    new6.should start_with("2a01:4f8:2:2:")
+    held = Hotdish::VMs::IpPool.addresses_for(vm.id)
+    held.map(&.address).sort.should eq(["10.0.1.2", new6].sort)
+    held.all? { |entry| entry.state == "used" }.should be_true
+    held.find(&.ipv6?).not_nil!.is_primary.should be_false
+    Hotdish.db.reader.query_one("SELECT COUNT(*) FROM ips WHERE address = ?", old6, as: Int64).should eq(0)
+    target.routed_ipv6.map(&.[1]).should eq([new6])
+    target.filter_addresses("app1").sort.should eq(["10.0.1.2", new6].sort)
+    netplan = target.file("app1", "/etc/netplan/50-hotdish.yaml").not_nil![0]
+    netplan.should contain("10.0.1.2/28")
+    netplan.should contain("#{new6}/128")
+    netplan.should contain("2a01:4f8:2:2::2")
+    job.log.should contain("at 10.0.1.2 and #{new6}")
+    source.domain("app1").should be_nil
+  end
+
+  it "moves an IPv6-only vm with its IPv6 address as the main one" do
+    _, target = MoveSpec.setup
+    VMSpec.seed_ipv6(1_i64, "2001:db8:1:1::/64")
+    VMSpec.seed_ipv6(2_i64, "2001:db8:2:2::/64")
+    created, _ = Hotdish::VMs::Service.create(VMSpec.params("app1", host_id: 1_i64, protect: false, ip_version: "ipv6"), VMSpec.actor)
+    VMSpec.wait_idle
+    vm = Hotdish::VMs::Repo.find!(created.id)
+    vm.ip_address.should be_nil
+    Hotdish.db.writer.exec("UPDATE ips SET state = 'excluded' WHERE subnet_id IN (SELECT id FROM subnets WHERE host_id = 2 AND family = 4)")
+    plan = Hotdish::VMs::Move.check(vm, 2_i64)
+    plan.problems.should be_empty
+    plan.ipv6_only.should be_true
+    plan.address.should be_nil
+    job = MoveSpec.job(Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor))
+    job.status.should eq("succeeded"), job.log
+    moved = Hotdish::VMs::Repo.find!(vm.id)
+    moved.ip_address.should be_nil
+    new6 = moved.ipv6_address.not_nil!
+    new6.should start_with("2001:db8:2:2:")
+    Hotdish::VMs::IpPool.addresses_for(vm.id).map { |entry| {entry.address, entry.is_primary} }.should eq([{new6, true}])
+    target.filter_addresses("app1").should eq([new6])
+  end
+
+  it "frees the new IPv6 address when the move fails" do
+    _, target = MoveSpec.setup
+    VMSpec.seed_ipv6(1_i64, "2001:db8:1:1::/64")
+    VMSpec.seed_ipv6(2_i64, "2001:db8:2:2::/64")
+    vm = MoveSpec.vm
+    old6 = Hotdish::VMs::IpPool.ipv6_for(vm.id).not_nil!.address
+    target.move_failure = "place"
+    job = MoveSpec.job(Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor))
+    job.status.should eq("failed")
+    Hotdish::VMs::IpPool.ipv6_for(vm.id).not_nil!.address.should eq(old6)
+    Hotdish.db.reader.query_one("SELECT COUNT(*) FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE s.host_id = 2 AND s.family = 6", as: Int64).should eq(0)
+  end
+
+  it "frees the reserved IPv6 address when the panel restarted before the switch" do
+    source, _ = MoveSpec.setup
+    VMSpec.seed_ipv6(1_i64, "2001:db8:1:1::/64")
+    VMSpec.seed_ipv6(2_i64, "2001:db8:2:2::/64")
+    vm = MoveSpec.vm
+    source.power(vm.name, Hotdish::HostTypes::PowerAction::Shutdown)
+    address = Hotdish::VMs::IpPool.reserve(2_i64, vm.id, nil, false)
+    Hotdish::VMs::IpPool.reserve_ipv6(2_i64, vm.id)
+    job_id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, actor, created_at) VALUES (1, ?, 'app1', 'vm.move', 'running', 'josh', unixepoch() - 7200)", vm.id).last_insert_id
+    Hotdish.db.writer.exec("INSERT INTO vm_moves (vm_id, vm_name, job_id, source_host_id, target_host_id, address_id, was_running) VALUES (?, 'app1', ?, 1, 2, ?, 1)", vm.id, job_id, address.id)
+    Hotdish::VMs::Reconciler.reconcile_job(Hotdish::Jobs.find(job_id).not_nil!)
+    Hotdish.db.reader.query_one("SELECT COUNT(*) FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE s.host_id = 2 AND s.family = 6", as: Int64).should eq(0)
+    Hotdish::VMs::IpPool.ipv6_for(vm.id).not_nil!.address.should start_with("2001:db8:1:1:")
+  end
+end

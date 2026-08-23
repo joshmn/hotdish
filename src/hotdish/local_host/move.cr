@@ -86,7 +86,7 @@ module Hotdish
         console_log: Paths.console_log(name),
         vcpus: request.vcpus,
         ram_mb: request.ram_mb,
-        interface: Backups::DomainXml::Interface.new("bridge", network.bridge, network.address),
+        interface: Backups::DomainXml::Interface.new("bridge", network.bridge, network.main.ipv6? ? nil : network.address),
         nvram_path: "/var/lib/libvirt/qemu/nvram/#{name}_VARS.fd",
         uuid: request.uuid,
         domain_type: resolve_virt_type("auto")

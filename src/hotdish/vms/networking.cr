@@ -10,9 +10,13 @@ module Hotdish
         HostTypes::NetworkSpec.new(bridge, mac, main.address, main.prefix, main.gateway, main.dns, main.on_link, main.routed, extra)
       end
 
-      def self.network_spec_for(vm_id : Int64, mac : String, bridge : String) : HostTypes::NetworkSpec?
+      def self.network_spec_for(vm_id : Int64, mac : String, bridge : String, host_id : Int64? = nil) : HostTypes::NetworkSpec?
         held = IpPool.addresses_for(vm_id)
-        main = held.find(&.is_primary) || held.first?
+        if host_id
+          subnets = Hotdish.db.reader.query_all("SELECT id FROM subnets WHERE host_id = ?", host_id, as: Int64).to_set
+          held = held.select { |entry| subnets.includes?(entry.subnet_id) }
+        end
+        main = held.find(&.is_primary) || held.find { |entry| !entry.ipv6? } || held.first?
         return nil unless main
         network_spec(bridge, mac, main, held.find { |entry| entry.ipv6? && entry.id != main.id })
       end

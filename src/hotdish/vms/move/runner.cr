@@ -12,9 +12,18 @@ module Hotdish
         @uuid : String? = nil
         @old_addresses : Array(String)
 
-        def initialize(@move_id : Int64, @vm : VM, @source : Host, @target : Host, @address : IpPool::Address, @links : Array(String), @force_off : Bool, @actor : Audit::Actor, @reporter : Jobs::Reporter)
+        def initialize(@move_id : Int64, @vm : VM, @source : Host, @target : Host, @address : IpPool::Address, @links : Array(String), @force_off : Bool, @actor : Audit::Actor, @reporter : Jobs::Reporter, @address6 : IpPool::Address? = nil)
           @mac = (@address.provider_mac || @vm.mac).downcase
-          @old_addresses = IpPool.addresses_for(@vm.id).map(&.address).reject { |entry| entry == @address.address }
+          fresh = new_addresses
+          @old_addresses = IpPool.addresses_for(@vm.id).map(&.address).reject { |entry| fresh.includes?(entry) }
+        end
+
+        private def new_addresses : Array(String)
+          [@address.address] + (@address6.try { |extra| [extra.address] } || [] of String)
+        end
+
+        private def address_words : String
+          @address6.try { |extra| "#{@address.address} and #{extra.address}" } || @address.address
         end
 
         def name : String
@@ -42,7 +51,9 @@ module Hotdish
         end
 
         private def details : Hash(String, String)
-          {"from" => @source.name, "to" => @target.name, "address" => @address.address}
+          result = {"from" => @source.name, "to" => @target.name, "address" => @address.address}
+          @address6.try { |extra| result["ipv6"] = extra.address }
+          result
         end
 
         private def before_switch : Nil
@@ -67,13 +78,16 @@ module Hotdish
           end
           copy(disk, keys, token)
           @reporter.check_cancelled!
-          network = HostTypes::NetworkSpec.new(Service.bridge_for(@target), @mac, @address.address, @address.prefix, @address.gateway, @address.dns, @address.on_link)
+          network = Networking.network_spec_for(@vm.id, @mac, Service.bridge_for(@target), @target.id) || raise Error.new("#{name}'s new address on #{@target.name} went missing")
+          raise Error.new(@target.ipv6_update_message) if network.uses_ipv6? && !@target.ipv6?
           network = Vlans.network_for(@target, network, @address.vlan, @reporter)
+          Networking.prepare_ipv6(@target, network, @reporter)
           @reporter.phase("setting up #{name} on #{@target.name}")
-          netplan = Netplan.render(@mac, [Netplan::Entry.new(@address.address, @address.prefix)], @address.gateway, @address.dns, @address.on_link)
+          netplan = Netplan.render_for(@mac, [@address] + (@address6.try { |extra| [extra] } || [] of IpPool::Address))
           @placed = true
           @uuid = @target.move_place(HostTypes::MovePlace.new(name, disk.xml, network, netplan, @vm.vcpus, @vm.ram_mb, @vm.uuid, disk.bytes, disk.virtual_bytes))
-          @reporter.log("#{name} is set up on #{@target.name} with #{@address.address}")
+          @target.set_ip_filter(name, @mac, network.addresses) if network.uses_ipv6?
+          @reporter.log("#{name} is set up on #{@target.name} with #{address_words}")
           apply_firewall
           if @was_running
             @reporter.check_cancelled!
@@ -159,7 +173,7 @@ module Hotdish
           desired = Firewalls::Repo.desired(@vm.id)
           return unless desired
           @reporter.phase("applying the firewall on #{@target.name}")
-          @target.set_firewall(name, @mac, [@address.address], desired)
+          @target.set_firewall(name, @mac, new_addresses, desired)
           @firewall = desired
           @reporter.log("#{name} allows #{desired.size} inbound #{desired.size == 1 ? "rule" : "rules"} on #{@target.name}, everything else inbound is blocked")
         end
@@ -198,7 +212,8 @@ module Hotdish
         end
 
         private def shows_address? : Bool
-          @target.guest_interfaces(name).any? { |interface| interface.addresses.any? { |entry| IPv4.strip_prefix(entry) == @address.address } }
+          wanted = IPv6.normalize_any(@address.address)
+          @target.guest_interfaces(name).any? { |interface| interface.addresses.any? { |entry| IPv6.normalize_any(entry.split('/').first) == wanted } }
         rescue Host::Error
           false
         end
@@ -211,9 +226,15 @@ module Hotdish
               @target.id, @mac, @uuid, @vm.id, @source.id
             ).rows_affected
             raise Error.new("#{name} changed while it was moving, so it wasn't switched over") unless updated == 1
-            conn.exec("UPDATE ips SET state = 'free', vm_id = NULL, is_primary = 0, updated_at = unixepoch() WHERE vm_id = ? AND id != ? AND state IN ('reserved', 'used')", @vm.id, @address.id)
+            keep6 = @address6.try(&.id) || @address.id
+            conn.exec("UPDATE ips SET state = 'free', vm_id = NULL, is_primary = 0, updated_at = unixepoch() WHERE vm_id = ? AND id != ? AND id != ? AND state IN ('reserved', 'used')", @vm.id, @address.id, keep6)
             moved = conn.exec("UPDATE ips SET state = 'used', is_primary = 1, updated_at = unixepoch() WHERE id = ? AND vm_id = ?", @address.id, @vm.id).rows_affected
             raise Error.new("#{@address.address} was taken away from #{name} during the move") unless moved == 1
+            if extra = @address6
+              kept = conn.exec("UPDATE ips SET state = 'used', is_primary = 0, updated_at = unixepoch() WHERE id = ? AND vm_id = ?", extra.id, @vm.id).rows_affected
+              raise Error.new("#{extra.address} was taken away from #{name} during the move") unless kept == 1
+            end
+            conn.exec(IpPool::DROP_FREE_V6_SQL)
             conn.exec("DELETE FROM private_network_members WHERE vm_id = ?", @vm.id)
             {"metrics_1m", "metrics_1h", "bandwidth_daily"}.each do |table|
               conn.exec("UPDATE OR REPLACE #{table} SET host_id = ? WHERE host_id = ? AND subject = ?", @target.id, @source.id, subject)
@@ -225,7 +246,7 @@ module Hotdish
         private def after_switch : Nil
           @firewall.try { |rules| Firewalls::Repo.record_applied(@vm.id, rules) }
           Backups::ChainReset.mark(@vm.id, "moved")
-          @reporter.log("#{name} now runs on #{@target.name} at #{@address.address}")
+          @reporter.log("#{name} now runs on #{@target.name} at #{address_words}")
           Audit.record("vm.moved", @actor, name, details)
           notify(@source.id)
           notify(@target.id)
@@ -240,7 +261,7 @@ module Hotdish
           forget_old_address
           Moving.finish(@move_id, "done")
           Repo.publish_state(@vm.id)
-          Events.publish("vm:#{name}", "moved", {host_id: @target.id, host: @target.name, address: @address.address})
+          Events.publish("vm:#{name}", "moved", {host_id: @target.id, host: @target.name, address: @address.address, ipv6: @address6.try(&.address)})
         end
 
         private def notify(host_id : Int64) : Nil
@@ -262,7 +283,11 @@ module Hotdish
           reason = error.is_a?(Jobs::Cancelled) ? "the move was cancelled" : (error.message || error.class.name)
           @reporter.log("the move stopped (#{reason}), putting #{name} back as it was on #{@source.name}")
           cleaned = discard
-          Hotdish.db.writer.exec("#{IpPool::RELEASE_ADDRESS_SQL} AND vm_id = ?", @address.id, @vm.id)
+          Hotdish.db.transaction do |conn|
+            conn.exec("#{IpPool::RELEASE_ADDRESS_SQL} AND vm_id = ?", @address.id, @vm.id)
+            @address6.try { |extra| conn.exec("#{IpPool::RELEASE_ADDRESS_SQL} AND vm_id = ?", extra.id, @vm.id) }
+            conn.exec(IpPool::DROP_FREE_V6_SQL)
+          end
           restart_source(cleaned)
           Moving.finish(@move_id, "failed", reason)
           Repo.publish_state(@vm.id)

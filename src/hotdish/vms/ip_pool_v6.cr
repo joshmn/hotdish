@@ -71,6 +71,22 @@ module Hotdish
         end
       end
 
+      def self.ipv6_room?(host_id : Int64, same_vlan : VlanMatch = VlanMatch.any) : Subnet?
+        ipv6_blocks(host_id).find do |subnet|
+          next false unless same_vlan.allows?(subnet.vlan)
+          block = IPv6::Cidr.parse(subnet.cidr)
+          next true if block.size > V6_RANDOM_FLOOR * 2
+          inside = (subnet.excluded + [subnet.gateway]).uniq.count { |entry| IPv6.parse?(entry).try { |value| block.contains?(value) } }
+          block.size - 1 > (used_count(subnet.id) + inside).to_u128
+        end
+      end
+
+      def self.release_ipv6_reserved_on(conn : DB::Connection, host_id : Int64, vm_id : Int64) : Nil
+        conn.exec(
+          "DELETE FROM ips WHERE vm_id = ? AND state = 'reserved' AND subnet_id IN (SELECT id FROM subnets WHERE host_id = ? AND family = 6)", vm_id, host_id
+        )
+      end
+
       def self.mark_reserved_used(vm_id : Int64) : Nil
         Hotdish.db.writer.exec(
           "UPDATE ips SET state = 'used', updated_at = unixepoch() WHERE vm_id = ? AND state = 'reserved' AND subnet_id IN (SELECT id FROM subnets WHERE family = 6)", vm_id

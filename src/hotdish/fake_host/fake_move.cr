@@ -123,7 +123,7 @@ module Hotdish
       placed = FakeDomain.new(name, request.uuid || new_uuid, HostTypes::DomainState::ShutOff, request.vcpus, request.ram_mb, staged.disk_gb, network.mac.downcase, network.address, staged.base_load)
       placed.tailscale_ip = staged.tailscale_ip
       placed.files[LocalHost::MOVE_NETPLAN_PATH] = {request.netplan, 0o600}
-      placed.filter_addresses = [network.address]
+      placed.filter_addresses = network.uses_ipv6? ? [] of String : [network.address]
       @mutex.synchronize do
         @domains[name] = placed
         @bridges[name] = network.bridge

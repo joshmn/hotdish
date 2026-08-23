@@ -130,7 +130,10 @@ module Hotdish
         megabits = (rate * 8 / 1_000_000.0).round(1)
         lines << (running ? "downtime: about #{(downtime / 60.0).ceil.to_i} minutes" : "#{name} is off, so it stays off after the move")
         lines << "link: #{megabits} Mbit/s#{measured ? ", measured" : ", estimated"} over #{cell(plan, "via")}"
-        lines << "new public ip: #{cell(plan, "address")} (was #{cell(plan, "old_address")})"
+        lines << "new public ip: #{cell(plan, "address")} (was #{cell(plan, "old_address")})" unless plan["ipv6_only"]?.try(&.as_bool?)
+        if block = plan["ipv6_block"]?.try(&.as_s?)
+          lines << "new ipv6: a random address from #{block} (was #{cell(plan, "old_ipv6")})"
+        end
         tailscale = cell(plan, "tailscale_ip")
         lines << (tailscale == "-" ? "not on tailscale" : "tailscale ip stays #{tailscale}")
         networks = field(plan, "private_networks").try(&.as_a?) || [] of JSON::Any
