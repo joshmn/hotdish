@@ -358,3 +358,84 @@ describe "Hotdish::LocalHost#set_firewall" do
     harness.runner.ran?("virsh", host_args("nwfilter-define")).should be_false
   end
 end
+
+private def ipv6_ready(harness : SpecSupport::Harness) : Nil
+  bridge_switch(harness, "1")
+  path = File.join(harness.root, "bridge-nf-call-ip6tables")
+  File.write(path, "1\n")
+  harness.host.bridge_filter6_switch = path
+  harness.host.forward6_dir = File.join(harness.root, "vm6")
+  Dir.mkdir_p(harness.host.forward6_dir)
+end
+
+private def forward6_calls(harness : SpecSupport::Harness) : Array(Array(String))
+  harness.runner.calls.select(&.args.includes?("vm6-firewall")).map { |call| call.args[call.args.index!("vm6-firewall")..] }
+end
+
+describe "the IPv6 forward firewall" do
+  it "turns firewall rules into helper rules for IPv6 only" do
+    rules = [
+      rule("tcp", 443),
+      rule("tcp", 8000, 8100, "2001:db8:9::/64"),
+      rule("tcp", 22, nil, "203.0.113.0/24"),
+      rule("udp", 53, 53),
+      rule("icmp"),
+      rule("any", source: "100.64.0.0/10"),
+      rule("any", source: "::/0"),
+    ]
+    Hotdish::LocalHost::Nwfilter.forward_rules(rules).should eq([
+      "tcp,443,,any",
+      "tcp,8000,8100,2001:db8:9::/64",
+      "udp,53,,any",
+      "icmp,,,any",
+      "any,,,any",
+    ])
+  end
+
+  it "asks the helper to filter forwarded IPv6 to the vm with its firewall" do
+    harness = SpecSupport::Harness.new(domain_state: "running")
+    ipv6_ready(harness)
+    harness.runner.on("virsh", host_args("nwfilter-dumpxml"), stderr: "error: Network filter not found: no nwfilter with matching name", exit_code: 1)
+    harness.host.set_firewall("web01", "52:54:00:aa:bb:10", ["10.77.0.10", "2001:db8::10"], [rule("tcp", 443), rule("tcp", 22, nil, "203.0.113.0/24")])
+    forward6_calls(harness).should eq([["vm6-firewall", "set", "web01", "2001:db8::10", "tcp,443,,any"]])
+  end
+
+  it "leaves the helper alone for an IPv4-only vm" do
+    harness = SpecSupport::Harness.new(domain_state: "running")
+    ipv6_ready(harness)
+    harness.runner.on("virsh", host_args("nwfilter-dumpxml"), stderr: "error: Network filter not found: no nwfilter with matching name", exit_code: 1)
+    harness.host.set_firewall("web01", "52:54:00:aa:bb:10", ["10.77.0.10"], [rule("tcp", 443)])
+    forward6_calls(harness).should be_empty
+  end
+
+  it "clears the forward rules when the firewall is turned off or the vm is removed" do
+    harness = SpecSupport::Harness.new(domain_state: "running")
+    ipv6_ready(harness)
+    with_filter(harness, "hotdish-fw-web01", ["10.77.0.10", "2001:db8::10"])
+    harness.host.set_firewall("web01", "52:54:00:aa:bb:10", ["10.77.0.10", "2001:db8::10"], nil)
+    forward6_calls(harness).should be_empty
+    File.write(File.join(harness.host.forward6_dir, "web01.nft"), "table ip6 hdvm6_web01 {}\n")
+    harness.host.set_firewall("web01", "52:54:00:aa:bb:10", ["10.77.0.10", "2001:db8::10"], nil)
+    forward6_calls(harness).should eq([["vm6-firewall", "clear", "web01"]])
+  end
+
+  it "says why when the helper refuses" do
+    harness = SpecSupport::Harness.new(domain_state: "running")
+    ipv6_ready(harness)
+    harness.runner.on("virsh", host_args("nwfilter-dumpxml"), stderr: "error: Network filter not found: no nwfilter with matching name", exit_code: 1)
+    harness.runner.on("sudo", stderr: "hotdish-helper: nft rejected the ipv6 firewall rules for web01: syntax error\n", exit_code: 1)
+    expect_raises(Hotdish::Host::Error, /nft rejected the ipv6 firewall rules/) do
+      harness.host.set_firewall("web01", "52:54:00:aa:bb:10", ["2001:db8::10"], [rule("tcp", 443)])
+    end
+  end
+
+  it "moves the forward rules to the new address when an address change keeps the firewall" do
+    harness = SpecSupport::Harness.new(domain_state: "running")
+    ipv6_ready(harness)
+    existing = Hotdish::LocalHost::Nwfilter.render("hotdish-fw-web01", [rule("tcp", 443)], "acab6bd9-19f1-4802-a338-7fd8a589c786", "hotdish-clean-traffic")
+    harness.runner.on("virsh", host_args("nwfilter-dumpxml", "hotdish-fw-web01"), stdout: existing)
+    with_filter(harness, "hotdish-fw-web01", ["10.77.0.10", "2001:db8::10"])
+    harness.host.set_ip_filter("web01", "52:54:00:aa:bb:10", ["10.77.0.10", "2001:db8::20"])
+    forward6_calls(harness).last.should eq(["vm6-firewall", "set", "web01", "2001:db8::20", "tcp,443,,any"])
+  end
+end

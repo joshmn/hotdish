@@ -123,6 +123,16 @@ module Hotdish
         end.uniq
       end
 
+      def self.forward_rules(rules : Array(HostTypes::FirewallRule)) : Array(String)
+        rules.compact_map do |rule|
+          network = source(rule.source)
+          next if network && !network[0].includes?(':')
+          from = rule.port_from
+          to = rule.port_to
+          [rule.protocol, from.try(&.to_s) || "", to && to != from ? to.to_s : "", network ? "#{network[0]}/#{network[1]}" : "any"].join(',')
+        end.uniq
+      end
+
       def self.base_of(xml : String) : String?
         XML.parse(xml).xpath_node("/filter/filterref").try(&.["filter"]?)
       rescue XML::Error

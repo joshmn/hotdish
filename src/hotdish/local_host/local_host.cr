@@ -50,6 +50,7 @@ module Hotdish
     property skip_ip_filter : Bool = ENV["HOTDISH_SKIP_NWFILTER"]? == "1"
     property bridge_filter_switch : String = "/proc/sys/net/bridge/bridge-nf-call-iptables"
     property bridge_filter6_switch : String = "/proc/sys/net/bridge/bridge-nf-call-ip6tables"
+    property forward6_dir : String = "/etc/hotdish/vm6"
     getter proc_root : String = "/proc"
     getter agent : GuestAgent = GuestAgent.new
     getter host_sampler : HostSampler = HostSampler.new
@@ -313,6 +314,10 @@ module Hotdish
         filter = base
       end
       point_interface(name, xml, mac, filter, addresses)
+      if filter != base && (addresses.any?(&.includes?(':')) || forward6_held?(name))
+        existing = Virsh.run(["nwfilter-dumpxml", filter], timeout: Virsh::QUICK)
+        sync_forward6(name, addresses, existing.success? ? Nwfilter.rules_of(existing.stdout) : nil)
+      end
     end
 
     def ipv6? : Bool
@@ -369,6 +374,7 @@ module Hotdish
           point_interface(name, xml, mac, base, held)
         end
         undefine_firewall(filter)
+        sync_forward6(name, held, nil)
         return
       end
       check_bridge_filtering!(held)
@@ -377,10 +383,30 @@ module Hotdish
       uuid = existing.success? ? Nwfilter.uuid(existing.stdout) : nil
       Virsh.run!(["nwfilter-define", "/dev/stdin"], input: Nwfilter.render(filter, rules, uuid, base), timeout: Virsh::QUICK)
       point_interface(name, xml, mac, filter, held) unless current.filter == filter && !current.filter_ips.empty?
+      sync_forward6(name, held, rules)
+    end
+
+    private def forward6_held?(name : String) : Bool
+      File.exists?(File.join(forward6_dir, "#{name}.nft"))
+    end
+
+    private def sync_forward6(name : String, addresses : Array(String), rules : Array(HostTypes::FirewallRule)?) : Nil
+      v6 = addresses.select(&.includes?(':'))
+      args = if rules && !v6.empty?
+               ["vm6-firewall", "set", name, v6.join(',')] + Nwfilter.forward_rules(rules)
+             elsif forward6_held?(name)
+               ["vm6-firewall", "clear", name]
+             end
+      return unless args
+      command, argv = privileged(args)
+      result = Shell.run(command, argv, timeout: HELPER_TIMEOUT)
+      return if result.success?
+      raise Error.new(result.stderr.strip.lines.last?.try(&.lchop("hotdish-helper: ")).presence || "couldn't set the IPv6 firewall for #{name}")
     end
 
     private def remove_firewall_filter(name : String) : Nil
       undefine_firewall(Nwfilter.name_for(name))
+      sync_forward6(name, [] of String, nil)
     rescue error : Host::Error
       Log.warn { "couldn't remove the firewall filter for #{name}: #{error.message}" }
     end

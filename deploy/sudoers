@@ -10,3 +10,5 @@ Cmnd_Alias HOTDISH_BACKUP_COPY = /usr/local/lib/hotdish/hotdish-helper own-backu
 hotdish ALL=(root) NOPASSWD: HOTDISH_BACKUP_COPY
 Cmnd_Alias HOTDISH_IPV6 = /usr/local/lib/hotdish/hotdish-helper ipv6-routed *
 hotdish ALL=(root) NOPASSWD: HOTDISH_IPV6
+Cmnd_Alias HOTDISH_VM6 = /usr/local/lib/hotdish/hotdish-helper vm6-firewall *
+hotdish ALL=(root) NOPASSWD: HOTDISH_VM6

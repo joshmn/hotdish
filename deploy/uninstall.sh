@@ -97,6 +97,11 @@ log "removed the systemd unit, the root helper and its sudoers file"
 if nft list table inet hotdish >/dev/null 2>&1; then
   nft delete table inet hotdish && log "removed the hotdish firewall table"
 fi
+for table in $(nft list tables ip6 2>/dev/null | awk '$3 ~ /^hdvm6_/ {print $3}'); do
+  nft delete table ip6 "$table" 2>/dev/null || true
+done
+systemctl disable hotdish-vm6-firewall.service >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/hotdish-vm6-firewall.service
 if [ -f /etc/nftables.conf ] && grep -qF 'include "/etc/hotdish/hotdish.nft"' /etc/nftables.conf; then
   sed -i '\|include "/etc/hotdish/hotdish.nft"|d' /etc/nftables.conf
 fi
@@ -113,9 +118,9 @@ journal_changed=0
 [ -e /etc/systemd/journald.conf.d/90-hotdish.conf ] && journal_changed=1
 rm -f /etc/systemd/journald.conf.d/90-hotdish.conf /etc/modules-load.d/hotdish.conf /etc/kernel/postinst.d/zz-hotdish-vmlinuz
 sysctl_changed=0
-if [ -e /etc/sysctl.d/90-hotdish.conf ] || [ -e /etc/sysctl.d/91-hotdish-vm-firewall.conf ]; then
+if [ -e /etc/sysctl.d/90-hotdish.conf ] || [ -e /etc/sysctl.d/91-hotdish-vm-firewall.conf ] || [ -e /etc/sysctl.d/92-hotdish-ipv6.conf ]; then
   sysctl_changed=1
-  rm -f /etc/sysctl.d/90-hotdish.conf /etc/sysctl.d/91-hotdish-vm-firewall.conf
+  rm -f /etc/sysctl.d/90-hotdish.conf /etc/sysctl.d/91-hotdish-vm-firewall.conf /etc/sysctl.d/92-hotdish-ipv6.conf
   sysctl --system >/dev/null 2>&1 || true
   log "removed hotdish's sysctl files"
 fi

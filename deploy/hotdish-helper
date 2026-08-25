@@ -32,7 +32,7 @@ need_tool() {
 }
 
 usage() {
-  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | own-backup-copy <path> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status | on | off | harden apply | confirm | undo | host-shell | vlan-bridge <bridge> <vlan> | vlan-bridge-remove <vlan> | ipv6-routed <bridge> [address...]"
+  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | own-backup-copy <path> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status | on | off | harden apply | confirm | undo | host-shell | vlan-bridge <bridge> <vlan> | vlan-bridge-remove <vlan> | ipv6-routed <bridge> [address...] | vm6-firewall set <vm> <address,...> [proto,from,to,source...] | vm6-firewall clear <vm>"
 }
 
 apt_upgrade() {
@@ -1125,6 +1125,150 @@ ipv6_routed() {
   echo "ready"
 }
 
+VM6_DIR=/etc/hotdish/vm6
+VM6_UNIT=/etc/systemd/system/hotdish-vm6-firewall.service
+
+vm6_table() {
+  printf 'hdvm6_%s' "${1//-/_}"
+}
+
+vm6_valid_address() {
+  [[ "$1" =~ ^[0-9a-fA-F:]{2,39}$ ]] && [[ "$1" == *:* ]]
+}
+
+vm6_port() {
+  [[ "$1" =~ ^[0-9]{1,5}$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]
+}
+
+vm6_rule() {
+  local entry=$1 proto from to source extra match="" ports=""
+  IFS=, read -r proto from to source extra <<<"$entry"
+  [ -z "$extra" ] || die "$entry isn't a valid firewall rule"
+  case "$proto" in
+    tcp | udp | icmp | any) ;;
+    *) die "unknown protocol in firewall rule $entry" ;;
+  esac
+  if [ -n "$from" ]; then
+    case "$proto" in
+      tcp | udp) ;;
+      *) die "only tcp and udp rules can have ports: $entry" ;;
+    esac
+    to=${to:-$from}
+    vm6_port "$from" && vm6_port "$to" || die "bad port in firewall rule $entry"
+    [ "$to" -ge "$from" ] || die "bad port range in firewall rule $entry"
+    if [ "$from" = "$to" ]; then
+      ports=" $proto dport $from"
+    else
+      ports=" $proto dport $from-$to"
+    fi
+  elif [ -n "$to" ]; then
+    die "bad port in firewall rule $entry"
+  fi
+  case "$source" in
+    any | "") ;;
+    *)
+      [[ "$source" =~ ^([0-9a-fA-F:]{2,39})/([0-9]{1,3})$ ]] || die "bad ipv6 source in firewall rule $entry"
+      [[ "$source" == *:* ]] && [ "${BASH_REMATCH[2]}" -le 128 ] || die "bad ipv6 source in firewall rule $entry"
+      match=" ip6 saddr $source"
+      ;;
+  esac
+  case "$proto" in
+    tcp | udp) [ -n "$ports" ] && printf '   %s%s accept\n' "$match" "$ports" || printf '   %s meta l4proto %s accept\n' "$match" "$proto" ;;
+    icmp) printf '   %s meta l4proto ipv6-icmp accept\n' "$match" ;;
+    any) printf '   %s accept\n' "$match" ;;
+  esac
+}
+
+vm6_unit() {
+  local wanted
+  wanted=$(
+    cat <<UNIT
+[Unit]
+Description=Hot Dish IPv6 firewall for VMs
+DefaultDependencies=no
+After=local-fs.target
+Before=network-pre.target libvirtd.service libvirt-guests.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'for file in $VM6_DIR/*.nft; do [ -e "\$file" ] && nft -f "\$file"; done; exit 0'
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  )
+  if [ "$(cat "$VM6_UNIT" 2>/dev/null)" != "$wanted" ]; then
+    printf '%s\n' "$wanted" >"$VM6_UNIT" || die "couldn't write $VM6_UNIT"
+    systemctl daemon-reload >/dev/null 2>&1 || true
+  fi
+  systemctl is-enabled --quiet hotdish-vm6-firewall.service 2>/dev/null || systemctl enable hotdish-vm6-firewall.service >/dev/null 2>&1 || die "couldn't turn on the ipv6 VM firewall at boot"
+}
+
+vm6_firewall() {
+  [ "$#" -ge 2 ] || usage
+  local action=$1 name=$2 table file list="" entry addresses="" rules=""
+  local -a entries
+  shift 2
+  [[ "$name" =~ ^[a-z][a-z0-9-]{0,62}$ ]] || die "that isn't a valid VM name"
+  case "$action" in
+    set) [ "$#" -ge 1 ] || usage ;;
+    clear) [ "$#" -eq 0 ] || usage ;;
+    *) usage ;;
+  esac
+  table=$(vm6_table "$name")
+  file="$VM6_DIR/$name.nft"
+  if [ "$action" = set ]; then
+    list=$1
+    shift
+    [ "$#" -le 200 ] || die "too many firewall rules, the limit is 200"
+    IFS=, read -ra entries <<<"$list"
+    [ "${#entries[@]}" -ge 1 ] && [ "${#entries[@]}" -le 8 ] || die "give between one and eight ipv6 addresses"
+    for entry in "${entries[@]}"; do
+      vm6_valid_address "$entry" || die "$entry isn't a valid ipv6 address"
+      addresses="${addresses:+$addresses, }$entry"
+    done
+    for entry in "$@"; do
+      rules+=$(vm6_rule "$entry") || exit 1
+      rules+=$'\n'
+    done
+  fi
+  outside_sandbox vm6-firewall "$action" "$name" ${list:+"$list"} "$@"
+  need_tool nft
+  if [ "$action" = clear ]; then
+    nft delete table ip6 "$table" 2>/dev/null || true
+    rm -f "$file"
+    echo "cleared"
+    return 0
+  fi
+  mkdir -p "$VM6_DIR" || die "couldn't create $VM6_DIR"
+  chmod 0755 "$VM6_DIR"
+  {
+    printf 'table ip6 %s\ndelete table ip6 %s\n' "$table" "$table"
+    printf 'table ip6 %s {\n' "$table"
+    printf '  chain forward {\n    type filter hook forward priority 0; policy accept;\n    ip6 daddr { %s } jump inbound\n  }\n' "$addresses"
+    printf '  chain inbound {\n'
+    printf '    ct state established,related accept\n'
+    printf '    icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-neighbor-solicit, nd-neighbor-advert } accept\n'
+    printf '    ct state invalid drop\n'
+    printf '    udp dport 41641 accept\n'
+    printf '%s' "$rules"
+    printf '    drop\n  }\n}\n'
+  } >"$file.tmp" || die "couldn't write $file"
+  if ! nft -c -f "$file.tmp" 2>"$file.err"; then
+    entry=$(tail -n 1 "$file.err")
+    rm -f "$file.tmp" "$file.err"
+    die "nft rejected the ipv6 firewall rules for $name: $entry"
+  fi
+  rm -f "$file.err"
+  nft -f "$file.tmp" || { rm -f "$file.tmp"; die "couldn't load the ipv6 firewall for $name"; }
+  chmod 0644 "$file.tmp"
+  mv -f "$file.tmp" "$file" || die "couldn't save $file"
+  vm6_unit
+  echo "ready"
+}
+
 tailscale_ssh() {
   [ "$#" -eq 1 ] || usage
   command -v tailscale >/dev/null 2>&1 || { echo missing; return 0; }
@@ -2145,6 +2289,7 @@ main() {
     vlan-bridge) vlan_bridge "$@" ;;
     vlan-bridge-remove) vlan_bridge_remove "$@" ;;
     ipv6-routed) ipv6_routed "$@" ;;
+    vm6-firewall) vm6_firewall "$@" ;;
     *) usage ;;
   esac
 }
