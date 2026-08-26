@@ -132,7 +132,7 @@ describe "new vm form" do
 
   it "disables picking when no addresses are free" do
     html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, free_addresses: [] of Hotdish::Web::FreeAddress)
-    html.should contain("There are no free addresses")
+    html.should contain("There are no free IPv4 addresses")
     html.should match(/id="vm_ip_pick"[^>]* disabled/)
   end
 end
@@ -366,7 +366,7 @@ describe "vm page" do
     html.should contain(%(data-confirm-name="web01"))
     html.should contain("Anything saved on web01 after that time is gone.")
     html.should contain(%(name="mode" value="in_place"))
-    html.should contain("There are no free addresses.")
+    html.should contain("There are no free IPv4 addresses.")
     html.should contain(%(id="restore_ip_pick" value="pick" autocomplete="off" data-ip-mode disabled>))
     html.should contain(%(data-backup-submit disabled>Restore as new VM))
   end

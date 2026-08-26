@@ -6,7 +6,13 @@
       <dt class="col-sm-4 fw-normal text-body-secondary">Host</dt><dd class="col-sm-8"><%= h(page.host_name) %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">IP address</dt><% if ip = vm.ip_address %><dd class="col-sm-8 font-monospace"><%= h(ip) %></dd><% elsif vm.ipv6_address %><dd class="col-sm-8 text-body-secondary">None, this VM is IPv6 only</dd><% else %><dd class="col-sm-8 font-monospace">-</dd><% end %>
       <% if v6 = vm.ipv6_address %>
-      <dt class="col-sm-4 fw-normal text-body-secondary">IPv6 address</dt><dd class="col-sm-8 font-monospace text-break"><%= h(v6) %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">IPv6 address</dt><dd class="col-sm-8">
+        <div class="input-group input-group-sm">
+          <label class="visually-hidden" for="vm_ipv6_value">IPv6 address</label>
+          <input class="form-control font-monospace" id="vm_ipv6_value" type="text" readonly value="<%= h(v6) %>">
+          <button class="btn btn-outline-secondary" type="button" data-copy="#vm_ipv6_value">Copy</button>
+        </div>
+      </dd>
       <% end %>
       <dt class="col-sm-4 fw-normal text-body-secondary">Tailscale IP</dt><dd class="col-sm-8 font-monospace"><%= h(vm.tailscale_ip || "-") %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Login user</dt><dd class="col-sm-8 font-monospace"><%= h(vm.username) %></dd>

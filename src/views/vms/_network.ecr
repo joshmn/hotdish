@@ -68,10 +68,12 @@
       <h2 class="h4 mb-3">IPv6 address</h2>
       <% has_block = Hotdish::VMs::IpPool.ipv6_block?(vm.host_id, Hotdish::VMs::IpPool::VlanMatch.only(page.vlan)) %>
       <% if v6_entry %>
-      <p class="text-body-secondary">Now <span class="font-monospace text-break"><%= h(v6_entry.address) %></span><%= v6_entry.routed ? ", routed through " + h(page.host_name) : "" %>. A VM has one IPv6 address. Changing it updates the VM's network settings through the guest agent.</p>
-      <% if v6_entry.routed %>
-      <p class="text-body-secondary">This address is routed through the server, so the firewall on this tab doesn't filter traffic coming in to it yet. Use a firewall inside the VM, like ufw, for IPv6.</p>
-      <% end %>
+      <div class="input-group mb-2">
+        <label class="visually-hidden" for="network_ipv6_value">IPv6 address</label>
+        <input class="form-control font-monospace" id="network_ipv6_value" type="text" readonly value="<%= h(v6_entry.address) %>">
+        <button class="btn btn-outline-secondary" type="button" data-copy="#network_ipv6_value">Copy</button>
+      </div>
+      <p class="text-body-secondary"><%= v6_entry.routed ? "Routed to this VM through " + h(page.host_name) + ". " : "" %>A VM gets one IPv6 address. Changing it rewrites the VM's network settings through the guest agent. The firewall below covers it the same way it covers the IPv4 address.</p>
       <form method="post" action="<%= h(vm_path) %>/ip">
         <%= csrf_field(env) %>
         <input type="hidden" name="tab" value="network">

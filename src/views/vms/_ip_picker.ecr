@@ -15,11 +15,11 @@
   </select>
   <div class="form-text">
     <% if free_addresses.empty? %>
-    There are no free addresses. Add a subnet on the <a href="/system/network">Network</a> page.
+    There are no free IPv4 addresses. Add an IPv4 subnet on the <a href="/system/network#add-ipv4">Network</a> page, or single addresses on a host's Network tab.
     <% elsif ip_truncated %>
     Only the first <%= Hotdish::Web::VMPresenter::ADDRESS_LIMIT %> free addresses per host are listed.
     <% else %>
-    Addresses come from the pools on the <a href="/system/network">Network</a> page.
+    IPv4 addresses come from the IP pools on the <a href="/system/network">Network</a> page.
     <% end %>
   </div>
 </div>

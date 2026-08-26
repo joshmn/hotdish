@@ -81,7 +81,8 @@ describe "IPv6 on VM pages" do
     page.tab = "overview"
     html = WebSpec.render_vm_show(page)
     html.should contain("IPv6 address")
-    html.should contain("2001:db8:5:6::a1")
+    html.should contain(%(value="2001:db8:5:6::a1"))
+    html.should contain(%(data-copy="#vm_ipv6_value"))
     only = WebSpec.vm(ip: nil).copy_with(ipv6_address: "2001:db8:5:6::a1")
     page = v6_page(only)
     page.tab = "overview"
@@ -100,7 +101,7 @@ describe "IPv6 on VM pages" do
     html.should contain(%(name="family" value="6"))
   end
 
-  it "offers to change the IPv6 address and warns that routed IPv6 isn't firewalled" do
+  it "offers to change the IPv6 address and says it's routed" do
     Hotdish::VMs::IpPool.add_subnet(1_i64, "10.0.0.0/28", "10.0.0.1", ["1.1.1.1"], [] of String, actor)
     Hotdish::VMs::IpPool.add_ipv6_block(1_i64, "2a01:4f8:1:2::/64", "2a01:4f8:1:2::2", ["2a01:4ff:ff00::add:1"], true, actor)
     vm = v6_vm
@@ -109,7 +110,8 @@ describe "IPv6 on VM pages" do
     html = WebSpec.render_vm_show(v6_page(Hotdish::VMs::Repo.find!(vm.id)))
     html.should contain("Change IPv6 address")
     html.should contain("2a01:4f8:1:2::77")
-    html.should contain("doesn't filter traffic coming in to it yet")
+    html.should contain("Routed to this VM through local")
+    html.should contain(%(data-copy="#network_ipv6_value"))
   end
 
   it "hides IPv4 forms for an IPv6-only VM" do
