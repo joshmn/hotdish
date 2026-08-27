@@ -1,2 +1,8 @@
 require "./snapshots/errors"
+require "./snapshots/schedule"
+require "./snapshots/policy"
+require "./snapshots/due"
+require "./snapshots/retention"
+require "./snapshots/store"
 require "./snapshots/service"
+require "./snapshots/scheduler"

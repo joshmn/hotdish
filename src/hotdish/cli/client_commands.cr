@@ -242,6 +242,33 @@ module Hotdish
         Prompt.line("this replaces the vm's current disk with the backup. type the vm's name to continue: ").strip
       end
 
+      def self.snapshot_schedule(options : Args::SnapshotSchedule) : Int32
+        api = client
+        name = options.name.not_nil!
+        path = "/api/v1/vms/#{URI.encode_path_segment(name)}/snapshot-schedule"
+        response = if options.reset
+                     api.post("#{path}/reset", {} of String => String)
+                   elsif options.changes.empty?
+                     api.get(path)
+                   else
+                     overrides = {} of String => String
+                     api.get(path)["overrides"]?.try(&.as_h?).try &.each do |key, value|
+                       raw = value.raw
+                       overrides[key] = raw.to_s unless raw.nil?
+                     end
+                     options.changes.each { |key, value| value == "default" ? overrides.delete(key) : (overrides[key] = value) }
+                     api.post(path, overrides)
+                   end
+        show(response, options.json) { |json| Rows.snapshot_schedule(json, name) }
+      end
+
+      def self.snapshot_defaults(options : Args::SnapshotSchedule) : Int32
+        api = client
+        path = "/api/v1/defaults/snapshots"
+        response = options.changes.empty? ? api.get(path) : api.post(path, options.changes)
+        show(response, options.json) { |json| Rows.snapshot_defaults(json) }
+      end
+
       def self.ip_list(options : Args::IPList) : Int32
         show(client.get("/api/v1/ips"), options.json) { |json| Rows.addresses(json) }
       end

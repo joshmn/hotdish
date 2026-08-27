@@ -4,6 +4,9 @@ require "../../host_hardening/policy"
 require "../../remote/remote"
 require "../../backups/schedule"
 require "../../vms/limits"
+require "../../snapshots/policy"
+require "../presenters/api"
+require "../presenters/params"
 
 module Hotdish
   module Web
@@ -50,6 +53,7 @@ module Hotdish
               SettingsForm::Field.new("terminal.idle_minutes", "Close idle terminals after (minutes)", "int", min: 1, max: 1440),
             ]),
             backups_card,
+            snapshots_card,
             servers_card,
             checkins_card,
             hardening_card,
@@ -79,6 +83,31 @@ module Hotdish
             "Caps on how hard one VM can use the server's disk and network, so a busy VM can't slow down the others. They're off (0) by default. New VMs start with these. VMs you already have keep theirs, change them on each VM's Settings tab.",
             fields,
             notes: ["MB/s is megabytes per second, Mbit/s is megabits per second. 8 Mbit/s is 1 MB/s."])
+        end
+
+        def self.snapshots_card : SettingsForm::Card
+          frequencies = Hotdish::Snapshots::Policy::FREQUENCY_LABELS.map { |value, label| SettingsForm::Option.new(value, label) }
+          weekdays = Hotdish::Snapshots::Schedule::WEEKDAYS.map_with_index { |day, index| SettingsForm::Option.new(index.to_s, day) }
+          hours = (0..23).map { |hour| SettingsForm::Option.new(hour.to_s, hour.to_s.rjust(2, '0')) }
+          minutes = (0..55).step(5).map { |minute| SettingsForm::Option.new(minute.to_s, minute.to_s.rjust(2, '0')) }.to_a
+          SettingsForm::Card.new("snapshots", "Automatic snapshots",
+            "Hot Dish can snapshot every VM on a schedule and clear out old snapshots. Each VM can override these on its Protect tab. The ones that haven't follow what you set here.",
+            [
+              SettingsForm::Field.new("snapshot.frequency", "How often", "select", options: frequencies),
+              SettingsForm::Field.new("snapshot.weekday", "Day", "select", options: weekdays, help: "Weekly snapshots only."),
+              SettingsForm::Field.new("snapshot.hour", "Hour", "select", options: hours, help: "For daily and weekly snapshots, in the panel's local time."),
+              SettingsForm::Field.new("snapshot.minute", "Minute", "select", options: minutes, help: "Hourly snapshots run this many minutes past the hour."),
+              SettingsForm::Field.new("snapshot.running_only", "Only while the VM is running", "bool", help: "A stopped VM's disk doesn't change, so a new snapshot would match the last one."),
+              SettingsForm::Field.new("snapshot.keep", "Keep the last", "int", help: "Automatic snapshots per VM, 1 to #{Hotdish::Snapshots::Policy::KEEP_MAX}. A VM can have #{Hotdish::Snapshots::Policy::KEEP_MAX} snapshots in all, so a VM full of ones you took by hand gets no automatic ones.", min: 1, max: Hotdish::Snapshots::Policy::KEEP_MAX.to_f),
+              SettingsForm::Field.new("snapshot.max_age_days", "Delete after (days)", "int", help: "0 means they stay until the count above pushes them out.", min: 0, max: Hotdish::Snapshots::Policy::AGE_MAX.to_f),
+              SettingsForm::Field.new("snapshot.max_gb", "Disk space limit per VM (GB)", "int", help: "Space all of a VM's snapshots may use on its host. Hot Dish deletes the oldest automatic ones to stay under it. 0 means no limit.", min: 0, max: Hotdish::Snapshots::Policy::GB_MAX.to_f),
+            ],
+            notes: [
+              "Snapshots live on the same host as the VM. They don't replace backups.",
+              "Each snapshot slows disk access a little while it exists. Snapshots go along when a VM moves to another host.",
+              "Taking or deleting a snapshot makes the next backup a full one.",
+              "Hot Dish never deletes snapshots you took by hand. If those alone go over the space limit, you get an alert. Automatic snapshots also pause, with an alert, while a host has less free disk than the minimum on the Capacity tab.",
+            ])
         end
 
         def self.servers_card : SettingsForm::Card
@@ -167,6 +196,7 @@ module Hotdish
           "capacity"  => "Capacity",
           "retention" => "Retention",
           "backups"   => "Backups",
+          "snapshots" => "Snapshots",
           "servers"   => "Host connection",
           "checkins"  => "Check-ins",
           "hardening" => "Hardening",
@@ -191,6 +221,36 @@ module Hotdish
             card = find_card(env.params.url["card"]?)
             card ? save(env, [card]) : Integrations.not_found(env)
           end
+
+          get "/api/v1/defaults/snapshots" do |env|
+            Api.call(env) { snapshot_defaults_json }
+          end
+
+          post "/api/v1/defaults/snapshots" do |env|
+            Api.call(env) { save_snapshot_defaults(env) }
+          end
+
+          put "/api/v1/defaults/snapshots" do |env|
+            Api.call(env) { save_snapshot_defaults(env) }
+          end
+        end
+
+        def self.snapshot_defaults_json : String
+          {defaults: Hotdish::Snapshots::Policy.defaults}.to_json
+        end
+
+        def self.save_snapshot_defaults(env : HTTP::Server::Context) : String
+          card = snapshots_card
+          given = Params.from_request(env)
+          params = SettingsForm.current_values(card.fields)
+          Hotdish::Snapshots::Policy::SETTINGS.each do |field, key|
+            value = given[field]?
+            params[key] = value if value.is_a?(String)
+          end
+          problems = cross_check(card.fields, params)
+          problems = SettingsForm.apply(card.fields, params, actor(env), "defaults", record_values: true).errors if problems.empty?
+          return Api.fail(env, 422, problems.join(" ")) unless problems.empty?
+          snapshot_defaults_json
         end
 
         def self.find_card(id : String?) : SettingsForm::Card?
@@ -211,6 +271,8 @@ module Hotdish
             {Remote.public? ? "Public address" : "Tailscale", !card.warning.nil?}
           when "limits"
             {Hotdish::VMs::Limits.defaults.none? ? "Off" : "On", false}
+          when "snapshots"
+            {Hotdish::Snapshots::Policy.defaults.summary, false}
           when "checkins"
             {"Every #{Checkins.heartbeat_seconds} seconds", false}
           when "backups"
@@ -253,6 +315,9 @@ module Hotdish
             if heartbeat && heartbeat.to_i64 * Checkins::MISSED > offline
               errors << "Check in every: the Host stopped checking in rule waits #{offline} seconds, and it has to be at least 3 times the check-in time. Pick #{Checkins.most_heartbeat_for(offline)} seconds or less, or raise that rule under Monitoring, then Rules first."
             end
+          end
+          if keys.includes?("snapshot.frequency")
+            Hotdish::Snapshots::Policy.problems(Hotdish::Snapshots::Policy.from_settings(submitted)).each { |message| errors << message }
           end
           return errors unless keys.any?(&.starts_with?("hardening."))
           values = HostHardening::Policy::SETTINGS.to_h { |key, setting| {key, submitted[setting]? || Settings.string(setting)} }
@@ -304,6 +369,10 @@ module Hotdish
             end
             port = Remote.split_address(Remote.listen_address)[1] rescue Remote::DEFAULT_PORT
             notes << "The firewall on the panel's machine still blocks port #{port}, see the Host connection tab." if Remote.firewall_blocks_agent_port?(port)
+          end
+          if changed.any?(&.starts_with?("snapshot."))
+            custom = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM snapshot_schedules", as: Int64)
+            notes << "#{custom} #{custom == 1 ? "VM has its own snapshot schedule and keeps" : "VMs have their own snapshot schedule and keep"} what #{custom == 1 ? "it" : "they"} changed." if custom > 0
           end
           if changed.any?(&.starts_with?("hardening.")) && !changed.all?(&.in?("hardening.auto", "hardening.tailscale_ssh"))
             count = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM hosts WHERE hardened_at IS NOT NULL AND (unhardened_at IS NULL OR hardened_at >= unhardened_at)", as: Int64)

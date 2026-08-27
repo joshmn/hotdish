@@ -64,9 +64,9 @@ module Hotdish
       reporter.progress("merging", 100.0)
       @mutex.synchronize do
         removed = domain.snapshots.delete_at(index)
-        following = domain.snapshots[index]?
-        if following
-          domain.snapshots[index] = following.copy_with(disk_bytes: following.disk_bytes + removed.disk_bytes)
+        if index > 0
+          below = domain.snapshots[index - 1]
+          domain.snapshots[index - 1] = below.copy_with(disk_bytes: below.disk_bytes + removed.disk_bytes)
         end
         @snapshot_calls << "delete #{name} #{snapshot}"
       end

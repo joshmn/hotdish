@@ -32,6 +32,7 @@ module Hotdish
         vm list|create|start|stop|reboot|delete|resize|limits|ip|move|exec|ssh|console|password
         provision <name> ...
         backup now|list|restore
+        snapshot schedule <vm>|defaults
         ip list
         host list|set
         audit --since 24h
@@ -74,7 +75,7 @@ module Hotdish
         uninstall(rest)
       when "serve", "admin", "export", "import", "setting", "doctor", "upgrade", "agent"
         local_command(command, rest)
-      when "login", "provision", "vm", "backup", "ip", "host", "audit"
+      when "login", "provision", "vm", "backup", "snapshot", "ip", "host", "audit"
         client_command(command, rest)
       else
         raise UsageError.new("there's no command called #{command}, run hotdish help")
@@ -130,6 +131,7 @@ module Hotdish
       when "provision" then ClientCommands.vm_create(Args.vm_create(rest))
       when "vm"        then vm(rest)
       when "backup"    then backup(rest)
+      when "snapshot"  then snapshot(rest)
       when "ip"        then ip(rest)
       when "host"      then host(rest)
       else
@@ -176,6 +178,16 @@ module Hotdish
       when "restore" then ClientCommands.backup_restore(Args.backup_restore(args))
       else
         raise UsageError.new("usage: hotdish backup now|list|restore")
+      end
+    end
+
+    def self.snapshot(rest : Array(String)) : Int32
+      args = rest[1..]? || [] of String
+      case rest.first?
+      when "schedule" then ClientCommands.snapshot_schedule(Args.snapshot_schedule(args, false))
+      when "defaults" then ClientCommands.snapshot_defaults(Args.snapshot_schedule(args, true))
+      else
+        raise UsageError.new("usage: hotdish snapshot schedule <vm-name>|defaults")
       end
     end
 

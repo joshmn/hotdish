@@ -2,6 +2,7 @@ require "../vms/service"
 require "../jobs/runner"
 require "./errors"
 require "../backups/chain_reset"
+require "./store"
 
 module Hotdish
   module Snapshots
@@ -12,7 +13,7 @@ module Hotdish
 
       class_property sync_wait : Time::Span = 20.seconds
 
-      record Created, snapshot : HostTypes::SnapshotInfo?, job_id : Int64
+      record Created, snapshot : HostTypes::SnapshotInfo?, job_id : Int64, name : String = ""
 
       def self.list(vm : VMs::VM) : Array(HostTypes::SnapshotInfo)
         host_for(vm).list_snapshots(vm.name)
@@ -41,17 +42,22 @@ module Hotdish
         cleaned
       end
 
-      def self.create(vm : VMs::VM, description : String?, actor : Audit::Actor) : Created
+      def self.create(vm : VMs::VM, description : String?, actor : Audit::Actor, automatic : Bool = false) : Created
         text = clean_description(description)
         details = {"description" => text}
+        details["automatic"] = "yes" if automatic
         done = Channel(HostTypes::SnapshotInfo | Exception).new(1)
+        taken = ""
         job_id = refusable("snapshot.create", vm, actor, details) do |current, host|
           existing = host.list_snapshots(current.name)
           check_room!(current, existing)
           name = generated_name(existing.map(&.name))
+          taken = name
           details["snapshot"] = name
-          queued = VMs::Service.enqueue_claimed("snapshot.create", host, current.id, current.name, actor, {"snapshot" => name, "description" => text}) do |reporter|
-            run_create(host, current, name, text, actor, reporter, done)
+          params = {"snapshot" => name, "description" => text}
+          params["automatic"] = "yes" if automatic
+          queued = VMs::Service.enqueue_claimed("snapshot.create", host, current.id, current.name, actor, params) do |reporter|
+            run_create(host, current, name, text, actor, reporter, done, automatic)
           end
           Audit.record("snapshot.create", actor, current.name, details.merge({"job_id" => queued.to_s}))
           queued
@@ -59,9 +65,9 @@ module Hotdish
         select
         when outcome = done.receive
           raise outcome if outcome.is_a?(Exception)
-          Created.new(outcome, job_id)
+          Created.new(outcome, job_id, taken)
         when timeout(sync_wait)
-          Created.new(nil, job_id)
+          Created.new(nil, job_id, taken)
         end
       end
 
@@ -120,14 +126,16 @@ module Hotdish
         host.list_snapshots(vm.name).find { |item| item.name == snapshot } || raise NotFoundError.new("#{vm.name} has no snapshot called #{snapshot}")
       end
 
-      private def self.run_create(host : Host, vm : VMs::VM, name : String, text : String, actor : Audit::Actor, reporter : Jobs::Reporter, done : Channel(HostTypes::SnapshotInfo | Exception)) : Nil
+      private def self.run_create(host : Host, vm : VMs::VM, name : String, text : String, actor : Audit::Actor, reporter : Jobs::Reporter, done : Channel(HostTypes::SnapshotInfo | Exception), automatic : Bool) : Nil
         details = {"snapshot" => name, "description" => text}
+        details["automatic"] = "yes" if automatic
         begin
           check_room!(vm, host.list_snapshots(vm.name))
           Backups::ChainReset.mark(vm.id, "snapshot taken")
           reporter.phase("taking a snapshot of #{vm.name}")
           info = host.create_snapshot(vm.name, name, text)
-          reporter.log("saved #{name}")
+          Store.mark_auto(vm.id, name) if automatic
+          reporter.log(automatic ? "saved #{name} for the schedule" : "saved #{name}")
           Audit.record("snapshot.created", actor, vm.name, details)
           done.send(info)
         rescue error

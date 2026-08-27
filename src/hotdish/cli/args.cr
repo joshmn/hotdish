@@ -32,6 +32,7 @@ module Hotdish
       record BackupNow, name : String, wait : Bool, json : Bool
       record BackupList, name : String, json : Bool
       record BackupRestore, id : Int64, as_name : String?, in_place : Bool, confirm : String?, wait : Bool, json : Bool, host : String? = nil, address : String? = nil
+      record SnapshotSchedule, name : String?, changes : Hash(String, String), reset : Bool, json : Bool
       record IPList, json : Bool
       record HostList, json : Bool
       record HostSet, name : String, new_vms : Bool, json : Bool
@@ -422,6 +423,45 @@ module Hotdish
         raise UsageError.new("--confirm only goes with --in-place") if confirm && !in_place
         raise UsageError.new("--host and --address only go with --as") if in_place && (host || address)
         BackupRestore.new(id, as_name, in_place, confirm, wait, json, host, address)
+      end
+
+      WEEKDAY_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+
+      def self.snapshot_schedule(argv : Array(String), defaults : Bool) : SnapshotSchedule
+        changes = {} of String => String
+        reset = false
+        json = false
+        flags = "[--frequency off|hourly|daily|weekly] [--day sun-sat] [--hour 0-23] [--minute 0-59] [--running-only yes|no] [--keep 1-5] [--max-age-days N] [--max-gb N] [--json]"
+        banner = defaults ? "snapshot defaults #{flags}" : "snapshot schedule <vm-name> #{flags} [--reset]"
+        clear = defaults ? "" : ", or default to follow the defaults"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--frequency WHEN", "how often: off, hourly, daily or weekly#{clear}") { |value| changes["frequency"] = value.downcase }
+          parser.on("--day DAY", "weekly only: sun to sat or 0 to 6#{clear}") { |value| changes["weekday"] = weekday!(value) }
+          parser.on("--hour HOUR", "daily and weekly: hour 0 to 23 in the panel's local time#{clear}") { |value| changes["hour"] = value }
+          parser.on("--minute MINUTE", "minute past the hour, 0 to 59#{clear}") { |value| changes["minute"] = value }
+          parser.on("--running-only YES_OR_NO", "only snapshot while the vm is running, yes or no#{clear}") { |value| changes["running_only"] = value.downcase }
+          parser.on("--keep N", "how many automatic snapshots to keep, 1 to 5#{clear}") { |value| changes["keep"] = value }
+          parser.on("--max-age-days N", "delete automatic snapshots older than this many days, 0 for no age limit#{clear}") { |value| changes["max_age_days"] = value }
+          parser.on("--max-gb N", "most disk space all of a vm's snapshots may use, in GB, 0 for no limit#{clear}") { |value| changes["max_gb"] = value }
+          parser.on("--reset", "drop this vm's own schedule and follow the defaults") { reset = true } unless defaults
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        name = nil
+        if defaults
+          exactly(parsed, 0, banner)
+        else
+          name = vm_name!(exactly(parsed, 1, banner).first)
+        end
+        raise UsageError.new("--reset can't be combined with other changes") if reset && !changes.empty?
+        SnapshotSchedule.new(name, changes, reset, json)
+      end
+
+      def self.weekday!(value : String) : String
+        text = value.downcase
+        return text if text == "default"
+        index = WEEKDAY_NAMES.index { |day| text.starts_with?(day) } || text.to_i?
+        raise UsageError.new("--day takes sun to sat or 0 to 6") unless index && (0..6).includes?(index)
+        index.to_s
       end
 
       def self.ip_list(argv : Array(String)) : IPList

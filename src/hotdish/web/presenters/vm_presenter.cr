@@ -235,8 +235,9 @@ module Hotdish
 
       def self.load_snapshots(page : VmPage, vm : Hotdish::VMs::VM) : Nil
         page.snapshot_failure = SnapshotsPresenter.failure(vm.id)
+        page.snapshot_schedule = SnapshotsPresenter.schedule_view(vm.id)
         page.snapshots = Hotdish::Snapshots::Service.list(vm)
-        page.snapshot_rows = SnapshotsPresenter.rows(page.snapshots, page.active_job)
+        page.snapshot_rows = SnapshotsPresenter.rows(page.snapshots, page.active_job, Hotdish::Snapshots::Store.autos(vm.id))
         page.snapshots_frozen = Hotdish::Snapshots::Service.frozen?(vm)
       rescue error : Hotdish::Host::Error | Hotdish::VMs::Error
         page.snapshot_error = sentence(error.message)

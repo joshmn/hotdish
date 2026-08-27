@@ -47,6 +47,7 @@ module Hotdish
       property snapshot_failure : SnapshotsPresenter::Failure? = nil
       property snapshot_error : String? = nil
       property snapshots_frozen : Bool = false
+      property snapshot_schedule : SnapshotsPresenter::ScheduleView? = nil
       property firewalls : Array(Hotdish::Firewalls::Firewall) = [] of Hotdish::Firewalls::Firewall
       property firewall_ids : Array(Int64) = [] of Int64
       property firewall_rules : Array(Hotdish::Firewalls::Rule) = [] of Hotdish::Firewalls::Rule

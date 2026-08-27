@@ -31,3 +31,19 @@ module SnapshotSpec
     Hotdish::Jobs.find(job_id).not_nil!.status
   end
 end
+
+module Hotdish
+  module Monitoring
+    module Alerts
+      class_getter raised = {} of {String, String} => String
+
+      def self.fire(rule_key : String, subject : String, message : String, host_id : Int64? = nil) : Nil
+        @@raised[{rule_key, subject}] = message
+      end
+
+      def self.resolve(rule_key : String, subject : String) : Nil
+        @@raised.delete({rule_key, subject})
+      end
+    end
+  end
+end

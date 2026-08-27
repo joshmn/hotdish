@@ -88,6 +88,7 @@ module Hotdish
       VMs::Reconciler.run_on_boot
       Monitoring::Sampler.start
       Backups::Scheduler.start
+      Snapshots::Scheduler.start
       VMs::ImageRefresher.start
       VMs::Drift.start
       Realtime.start

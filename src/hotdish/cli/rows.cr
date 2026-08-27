@@ -96,6 +96,50 @@ module Hotdish
         Table.render(["id", "taken", "kind", "size", "state", "took"], rows)
       end
 
+      def self.snapshot_schedule(json : JSON::Any, name : String) : String
+        custom = field(json, "custom").try(&.as_bool?) || false
+        overrides = field(json, "overrides").try(&.as_h?) || {} of String => JSON::Any
+        changed = overrides.compact_map { |key, value| value.raw.nil? ? nil : key.tr("_", " ") }
+        lines = [custom ? "#{name} has its own snapshot schedule (changed: #{changed.join(", ")})" : "#{name} uses the snapshot defaults"]
+        lines.concat(schedule_lines(field(json, "schedule")))
+        next_at = number(json, "next_at")
+        lines << "next one   #{time(json, "next_at")}" if next_at
+        if run = field(json, "last_run")
+          unless run.raw.nil?
+            reason = cell(run, "reason")
+            lines << "last run   #{cell(run, "status")}#{reason == "-" ? "" : ", #{reason}"}"
+          end
+        end
+        lines.join("\n")
+      end
+
+      def self.snapshot_defaults(json : JSON::Any) : String
+        (["snapshot defaults"] + schedule_lines(field(json, "defaults"))).join("\n")
+      end
+
+      def self.schedule_lines(schedule : JSON::Any?) : Array(String)
+        return [] of String unless schedule
+        frequency = cell(schedule, "frequency")
+        hour = cell(schedule, "hour").rjust(2, '0')
+        minute = cell(schedule, "minute").rjust(2, '0')
+        days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+        when_text = case frequency
+                    when "hourly" then "every hour at #{minute} past"
+                    when "daily"  then "every day at #{hour}:#{minute}"
+                    when "weekly" then "every #{days[number(schedule, "weekday").try(&.to_i) || 0]? || "sunday"} at #{hour}:#{minute}"
+                    else               "off"
+                    end
+        age = cell(schedule, "max_age_days")
+        space = cell(schedule, "max_gb")
+        running = field(schedule, "running_only").try(&.as_bool?) ? "only while running" : "running or not"
+        [
+          "when       #{when_text}, #{running}",
+          "keep       last #{cell(schedule, "keep")}",
+          "max age    #{age == "0" ? "none" : "#{age} days"}",
+          "max space  #{space == "0" ? "none" : "#{space} GB"}",
+        ]
+      end
+
       def self.audit(json : JSON::Any) : String
         rows = list(json, "entries").map do |entry|
           [time(entry, "ts"), cell(entry, "actor"), cell(entry, "action"), cell(entry, "target"), cell(entry, "result"), cell(entry, "source_ip")]

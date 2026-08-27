@@ -86,6 +86,9 @@
               <% if row.current %>
               <span class="badge bg-body-secondary text-body-emphasis">Current</span>
               <% end %>
+              <% if row.automatic %>
+              <span class="badge bg-info-subtle text-info-emphasis">Automatic</span>
+              <% end %>
               <span class="small text-body-secondary"><%= h(row.state_text) %></span>
             </div>
             <% end %>
@@ -109,6 +112,42 @@
   <div class="form-text">Turn protection off on the Overview tab to roll back.</div>
   <% end %>
 </section>
+
+<% if plan = page.snapshot_schedule %>
+<% schedule = plan.schedule %>
+<% schedule_path = Hotdish::Web::SnapshotsPresenter.schedule_path(vm.name) %>
+<section class="border-top border-dark pt-3 mt-5">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <h2 class="h4 mb-0">Schedule</h2>
+    <% if plan.custom? %>
+    <span class="badge bg-warning-subtle text-warning-emphasis">Custom</span>
+    <% else %>
+    <span class="badge bg-body-secondary text-body-emphasis">Uses defaults</span>
+    <% end %>
+    <div class="d-flex gap-1 ms-auto">
+      <% if plan.custom? %>
+      <form method="post" action="<%= h(schedule_path) %>/reset">
+        <%= csrf_field(env) %>
+        <input type="hidden" name="tab" value="snapshots">
+        <button class="btn btn-sm btn-outline-secondary" type="submit">Go back to defaults</button>
+      </form>
+      <% end %>
+      <a class="btn btn-sm btn-outline-secondary" href="<%= h(schedule_path) %>">Edit</a>
+    </div>
+  </div>
+  <p class="mb-1"><%= h(schedule.summary) %>.<% unless schedule.off? %> <%= h(schedule.running_text) %><% if next_at = plan.next_at %> Next one <span title="<%= h(timestamp(next_at)) %>"><%= h(time_ago(next_at)) %></span>.<% end %><% end %></p>
+  <p class="text-body-secondary mb-1"><%= h(schedule.retention_text) %> Snapshots you take by hand are never deleted for you.</p>
+  <% if last = plan.last_run %>
+  <p class="text-body-secondary mb-1"><%= h(Hotdish::Web::SnapshotsPresenter.last_run_text(last)) %> <span title="<%= h(timestamp(last.started_at)) %>"><%= h(time_ago(last.started_at)) %></span><% if job_id = last.job_id %> <a href="/jobs/<%= job_id %>">Open job</a><% end %></p>
+  <% end %>
+  <ul class="small text-body-secondary mt-3 mb-0">
+    <li>Snapshots live on the same server as the VM. They don't replace backups.</li>
+    <li>Each snapshot slows disk access a little for as long as it exists.</li>
+    <li>A VM with snapshots can't be moved to another server.</li>
+    <li>Taking, deleting or rolling back to a snapshot makes the next backup a full one.</li>
+  </ul>
+</section>
+<% end %>
 
 <% page.snapshots.each_with_index do |snapshot, index| %>
 <% newer = page.snapshots.size - index - 1 %>

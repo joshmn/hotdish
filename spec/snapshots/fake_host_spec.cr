@@ -37,12 +37,20 @@ describe Hotdish::FakeHost do
       host.domain("build01").not_nil!.state.should eq(Hotdish::HostTypes::DomainState::ShutOff)
     end
 
-    it "deletes a snapshot and folds its disk use into the next one" do
+    it "deletes the oldest snapshot by merging its overlay into the base disk, which frees its space" do
       host = SnapshotSpec.setup
       host.add_snapshot("web01", SnapshotSpec::FIRST, disk_bytes: 100_i64)
       host.add_snapshot("web01", SnapshotSpec::SECOND, disk_bytes: 50_i64)
       host.delete_snapshot("web01", SnapshotSpec::FIRST, Hotdish::Jobs::MemoryReporter.new)
-      host.snapshots("web01").map { |snapshot| {snapshot.name, snapshot.disk_bytes} }.should eq([{SnapshotSpec::SECOND, 150_i64}])
+      host.snapshots("web01").map { |snapshot| {snapshot.name, snapshot.disk_bytes} }.should eq([{SnapshotSpec::SECOND, 50_i64}])
+    end
+
+    it "deletes a newer snapshot by folding its overlay into the one below" do
+      host = SnapshotSpec.setup
+      host.add_snapshot("web01", SnapshotSpec::FIRST, disk_bytes: 100_i64)
+      host.add_snapshot("web01", SnapshotSpec::SECOND, disk_bytes: 50_i64)
+      host.delete_snapshot("web01", SnapshotSpec::SECOND, Hotdish::Jobs::MemoryReporter.new)
+      host.snapshots("web01").map { |snapshot| {snapshot.name, snapshot.disk_bytes} }.should eq([{SnapshotSpec::FIRST, 150_i64}])
     end
 
     it "raises not found for a snapshot that is not there" do
