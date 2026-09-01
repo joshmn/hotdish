@@ -38,7 +38,7 @@
   <% if field.kind == "textarea" %>
   <textarea class="form-control font-monospace" id="<%= h(field.input_id) %>" name="<%= h(field.key) %>" rows="3" autocomplete="off" spellcheck="false"<% if placeholder = field.placeholder %> placeholder="<%= h(placeholder) %>"<% end %>><%= h(values[field.key]? || "") %></textarea>
   <% elsif field.kind == "int" || field.kind == "float" %>
-  <input class="form-control" id="<%= h(field.input_id) %>" name="<%= h(field.key) %>" type="number" inputmode="decimal" step="<%= h(field.kind == "int" ? "1" : "any") %>"<% if min = field.min %> min="<%= h(min) %>"<% end %><% if max = field.max %> max="<%= h(max) %>"<% end %> value="<%= h(values[field.key]? || "") %>">
+  <input class="form-control" id="<%= h(field.input_id) %>" name="<%= h(field.key) %>" type="number" inputmode="decimal" step="<%= h(field.kind == "int" ? "1" : "any") %>"<% if min = field.min %> min="<%= h(min) %>"<% end %><% if max = field.max %> max="<%= h(max) %>"<% end %><% if placeholder = field.placeholder %> placeholder="<%= h(placeholder) %>"<% end %> value="<%= h(values[field.key]? || "") %>">
   <% else %>
   <input class="form-control" id="<%= h(field.input_id) %>" name="<%= h(field.key) %>" type="text" autocomplete="off" spellcheck="false" value="<%= h(values[field.key]? || "") %>">
   <% end %>

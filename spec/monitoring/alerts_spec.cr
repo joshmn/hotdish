@@ -146,10 +146,12 @@ describe Hotdish::Monitoring::Rules do
 
   it "lists the seeded rules" do
     rules = Hotdish::Monitoring::Rules.all
-    rules.size.should eq 19
+    rules.size.should eq 21
     rules.find! { |rule| rule.key == "vm_crashed" }.enabled.should be_true
     rules.map(&.key).should contain("snapshot_space")
     rules.map(&.key).should contain("snapshot_disk_low")
+    rules.map(&.key).should contain("backup_size_limit")
+    rules.map(&.key).should contain("backup_storage_warning")
     rules.find! { |rule| rule.key == "host_ram" }.threshold.should eq 90.0
     rules.find! { |rule| rule.key == "host_ram" }.duration_seconds.should eq 300
   end

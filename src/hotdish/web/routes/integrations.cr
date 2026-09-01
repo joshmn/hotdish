@@ -138,6 +138,7 @@ module Hotdish
         when "bool"
           {raw, nil}
         when "int"
+          return {"", nil} if raw.empty? && field.rule == "blank"
           number = raw.to_i64?
           return {raw, "enter a whole number"} unless number
           return {raw, "must be at least #{field.min.try(&.to_i64)}"} if field.min && number < field.min.as(Float64)

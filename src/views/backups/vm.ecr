@@ -10,66 +10,126 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <div>
     <h1 class="mb-1">Backup schedule</h1>
-    <p class="text-body-secondary mb-0">When <%= h(vm.name) %> is backed up, how many backups are kept, and how often a restore is tested.</p>
+    <p class="text-body-secondary mb-0">When <%= h(vm.name) %> is backed up, how many backups are kept, and how often a restore is tested. Each part either uses the defaults from System, then Defaults, then Backups, or its own settings.</p>
   </div>
   <a class="btn btn-outline-secondary ms-auto" href="<%= h(vm_tab) %>">View backups</a>
 </div>
 
 <%= render "src/views/backups/_readiness.ecr" %>
 
-<form class="row g-3" method="post" action="<%= h(schedule_path) %>/schedule">
+<% defaults = ::Hotdish::Backups::Schedule.default(vm.id) %>
+<% unless schedule.all_defaults? %>
+<div class="d-flex flex-wrap align-items-center gap-2 border rounded p-3 mb-4">
+  <span>Some of <%= h(vm.name) %>'s backup settings are its own. Going back to the defaults uses System, then Defaults, then Backups for all of them. The restore drill setting stays as it is.</span>
+  <form class="ms-auto" method="post" action="<%= h(schedule_path) %>/schedule/defaults">
+    <%= csrf_field(env) %>
+    <button class="btn btn-sm btn-outline-secondary" type="submit">Go back to defaults</button>
+  </form>
+</div>
+<% end %>
+
+<form method="post" action="<%= h(schedule_path) %>/schedule" data-schedule-form>
   <%= csrf_field(env) %>
-  <div class="col-md-3">
-    <label class="form-label" for="schedule_frequency">Frequency</label>
-    <select class="form-select" id="schedule_frequency" name="frequency">
-      <% ::Hotdish::Backups::Schedule::FREQUENCIES.each do |option| %>
-      <option value="<%= h(option) %>"<%= selected(schedule.frequency == option) %>><%= h(option.capitalize) %></option>
-      <% end %>
-    </select>
-    <div class="form-text"><% if next_at %>Next backup <span title="<%= h(timestamp(next_at)) %>"><%= h(time_ago(next_at)) %></span>.<% else %>No backup is scheduled.<% end %></div>
-  </div>
-  <div class="col-md-3">
-    <label class="form-label" for="schedule_weekday">Weekday</label>
-    <select class="form-select" id="schedule_weekday" name="weekday">
-      <% ::Hotdish::Backups::Schedule::WEEKDAYS.each_with_index do |day, index| %>
-      <option value="<%= h(index) %>"<%= selected(schedule.weekday == index) %>><%= h(day) %></option>
-      <% end %>
-    </select>
-    <div class="form-text">Weekly schedules only.</div>
-  </div>
-  <div class="col-md-3">
-    <label class="form-label" for="schedule_hour">Hour</label>
-    <select class="form-select" id="schedule_hour" name="hour">
-      <% 24.times do |hour| %>
-      <option value="<%= h(hour) %>"<%= selected(schedule.hour == hour) %>><%= h("#{hour.to_s.rjust(2, '0')}:00") %></option>
-      <% end %>
-    </select>
-    <div class="form-text">The server's local time.</div>
-  </div>
-  <div class="col-md-3"></div>
-  <div class="col-md-3">
-    <label class="form-label" for="schedule_keep_daily">Keep daily</label>
-    <input class="form-control" id="schedule_keep_daily" name="keep_daily" type="number" min="1" max="365" value="<%= h(schedule.keep_daily) %>">
-    <div class="form-text">How many days to keep. Each keeps its newest backup.</div>
-  </div>
-  <div class="col-md-3">
-    <label class="form-label" for="schedule_keep_weekly">Keep weekly</label>
-    <input class="form-control" id="schedule_keep_weekly" name="keep_weekly" type="number" min="0" max="520" value="<%= h(schedule.keep_weekly) %>">
-    <div class="form-text">How many weeks to keep. Each keeps its newest backup.</div>
-  </div>
-  <div class="col-md-3">
-    <label class="form-label" for="schedule_drill">Restore drill every (days)</label>
-    <input class="form-control" id="schedule_drill" name="drill_interval_days" type="number" min="0" max="365" value="<%= h(schedule.drill_interval_days) %>">
-    <div class="form-text">0 turns drills off.</div>
-  </div>
-  <div class="col-md-3">
-    <label class="form-label" for="schedule_full_every">Full backup every (days)</label>
-    <input class="form-control" id="schedule_full_every" name="full_every_days" type="number" min="0" max="<%= ::Hotdish::Backups::Schedule::FULL_EVERY_MAX %>" value="<%= h(schedule.full_every_days.try(&.to_s) || "") %>" placeholder="<%= h(::Hotdish::Settings.int("backup.full_every_days")) %>">
-    <div class="form-text">Backups in between hold only the changes. Leave blank to use the default from Defaults, 0 makes every backup full.</div>
-  </div>
-  <div class="col-12">
-    <button class="btn btn-primary" type="submit">Save schedule</button>
-  </div>
+  <fieldset class="mb-4" data-schedule-group>
+    <% group_key = "timing"; group_label = "When"; group_uses_defaults = schedule.uses_defaults?("timing"); group_default_text = Hotdish::Web::BackupsPresenter.timing_text(defaults) %>
+    <%= render "src/views/backups/_schedule_mode.ecr" %>
+    <div class="row g-3" data-schedule-fields>
+      <div class="col-md-3">
+        <label class="form-label" for="schedule_frequency">Frequency</label>
+        <select class="form-select" id="schedule_frequency" name="frequency">
+          <% ::Hotdish::Backups::Schedule::FREQUENCIES.each do |option| %>
+          <option value="<%= h(option) %>"<%= selected(schedule.frequency == option) %>><%= h(option.capitalize) %></option>
+          <% end %>
+        </select>
+        <div class="form-text"><% if next_at %>Next backup <span title="<%= h(timestamp(next_at)) %>"><%= h(time_ago(next_at)) %></span>.<% else %>No backup is scheduled.<% end %></div>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="schedule_weekday">Weekday</label>
+        <select class="form-select" id="schedule_weekday" name="weekday">
+          <% ::Hotdish::Backups::Schedule::WEEKDAYS.each_with_index do |day, index| %>
+          <option value="<%= h(index) %>"<%= selected(schedule.weekday == index) %>><%= h(day) %></option>
+          <% end %>
+        </select>
+        <div class="form-text">Weekly schedules only.</div>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="schedule_hour">Hour</label>
+        <select class="form-select" id="schedule_hour" name="hour">
+          <% 24.times do |hour| %>
+          <option value="<%= h(hour) %>"<%= selected(schedule.hour == hour) %>><%= h("#{hour.to_s.rjust(2, '0')}:00") %></option>
+          <% end %>
+        </select>
+        <div class="form-text">In the panel's time zone.</div>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="border-top pt-3 mb-4" data-schedule-group>
+    <% group_key = "retention"; group_label = "What to keep"; group_uses_defaults = schedule.uses_defaults?("retention"); group_default_text = Hotdish::Web::BackupsPresenter.retention_text(defaults) %>
+    <%= render "src/views/backups/_schedule_mode.ecr" %>
+    <div class="row g-3" data-schedule-fields>
+      <div class="col-md-3">
+        <label class="form-label" for="schedule_keep_daily">Keep daily</label>
+        <input class="form-control" id="schedule_keep_daily" name="keep_daily" type="number" min="1" max="<%= ::Hotdish::Backups::ScheduleDefaults::KEEP_DAILY_MAX %>" value="<%= h(schedule.keep_daily) %>">
+        <div class="form-text">How many days to keep. Each keeps its newest backup.</div>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="schedule_keep_weekly">Keep weekly</label>
+        <input class="form-control" id="schedule_keep_weekly" name="keep_weekly" type="number" min="0" max="<%= ::Hotdish::Backups::ScheduleDefaults::KEEP_WEEKLY_MAX %>" value="<%= h(schedule.keep_weekly) %>">
+        <div class="form-text">How many weeks to keep. Each keeps its newest backup.</div>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="schedule_keep_monthly">Keep monthly</label>
+        <input class="form-control" id="schedule_keep_monthly" name="keep_monthly" type="number" min="0" max="<%= ::Hotdish::Backups::ScheduleDefaults::KEEP_MONTHLY_MAX %>" value="<%= h(schedule.keep_monthly) %>">
+        <div class="form-text">How many months to keep. Each keeps its newest backup.</div>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="schedule_max_age">Delete backups older than (days)</label>
+        <input class="form-control" id="schedule_max_age" name="max_age_days" type="number" min="1" max="<%= ::Hotdish::Backups::ScheduleDefaults::MAX_AGE_MAX %>" value="<%= h(schedule.max_age_days.try(&.to_s) || "") %>" placeholder="No limit">
+        <div class="form-text">Backups past this age are deleted even if a keep setting would hold them. The newest backup is never deleted. Blank means no age limit.</div>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="border-top pt-3 mb-4" data-schedule-group>
+    <% group_key = "size_limit"; group_label = "Space limit"; group_uses_defaults = schedule.uses_defaults?("size_limit"); group_default_text = Hotdish::Web::BackupsPresenter.size_text(defaults) %>
+    <%= render "src/views/backups/_schedule_mode.ecr" %>
+    <div class="row g-3" data-schedule-fields>
+      <div class="col-md-3">
+        <label class="form-label" for="schedule_max_size">Most backup space (GB)</label>
+        <input class="form-control" id="schedule_max_size" name="max_size_gb" type="number" min="1" max="<%= ::Hotdish::Backups::ScheduleDefaults::SIZE_GB_MAX %>" value="<%= h(schedule.max_size_gb.try(&.to_s) || "") %>" placeholder="No limit">
+        <div class="form-text">Blank means no limit.</div>
+      </div>
+      <div class="col-md-9">
+        <p class="form-text mt-md-4">If this VM's backups take up more than this in S3, Hot Dish deletes the oldest ones until they fit. It never deletes the newest backup, or one that a backup it's keeping builds on. If that isn't enough, you get an alert.</p>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="border-top pt-3 mb-4" data-schedule-group>
+    <% group_key = "full_every"; group_label = "Full copies"; group_uses_defaults = schedule.uses_defaults?("full_every"); group_default_text = Hotdish::Web::BackupsPresenter.full_every_text(defaults) %>
+    <%= render "src/views/backups/_schedule_mode.ecr" %>
+    <div class="row g-3" data-schedule-fields>
+      <div class="col-md-3">
+        <label class="form-label" for="schedule_full_every">Full backup every (days)</label>
+        <input class="form-control" id="schedule_full_every" name="full_every_days" type="number" min="0" max="<%= ::Hotdish::Backups::Schedule::FULL_EVERY_MAX %>" value="<%= h(schedule.full_every.to_s) %>">
+        <div class="form-text">Backups in between hold only the changes. 0 makes every backup a full copy.</div>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="border-top pt-3 mb-4">
+    <legend class="h5">Restore drills</legend>
+    <div class="row g-3">
+      <div class="col-md-3">
+        <label class="form-label" for="schedule_drill">Restore drill every (days)</label>
+        <input class="form-control" id="schedule_drill" name="drill_interval_days" type="number" min="0" max="365" value="<%= h(schedule.drill_interval_days) %>">
+        <div class="form-text">0 turns drills off.</div>
+      </div>
+    </div>
+  </fieldset>
+
+  <button class="btn btn-primary" type="submit">Save schedule</button>
 </form>
 
 <section class="border-top border-dark pt-3 mt-5">

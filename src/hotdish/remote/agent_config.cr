@@ -1,4 +1,5 @@
 require "./remote"
+require "../backups/store"
 
 module Hotdish
   module Remote
@@ -99,12 +100,12 @@ module Hotdish
       end
 
       def self.schedules(host_id : Int64) : Array(AgentSchedule)
-        fallback = Settings.int("backup.full_every_days").clamp(0, 90)
-        Hotdish.db.reader.query_all(<<-SQL, fallback, host_id) { |rs| AgentSchedule.new(rs.read(String), rs.read(String), rs.read(Int32), rs.read(Int32), rs.read(Int32), rs.read(Int32), rs.read(Int32), rs.read(Int32)) }
-          SELECT vms.name, s.frequency, s.hour, s.weekday, s.keep_daily, s.keep_weekly, s.drill_interval_days, COALESCE(s.full_every_days, ?)
-          FROM backup_schedules s JOIN vms ON vms.id = s.vm_id
-          WHERE vms.host_id = ? AND s.frequency != 'off' ORDER BY vms.name
-          SQL
+        rows = Hotdish.db.reader.query_all("SELECT vms.id, vms.name FROM backup_schedules s JOIN vms ON vms.id = s.vm_id WHERE vms.host_id = ? ORDER BY vms.name", host_id, as: {Int64, String})
+        rows.compact_map do |(vm_id, name)|
+          schedule = Backups::Store.schedule(vm_id)
+          next if schedule.off?
+          AgentSchedule.new(name, schedule.frequency, schedule.hour, schedule.weekday, schedule.keep_daily, schedule.keep_weekly, schedule.drill_interval_days, schedule.full_every)
+        end
       end
 
       def self.s3(host_id : Int64) : HostTypes::S3Target?

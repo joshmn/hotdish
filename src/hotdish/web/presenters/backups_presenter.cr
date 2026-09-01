@@ -78,7 +78,8 @@ module Hotdish
         host_id : Int64,
         free_addresses : Array(FreeIp),
         ip_truncated : Bool,
-        restore_name : String do
+        restore_name : String,
+        stored_bytes : Int64? = nil do
         def busy? : Bool
           items.any?(&.running?)
         end
@@ -117,7 +118,7 @@ module Hotdish
         addresses, truncated = free_addresses(hosts.map(&.id), address_limit)
         Tab.new(
           vm, readiness(vm.host_id), items(vm.id), BK::Service.schedule(vm.id), next_at,
-          BK::Store.last_drill(vm.id), hosts, vm.host_id, addresses, truncated, restore_name(vm.name)
+          BK::Store.last_drill(vm.id), hosts, vm.host_id, addresses, truncated, restore_name(vm.name), BK::Store.stored_bytes(vm.id)
         )
       end
 
@@ -265,8 +266,55 @@ module Hotdish
         return "Scheduled backups are off." if schedule.off?
         hour = "#{schedule.hour.to_s.rjust(2, '0')}:00"
         timing = schedule.weekly? ? "Every #{BK::Schedule::WEEKDAYS[schedule.weekday]} at #{hour}" : "Every day at #{hour}"
-        weekly = schedule.keep_weekly > 0 ? " and #{schedule.keep_weekly} weekly" : ""
-        "#{timing}, keeping #{schedule.keep_daily} daily#{weekly}."
+        "#{timing}, keeping #{keep_list(schedule)}."
+      end
+
+      def self.keep_list(schedule : BK::Schedule) : String
+        parts = ["#{schedule.keep_daily} daily"]
+        parts << "#{schedule.keep_weekly} weekly" if schedule.keep_weekly > 0
+        parts << "#{schedule.keep_monthly} monthly" if schedule.keep_monthly > 0
+        parts.size == 1 ? parts.first : "#{parts[0...-1].join(", ")} and #{parts.last}"
+      end
+
+      def self.timing_text(schedule : BK::Schedule) : String
+        return "Scheduled backups are off." if schedule.off?
+        hour = "#{schedule.hour.to_s.rjust(2, '0')}:00"
+        schedule.weekly? ? "Every #{BK::Schedule::WEEKDAYS[schedule.weekday]} at #{hour}." : "Every day at #{hour}."
+      end
+
+      def self.retention_text(schedule : BK::Schedule) : String
+        spans = [] of String
+        spans << count_text(schedule.keep_daily, "day")
+        spans << count_text(schedule.keep_weekly, "week") if schedule.keep_weekly > 0
+        spans << count_text(schedule.keep_monthly, "month") if schedule.keep_monthly > 0
+        joined = spans.size == 1 ? spans.first : "#{spans[0...-1].join(", ")} and #{spans.last}"
+        text = "Keeps the newest backup, plus the newest from each of the last #{joined} that have one."
+        if days = schedule.max_age_days
+          text += " Anything older than #{days == 1 ? "1 day" : "#{days} days"} is deleted, except the newest."
+        end
+        text
+      end
+
+      def self.count_text(count : Int32, unit : String) : String
+        count == 1 ? "1 #{unit}" : "#{count} #{unit}s"
+      end
+
+      def self.size_text(schedule : BK::Schedule, stored : Int64? = nil) : String
+        now = stored ? " Using #{BK::ScheduleDefaults.gb_text(stored)} now." : ""
+        limit = schedule.max_bytes
+        return "No space limit.#{now}" unless limit
+        "Capped at #{BK::ScheduleDefaults.gb_text(limit)} in S3.#{now}"
+      end
+
+      record Group, key : String, label : String, text : String, uses_defaults : Bool
+
+      def self.schedule_groups(schedule : BK::Schedule, stored : Int64? = nil) : Array(Group)
+        [
+          Group.new("timing", "When", timing_text(schedule), schedule.uses_defaults?("timing")),
+          Group.new("retention", "What to keep", retention_text(schedule), schedule.uses_defaults?("retention")),
+          Group.new("size_limit", "Space limit", size_text(schedule, stored), schedule.uses_defaults?("size_limit")),
+          Group.new("full_every", "Full copies", full_every_text(schedule), schedule.uses_defaults?("full_every")),
+        ]
       end
 
       def self.needs_text(chain : ChainInfo) : String

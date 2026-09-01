@@ -22,6 +22,7 @@ module Hotdish
       def self.tick(now : Time = Time.local) : Nil
         guarded("schedules") { run_schedules(now) }
         guarded("overdue checks") { check_overdue(now) }
+        guarded("storage checks") { check_storage }
         guarded("drills") { run_drills(now) }
         guarded("database backup") { run_database_backup(now) }
       end
@@ -62,6 +63,25 @@ module Hotdish
           else
             Monitoring::Alerts.resolve("drill_overdue", subject)
           end
+        end
+      end
+
+      STORAGE_ALERT   = "backup_storage_warning"
+      STORAGE_SUBJECT = "s3"
+
+      def self.check_storage : Nil
+        VMs::Repo.all.each do |vm|
+          limit = Store.schedule(vm.id).max_bytes
+          next if limit && Store.stored_bytes(vm.id) > limit
+          Monitoring::Alerts.resolve(Pruner::SIZE_ALERT, "vm:#{vm.name}")
+        end
+        warn_gb = ScheduleDefaults.warn_total_gb
+        total = Store.total_stored_bytes
+        if warn_gb && total > warn_gb.to_i64 * GIB
+          message = "backups use #{ScheduleDefaults.gb_text(total)} in S3, over the #{ScheduleDefaults.gb_text(warn_gb.to_i64 * GIB)} warning set on Defaults"
+          Monitoring::Alerts.fire(STORAGE_ALERT, STORAGE_SUBJECT, message)
+        else
+          Monitoring::Alerts.resolve(STORAGE_ALERT, STORAGE_SUBJECT)
         end
       end
 

@@ -333,9 +333,28 @@ describe "vm page" do
     html.should contain(%(<option value="10.0.0.21" data-host-id="1">10.0.0.21 (10.0.0.0/24)</option>))
     html.should contain(%(<option value="10.2.0.5" data-host-id="2">10.2.0.5 (10.2.0.0/24, VLAN 30)</option>))
     html.should contain(%(data-backup-submit>Restore as new VM))
-    html.should contain("Every day at 03:00, keeping 7 daily and 4 weekly.")
+    html.should contain("Every day at 03:00.")
+    html.should contain("Keeps the newest backup, plus the newest from each of the last 7 days and 4 weeks that have one.")
+    html.should contain("No space limit.")
+    html.should contain(%(<span class="badge bg-body-secondary text-body-secondary">Uses defaults</span>))
+    html.should_not contain("Go back to defaults")
     html.should contain(%(href="/backups/vms/web01">Edit</a>))
     clean(html)
+  end
+
+  it "marks custom schedule parts and offers to go back to the defaults" do
+    pg = page(WebSpec.vm, "backups")
+    tab = backups_tab(pg.vm)
+    schedule = tab.schedule.copy_with(frequency: "weekly", weekday: 2, keep_monthly: 6, max_age_days: 400, max_size_gb: 100, custom_timing: true, custom_retention: true, custom_size: true)
+    pg.backups_tab = tab.copy_with(schedule: schedule, stored_bytes: 12_i64 * Hotdish::Backups::GIB)
+    html = WebSpec.render_vm_show(pg)
+    html.should contain("Every Tuesday at 03:00.")
+    html.should contain("Keeps the newest backup, plus the newest from each of the last 7 days, 4 weeks and 6 months that have one. Anything older than 400 days is deleted, except the newest.")
+    html.should contain("Capped at 100 GB in S3. Using 12 GB now.")
+    html.scan(%(<span class="badge bg-info-subtle text-info-emphasis">Custom</span>)).size.should eq(3)
+    html.scan(%(<span class="badge bg-body-secondary text-body-secondary">Uses defaults</span>)).size.should eq(1)
+    html.should contain(%(action="/backups/vms/web01/schedule/defaults"))
+    html.should contain("Go back to defaults")
   end
 
   it "shows an empty backups tab with the create button under the box" do

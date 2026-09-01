@@ -261,9 +261,8 @@ describe "backups presenter" do
 
   it "writes the schedule in plain words" do
     schedule = Hotdish::Backups::Schedule.new(1_i64, "weekly", 3, 1, 7, 4, 30)
-    Hotdish::Web::BackupsPresenter.schedule_text(schedule).should eq("Every Monday at 03:00, keeping 7 daily and 4 weekly.")
-    Hotdish::Web::BackupsPresenter.schedule_text(Hotdish::Backups::Schedule.default(1_i64)).should eq("Every day at 03:00, keeping 7 daily and 4 weekly.")
-    Hotdish::Web::BackupsPresenter.schedule_text(Hotdish::Backups::Schedule.new(1_i64, "off", 3, 1, 7, 0, 0)).should eq("Scheduled backups are off.")
-    Hotdish::Web::BackupsPresenter.drill_text(Hotdish::Backups::Schedule.default(1_i64)).should eq("Restore drill every 30 days.")
+    Hotdish::Web::BackupsPresenter.retention_text(Hotdish::Backups::Schedule.new(1_i64, "daily", 3, 1, 1, 0, 0, nil, 1, 30)).should eq("Keeps the newest backup, plus the newest from each of the last 1 day and 1 month that have one. Anything older than 30 days is deleted, except the newest.")
+    Hotdish::Web::BackupsPresenter.size_text(Hotdish::Backups::Schedule.new(1_i64, "daily", 3, 1, 7, 4, 0, nil, 0, nil, 100), 5_i64 * Hotdish::Backups::GIB).should eq("Capped at 100 GB in S3. Using 5 GB now.")
+    Hotdish::Web::BackupsPresenter.drill_text(Hotdish::Backups::Schedule.default(1_i64)).should eq("Restore drills run every 30 days.")
   end
 end

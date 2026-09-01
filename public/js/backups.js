@@ -80,6 +80,21 @@
     });
   }
 
+  function wireScheduleGroup(group) {
+    var modes = group.querySelectorAll("[data-schedule-mode]");
+    var fields = group.querySelector("[data-schedule-fields]");
+    if (!fields || modes.length === 0) return;
+
+    function refresh() {
+      var useDefaults = Array.from(modes).some(function (mode) { return mode.checked && mode.value === "defaults"; });
+      fields.querySelectorAll("input, select").forEach(function (input) { input.disabled = useDefaults; });
+    }
+
+    modes.forEach(function (mode) { mode.addEventListener("change", refresh); });
+    refresh();
+  }
+
+  document.querySelectorAll("[data-schedule-group]").forEach(wireScheduleGroup);
   document.querySelectorAll("[data-backups-job]").forEach(wireJob);
   document.querySelectorAll("[data-backup-modal]").forEach(wireModal);
 

@@ -27,6 +27,15 @@ module Hotdish
         "capacity.ram_reserve_mb"        => "RAM reserved for the host (MB)",
         "capacity.ram_overcommit"        => "RAM overcommit ratio",
         "capacity.vcpu_ratio"            => "vCPU to core ratio",
+        "backup.frequency"               => "Back up",
+        "backup.weekday"                 => "Backup day (0 is Sunday)",
+        "backup.hour"                    => "Backup hour",
+        "backup.keep_daily"              => "Keep daily backups",
+        "backup.keep_weekly"             => "Keep weekly backups",
+        "backup.keep_monthly"            => "Keep monthly backups",
+        "backup.max_age_days"            => "Delete backups older than (days)",
+        "backup.max_size_gb"             => "Most backup space per VM (GB)",
+        "backup.full_every_days"         => "Take a full backup every (days)",
       }
 
       def self.snapshot : String

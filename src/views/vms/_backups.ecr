@@ -119,11 +119,29 @@
 <% end %>
 
 <section class="border-top border-dark pt-3 mt-5">
+  <% schedule_path = Hotdish::Web::BackupsPresenter.schedule_path(vm.name) %>
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
     <h2 class="h4 mb-0">Schedule</h2>
-    <a class="btn btn-sm btn-outline-secondary ms-auto" href="<%= h(Hotdish::Web::BackupsPresenter.schedule_path(vm.name)) %>">Edit</a>
+    <div class="d-flex gap-2 ms-auto">
+      <% unless tab.schedule.all_defaults? %>
+      <form method="post" action="<%= h(schedule_path) %>/schedule/defaults">
+        <%= csrf_field(env) %>
+        <input type="hidden" name="return" value="<%= h(here) %>">
+        <button class="btn btn-sm btn-outline-secondary" type="submit">Go back to defaults</button>
+      </form>
+      <% end %>
+      <a class="btn btn-sm btn-outline-secondary" href="<%= h(schedule_path) %>">Edit</a>
+    </div>
   </div>
-  <p class="mb-1"><%= h(Hotdish::Web::BackupsPresenter.schedule_text(tab.schedule)) %> <%= h(Hotdish::Web::BackupsPresenter.full_every_text(tab.schedule)) %><% if next_at = tab.next_at %> Next backup <span title="<%= h(timestamp(next_at)) %>"><%= h(time_ago(next_at)) %></span>.<% end %></p>
+  <dl class="row mb-2">
+    <% Hotdish::Web::BackupsPresenter.schedule_groups(tab.schedule, tab.stored_bytes).each do |group| %>
+    <dt class="col-sm-3 fw-normal text-body-secondary"><%= h(group.label) %></dt>
+    <dd class="col-sm-9 mb-1"><%= h(group.text) %> <span class="badge <%= group.uses_defaults ? "bg-body-secondary text-body-secondary" : "bg-info-subtle text-info-emphasis" %>"><%= group.uses_defaults ? "Uses defaults" : "Custom" %></span></dd>
+    <% end %>
+  </dl>
+  <% if next_at = tab.next_at %>
+  <p class="mb-1">Next backup due <span title="<%= h(timestamp(next_at)) %>"><%= h(time_ago(next_at)) %></span>.</p>
+  <% end %>
   <p class="text-body-secondary mb-0">
     <%= h(Hotdish::Web::BackupsPresenter.drill_text(tab.schedule)) %>
     <% if drill = tab.last_drill %>

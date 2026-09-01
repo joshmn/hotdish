@@ -42,6 +42,7 @@ module Hotdish
             readiness = Presenter.readiness(vm.host_id)
             recent_jobs = ::Hotdish::Jobs.for_vm_backups(vm.id, 20)
             subject_paths = JobSubjects.paths_for(recent_jobs)
+            env.set "scripts", "js/backups.js"
             render "src/views/backups/vm.ecr", "src/views/layout.ecr"
           end
 
@@ -80,18 +81,46 @@ module Hotdish
             back = Presenter.schedule_path(vm.name)
             form = env.params.body
             begin
-              BK::Service.update_schedule(
-                vm.id,
-                form["frequency"]? || "daily",
-                int(form, "hour", 3), int(form, "weekday", 0),
-                int(form, "keep_daily", 7), int(form, "keep_weekly", 4),
-                int(form, "drill_interval_days", 30),
-                actor(env),
-                full_every_field(form)
-              )
+              BK::Service.save_schedule(schedule_from_form(form, BK::Service.schedule(vm.id)), actor(env))
               redirect_with(env, back, "success", "Schedule saved.")
             rescue ex : BK::Error
               redirect_with(env, back, "danger", Presenter.sentence(ex.message, "The schedule wasn't saved"))
+            end
+          end
+
+          post "/backups/vms/:name/schedule/defaults" do |env|
+            vm = ::Hotdish::VMs::Repo.find_by_name?(env.params.url["name"])
+            next not_found(env) unless vm
+            back = safe_return(env.params.body["return"]?, Presenter.schedule_path(vm.name))
+            begin
+              BK::Service.use_defaults(vm.id, actor(env))
+              redirect_with(env, back, "success", "#{vm.name} uses the backup defaults again.")
+            rescue ex : BK::Error
+              redirect_with(env, back, "danger", Presenter.sentence(ex.message, "The schedule wasn't saved"))
+            end
+          end
+
+          get "/api/v1/vms/:name/backups/schedule" do |env|
+            env.response.content_type = "application/json"
+            vm = ::Hotdish::VMs::Repo.find_by_name?(env.params.url["name"])
+            next api_error(env, 404, "no vm named #{env.params.url["name"]}") unless vm
+            {schedule: schedule_json(BK::Service.schedule(vm.id))}.to_json
+          end
+
+          put "/api/v1/vms/:name/backups/schedule" do |env|
+            env.response.content_type = "application/json"
+            vm = ::Hotdish::VMs::Repo.find_by_name?(env.params.url["name"])
+            next api_error(env, 404, "no vm named #{env.params.url["name"]}") unless vm
+            body = begin
+              env.params.json
+            rescue JSON::ParseException | Kemal::Exceptions::BadRequest
+              next api_error(env, 400, "body must be json")
+            end
+            begin
+              schedule = schedule_from_json(body, BK::Service.schedule(vm.id))
+              {schedule: schedule_json(BK::Service.save_schedule(schedule, actor(env)))}.to_json
+            rescue ex : BK::Error
+              api_error(env, status_for(ex), ex.message || "the schedule wasn't saved")
             end
           end
 
@@ -228,7 +257,7 @@ module Hotdish
             last, next_at = BK::Service.last_and_next(vm.id)
             {
               backups:  BK::Service.list(vm.id).map { |backup| backup_json(backup) },
-              schedule: schedule,
+              schedule: schedule_json(schedule),
               last:     last,
               next:     next_at,
             }.to_json
@@ -313,6 +342,137 @@ module Hotdish
           text = raw.strip
           return nil if text.empty?
           text.to_i? || raise BK::ValidationError.new("full backup interval has to be a number of days, or blank to use the default")
+        end
+
+        GROUP_FIELDS = {
+          "timing"     => ["frequency", "hour", "weekday"],
+          "retention"  => ["keep_daily", "keep_weekly", "keep_monthly", "max_age_days"],
+          "size_limit" => ["max_size_gb"],
+          "full_every" => ["full_every_days"],
+        }
+
+        NULLABLE = {"max_age_days", "max_size_gb", "full_every_days"}
+
+        FIELD_LABELS = {
+          "max_age_days" => "age limit has to be a number of days, or blank for no limit",
+          "max_size_gb"  => "space limit has to be a number of GB, or blank for no limit",
+        }
+
+        def self.schedule_from_form(form : HTTP::Params, current : BK::Schedule) : BK::Schedule
+          custom = ->(group : String) do
+            case form[group]?
+            when "defaults" then false
+            when "custom"   then true
+            else                 GROUP_FIELDS[group].any? { |key| form.has_key?(key) } ? true : !current.uses_defaults?(group)
+            end
+          end
+          schedule = current.copy_with(
+            frequency: form["frequency"]? || current.frequency,
+            hour: int(form, "hour", current.hour),
+            weekday: int(form, "weekday", current.weekday),
+            keep_daily: int(form, "keep_daily", current.keep_daily),
+            keep_weekly: int(form, "keep_weekly", current.keep_weekly),
+            keep_monthly: int(form, "keep_monthly", current.keep_monthly),
+            max_age_days: form.has_key?("max_age_days") ? blank_int(form["max_age_days"], "max_age_days") : current.max_age_days,
+            max_size_gb: form.has_key?("max_size_gb") ? blank_int(form["max_size_gb"], "max_size_gb") : current.max_size_gb,
+            drill_interval_days: int(form, "drill_interval_days", current.drill_interval_days),
+            custom_timing: custom.call("timing"),
+            custom_retention: custom.call("retention"),
+            custom_size: custom.call("size_limit"),
+          )
+          full_every = form["full_every"]? == "defaults" ? nil : full_every_field(form)
+          full_every = current.full_every_days if full_every == BK::Service::KEEP_FULL_EVERY
+          if form["full_every"]? == "custom" && full_every.nil?
+            raise BK::ValidationError.new("enter the number of days between full backups, or switch to Use defaults")
+          end
+          schedule.copy_with(full_every_days: full_every)
+        end
+
+        def self.blank_int(raw : String, key : String) : Int32?
+          text = raw.strip
+          return nil if text.empty?
+          text.to_i? || raise BK::ValidationError.new(FIELD_LABELS[key]? || "#{key} has to be a whole number")
+        end
+
+        def self.schedule_from_json(body : Hash, current : BK::Schedule) : BK::Schedule
+          defaults = {} of String => Bool
+          case marks = body["uses_defaults"]?
+          when Bool
+            GROUP_FIELDS.each_key { |group| defaults[group] = marks }
+          when Hash
+            marks.each do |group, value|
+              raise BK::ValidationError.new("uses_defaults accepts only #{GROUP_FIELDS.keys.join(", ")}") unless GROUP_FIELDS.has_key?(group)
+              raw = value.is_a?(JSON::Any) ? value.raw : value
+              raise BK::ValidationError.new("uses_defaults.#{group} has to be true or false") unless raw.is_a?(Bool)
+              defaults[group] = raw
+            end
+          when Nil
+          else
+            raise BK::ValidationError.new("uses_defaults has to be true, false, or an object like {\"retention\": true}")
+          end
+          GROUP_FIELDS.each do |group, keys|
+            sent = keys.select { |key| body.has_key?(key) }
+            if defaults[group]? == true && !sent.empty?
+              raise BK::ValidationError.new("#{group} is set to use the defaults, so #{sent.join(", ")} can't be set with it")
+            end
+          end
+          custom = ->(group : String) do
+            mark = defaults[group]?
+            if mark.nil?
+              GROUP_FIELDS[group].any? { |key| body.has_key?(key) } ? true : !current.uses_defaults?(group)
+            else
+              !mark
+            end
+          end
+          frequency = body.has_key?("frequency") ? (body["frequency"].as?(String) || raise BK::ValidationError.new("frequency must be daily, weekly or off")) : current.frequency
+          schedule = current.copy_with(
+            frequency: frequency,
+            hour: json_int(body, "hour") || current.hour,
+            weekday: json_int(body, "weekday") || current.weekday,
+            keep_daily: json_int(body, "keep_daily") || current.keep_daily,
+            keep_weekly: json_int(body, "keep_weekly") || current.keep_weekly,
+            keep_monthly: json_int(body, "keep_monthly") || current.keep_monthly,
+            max_age_days: body.has_key?("max_age_days") ? json_int(body, "max_age_days") : current.max_age_days,
+            max_size_gb: body.has_key?("max_size_gb") ? json_int(body, "max_size_gb") : current.max_size_gb,
+            drill_interval_days: json_int(body, "drill_interval_days") || current.drill_interval_days,
+            custom_timing: custom.call("timing"),
+            custom_retention: custom.call("retention"),
+            custom_size: custom.call("size_limit"),
+          )
+          full_every = if custom.call("full_every")
+                         body.has_key?("full_every_days") ? json_int(body, "full_every_days") : (current.full_every_days || current.full_every)
+                       end
+          schedule.copy_with(full_every_days: full_every)
+        end
+
+        def self.json_int(body : Hash, key : String) : Int32?
+          value = body[key]?
+          case value
+          when Nil then nil
+          when Int64
+            raise BK::ValidationError.new("#{key} is out of range") unless Int32::MIN <= value <= Int32::MAX
+            value.to_i32
+          else raise BK::ValidationError.new("#{key} has to be a whole number#{NULLABLE.includes?(key) ? " or null" : ""}")
+          end
+        end
+
+        def self.schedule_json(schedule : BK::Schedule)
+          json = {
+            "vm_id"               => schedule.vm_id,
+            "frequency"           => schedule.frequency,
+            "hour"                => schedule.hour,
+            "weekday"             => schedule.weekday,
+            "keep_daily"          => schedule.keep_daily,
+            "keep_weekly"         => schedule.keep_weekly,
+            "keep_monthly"        => schedule.keep_monthly,
+            "max_age_days"        => schedule.max_age_days,
+            "max_size_gb"         => schedule.max_size_gb,
+            "full_every"          => schedule.full_every,
+            "drill_interval_days" => schedule.drill_interval_days,
+            "uses_defaults"       => schedule.uses_defaults,
+          } of String => Int32 | Int64 | String | Nil | Hash(String, Bool)
+          schedule.full_every_days.try { |days| json["full_every_days"] = days }
+          json
         end
 
         def self.form_address(form : HTTP::Params) : String?

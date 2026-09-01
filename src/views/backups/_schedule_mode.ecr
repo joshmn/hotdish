@@ -1,0 +1,12 @@
+<legend class="h5 mb-2"><%= h(group_label) %></legend>
+<div class="mb-1">
+  <div class="form-check form-check-inline">
+    <input class="form-check-input" type="radio" name="<%= h(group_key) %>" id="schedule_<%= h(group_key) %>_defaults" value="defaults" data-schedule-mode<%= checked(group_uses_defaults) %>>
+    <label class="form-check-label" for="schedule_<%= h(group_key) %>_defaults">Use defaults</label>
+  </div>
+  <div class="form-check form-check-inline">
+    <input class="form-check-input" type="radio" name="<%= h(group_key) %>" id="schedule_<%= h(group_key) %>_custom" value="custom" data-schedule-mode<%= checked(!group_uses_defaults) %>>
+    <label class="form-check-label" for="schedule_<%= h(group_key) %>_custom">Custom</label>
+  </div>
+</div>
+<p class="form-text mt-0 mb-2">Current defaults: <%= h(group_default_text) %></p>

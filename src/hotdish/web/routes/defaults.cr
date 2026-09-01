@@ -7,6 +7,7 @@ require "../../vms/limits"
 require "../../snapshots/policy"
 require "../presenters/api"
 require "../presenters/params"
+require "../../backups/store"
 
 module Hotdish
   module Web
@@ -61,15 +62,50 @@ module Hotdish
           ]
         end
 
+        alias BackupDefaults = ::Hotdish::Backups::ScheduleDefaults
+
+        BACKUP_FREQUENCY_OPTIONS = [
+          SettingsForm::Option.new("daily", "Every day"),
+          SettingsForm::Option.new("weekly", "Once a week"),
+          SettingsForm::Option.new("off", "Off"),
+        ]
+
+        BACKUP_HOUR_OPTIONS = (0..23).map { |hour| SettingsForm::Option.new(hour.to_s, "#{hour.to_s.rjust(2, '0')}:00") }
+
+        BACKUP_WEEKDAY_OPTIONS = ::Hotdish::Backups::Schedule::WEEKDAYS.map_with_index { |day, index| SettingsForm::Option.new(index.to_s, day) }
+
         def self.backups_card : SettingsForm::Card
           SettingsForm::Card.new("backups", "Backups",
-            "Between full backups, Hot Dish uploads only what changed on the disk since the backup before. Those backups are much smaller and faster. Each VM's backup schedule can use its own number instead.",
+            "Every VM follows these unless it has its own settings on its Protect tab. A change reaches every VM on the defaults, and new VMs start on them. The keep settings and the space limit kick in after each VM's next good backup.",
             [
+              SettingsForm::Field.new(BackupDefaults::FREQUENCY, "Back up", "select", options: BACKUP_FREQUENCY_OPTIONS),
+              SettingsForm::Field.new(BackupDefaults::WEEKDAY, "Day of the week", "select", options: BACKUP_WEEKDAY_OPTIONS, help: "Weekly backups only."),
+              SettingsForm::Field.new(BackupDefaults::HOUR, "Time", "select", options: BACKUP_HOUR_OPTIONS, help: "In the panel's local time."),
+              SettingsForm::Field.new(BackupDefaults::KEEP_DAILY, "Keep daily backups", "int",
+                help: "Keeps the newest backup from each of this many days. Minimum 1, 7 by default.",
+                min: 1, max: BackupDefaults::KEEP_DAILY_MAX.to_f),
+              SettingsForm::Field.new(BackupDefaults::KEEP_WEEKLY, "Keep weekly backups", "int",
+                help: "Keeps the newest backup from each of this many weeks. 0 keeps none, 4 by default.",
+                min: 0, max: BackupDefaults::KEEP_WEEKLY_MAX.to_f),
+              SettingsForm::Field.new(BackupDefaults::KEEP_MONTHLY, "Keep monthly backups", "int",
+                help: "Keeps the newest backup from each of this many months. 0 keeps none, and that's the default.",
+                min: 0, max: BackupDefaults::KEEP_MONTHLY_MAX.to_f),
+              SettingsForm::Field.new(BackupDefaults::MAX_AGE_DAYS, "Delete backups older than (days)", "int",
+                help: "Backups older than this get deleted even when a keep setting above would hold on to them. Blank means no age limit.",
+                min: 1, max: BackupDefaults::MAX_AGE_MAX.to_f, rule: "blank", placeholder: "No limit"),
+              SettingsForm::Field.new(BackupDefaults::MAX_SIZE_GB, "Most backup space per VM (GB)", "int",
+                help: "If a VM's backups take up more than this in S3, Hot Dish deletes that VM's oldest backups until they fit. Blank means no limit.",
+                min: 1, max: BackupDefaults::SIZE_GB_MAX.to_f, rule: "blank", placeholder: "No limit"),
               SettingsForm::Field.new("backup.full_every_days", "Take a full backup every (days)", "int",
                 help: "The backups in between hold only changes. 0 makes every backup a full copy. 7 by default.",
                 min: 0, max: ::Hotdish::Backups::Schedule::FULL_EVERY_MAX.to_f),
+              SettingsForm::Field.new(BackupDefaults::WARN_TOTAL_GB, "Warn when all backups pass (GB)", "int",
+                help: "Raises an alert when everything Hot Dish keeps in S3 (every VM plus the panel's own database) adds up to more than this. Nothing gets deleted. Blank means no warning.",
+                min: 1, max: BackupDefaults::WARN_GB_MAX.to_f, rule: "blank", placeholder: "No warning"),
             ],
             notes: [
+              "After each good backup, Hot Dish keeps the newest one plus the newest from each day, week and month you asked for. Then it deletes backups past the age limit, then the oldest ones until the VM fits its space limit. It never deletes the newest backup, one that's still running, or one that a kept backup builds on. If a VM still doesn't fit, you get an alert.",
+              "Between full backups, Hot Dish uploads only what changed on the disk since the previous backup. Those are a lot smaller and faster.",
               "A changes-only backup needs the full backup before it and every backup in between to restore. Hot Dish restores them in order, and retention never deletes a backup a kept one still needs, so you may see more backups kept than the schedule says.",
               "Hot Dish takes a full backup on its own after anything that could make the change tracking wrong: taking, rolling back or deleting a snapshot, growing the disk, restoring in place, moving the VM to another server, the VM being off at backup time, or any error from the server.",
             ])
@@ -276,8 +312,7 @@ module Hotdish
           when "checkins"
             {"Every #{Checkins.heartbeat_seconds} seconds", false}
           when "backups"
-            days = Settings.int("backup.full_every_days")
-            {days <= 0 ? "Always full" : "Full every #{days} #{days == 1 ? "day" : "days"}", false}
+            {::Hotdish::Backups::Schedule.default(0_i64).summary.capitalize, false}
           when "hardening"
             {Settings.bool("hardening.auto") ? "Automatic" : "Manual", false}
           when "panel"
@@ -358,6 +393,12 @@ module Hotdish
             changes[Checkins::HEARTBEAT_KEY]?.try { |pair| Checkins.changed(Checkins.clamp_heartbeat(pair[0].to_i?)) }
             Remote.checkins_changed.call
             notes << "Connected hosts switch to the new timing now."
+          end
+          timing = {BackupDefaults::FREQUENCY, BackupDefaults::HOUR, BackupDefaults::WEEKDAY}
+          ::Hotdish::Backups::Store.default_timing_changed if changed.any? { |key| timing.includes?(key) }
+          if changed.any? { |key| BackupDefaults::KEYS.includes?(key) }
+            count = ::Hotdish::Backups::Store.vms_using_defaults
+            notes << "#{count} #{count == 1 ? "VM uses" : "VMs use"} the defaults for some or all of #{count == 1 ? "its" : "their"} backup settings and #{count == 1 ? "follows" : "follow"} the change." if count > 0
           end
           if changed.includes?("agent.public_url") || changed.includes?("agent.connect")
             url = Settings.string("agent.public_url").strip
