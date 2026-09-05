@@ -14,6 +14,8 @@ module Hotdish
       WARN_TOTAL_GB = "backup.warn_total_gb"
       FULL_EVERY    = "backup.full_every_days"
 
+      TIMING = {FREQUENCY, HOUR, WEEKDAY}
+
       KEYS = [FREQUENCY, HOUR, WEEKDAY, KEEP_DAILY, KEEP_WEEKLY, KEEP_MONTHLY, MAX_AGE_DAYS, MAX_SIZE_GB, FULL_EVERY]
 
       KEEP_DAILY_MAX   =         365

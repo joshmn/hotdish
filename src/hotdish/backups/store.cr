@@ -111,6 +111,14 @@ module Hotdish
         Hotdish.db.reader.query_all("SELECT parent_id FROM backups WHERE vm_id = ? AND status = 'running' AND parent_id IS NOT NULL", vm_id, as: Int64)
       end
 
+      def self.reading_ids(vm_id : Int64) : Array(Int64)
+        Hotdish.db.reader.query_all(<<-SQL, vm_id, as: Int64)
+          SELECT b.id FROM backups b WHERE b.vm_id = ? AND (
+            EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'restore' AND j.status IN ('queued', 'running') AND json_extract(j.params, '$.backup_id') = CAST(b.id AS TEXT))
+            OR EXISTS (SELECT 1 FROM drills d WHERE d.backup_id = b.id AND d.status = 'running'))
+          SQL
+      end
+
       def self.deleting?(backup_id : Int64) : Bool
         Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE kind = 'backup_delete' AND status IN ('queued', 'running') AND json_extract(params, '$.backup_id') = ?", backup_id.to_s, as: Int64) > 0
       end
@@ -252,6 +260,10 @@ module Hotdish
 
       def self.default_timing_changed : Nil
         Hotdish.db.writer.exec("UPDATE backup_schedules SET updated_at = unixepoch() WHERE custom_timing = 0")
+      end
+
+      def self.defaults_changed(keys : Enumerable(String)) : Nil
+        default_timing_changed if keys.any? { |key| ScheduleDefaults::TIMING.includes?(key) }
       end
 
       def self.vms_using_defaults : Int64

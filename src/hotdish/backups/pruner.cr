@@ -33,6 +33,10 @@ module Hotdish
             reporter.log("not pruning #{backup.id}, a backup that's being kept builds on it")
             next
           end
+          if reading(vm_id).includes?(backup.id)
+            reporter.log("not pruning #{backup.id}, a restore or drill is reading it")
+            next
+          end
           client = clients.fetch(backup.host_id) { clients[backup.host_id] = S3Targets.for_host?(backup.host_id).try { |target| S3::Client.new(target) } }
           unless client
             reporter.log("not pruning #{backup.id}, S3 isn't configured for its host")
@@ -50,7 +54,11 @@ module Hotdish
       end
 
       def self.plan(vm_id : Int64, entries : Array(Retention::Entry), schedule : Schedule, now : Time = Time.utc) : Retention::Plan
-        Retention.plan(entries, Retention::Policy.for(schedule), now, Store.running_parent_ids(vm_id))
+        Retention.plan(entries, Retention::Policy.for(schedule), now, Store.running_parent_ids(vm_id) + Store.reading_ids(vm_id))
+      end
+
+      def self.reading(vm_id : Int64) : Set(Int64)
+        Chain.keep_with_ancestors(Store.reading_ids(vm_id).to_set, Store.parents_for(vm_id))
       end
 
       def self.doomed(vm_id : Int64, entries : Array(Retention::Entry), schedule : Schedule, now : Time = Time.utc) : Array(Int64)

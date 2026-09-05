@@ -394,8 +394,7 @@ module Hotdish
             Remote.checkins_changed.call
             notes << "Connected hosts switch to the new timing now."
           end
-          timing = {BackupDefaults::FREQUENCY, BackupDefaults::HOUR, BackupDefaults::WEEKDAY}
-          ::Hotdish::Backups::Store.default_timing_changed if changed.any? { |key| timing.includes?(key) }
+          ::Hotdish::Backups::Store.defaults_changed(changed)
           if changed.any? { |key| BackupDefaults::KEYS.includes?(key) }
             count = ::Hotdish::Backups::Store.vms_using_defaults
             notes << "#{count} #{count == 1 ? "VM uses" : "VMs use"} the defaults for some or all of #{count == 1 ? "its" : "their"} backup settings and #{count == 1 ? "follows" : "follow"} the change." if count > 0

@@ -7,6 +7,7 @@ require "../paths"
 require "../config"
 require "../database"
 require "../secret_box"
+require "../backups/store"
 
 module Hotdish
   module CLI
@@ -93,6 +94,7 @@ module Hotdish
           Settings.set_secret(options.key, value)
         else
           Settings.set(options.key, options.value || Prompt.line("#{options.key}: ").strip)
+          Backups::Store.defaults_changed([options.key])
         end
         Audit.record("setting.change", Audit::Actor.new("cli"), target: options.key)
         puts "set #{options.key}"

@@ -121,7 +121,9 @@ describe "backup schedule defaults" do
     other = BackupSpecSupport.add_vm("web02")
     add_schedule_row(other)
     Hotdish.db.writer.exec("UPDATE backup_schedules SET updated_at = 1")
-    Hotdish::Backups::Store.default_timing_changed
+    Hotdish::Backups::Store.defaults_changed(["backup.keep_daily", "backup.max_size_gb"])
+    Hotdish::Backups::Store.schedule_changed_at(other).should eq(1)
+    Hotdish::Backups::Store.defaults_changed(["backup.hour"])
     Hotdish::Backups::Store.schedule_changed_at(vm_id).should eq(1)
     Hotdish::Backups::Store.schedule_changed_at(other).not_nil!.should be > 1
     Hotdish::Backups::Store.vms_using_defaults.should eq(2)
@@ -225,6 +227,29 @@ describe "pruning with a space limit" do
     current = Hotdish::Backups::Store.schedule(vm_id)
     Hotdish::Backups::Store.save_schedule(current.copy_with(custom_size: true, max_size_gb: 1))
     Hotdish::Backups::Pruner.doomed(vm_id, Hotdish::Backups::Pruner.entries_for(vm_id), Hotdish::Backups::Store.schedule(vm_id)).should be_empty
+  end
+end
+
+describe "pruning around restores and drills" do
+  it "keeps a backup a running restore or drill is reading, and what it builds on" do
+    ChainSupport.setup
+    vm_id = BackupSpecSupport.add_vm("web01")
+    now = Time.utc.to_unix
+    full = ChainSupport.record(vm_id, now - 3 * DAY)
+    change = ChainSupport.record(vm_id, now - 2 * DAY, full)
+    ChainSupport.record(vm_id, now - DAY)
+    current = Hotdish::Backups::Store.schedule(vm_id)
+    Hotdish::Backups::Store.save_schedule(current.copy_with(custom_retention: true, keep_daily: 1, keep_weekly: 0))
+    doomed = -> { Hotdish::Backups::Pruner.doomed(vm_id, Hotdish::Backups::Pruner.entries_for(vm_id), Hotdish::Backups::Store.schedule(vm_id)) }
+    doomed.call.should eq([change, full])
+    job = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, status, params, actor) VALUES (1, 'restore', 'running', ?, 'josh')", {"backup_id" => change.to_s, "mode" => "new"}.to_json).last_insert_id
+    doomed.call.should be_empty
+    Hotdish::Backups::Pruner.reading(vm_id).should eq(Set{change, full})
+    Hotdish.db.writer.exec("UPDATE jobs SET status = 'succeeded' WHERE id = ?", job)
+    doomed.call.should eq([change, full])
+    Hotdish.db.writer.exec("INSERT INTO drills (vm_id, backup_id, status) VALUES (?, ?, 'running')", vm_id, full)
+    doomed.call.should eq([change])
+    Hotdish::Backups::Pruner.reading(vm_id).should eq(Set{full})
   end
 end
 
