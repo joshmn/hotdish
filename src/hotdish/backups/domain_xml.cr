@@ -261,15 +261,37 @@ module Hotdish
         end
       end
 
+      X86_ARCHES        = {"x86_64", "i686"}
+      USB_MODELS        = {"qemu-xhci", "nec-xhci", "ich9-ehci1", "piix3-uhci", "piix4-uhci", "none"}
+      SERIAL_TARGETS    = {"isa-serial", "system-serial", "pci-serial", "usb-serial"}
+      SERIAL_MODEL_ARCH = {"aarch64" => "pl011", "armv7l" => "pl011"}
+
+      def self.arch(root : XML::Node) : String
+        root.xpath_node("os/type").try(&.[]?("arch")).try { |value| token(value) } || "x86_64"
+      end
+
+      private def self.x86?(root : XML::Node) : Bool
+        X86_ARCHES.includes?(arch(root))
+      end
+
+      private def self.usb_model(devices : XML::Node) : String?
+        controller = devices.xpath_nodes("controller").find { |node| node["type"]? == "usb" && (node["index"]? || "0") == "0" } || return
+        model = controller["model"]? || return
+        USB_MODELS.includes?(model) ? model : nil
+      end
+
       private def self.write_devices(root : XML::Node, builder : XML::Builder, options : Options) : Nil
         devices = root.xpath_node("devices") || raise Error.new("the domain XML has no devices section")
+        x86 = x86?(root)
+        usb = x86 ? nil : usb_model(devices)
         builder.element("devices") do
           write_disk(devices, builder, options)
           write_interface(devices, builder, options)
+          empty(builder, "controller", {"type" => "usb", "index" => "0", "model" => usb}) if usb
           if serial = devices.xpath_node("serial")
             builder.element("serial", {"type" => "pty"}) do
               empty(builder, "log", {"file" => options.console_log, "append" => "off"})
-              write_serial_target(serial, builder, "isa-serial")
+              write_serial_target(serial, builder, x86 ? "isa-serial" : "system-serial", SERIAL_MODEL_ARCH[arch(root)]? || "isa-serial")
             end
           end
           if devices.xpath_node("console")
@@ -286,6 +308,8 @@ module Hotdish
             type = input["type"]?
             bus = input["bus"]?
             next unless type && bus && {"tablet", "mouse", "keyboard"}.includes?(type) && {"usb", "ps2", "virtio"}.includes?(bus)
+            next if bus == "usb" && !x86 && (usb.nil? || usb == "none")
+            next if bus == "ps2" && !x86
             empty(builder, "input", {"type" => type, "bus" => bus})
           end
           if devices.xpath_node("graphics")
@@ -322,11 +346,14 @@ module Hotdish
         end
       end
 
-      private def self.write_serial_target(serial : XML::Node, builder : XML::Builder, default_model : String) : Nil
+      private def self.write_serial_target(serial : XML::Node, builder : XML::Builder, default_type : String, default_model : String) : Nil
         target = serial.xpath_node("target")
         port = digits(target.try(&.["port"]?)) || "0"
-        builder.element("target", {"type" => "isa-serial", "port" => port}) do
+        type = choose(target.try(&.["type"]?), SERIAL_TARGETS, default_type)
+        type = default_type if type == "isa-serial" && default_type != "isa-serial"
+        builder.element("target", {"type" => type, "port" => port}) do
           model = token(target.try(&.xpath_node("model")).try(&.["name"]?)) || default_model
+          model = default_model if model == "isa-serial" && type != "isa-serial"
           empty(builder, "model", {"name" => model})
         end
       end
