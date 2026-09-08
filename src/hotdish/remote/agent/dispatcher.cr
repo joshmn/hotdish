@@ -209,6 +209,8 @@ module Hotdish
             "null"
           when "vm_limits_ready"
             "true"
+          when "vm_shaping"
+            @host.shaping.to_json
           when "journal" then @host.journal(params(request, Protocol::Params::Journal)[:lines]).to_json
           when "cancel_job"
             cancel(params(request, Protocol::Params::CancelJob)[:job_id]).to_json

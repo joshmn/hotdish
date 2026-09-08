@@ -106,8 +106,19 @@ module Hotdish
       true
     end
 
+    def shaping : HostTypes::Shaping
+      TrafficControl.check
+    end
+
+    def check_shaping!(limits : HostTypes::VmLimits?) : Nil
+      return unless limits
+      problem = shaping.problem(@name, limits)
+      raise Error.new("#{problem}. Set that limit to 0. Disk limits still work") if problem
+    end
+
     def set_vm_limits(name : String, mac : String, limits : HostTypes::VmLimits) : Nil
       raise Error.new("#{mac} isn't a valid MAC address") unless Parsers::Domiflist::MAC.matches?(mac)
+      check_shaping!(limits)
       flags = domain_up?(name) ? ["--live", "--config"] : ["--config"]
       rows = Parsers::Domblklist.parse(Virsh.run!(["domblklist", name, "--details"], timeout: Virsh::QUICK).stdout)
       target = Parsers::Domblklist.disk_target(rows, Paths.disk(name)) || raise Error.new("couldn't find the disk device of #{name}")

@@ -18,6 +18,7 @@ require "../backups/checkpoints"
 require "./nwfilter"
 require "./tuning"
 require "./crash_watch"
+require "./traffic_control"
 require "../runtime"
 require "../realtime/backend"
 require "../realtime/root_shell"
@@ -123,6 +124,7 @@ module Hotdish
       raise Error.new("#{@name} already has a VM named #{name}") if domain(name)
       disk = Paths.disk(name)
       raise Error.new("#{disk} already exists, so #{name} can't be created on #{@name}") if File.exists?(disk)
+      check_shaping!(spec.limits)
       seed_dir = File.join(Paths.seeds, name)
       Dir.mkdir_p(Paths.disks)
       Dir.mkdir_p(Paths.console_logs)

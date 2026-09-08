@@ -19,7 +19,9 @@ module Hotdish
         interface : Interface,
         nvram_path : String? = nil,
         uuid : String? = nil,
-        domain_type : String? = nil
+        domain_type : String? = nil,
+        inbound : Bool = true,
+        outbound : Bool = true
 
       TOKEN         = /\A[\w.\-:]+\z/
       DIGITS        = /\A\d{1,9}\z/
@@ -386,9 +388,22 @@ module Hotdish
         builder.element("iotune") { values.each { |(name, value)| text(builder, name, value) } }
       end
 
-      private def self.write_bandwidth(interface : XML::Node?, builder : XML::Builder) : Nil
+      def self.bandwidth_directions(xml : String) : Array(String)
+        parse(xml).xpath_nodes("/domain/devices/interface[1]/bandwidth/*").compact_map do |node|
+          {"inbound", "outbound"}.includes?(node.name) && node["average"]?.try(&.to_i64?).try(&.> 0) ? node.name : nil
+        end
+      rescue ex : XML::Error
+        raise Error.new("the domain XML isn't valid: #{ex.message}")
+      end
+
+      def self.dropped_bandwidth(xml : String, options : Options) : Array(String)
+        bandwidth_directions(xml).reject { |direction| direction == "inbound" ? options.inbound : options.outbound }
+      end
+
+      private def self.write_bandwidth(interface : XML::Node?, builder : XML::Builder, options : Options) : Nil
         bandwidth = interface.try(&.xpath_node("bandwidth")) || return
         directions = {"inbound", "outbound"}.compact_map do |direction|
+          next if direction == "inbound" ? !options.inbound : !options.outbound
           node = bandwidth.xpath_node(direction) || next
           attributes = {} of String => String
           {"average", "peak", "burst"}.each do |key|
@@ -408,7 +423,7 @@ module Hotdish
         builder.element("interface", {"type" => interface.kind}) do
           empty(builder, "mac", {"address" => options.mac})
           empty(builder, "source", {interface.kind => interface.source})
-          write_bandwidth(node, builder)
+          write_bandwidth(node, builder, options)
           empty(builder, "model", {"type" => model})
           if ip = interface.filter_ip
             builder.element("filterref", {"filter" => "clean-traffic"}) do

@@ -22,6 +22,8 @@ module Hotdish
       true
     end
 
+    property shaping : HostTypes::Shaping = HostTypes::Shaping.new
+
     def set_vm_limits(name : String, mac : String, limits : HostTypes::VmLimits) : Nil
       domain = fetch(name)
       raise Error.new("#{name} has no network interface with MAC #{mac}") unless domain.mac == mac.downcase

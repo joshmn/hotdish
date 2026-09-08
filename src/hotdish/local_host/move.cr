@@ -92,6 +92,7 @@ module Hotdish
         domain_type: resolve_virt_type("auto")
       )
       xml = begin
+        options = TrafficControl.fit(options, request.xml, name) { |line| Log.warn { line } }
         Backups::DomainXml.rewrite(request.xml, options)
       rescue error : Backups::Error
         raise Error.new("#{name}: #{error.message}")

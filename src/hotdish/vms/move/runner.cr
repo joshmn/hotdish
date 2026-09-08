@@ -1,4 +1,5 @@
 require "../move"
+require "../limits"
 
 module Hotdish
   module VMs
@@ -246,6 +247,7 @@ module Hotdish
         private def after_switch : Nil
           @firewall.try { |rules| Firewalls::Repo.record_applied(@vm.id, rules) }
           Backups::ChainReset.mark(@vm.id, "moved")
+          Limits.reapply(@target, @vm.id, @reporter) unless Limits.for(@vm.id).none?
           @reporter.log("#{name} now runs on #{@target.name} at #{address_words}")
           Audit.record("vm.moved", @actor, name, details)
           notify(@source.id)

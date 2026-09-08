@@ -93,6 +93,21 @@ describe "VM setup over the agent connection" do
     request.params["mac"].as_s.should eq("52:54:00:aa:bb:10")
   end
 
+  it "asks the agent what traffic shaping its kernel supports, and assumes it's fine on an older agent" do
+    host = Hotdish::Remote::RemoteHost.new(2_i64, "rack")
+    answering(host) { |request| unknown(request) }
+    host.shaping.should eq(Hotdish::HostTypes::Shaping.new)
+    newer = Hotdish::Remote::RemoteHost.new(3_i64, "shelf")
+    answer = Hotdish::HostTypes::Shaping.new(inbound: true, outbound: false, missing: ["act_police"])
+    seen = answering(newer) { |request| Hotdish::Remote::Protocol::Response.new(request.id, JSON.parse(answer.to_json)) }
+    newer.shaping.should eq(answer)
+    seen.receive.method.should eq("vm_shaping")
+    Hotdish::Remote::Protocol::UNSTORED.includes?("vm_shaping").should be_true
+    agent = dispatcher(SetupAgentHost.new(2_i64, "rack"))
+    reply = agent.handle(Hotdish::Remote::Protocol::Request.new("1", "vm_shaping")).as(Hotdish::Remote::Protocol::Response)
+    reply.result["outbound"].as_bool.should be_true
+  end
+
   it "answers the limits methods on the agent side" do
     agent = dispatcher(SetupAgentHost.new(2_i64, "rack"))
     ready = agent.handle(Hotdish::Remote::Protocol::Request.new("1", "vm_limits_ready")).as(Hotdish::Remote::Protocol::Response)

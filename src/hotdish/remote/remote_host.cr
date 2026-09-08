@@ -674,6 +674,13 @@ module Hotdish
         false
       end
 
+      def shaping : HostTypes::Shaping
+        call("vm_shaping", nil, HostTypes::Shaping, 15.seconds)
+      rescue error : Host::Error
+        raise error unless old_agent?(error)
+        HostTypes::Shaping.new
+      end
+
       def too_old_for_limits : String
         "update #{@name} first, its agent is too old to set speed limits"
       end

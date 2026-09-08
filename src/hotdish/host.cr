@@ -154,6 +154,10 @@ module Hotdish
       false
     end
 
+    def shaping : HostTypes::Shaping
+      HostTypes::Shaping.new
+    end
+
     def list_snapshots(name : String) : Array(SnapshotInfo)
       raise Error.new("update #{@name} first, its agent is too old for snapshots")
     end

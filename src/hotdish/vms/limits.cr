@@ -92,8 +92,14 @@ module Hotdish
 
       def self.check_host!(host : Host, limits : HostTypes::VmLimits) : Nil
         return if limits.none?
-        return if host.sets_vm_limits?
-        raise Error.new("update #{host.name} first, its agent is too old to set the speed limits from Defaults")
+        raise Error.new("update #{host.name} first, its agent is too old to set the speed limits from Defaults") unless host.sets_vm_limits?
+        problem = host.shaping.problem(host.name, limits)
+        raise Error.new("#{problem}. Set that speed limit to 0 under Defaults, Speed limits for new VMs, or add those kernel modules on #{host.name}") if problem
+      end
+
+      def self.check_shaping!(host : Host, limits : HostTypes::VmLimits) : Nil
+        problem = host.shaping.problem(host.name, limits)
+        raise Error.new("#{problem}. Set that speed limit to 0. Disk limits still work") if problem
       end
 
       def self.copy(from_vm_id : Int64, to_vm_id : Int64) : Nil
@@ -107,10 +113,16 @@ module Hotdish
         limits = parse(text)
         begin
           return if limits.none? && !host.sets_vm_limits?
+          support = host.shaping
+          if problem = support.problem(host.name, limits)
+            limits = limits.within(support)
+            save(vm_id, limits)
+            reporter.log("dropped #{name}'s network speed limits: #{problem}. The disk limits are kept")
+          end
           host.set_vm_limits(name, mac, limits)
           reporter.log(limits.none? ? "#{name} has no speed limits" : "set #{name}'s speed limits: #{describe(limits).join(", ")}")
         rescue error : Host::Error
-          reporter.log("couldn't set #{name}'s speed limits after the restore, set them again on its Settings tab: #{error.message}")
+          reporter.log("couldn't set #{name}'s speed limits on #{host.name}: #{error.message}. Set them again on its Settings tab")
         end
       end
 

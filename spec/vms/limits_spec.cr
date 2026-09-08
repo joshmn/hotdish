@@ -3,6 +3,7 @@ require "./support/all"
 class LimitsHost < VMSpec::StubHost
   getter limit_calls = [] of {String, String, Hotdish::HostTypes::VmLimits}
   property limits_ok : Bool = true
+  property shaping : Hotdish::HostTypes::Shaping = Hotdish::HostTypes::Shaping.new
 
   def sets_vm_limits? : Bool
     limits_ok
@@ -134,7 +135,7 @@ describe Hotdish::VMs::Limits do
     host.limits_ok = false
     reporter = Hotdish::Jobs::MemoryReporter.new
     Hotdish::VMs::Limits.reapply(host, vm.id, reporter)
-    reporter.lines.join("\n").should contain("couldn't set web01's speed limits after the restore")
+    reporter.lines.join("\n").should contain("couldn't set web01's speed limits on local")
   end
 end
 
@@ -151,5 +152,51 @@ describe "the watchdog default" do
     host.provisioned.last.watchdog.should be_true
     Hotdish::VMs::CreatedWith.for(second.id).not_nil!["vm.watchdog"].should eq("true")
     Hotdish::VMs::CreatedWith::LABELS["vm.watchdog"].should eq("Restart the VM if it freezes")
+  end
+end
+
+describe "speed limits on a server whose kernel can't limit uploads" do
+  no_uploads = Hotdish::HostTypes::Shaping.new(inbound: true, outbound: false, missing: ["act_police"])
+
+  it "refuses to create a VM with an upload limit from Defaults" do
+    host = LimitsHost.new
+    host.shaping = no_uploads
+    VMSpec.setup(host)
+    VMSpec.seed_pool
+    set_default_limits
+    expect_raises(Hotdish::VMs::Error, "local can't limit upload speed, its kernel is missing act_police. Set that speed limit to 0 under Defaults, Speed limits for new VMs, or add those kernel modules on local") do
+      Hotdish::VMs::Service.create(VMSpec.params("web01"), VMSpec.actor)
+    end
+    host.provisioned.should be_empty
+  end
+
+  it "refuses an upload limit but still takes a download limit" do
+    host = LimitsHost.new
+    VMSpec.setup(host)
+    VMSpec.seed_pool
+    vm = made_vm(host)
+    host.shaping = no_uploads
+    expect_raises(Hotdish::VMs::Error, /can't limit upload speed.*Set that speed limit to 0. Disk limits still work/) do
+      Hotdish::VMs::Service.set_limits(vm, Hotdish::HostTypes::VmLimits.new(net_out_mbit: 20), VMSpec.actor)
+    end
+    host.limit_calls.should be_empty
+    Hotdish::VMs::Limits.for(vm.id).none?.should be_true
+    Hotdish::VMs::Service.set_limits(vm, Hotdish::HostTypes::VmLimits.new(net_in_mbit: 20), VMSpec.actor)
+    Hotdish::VMs::Limits.for(vm.id).net_in_mbit.should eq(20)
+  end
+
+  it "drops the upload limit after a restore or move there, keeps the rest and says so" do
+    host = LimitsHost.new
+    VMSpec.setup(host)
+    VMSpec.seed_pool
+    vm = made_vm(host)
+    Hotdish::VMs::Limits.save(vm.id, Hotdish::HostTypes::VmLimits.new(disk_read_mbps: 50, net_in_mbit: 30, net_out_mbit: 40, net_out_burst_mb: 5))
+    host.shaping = no_uploads
+    reporter = Hotdish::Jobs::MemoryReporter.new
+    Hotdish::VMs::Limits.reapply(host, vm.id, reporter)
+    kept = Hotdish::HostTypes::VmLimits.new(disk_read_mbps: 50, net_in_mbit: 30)
+    Hotdish::VMs::Limits.for(vm.id).should eq(kept)
+    host.limit_calls.last.should eq({"web01", vm.mac, kept})
+    reporter.lines.first.should eq("dropped web01's network speed limits: local can't limit upload speed, its kernel is missing act_police. The disk limits are kept")
   end
 end

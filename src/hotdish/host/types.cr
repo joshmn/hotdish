@@ -216,6 +216,23 @@ module Hotdish
       include JSON::Serializable
     end
 
+    record Shaping, inbound : Bool = true, outbound : Bool = true, missing : Array(String) = [] of String do
+      include JSON::Serializable
+
+      def directions(limits : VmLimits) : Array(String)
+        blocked = [] of String
+        blocked << "download" if limits.net_in_mbit > 0 && !inbound
+        blocked << "upload" if limits.net_out_mbit > 0 && !outbound
+        blocked
+      end
+
+      def problem(host_name : String, limits : VmLimits) : String?
+        blocked = directions(limits)
+        return if blocked.empty?
+        "#{host_name} can't limit #{blocked.join(" or ")} speed, its kernel is missing #{missing.join(", ")}"
+      end
+    end
+
     record VmLimits,
       disk_read_mbps : Int32 = 0,
       disk_write_mbps : Int32 = 0,
@@ -229,6 +246,13 @@ module Hotdish
 
       def none? : Bool
         disk_read_mbps == 0 && disk_write_mbps == 0 && disk_read_iops == 0 && disk_write_iops == 0 && net_in_mbit == 0 && net_out_mbit == 0
+      end
+
+      def within(shaping : Shaping) : VmLimits
+        result = self
+        result = result.copy_with(net_in_mbit: 0, net_in_burst_mb: 0) unless shaping.inbound
+        result = result.copy_with(net_out_mbit: 0, net_out_burst_mb: 0) unless shaping.outbound
+        result
       end
 
       def read_bytes_per_second : Int64

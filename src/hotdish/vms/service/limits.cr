@@ -12,7 +12,9 @@ module Hotdish
         Limits.validate!(limits)
         details = Limits.to_hash(limits).transform_values(&.to_s)
         guarded(vm, actor, "vm.limits", details) do |current|
-          host_for(current).set_vm_limits(current.name, current.mac, limits)
+          host = host_for(current)
+          Limits.check_shaping!(host, limits)
+          host.set_vm_limits(current.name, current.mac, limits)
           Limits.save(current.id, limits)
           Repo.publish_state(current.id)
           limits

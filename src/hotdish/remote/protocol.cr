@@ -103,7 +103,7 @@ module Hotdish
         "list_snapshots", "tailscale_ssh", "set_tailscale_ssh", "harden", "call_status", "hardening_with", "harden_with", "set_panel_url", "restore_urls_ready", "prepare_ipv6",
         "move_info", "move_source",
         "vm_passwords_ready", "backup_chains_ready",
-        "vm_features", "vm_limits_ready",
+        "vm_features", "vm_limits_ready", "vm_shaping",
       }
 
       AGENT_RESTARTED = "agent_restarted"

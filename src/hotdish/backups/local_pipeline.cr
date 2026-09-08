@@ -14,6 +14,7 @@ require "./netplan"
 require "./mac"
 require "./hooks"
 require "./checkpoints"
+require "../local_host/traffic_control"
 
 module Hotdish
   module Backups
@@ -553,6 +554,7 @@ module Hotdish
           interface: interface,
           nvram_path: "/var/lib/libvirt/qemu/nvram/#{name}_VARS.fd"
         )
+        options = TrafficControl.fit(options, source, name) { |line| reporter.log(line) }
         path = File.join(Paths.scratch, "#{name}-domain.xml")
         File.write(path, DomainXml.rewrite(source, options), perm: 0o600)
         begin
