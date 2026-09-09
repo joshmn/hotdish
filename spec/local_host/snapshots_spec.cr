@@ -20,6 +20,21 @@ private def base : String
   SpecSupport::SnapshotScript.base
 end
 
+private def as_foreign_owner(&) : Nil
+  Hotdish::DiskOwner.uid = "someone-else"
+  yield
+ensure
+  Hotdish::DiskOwner.uid = LibC.getuid.to_s
+end
+
+private def handbacks(harness : SpecSupport::Harness) : Array(String)
+  harness.runner.calls.select { |call| call.command == "sudo" && call.args[0, 3] == ["-n", Hotdish::Paths.helper, "own-vm-disk"] }.map(&.args[3])
+end
+
+private def call_index(harness : SpecSupport::Harness, &block : SpecSupport::ScriptedRunner::Call -> Bool) : Int32
+  harness.runner.calls.index(&block).not_nil!
+end
+
 private def reporter : Hotdish::Jobs::MemoryReporter
   Hotdish::Jobs::MemoryReporter.new
 end
@@ -163,6 +178,47 @@ describe "Hotdish::LocalHost snapshots" do
       script.names.size.should eq(2)
     end
 
+    it "hands the chain back to hotdish after stopping the domain and before building the new overlay" do
+      harness, script = setup([SpecSupport::FIRST_SNAPSHOT, SpecSupport::SECOND_SNAPSHOT])
+      as_foreign_owner { harness.host.revert_snapshot("web01", SpecSupport::SECOND_SNAPSHOT, reporter) }
+      handbacks(harness).should eq([base, overlay(SpecSupport::FIRST_SNAPSHOT), overlay(SpecSupport::SECOND_SNAPSHOT)])
+      destroyed = call_index(harness) { |call| call.command == "virsh" && call.args[2]? == "destroy" }
+      handed = call_index(harness) { |call| call.command == "sudo" }
+      info = call_index(harness) { |call| call.command == "qemu-img" }
+      (destroyed < handed).should be_true
+      (handed < info).should be_true
+      script.state.should eq("running")
+    end
+
+    it "keeps every file and starts the domain again when the helper won't hand a layer back" do
+      harness, script = setup([SpecSupport::FIRST_SNAPSHOT, SpecSupport::SECOND_SNAPSHOT])
+      harness.runner.on("sudo", "-n", Hotdish::Paths.helper, "own-vm-disk", stderr: "hotdish-helper: web01 is running, libvirt keeps its disk files until it's shut off\n", exit_code: 2)
+      error = expect_raises(Hotdish::Host::Error) do
+        as_foreign_owner { harness.host.revert_snapshot("web01", SpecSupport::SECOND_SNAPSHOT, reporter) }
+      end
+      error.message.not_nil!.should contain("couldn't hand it back to hotdish: web01 is running")
+      harness.runner.ran?("qemu-img").should be_false
+      File.exists?(overlay(SpecSupport::FIRST_SNAPSHOT)).should be_true
+      File.exists?(overlay(SpecSupport::SECOND_SNAPSHOT)).should be_true
+      script.names.size.should eq(2)
+      script.state.should eq("running")
+    end
+
+    it "doesn't call the helper for files hotdish already owns" do
+      harness, _ = setup([SpecSupport::FIRST_SNAPSHOT, SpecSupport::SECOND_SNAPSHOT])
+      harness.host.revert_snapshot("web01", SpecSupport::SECOND_SNAPSHOT, reporter)
+      handbacks(harness).should be_empty
+    end
+
+    it "drops the chain libvirt stored for the old top so the domain starts on the rebuilt overlay" do
+      harness, script = setup([SpecSupport::FIRST_SNAPSHOT, SpecSupport::SECOND_SNAPSHOT])
+      script.stored_chain = [overlay(SpecSupport::FIRST_SNAPSHOT), base]
+      harness.host.revert_snapshot("web01", SpecSupport::FIRST_SNAPSHOT, reporter)
+      script.defined.size.should eq(1)
+      script.defined.first.should contain("<source file=\"#{overlay(SpecSupport::FIRST_SNAPSHOT)}\"/>")
+      script.defined.first.should_not contain("backingStore")
+    end
+
     it "leaves a stopped domain stopped" do
       harness, script = setup([SpecSupport::FIRST_SNAPSHOT], "shut off")
       harness.host.revert_snapshot("web01", SpecSupport::FIRST_SNAPSHOT, reporter)
@@ -225,6 +281,18 @@ describe "Hotdish::LocalHost snapshots" do
       File.exists?(overlay(SpecSupport::FIRST_SNAPSHOT)).should be_false
     end
 
+    it "pivots when virsh prints the progress on stderr, as libvirt 10 does" do
+      harness, script = setup([SpecSupport::FIRST_SNAPSHOT])
+      harness.runner.handle do |command, args, _|
+        next unless command == "virsh" && args[2]? == "blockjob" && args.includes?("--info")
+        SpecSupport::ScriptedRunner.result("\n\n", "Active Block Commit: [100.00 %]")
+      end
+      harness.host.delete_snapshot("web01", SpecSupport::FIRST_SNAPSHOT, reporter)
+      script.virsh_calls("blockjob").count { |call| call.args.includes?("--pivot") }.should eq(1)
+      script.active.should eq(base)
+      script.names.should be_empty
+    end
+
     it "keeps trying to pivot until the job is ready" do
       harness, script = setup([SpecSupport::FIRST_SNAPSHOT])
       script.job_replies = [SpecSupport.fixture("local_host/blockjob_info_ready.txt")] * 5
@@ -284,6 +352,56 @@ describe "Hotdish::LocalHost snapshots" do
       script.active.should eq(overlay(SpecSupport::FIRST_SNAPSHOT))
       File.exists?(overlay(SpecSupport::SECOND_SNAPSHOT)).should be_false
       script.names.should eq([SpecSupport::FIRST_SNAPSHOT])
+    end
+
+    it "hands every layer back to hotdish before qemu-img touches a stopped domain's chain" do
+      harness, script = setup([SpecSupport::FIRST_SNAPSHOT, SpecSupport::SECOND_SNAPSHOT], "shut off")
+      File.write("#{overlay(SpecSupport::FIRST_SNAPSHOT)}.revert", "")
+      File.write(Hotdish::Paths.disk("web01-old"), "")
+      as_foreign_owner { harness.host.delete_snapshot("web01", SpecSupport::FIRST_SNAPSHOT, reporter) }
+      handbacks(harness).should eq([base, overlay(SpecSupport::FIRST_SNAPSHOT), overlay(SpecSupport::SECOND_SNAPSHOT)])
+      handed = harness.runner.calls.rindex { |call| call.command == "sudo" }.not_nil!
+      commit = call_index(harness) { |call| call.command == "qemu-img" && call.args[0] == "commit" }
+      (handed < commit).should be_true
+      script.names.should eq([SpecSupport::SECOND_SNAPSHOT])
+    end
+
+    it "merges nothing when the helper won't hand a stopped domain's layers back" do
+      harness, script = setup([SpecSupport::FIRST_SNAPSHOT, SpecSupport::SECOND_SNAPSHOT], "shut off")
+      harness.runner.on("sudo", "-n", Hotdish::Paths.helper, "own-vm-disk", stderr: "sudo: a password is required\n", exit_code: 1)
+      expect_raises(Hotdish::Host::Error, /couldn't hand it back to hotdish: sudo: a password is required/) do
+        as_foreign_owner { harness.host.delete_snapshot("web01", SpecSupport::FIRST_SNAPSHOT, reporter) }
+      end
+      harness.runner.ran?("qemu-img").should be_false
+      File.exists?(overlay(SpecSupport::FIRST_SNAPSHOT)).should be_true
+      script.names.size.should eq(2)
+    end
+
+    it "checks a running merge through libvirt's chain without reading files libvirt owns" do
+      harness, script = setup([SpecSupport::FIRST_SNAPSHOT, SpecSupport::SECOND_SNAPSHOT])
+      as_foreign_owner { harness.host.delete_snapshot("web01", SpecSupport::FIRST_SNAPSHOT, reporter) }
+      handbacks(harness).should be_empty
+      harness.runner.ran?("qemu-img").should be_false
+      script.virsh_calls("dumpxml").any? { |call| !call.args.includes?("--inactive") }.should be_true
+      script.names.should eq([SpecSupport::SECOND_SNAPSHOT])
+    end
+
+    it "forgets the stored chain through a merged middle snapshot of a stopped domain" do
+      harness, script = setup([SpecSupport::FIRST_SNAPSHOT, SpecSupport::SECOND_SNAPSHOT], "shut off")
+      script.stored_chain = [overlay(SpecSupport::FIRST_SNAPSHOT), base]
+      harness.host.delete_snapshot("web01", SpecSupport::FIRST_SNAPSHOT, reporter)
+      script.defined.size.should eq(1)
+      script.defined.first.should contain("<source file=\"#{overlay(SpecSupport::SECOND_SNAPSHOT)}\"/>")
+      script.defined.first.should_not contain("backingStore")
+    end
+
+    it "forgets the stored chain when a stopped domain goes back to its base" do
+      harness, script = setup([SpecSupport::FIRST_SNAPSHOT], "shut off")
+      script.stored_chain = [base]
+      harness.host.delete_snapshot("web01", SpecSupport::FIRST_SNAPSHOT, reporter)
+      script.defined.size.should eq(1)
+      script.defined.first.should contain("<source file=\"#{base}\"/>")
+      script.defined.first.should_not contain("backingStore")
     end
 
     it "rebases the overlay above when a stopped domain's middle snapshot goes" do

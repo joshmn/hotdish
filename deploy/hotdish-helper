@@ -8,7 +8,9 @@ SELF=/usr/local/lib/hotdish/hotdish-helper
 HOST_DIR=/var/lib/hotdish/host
 CONSOLE_DIR="$HOST_DIR/console"
 SCRATCH_DIR="$HOST_DIR/scratch"
+DISKS_DIR="$HOST_DIR/disks"
 AGENT_USER=hotdish
+QEMU_USER=libvirt-qemu
 BIN_PATH=/usr/local/bin/hotdish
 UNIT_PATH=/etc/systemd/system/hotdish.service
 SUDOERS_PATH=/etc/sudoers.d/hotdish
@@ -17,6 +19,8 @@ APT_UNIT=hotdish-apt-upgrade
 NAME_PATTERN='^[a-z][a-z0-9-]{0,62}$'
 MAX_CONSOLE_BYTES=262144
 BACKUP_COPY_PATTERN='^[a-z][a-z0-9-]{0,62}-[0-9]{8}T[0-9]{6}Z\.qcow2$'
+VM_DISK_PATTERN='^([a-z][a-z0-9-]{0,62})\.qcow2(\.hd-[0-9]{8}T[0-9]{6}Z)?$'
+QCOW2_MAGIC=514649fb
 
 die() {
   echo "hotdish-helper: $*" >&2
@@ -32,7 +36,7 @@ need_tool() {
 }
 
 usage() {
-  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | own-backup-copy <path> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status | on | off | harden apply | confirm | undo | host-shell | vlan-bridge <bridge> <vlan> | vlan-bridge-remove <vlan> | ipv6-routed <bridge> [address...] | vm6-firewall set <vm> <address,...> [proto,from,to,source...] | vm6-firewall clear <vm>"
+  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | own-backup-copy <path> | own-vm-disk <path> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status | on | off | harden apply | confirm | undo | host-shell | vlan-bridge <bridge> <vlan> | vlan-bridge-remove <vlan> | ipv6-routed <bridge> [address...] | vm6-firewall set <vm> <address,...> [proto,from,to,source...] | vm6-firewall clear <vm>"
 }
 
 apt_upgrade() {
@@ -618,6 +622,54 @@ own_backup_copy() {
   esac
   chown "$uid:$gid" "/proc/$$/fd/$fd"
   chmod 0600 "/proc/$$/fd/$fd"
+  exec {fd}<&-
+}
+
+own_vm_disk() {
+  [ "$#" -eq 1 ] || usage
+  local path=$1 name vm uid gid qemu_uid dir_info state fd real info owner links kind mode magic link
+  [ "${path%/*}" = "$DISKS_DIR" ] || die "$path isn't in $DISKS_DIR, not touching it"
+  name=${path##*/}
+  [[ "$name" =~ $VM_DISK_PATTERN ]] || die "$name isn't a disk or snapshot file hotdish makes, not touching it"
+  vm=${BASH_REMATCH[1]}
+  uid=$(id -u "$AGENT_USER" 2>/dev/null) || die "the $AGENT_USER user doesn't exist"
+  gid=$(id -g "$AGENT_USER")
+  qemu_uid=$(id -u "$QEMU_USER" 2>/dev/null || true)
+  dir_info=$(stat -c '%u|%F' -- "$DISKS_DIR" 2>/dev/null || true)
+  [ "$dir_info" = "$uid|directory" ] || die "$DISKS_DIR isn't a directory owned by $AGENT_USER, not touching anything in it"
+  if [ -L "$path" ] || [ ! -f "$path" ]; then
+    die "$path isn't a plain file, not touching it"
+  fi
+  if state=$(virsh -q -c qemu:///system domstate --domain "$vm" 2>&1); then
+    [ "$state" = "shut off" ] || die "$vm is $state, libvirt keeps its disk files until it's shut off"
+  else
+    case "$state" in
+      *"failed to get domain"* | *"Domain not found"*) ;;
+      *) die "couldn't ask libvirt if $vm is running: $(printf '%s' "$state" | tail -n 1)" ;;
+    esac
+  fi
+  if ! { exec {fd}<"$path"; } 2>/dev/null; then
+    die "couldn't open $path"
+  fi
+  real=$(readlink "/proc/$$/fd/$fd" 2>/dev/null || true)
+  [ "$real" = "$path" ] || die "$path resolves somewhere else, not touching it"
+  info=$(stat -L -c '%u|%h|%F|%a' "/proc/$$/fd/$fd")
+  IFS='|' read -r owner links kind mode <<<"$info"
+  [ "$links" = 1 ] && [ "$kind" = "regular file" ] || die "$path isn't a plain file with one link, not touching it"
+  [ "$owner" = 0 ] || [ "$owner" = "$uid" ] || { [ -n "$qemu_uid" ] && [ "$owner" = "$qemu_uid" ]; } || die "$path is owned by uid $owner, not root, $QEMU_USER or $AGENT_USER, not touching it"
+  magic=$(dd bs=4 count=1 status=none <&"$fd" | od -An -tx1 | tr -d ' \n')
+  [ "$magic" = "$QCOW2_MAGIC" ] || die "$path isn't a qcow2 image, not touching it"
+  for link in /proc/[0-9]*/fd/*; do
+    case "$link" in
+      "/proc/$$/"*) continue ;;
+    esac
+    if [ "$link" -ef "/proc/$$/fd/$fd" ]; then
+      link=${link#/proc/}
+      die "$path is open in process ${link%%/*}, not touching it"
+    fi
+  done
+  chown "$uid:$gid" "/proc/$$/fd/$fd"
+  chmod "$(printf '%o' $((0$mode & 0640)))" "/proc/$$/fd/$fd"
   exec {fd}<&-
 }
 
@@ -2281,6 +2333,7 @@ main() {
     harden-check) harden_check "$@" ;;
     console-read) console_read "$@" ;;
     own-backup-copy) own_backup_copy "$@" ;;
+    own-vm-disk) own_vm_disk "$@" ;;
     install-release) install_release "$@" ;;
     converge) converge "$@" ;;
     tailscale-ssh) tailscale_ssh "$@" ;;

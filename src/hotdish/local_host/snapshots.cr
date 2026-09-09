@@ -3,6 +3,7 @@ require "../paths"
 require "../shell"
 require "../runtime"
 require "../jobs/reporter"
+require "../disk_owner"
 require "./virsh"
 require "./parsers"
 
@@ -66,6 +67,7 @@ module Hotdish
       end
       reporter.phase("putting the disk back")
       begin
+        reclaim_disks(name)
         File.delete?(fresh)
         create_overlay(backing, fresh)
         repoint_disk(name, target, overlay)
@@ -162,7 +164,7 @@ module Hotdish
 
     private def repoint_disk(name : String, target : String, path : String) : Nil
       xml = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
-      return if Parsers::DiskXml.source(xml, target) == path
+      return if Parsers::DiskXml.source(xml, target) == path && !Parsers::DiskXml.backing?(xml, target)
       updated = Parsers::DiskXml.with_source(xml, target, path) || raise Error.new("#{name} has no disk #{target} to point at #{path}")
       Virsh.run!(["define", "/dev/stdin"], input: updated, timeout: Virsh::QUICK)
     end
@@ -182,6 +184,12 @@ module Hotdish
       raise Virsh.failure(result)
     end
 
+    private def reclaim_disks(name : String) : Nil
+      DiskOwner.reclaim(name)
+    rescue error : DiskOwner::Error
+      raise Error.new(error.message)
+    end
+
     private def restart_after_failure(name : String, was_up : Bool, reporter : Jobs::Reporter) : Nil
       return unless was_up
       started = Virsh.run(["start", name])
@@ -192,7 +200,8 @@ module Hotdish
       reporter.phase("merging #{File.basename(overlay)} into the disk")
       if above
         run_block_commit(name, target, below, overlay, false, reporter)
-        chain = Parsers::ImageInfo.chain(Shell.run!("qemu-img", ["info", "--force-share", "--backing-chain", "--output=json", above], timeout: IMAGE_TIMEOUT).stdout)
+        chain = Parsers::DiskXml.chain(Virsh.run!(["dumpxml", name], timeout: Virsh::QUICK).stdout, target)
+        raise Error.new("the merge finished but the disk chain libvirt shows for #{target} on #{name} doesn't include #{File.basename(above)}, so nothing was deleted") unless chain.includes?(above)
         raise Error.new("the merge finished but #{File.basename(above)} still points at #{File.basename(overlay)}, so nothing was deleted") if chain.includes?(overlay)
       else
         run_block_commit(name, target, below, nil, true, reporter)
@@ -223,7 +232,8 @@ module Hotdish
         reporter.check_cancelled!
         raise Error.new("Hot Dish is shutting down") if Runtime.stopping?
         raise Error.new("the merge on #{name} didn't finish in #{BLOCK_JOB_TIMEOUT.total_hours.to_i} hours") if Time.instant - started >= BLOCK_JOB_TIMEOUT
-        info = Virsh.run!(["blockjob", name, target, "--info"], timeout: Virsh::QUICK).stdout
+        polled = Virsh.run!(["blockjob", name, target, "--info"], timeout: Virsh::QUICK)
+        info = polled.stdout + polled.stderr
         if Parsers::BlockJob.none?(info)
           raise Error.new("the merge on #{name} stopped before it finished") if active
           reporter.progress("merging", 100.0)
@@ -243,10 +253,13 @@ module Hotdish
 
     private def merge_stopped(name : String, target : String, below : String, overlay : String, above : String?, reporter : Jobs::Reporter) : Nil
       reporter.phase("merging #{File.basename(overlay)} into the disk")
+      reclaim_disks(name)
       Shell.run!("qemu-img", ["commit", "-d", "-f", OVERLAY_FORMAT, "-b", below, overlay], timeout: COMMIT_TIMEOUT)
       if above
         format = Parsers::ImageInfo.format(Shell.run!("qemu-img", ["info", "--force-share", "--output=json", below], timeout: IMAGE_TIMEOUT).stdout)
         Shell.run!("qemu-img", ["rebase", "-u", "-f", OVERLAY_FORMAT, "-F", format, "-b", below, above], timeout: IMAGE_TIMEOUT)
+        top = Parsers::DiskXml.source(Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout, target)
+        top.try { |path| repoint_disk(name, target, path) }
       else
         repoint_disk(name, target, below)
       end

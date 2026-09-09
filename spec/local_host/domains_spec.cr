@@ -153,6 +153,40 @@ describe "Hotdish::LocalHost domains" do
       harness.runner.ran?("virsh", host_args("blockresize")).should be_false
     end
 
+    it "hands a stopped vm's disk files back to hotdish before reading or resizing them" do
+      harness = SpecSupport::Harness.new(domain_state: "shut off")
+      path = Hotdish::Paths.disk("hdl-t3")
+      Dir.mkdir_p(Hotdish::Paths.disks)
+      File.write(path, "x")
+      harness.runner.on("qemu-img", "info", stdout: fx("qemu_img_info.json"))
+      Hotdish::DiskOwner.uid = "someone-else"
+      begin
+        harness.host.grow_disk("hdl-t3", 16_i64)
+      ensure
+        Hotdish::DiskOwner.uid = LibC.getuid.to_s
+      end
+      handed = harness.runner.calls.index { |call| call.command == "sudo" && call.args == ["-n", Hotdish::Paths.helper, "own-vm-disk", path] }.not_nil!
+      info = harness.runner.calls.index { |call| call.command == "qemu-img" && call.args[0] == "info" }.not_nil!
+      (handed < info).should be_true
+      harness.runner.ran?("qemu-img", "resize").should be_true
+    end
+
+    it "leaves a running vm's disk files with libvirt" do
+      harness = SpecSupport::Harness.new(domain_state: "running")
+      path = Hotdish::Paths.disk("hdl-t3")
+      Dir.mkdir_p(Hotdish::Paths.disks)
+      File.write(path, "x")
+      harness.runner.on("qemu-img", "info", stdout: fx("qemu_img_info.json"))
+      harness.runner.on("virsh", host_args("domblklist", "hdl-t3"), stdout: fx("domblklist_details.txt").gsub("/var/lib/hdlab/disks/hdl-t3.qcow2", path))
+      Hotdish::DiskOwner.uid = "someone-else"
+      begin
+        harness.host.grow_disk("hdl-t3", 16_i64)
+      ensure
+        Hotdish::DiskOwner.uid = LibC.getuid.to_s
+      end
+      harness.runner.ran?("sudo").should be_false
+    end
+
     it "rejects shrinking" do
       harness = SpecSupport::Harness.new(domain_state: "running")
       Dir.mkdir_p(Hotdish::Paths.disks)

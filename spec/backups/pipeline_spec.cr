@@ -394,6 +394,55 @@ describe Hotdish::Backups::LocalPipeline do
       fake.objects.has_key?("hotdish/web01/20261201T030405Z-7/manifest.json").should be_true
       fake.close
     end
+
+    it "hands a stopped vm's disk and snapshot files back to hotdish before copying them", tags: "pipeline" do
+      pending!("zstd and qemu-img are needed") unless HAVE_TOOLS
+      fake = FakeS3.new
+      runner = prepare
+      runner.on("virsh", ["domstate"], stdout: "shut off\n")
+      source = File.join(Hotdish::Paths.disks, "web01.qcow2")
+      BackupSpecSupport.write_into_qcow2(source)
+      overlay = "#{source}.hd-20261201T120000Z"
+      File.write(overlay, "")
+      File.write(File.join(Hotdish::Paths.disks, "web012.qcow2"), "")
+      runner.on("virsh", ["dumpxml"], stdout: VM_XML.gsub("/var/lib/hotdish/host/disks/web01.qcow2", source))
+      copies_seen = [] of Int32
+      runner.handle("sudo", ["-n", Hotdish::Paths.helper, "own-vm-disk"]) do |_|
+        copies_seen << Dir.children(Hotdish::Paths.scratch).count(&.ends_with?(".qcow2"))
+        {"", 0}
+      end
+      Hotdish::DiskOwner.uid = "someone-else"
+      begin
+        backup_into(fake)
+      ensure
+        Hotdish::DiskOwner.uid = LibC.getuid.to_s
+      end
+      helper = runner.calls.select { |call| call.command == "sudo" }
+      helper.map(&.args).should eq([["-n", Hotdish::Paths.helper, "own-vm-disk", source], ["-n", Hotdish::Paths.helper, "own-vm-disk", overlay]])
+      copies_seen.should eq([0, 0])
+      fake.objects.has_key?("hotdish/web01/20261201T030405Z-7/manifest.json").should be_true
+      fake.close
+    end
+
+    it "fails cleanly when the helper won't hand a stopped vm's disk back", tags: "pipeline" do
+      pending!("zstd and qemu-img are needed") unless HAVE_TOOLS
+      fake = FakeS3.new
+      runner = prepare
+      runner.on("virsh", ["domstate"], stdout: "shut off\n")
+      runner.on("sudo", ["-n", Hotdish::Paths.helper, "own-vm-disk"], stderr: "hotdish-helper: /var/lib/hotdish/host/disks/web01.qcow2 is open in process 4242, not touching it\n", exit_code: 2)
+      source = File.join(Hotdish::Paths.disks, "web01.qcow2")
+      BackupSpecSupport.write_into_qcow2(source)
+      runner.on("virsh", ["dumpxml"], stdout: VM_XML.gsub("/var/lib/hotdish/host/disks/web01.qcow2", source))
+      Hotdish::DiskOwner.uid = "someone-else"
+      begin
+        expect_raises(Hotdish::Backups::Error, /web01.qcow2 owned by another user, and the root helper couldn't hand it back to hotdish: .*is open in process 4242/) { backup_into(fake) }
+      ensure
+        Hotdish::DiskOwner.uid = LibC.getuid.to_s
+      end
+      Dir.children(Hotdish::Paths.scratch).should be_empty
+      fake.objects.should be_empty
+      fake.close
+    end
   end
 
   describe "restore" do

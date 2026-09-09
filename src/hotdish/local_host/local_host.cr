@@ -230,12 +230,14 @@ module Hotdish
     def grow_disk(name : String, disk_gb : Int64) : Nil
       path = Paths.disk(name)
       raise Error.new("#{name} has no disk at #{path}") unless File.exists?(path)
+      up = domain_up?(name)
+      reclaim_disks(name) unless up
       wanted = disk_gb * GIB
       current = virtual_size(path, force: true)
       raise Error.new("disks can only grow, #{name} is #{current // GIB} GB and you asked for #{disk_gb} GB") if wanted < current
       return if wanted == current
       Backups::Checkpoints.invalidate(name, "the disk was resized")
-      if domain_up?(name)
+      if up
         rows = Parsers::Domblklist.parse(Virsh.run!(["domblklist", name, "--details"], timeout: Virsh::QUICK).stdout)
         target = Parsers::Domblklist.disk_target(rows, path) || raise Error.new("couldn't find the disk device of #{name}")
         Virsh.run!(["blockresize", name, target, (wanted // 1024).to_s])

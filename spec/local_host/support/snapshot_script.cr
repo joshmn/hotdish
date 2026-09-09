@@ -18,6 +18,7 @@ module SpecSupport
     property create_failures : Array(String) = [] of String
     property define_failure : String? = nil
     property qemu_img_create_failure : String? = nil
+    property stored_chain : Array(String) = [] of String
 
     def initialize(@runner : ScriptedRunner, @names : Array(String) = [] of String)
       @active = SnapshotScript.base
@@ -59,13 +60,15 @@ module SpecSupport
         when "domblklist"
           ScriptedRunner.result(SpecSupport.fixture("local_host/domblklist_web01.txt").gsub("@SOURCE@", @active))
         when "dumpxml"
-          ScriptedRunner.result(SpecSupport.fixture("local_host/dumpxml_web01_inactive.xml").gsub("@SOURCE@", @active))
+          next ScriptedRunner.result(inactive_xml) if args.includes?("--inactive")
+          ScriptedRunner.result(live_xml)
         when "define"
           failure = @define_failure
           next ScriptedRunner.result("", failure, 1) if failure
           xml = input.not_nil!
           @defined << xml
           @active = xml.match(/<source file=["']([^"']+)["']\/>/).not_nil![1]
+          @stored_chain = [] of String unless xml.includes?("backingStore")
           ScriptedRunner.result("Domain 'web01' defined from /dev/stdin\n")
         when "destroy"
           @state = "shut off"
@@ -94,12 +97,6 @@ module SpecSupport
         next unless command == "qemu-img"
         case args[0]?
         when "info"
-          if args.includes?("--backing-chain")
-            top = args.last
-            stale = stale_overlay
-            chain = stale ? SnapshotScript.template("qemu_img_backing_chain_stale.json").gsub("@STALE@", stale) : SnapshotScript.template("qemu_img_backing_chain.json")
-            next ScriptedRunner.result(chain.gsub("@TOP@", top))
-          end
           ScriptedRunner.result(SnapshotScript.template("qemu_img_info_qcow2.json"))
         when "create"
           failure = @qemu_img_create_failure
@@ -108,6 +105,24 @@ module SpecSupport
           ScriptedRunner.result("Formatting '#{args.last}', fmt=qcow2\n")
         end
       end
+    end
+
+    private def live_xml : String
+      below = [stale_overlay].compact
+      below << SnapshotScript.base unless @active == SnapshotScript.base
+      with_chain(below, " index='3'")
+    end
+
+    private def inactive_xml : String
+      with_chain(stored_chain, "")
+    end
+
+    private def with_chain(below : Array(String), extra : String) : String
+      backing = below.reverse.reduce("<backingStore/>") do |inner, file|
+        "<backingStore type='file'><format type='qcow2'/><source file='#{file}'/>#{inner}</backingStore>"
+      end
+      backing = "" if below.empty? && extra.empty?
+      SpecSupport.fixture("local_host/dumpxml_web01_inactive.xml").sub("<source file='@SOURCE@'/>", "<source file='#{@active}'#{extra}/>#{backing}")
     end
 
     private def dumpxml_for(snapshot : String) : Hotdish::Shell::Result

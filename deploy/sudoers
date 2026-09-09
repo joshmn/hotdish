@@ -12,3 +12,5 @@ Cmnd_Alias HOTDISH_IPV6 = /usr/local/lib/hotdish/hotdish-helper ipv6-routed *
 hotdish ALL=(root) NOPASSWD: HOTDISH_IPV6
 Cmnd_Alias HOTDISH_VM6 = /usr/local/lib/hotdish/hotdish-helper vm6-firewall *
 hotdish ALL=(root) NOPASSWD: HOTDISH_VM6
+Cmnd_Alias HOTDISH_VM_DISK = /usr/local/lib/hotdish/hotdish-helper own-vm-disk /var/lib/hotdish/host/disks/*
+hotdish ALL=(root) NOPASSWD: HOTDISH_VM_DISK

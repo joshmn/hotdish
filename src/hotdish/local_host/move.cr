@@ -28,6 +28,7 @@ module Hotdish
       end
       path = disk.source || raise Error.new("#{name}'s disk has no file behind it, so it can't be copied")
       raise Error.new("#{name}'s disk #{path} is missing") unless File.exists?(path)
+      reclaim_disks(name) unless domain_up?(name)
       info = move_image_info(path, shared: true)
       HostTypes::MoveSource.new(xml, path, info[0], File.size(path).to_i64, info[1], info[2])
     end
@@ -58,6 +59,7 @@ module Hotdish
         raise Error.new("#{name} is still running on #{@name}, it has to be off before its disk can be copied") unless info.state.shut_off?
         path = request.disk_path || raise Error.new("the panel didn't say which disk to send")
         raise Error.new("#{path} isn't #{name}'s disk, refusing to send it") unless disk_sources(name).includes?(path)
+        reclaim_disks(name)
       end
       MoveWire.send(request, reporter)
     end

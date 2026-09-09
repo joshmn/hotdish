@@ -400,3 +400,43 @@ describe Hotdish::LocalHost::Parsers do
     end
   end
 end
+
+describe Hotdish::LocalHost::Parsers::DiskXml do
+  it "reads a disk's chain from the live domain, top first" do
+    xml = <<-XML
+      <domain>
+        <devices>
+          <disk type='file' device='disk'>
+            <source file='/d/web01.qcow2.hd-2' index='3'/>
+            <backingStore type='file' index='2'>
+              <format type='qcow2'/>
+              <source file='/d/web01.qcow2.hd-1'/>
+              <backingStore type='file' index='1'>
+                <format type='qcow2'/>
+                <source file='/d/web01.qcow2'/>
+                <backingStore/>
+              </backingStore>
+            </backingStore>
+            <target dev='vda' bus='virtio'/>
+          </disk>
+          <disk type='file' device='cdrom'>
+            <source file='/d/seed.iso'/>
+            <target dev='sda' bus='sata'/>
+          </disk>
+        </devices>
+      </domain>
+      XML
+    Hotdish::LocalHost::Parsers::DiskXml.chain(xml, "vda").should eq(["/d/web01.qcow2.hd-2", "/d/web01.qcow2.hd-1", "/d/web01.qcow2"])
+    Hotdish::LocalHost::Parsers::DiskXml.chain(xml, "vdb").should be_empty
+  end
+end
+
+describe Hotdish::LocalHost::Parsers::BlockJob do
+  it "reads whole and decimal percentages" do
+    Hotdish::LocalHost::Parsers::BlockJob.percent("Active Block Commit: [ 57 %]").should eq(57)
+    Hotdish::LocalHost::Parsers::BlockJob.percent("Active Block Commit: [100 %]").should eq(100)
+    Hotdish::LocalHost::Parsers::BlockJob.percent("Active Block Commit: [100.00 %]").should eq(100)
+    Hotdish::LocalHost::Parsers::BlockJob.percent("Block Commit: [ 42.50 %]").should eq(42)
+    Hotdish::LocalHost::Parsers::BlockJob.percent("No current block job for vda").should be_nil
+  end
+end

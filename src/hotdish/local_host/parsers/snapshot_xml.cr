@@ -57,10 +57,26 @@ module Hotdish
           disk_node(XML.parse(xml), target).try { |disk| disk.xpath_node("source").try { |source| source["file"]? } }
         end
 
+        def self.chain(xml : String, target : String) : Array(String)
+          files = [] of String
+          node = disk_node(XML.parse(xml), target)
+          while node
+            node.xpath_node("source").try(&.["file"]?).try { |file| files << file }
+            node = node.xpath_node("backingStore")
+          end
+          files
+        end
+
+        def self.backing?(xml : String, target : String) : Bool
+          !!disk_node(XML.parse(xml), target).try(&.xpath_node("backingStore"))
+        end
+
         def self.with_source(xml : String, target : String, path : String) : String?
           document = XML.parse(xml)
-          source = disk_node(document, target).try(&.xpath_node("source")) || return
+          disk = disk_node(document, target) || return
+          source = disk.xpath_node("source") || return
           source["file"] = path
+          disk.xpath_nodes("backingStore").each(&.unlink)
           document.to_xml
         end
 
@@ -72,7 +88,7 @@ module Hotdish
       end
 
       module BlockJob
-        PROGRESS = /\[\s*(\d+)\s*%\]/
+        PROGRESS = /\[\s*(\d+)(?:\.\d+)?\s*%\]/
 
         def self.percent(text : String) : Int32?
           PROGRESS.match(text).try { |match| match[1].to_i }
@@ -88,13 +104,6 @@ module Hotdish
           document = JSON.parse(text)
           (document.as_a? ? document.as_a.first : document)["format"].as_s
         rescue error : JSON::ParseException | KeyError | TypeCastError | IndexError
-          raise Error.new("qemu-img info output isn't valid: #{error.message}")
-        end
-
-        def self.chain(text : String) : Array(String)
-          images = JSON.parse(text)
-          (images.as_a? || [images]).map { |image| image["filename"].as_s }
-        rescue error : JSON::ParseException | KeyError | TypeCastError
           raise Error.new("qemu-img info output isn't valid: #{error.message}")
         end
       end

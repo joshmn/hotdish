@@ -15,6 +15,7 @@ require "./mac"
 require "./hooks"
 require "./checkpoints"
 require "../local_host/traffic_control"
+require "../disk_owner"
 
 module Hotdish
   module Backups
@@ -68,6 +69,7 @@ module Hotdish
               end
             end
           else
+            reclaim_disks(vm)
             copy_offline(disk, scratch, reporter)
           end
           reporter.check_cancelled!
@@ -202,6 +204,12 @@ module Hotdish
       private def self.prepare_scratch : Nil
         Dir.mkdir_p(Paths.scratch)
         File.chmod(Paths.scratch, SCRATCH_MODE) unless File.info(Paths.scratch).permissions.value == SCRATCH_MODE
+      end
+
+      private def self.reclaim_disks(vm : String) : Nil
+        DiskOwner.reclaim(vm)
+      rescue error : DiskOwner::Error
+        raise Error.new(error.message)
       end
 
       private def self.take_copy(scratch : String) : Nil
