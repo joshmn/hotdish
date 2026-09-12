@@ -191,7 +191,7 @@ module Hotdish
         reporter.phase("copy")
         finished = false
         begin
-          wait_for_copy(vm, scratch, reporter)
+          wait_for_copy(vm, scratch, reporter, !incremental.nil?)
           finished = true
         ensure
           Virsh.job_abort(vm) if begun && !finished
@@ -219,7 +219,7 @@ module Hotdish
         raise Error.new("libvirt left the copy owned by root and the root helper couldn't give it to hotdish: #{detail}")
       end
 
-      private def self.wait_for_copy(vm : String, scratch : String, reporter : Jobs::Reporter) : Nil
+      private def self.wait_for_copy(vm : String, scratch : String, reporter : Jobs::Reporter, incremental : Bool = false) : Nil
         lost = 0
         started = Time.instant
         loop do
@@ -240,7 +240,7 @@ module Hotdish
               rate = done && elapsed > 0 ? (done / elapsed).to_i64 : nil
               reporter.progress("copy", info.percent, done, info.total, rate)
             else
-              confirm_completed(vm)
+              confirm_completed(vm, incremental)
               break
             end
           end
@@ -249,13 +249,14 @@ module Hotdish
         raise Error.new("the libvirt backup job finished but didn't leave a file") unless File.exists?(scratch)
       end
 
-      private def self.confirm_completed(vm : String) : Nil
+      private def self.confirm_completed(vm : String, incremental : Bool = false) : Nil
         outcome = Virsh.job_info(vm, completed: true) || raise Error.new("couldn't read how the backup job on #{vm} ended from libvirt")
         raise Error.new("libvirt reported that the backup job failed") if outcome.failed?
         raise Error.new("libvirt cancelled the backup job") if outcome.cancelled?
         raise Error.new("libvirt didn't report the backup job as completed (it said #{outcome.job_type})") unless outcome.completed?
         processed = outcome.processed
         total = outcome.total
+        return if incremental && (total.nil? || total == 0) && (processed.nil? || processed == 0)
         unless processed && total && total > 0 && processed == total
           raise Error.new("the backup job ended having processed #{processed.inspect} of #{total.inspect} bytes")
         end

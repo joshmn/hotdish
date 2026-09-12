@@ -136,6 +136,20 @@ describe Hotdish::Backups::Checkpoints do
       fake.close
     end
 
+    it "accepts an incremental with nothing to copy when libvirt reports no byte counts", tags: "pipeline" do
+      pending!("zstd and qemu-img are needed") unless CheckpointSpec::CHAIN_TOOLS
+      libvirt = CheckpointSpec::Libvirt.new
+      runner = CheckpointSpec.prepare(libvirt)
+      fake = FakeS3.new
+      first = CheckpointSpec.backup(fake, 1, Hotdish::HostTypes::ChainPlan.new(true))
+      runner.handle("virsh", ["domjobinfo"]) do |args|
+        args.includes?("--completed") ? {"Job type:         Completed\nOperation:        Backup\n", 0} : {SpecSupport.fixture("backups/domjobinfo_none.txt"), 0}
+      end
+      second = CheckpointSpec.backup(fake, 2, Hotdish::HostTypes::ChainPlan.new(true, CheckpointSpec.parent(first, 1)))
+      second.incremental.should be_true
+      fake.close
+    end
+
     it "falls back to a full backup for every reason the checkpoint can't be trusted", tags: "pipeline" do
       pending!("zstd and qemu-img are needed") unless CheckpointSpec::CHAIN_TOOLS
       cases = {
