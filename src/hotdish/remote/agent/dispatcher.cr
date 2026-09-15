@@ -100,6 +100,17 @@ module Hotdish
             p = params(request, Protocol::Params::SnapshotsJob)
             job(p[:job_id], "delete_all_snapshots", p[:name]) { |reporter| @host.delete_all_snapshots(p[:name], reporter) }
             "null"
+          when "rescue_enter"
+            p = params(request, Protocol::Params::Rescue)
+            job(p[:job_id], "rescue_enter", p[:name]) { |reporter| @host.rescue_enter(p[:name], p[:spec], reporter) }.to_json
+          when "rescue_boot"
+            p = params(request, Protocol::Params::Rescue)
+            job(p[:job_id], "rescue_boot", p[:name]) { |reporter| @host.rescue_boot(p[:name], p[:spec], reporter) }
+            "null"
+          when "rescue_leave"
+            p = params(request, Protocol::Params::RescueLeave)
+            job(p[:job_id], "rescue_leave", p[:name]) { |reporter| @host.rescue_leave(p[:name], p[:domain_xml], p[:start], reporter) }
+            "null"
           when "adopt_info" then @host.adopt_info(params(request, Protocol::Params::Name)[:name]).to_json
           when "agent_ping" then @host.agent_ping(params(request, Protocol::Params::Name)[:name]).to_json
           when "exec"

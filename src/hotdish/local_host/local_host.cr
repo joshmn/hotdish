@@ -19,6 +19,7 @@ require "./nwfilter"
 require "./tuning"
 require "./crash_watch"
 require "./traffic_control"
+require "./rescue"
 require "../runtime"
 require "../realtime/backend"
 require "../realtime/root_shell"
@@ -298,6 +299,7 @@ module Hotdish
         Log.info { "couldn't delete the console log for #{name}, libvirt owns it: #{error.message}" }
       end
       FileUtils.rm_rf(File.join(Paths.seeds, name))
+      FileUtils.rm_rf(RescueState.dir(name))
       @growth_mutex.synchronize { @pending_growth.delete(name) }
     end
 

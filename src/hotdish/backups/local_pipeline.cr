@@ -16,6 +16,7 @@ require "./hooks"
 require "./checkpoints"
 require "../local_host/traffic_control"
 require "../disk_owner"
+require "../rescue_state"
 
 module Hotdish
   module Backups
@@ -30,6 +31,7 @@ module Hotdish
         vm = request.vm_name
         prefix = request.object_prefix
         raise Error.new("#{prefix.inspect} isn't a valid backup prefix, not backing up") unless Naming.valid_prefix?(prefix)
+        raise Error.new(RescueState.refusal(vm, "backing it up")) if RescueState.active?(vm)
         prepare_scratch
         clean_stale_scratch(vm)
         client = S3::Client.new(request.s3)

@@ -6,6 +6,7 @@ require "../../ssh_keys"
 require "../../vms/ip_pool"
 require "../../private_networks"
 require "../../firewalls"
+require "../../vms/rescue"
 
 module Hotdish
   module Web
@@ -56,6 +57,8 @@ module Hotdish
       property moving_to : String? = nil
       property features : HostTypes::VmFeatures? = nil
       property features_error : String? = nil
+      property rescue_session : Hotdish::VMs::Rescue::Session? = nil
+      property rescue_password : String? = nil
 
       def initialize(@vm : Hotdish::VMs::VM, @tab : String = "overview", @range : String = "1h")
       end

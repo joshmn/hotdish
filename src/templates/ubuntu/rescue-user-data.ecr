@@ -1,0 +1,28 @@
+#cloud-config
+hostname: <%= quote(hostname) %>
+manage_etc_hosts: true
+users:
+  - name: <%= quote(username) %>
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: false
+<% unless ssh_keys.empty? -%>
+    ssh_authorized_keys:
+<% ssh_keys.each do |key| -%>
+      - <%= quote(key) %>
+<% end -%>
+<% end -%>
+chpasswd:
+  expire: false
+  users:
+    - name: <%= quote(username) %>
+      password: <%= quote(password) %>
+      type: text
+ssh_pwauth: false
+package_update: false
+package_upgrade: false
+write_files:
+  - path: /etc/motd
+    content: <%= quote(motd) %>
+final_message: <%= quote(marker) %>

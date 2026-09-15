@@ -63,6 +63,9 @@
   </div>
 </div>
 
+<% if vm.rescue? %>
+<%= render "src/views/vms/_rescue.ecr" %>
+<% else %>
 <section class="border-top border-dark pt-3 mt-5">
   <h2 class="h4 mb-3">Power</h2>
   <% usable = vm.ready? %>
@@ -105,6 +108,8 @@
   <div class="form-text">Stop and force off are disabled while the VM is protected. Reboot still works.</div>
   <% end %>
 </section>
+<%= render "src/views/vms/_rescue_offer.ecr" %>
+<% end %>
 
 <section class="border-top border-dark pt-3 mt-5">
   <h2 class="h4 mb-3">Right now</h2>

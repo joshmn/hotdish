@@ -503,6 +503,7 @@ module Hotdish
         case vm.status
         when "provisioning" then "#{vm.name} is still being created"
         when "deleting"     then "#{vm.name} is being deleted"
+        when "rescue"       then "#{vm.name} is in rescue mode. Leave rescue mode first, then move it"
         else                     "#{vm.name} failed to create. Clean it up or delete it"
         end
       end

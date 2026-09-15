@@ -178,6 +178,18 @@ module Hotdish
       list_snapshots(name).reverse_each { |snapshot| delete_snapshot(name, snapshot.name, reporter) }
     end
 
+    def rescue_enter(name : String, spec : RescueSpec, reporter : Jobs::Reporter) : String
+      raise Error.new("update #{@name} first, its agent is too old for rescue mode")
+    end
+
+    def rescue_boot(name : String, spec : RescueSpec, reporter : Jobs::Reporter) : Nil
+      raise Error.new("update #{@name} first, its agent is too old for rescue mode")
+    end
+
+    def rescue_leave(name : String, domain_xml : String?, start : Bool, reporter : Jobs::Reporter) : Nil
+      raise Error.new("update #{@name} first, its agent is too old for rescue mode")
+    end
+
     def ensure_private_network(key : String) : Nil
       raise Error.new("update #{@name} first, its agent is too old for private networks")
     end

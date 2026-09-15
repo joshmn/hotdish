@@ -142,6 +142,14 @@ describe Hotdish::VMs::Move do
       plan.problems.first.should contain("TCP port 8042")
     end
 
+    it "blocks a vm in rescue mode" do
+      MoveSpec.setup
+      vm = MoveSpec.vm
+      Hotdish.db.writer.exec("INSERT INTO vm_rescues (vm_id, phase, password, was_running, started_by) VALUES (?, 'ready', 'x', 0, 'admin')", vm.id)
+      plan = Hotdish::VMs::Move.check(vm, 2_i64, probe: false)
+      plan.problems.should contain("#{vm.name} is in rescue mode. Leave rescue mode first, then move it")
+    end
+
     it "says when the picked address isn't free" do
       MoveSpec.setup
       vm = MoveSpec.vm

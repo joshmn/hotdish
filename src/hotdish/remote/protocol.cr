@@ -109,7 +109,7 @@ module Hotdish
       AGENT_RESTARTED = "agent_restarted"
       UPGRADE_BUSY    = "an update is already in progress on this host"
 
-      LONG = Set{"provision", "backup", "restore", "restore_urls", "restore_chain", "refresh_image", "apt_upgrade", "revert_snapshot", "delete_snapshot", "delete_all_snapshots", "move_receive", "move_send"}
+      LONG = Set{"provision", "backup", "restore", "restore_urls", "restore_chain", "refresh_image", "apt_upgrade", "revert_snapshot", "delete_snapshot", "delete_all_snapshots", "move_receive", "move_send", "rescue_enter", "rescue_boot", "rescue_leave"}
 
       TIMEOUTS = {
         "provision"            => 4.hours,
@@ -135,6 +135,9 @@ module Hotdish
         "revert_snapshot"      => 2.hours,
         "delete_snapshot"      => 8.hours,
         "delete_all_snapshots" => 24.hours,
+        "rescue_enter"         => 2.hours,
+        "rescue_boot"          => 2.hours,
+        "rescue_leave"         => 30.minutes,
         "set_resources"        => 2.minutes,
         "journal"              => 1.minute,
         "smart"                => 1.minute,
@@ -220,6 +223,8 @@ module Hotdish
         alias MoveDiscard = NamedTuple(name: String, domain: Bool)
         alias SetUserPassword = NamedTuple(name: String, user: String, password_hash: String?)
         alias VmLimits = NamedTuple(name: String, mac: String, limits: HostTypes::VmLimits)
+        alias Rescue = NamedTuple(job_id: Int64, name: String, spec: HostTypes::RescueSpec)
+        alias RescueLeave = NamedTuple(job_id: Int64, name: String, domain_xml: String?, start: Bool)
       end
 
       record CallState, state : String, response : String? = nil do

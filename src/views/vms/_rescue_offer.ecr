@@ -1,0 +1,45 @@
+<% vm = page.vm %>
+<% path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<% running = !page.state.in?("shut_off", "crashed", "host_offline") %>
+<section class="border-top border-dark pt-3 mt-5" id="rescue">
+  <h2 class="h4 mb-3">Rescue</h2>
+  <p>If <%= h(vm.name) %> won't boot, for example after a bad line in <span class="font-monospace">/etc/fstab</span> or a broken kernel update, boot it into a rescue system. Hot Dish starts a clean Ubuntu with <%= h(vm.name) %>'s disk attached as a second disk, so you can mount it and fix it from the console.</p>
+  <button class="btn btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_rescue"<%= vm.ready? && page.state != "host_offline" ? "" : " disabled" %>>Boot into rescue</button>
+</section>
+
+<div class="modal fade" id="modal_rescue" tabindex="-1" aria-labelledby="modal_rescue_title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="<%= h(path) %>/rescue">
+      <%= csrf_field(env) %>
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal_rescue_title">Boot <%= h(vm.name) %> into rescue</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>What happens:</p>
+        <ul>
+          <% if running %>
+          <li>shut <%= h(vm.name) %> down, and turn it off if it hasn't stopped after 2 minutes</li>
+          <% end %>
+          <li>start a clean Ubuntu rescue system in its place, on the same address</li>
+          <li>attach <%= h(vm.name) %>'s own disk to it as <span class="font-monospace"><%= Hotdish::VMs::Rescue::DISK_DEVICE %></span>, without changing anything on it</li>
+          <li>show you a console password and the steps to mount and fix the disk</li>
+        </ul>
+        <p>Whatever <%= h(vm.name) %> was serving is down while you're in rescue. Backups, snapshots and other changes to <%= h(vm.name) %> wait until you leave rescue. Leave rescue starts <%= h(vm.name) %> from its own disk again.</p>
+        <% if running %>
+        <div class="form-check mb-0">
+          <input class="form-check-input" type="checkbox" id="rescue_stop" name="stop" value="true" required>
+          <label class="form-check-label" for="rescue_stop">Shut <%= h(vm.name) %> down for this</label>
+        </div>
+        <% if vm.protected? %>
+        <div class="form-text">Protection is on, so Hot Dish won't shut <%= h(vm.name) %> down. Turn protection off first, or shut it down from inside the VM.</div>
+        <% end %>
+        <% end %>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-primary"<%= running && vm.protected? ? " disabled" : "" %>>Boot into rescue</button>
+      </div>
+    </form>
+  </div>
+</div>

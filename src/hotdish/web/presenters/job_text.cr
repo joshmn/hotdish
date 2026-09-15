@@ -34,6 +34,9 @@ module Hotdish
         "image.refresh"          => "Refreshing image",
         "vm.firewall"            => "Updating firewall",
         "firewall.apply"         => "Applying firewall",
+        "vm.rescue"              => "Entering rescue mode",
+        "vm.rescue_boot"         => "Rebooting into rescue mode",
+        "vm.rescue_leave"        => "Leaving rescue mode",
       }
 
       CANCELLABLE = ["vm.create", "vm.run_scripts", "vm.move", "backup", "restore", "drill", "image.refresh"]

@@ -348,6 +348,28 @@ module Hotdish
         job_call(reporter, "delete_all_snapshots", Nil) { |job_id| Protocol::Params::SnapshotsJob.new(job_id: job_id, name: name) }
       end
 
+      def rescue_enter(name : String, spec : RescueSpec, reporter : Jobs::Reporter) : String
+        job_call(reporter, "rescue_enter", String) { |job_id| Protocol::Params::Rescue.new(job_id: job_id, name: name, spec: spec) }
+      rescue error : Host::Error
+        raise Host::Error.new(old_agent?(error) ? too_old_for_rescue : error.message)
+      end
+
+      def rescue_boot(name : String, spec : RescueSpec, reporter : Jobs::Reporter) : Nil
+        job_call(reporter, "rescue_boot", Nil) { |job_id| Protocol::Params::Rescue.new(job_id: job_id, name: name, spec: spec) }
+      rescue error : Host::Error
+        raise Host::Error.new(old_agent?(error) ? too_old_for_rescue : error.message)
+      end
+
+      def rescue_leave(name : String, domain_xml : String?, start : Bool, reporter : Jobs::Reporter) : Nil
+        job_call(reporter, "rescue_leave", Nil) { |job_id| Protocol::Params::RescueLeave.new(job_id: job_id, name: name, domain_xml: domain_xml, start: start) }
+      rescue error : Host::Error
+        raise Host::Error.new(old_agent?(error) ? too_old_for_rescue : error.message)
+      end
+
+      def too_old_for_rescue : String
+        "update #{@name} first, its agent is too old for rescue mode"
+      end
+
       def ensure_private_network(key : String) : Nil
         call("ensure_private_network", Protocol::Params::PrivateNetwork.new(key: key), Nil)
       end

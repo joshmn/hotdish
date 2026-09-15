@@ -100,6 +100,7 @@ module Hotdish
           raise ProtectedError.new("#{current.name} is protected, so it can't be deleted. Turn protection off first") if current.protected?
           raise Error.new("#{current.name} is still being created. Let it finish or fail, then clean it up") if current.provisioning?
           raise Error.new("#{current.name} is already being deleted") if current.deleting?
+          raise Error.new("#{current.name} is in rescue mode. Leave rescue mode first, then delete it") if current.rescue?
           begin_removal(current, actor, "vm.delete", "vm.deleted")
         end
       end
@@ -167,6 +168,8 @@ module Hotdish
           raise Error.new("#{vm.name} is still being created")
         when "deleting"
           raise Error.new("#{vm.name} is being deleted")
+        when "rescue"
+          raise Error.new("#{vm.name} is in rescue mode. Leave rescue mode first")
         else
           raise Error.new("#{vm.name} failed to create. Clean it up or delete it")
         end

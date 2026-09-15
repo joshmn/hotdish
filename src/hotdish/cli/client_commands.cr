@@ -213,6 +213,48 @@ module Hotdish
         TerminalSession.run(client, options.name, "serial")
       end
 
+      def self.vm_rescue(options : Args::VMRescue) : Int32
+        api = client
+        path = "/api/v1/vms/#{URI.encode_path_segment(options.name)}/rescue"
+        case options.action
+        when "show"
+          return show(api.get(path), options.json) { |json| rescue_text(options.name, json) }
+        when "enter"
+          response = api.post(path, {"stop" => options.stop})
+          label = "booting #{options.name} into rescue mode"
+        when "boot"
+          response = api.post("#{path}/boot")
+          label = "booting #{options.name} into rescue mode again"
+        else
+          response = api.post("#{path}/leave")
+          label = "taking #{options.name} out of rescue mode"
+        end
+        code = job_result(api, response, options.wait, options.json, label)
+        if code == 0 && options.wait && !options.json && options.action.in?("enter", "boot")
+          puts rescue_text(options.name, api.get(path))
+        end
+        code
+      end
+
+      def self.rescue_text(name : String, json : JSON::Any) : String
+        info = json["rescue"]? || json
+        return "#{name} isn't in rescue mode\nto boot it into rescue mode, run: hotdish vm rescue enter #{name} --stop" unless info["active"]?.try(&.as_bool?)
+        phase = info["phase"]?.try(&.as_s?) || "unknown"
+        lines = ["#{name} is in rescue mode (#{phase})"]
+        info["error"]?.try(&.as_s?).try { |error| lines << "last problem: #{error}" }
+        if phase == "ready"
+          user = info["username"]?.try(&.as_s?) || "ubuntu"
+          password = info["password"]?.try(&.as_s?) || "-"
+          disk = info["disk"]?.try(&.as_s?) || "/dev/vdb"
+          partition = info["partition"]?.try(&.as_s?) || "/dev/vdb1"
+          lines << "open the console with hotdish vm console #{name} and log in as #{user}, password #{password}"
+          lines << "#{name}'s own disk is #{disk}, check with lsblk, then mount it with: sudo mount #{partition} /mnt"
+          lines << "make your fixes, then unmount with: sudo umount -R /mnt"
+        end
+        lines << "when you're done, run: hotdish vm rescue leave #{name}"
+        lines.join('\n')
+      end
+
       def self.backup_now(options : Args::BackupNow) : Int32
         api = client
         job_result(api, api.post("/api/v1/vms/#{URI.encode_path_segment(options.name)}/backups"), options.wait, options.json, "backing up #{options.name}")

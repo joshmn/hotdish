@@ -6,6 +6,7 @@ require "../jobs/reporter"
 require "../disk_owner"
 require "./virsh"
 require "./parsers"
+require "../rescue_state"
 
 module Hotdish
   class LocalHost < Host
@@ -27,6 +28,7 @@ module Hotdish
 
     def create_snapshot(name : String, snapshot : String, description : String) : HostTypes::SnapshotInfo
       check_snapshot_name!(snapshot)
+      raise Error.new(RescueState.refusal(name, "taking snapshots")) if RescueState.active?(name)
       entries = snapshot_entries(name)
       raise Error.new("#{name} already has a snapshot called #{snapshot}") if entries.any? { |entry| entry.name == snapshot }
       rows = Parsers::Domblklist.parse(Virsh.run!(["domblklist", name, "--details"], timeout: Virsh::QUICK).stdout)

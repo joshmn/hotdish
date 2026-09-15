@@ -16,9 +16,9 @@
   <% if vm.protected? %>
   <span class="badge bg-body-secondary text-body-secondary">Protected</span>
   <% end %>
-  <% if page.state == "running" && vm.status == "ready" %>
+  <% if (page.state == "running" && vm.status == "ready") || vm.rescue? %>
   <div class="ms-auto d-flex flex-wrap gap-2">
-    <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/terminal">Terminal</a>
+    <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/terminal<%= vm.rescue? ? "?mode=serial" : "" %>">Terminal</a>
     <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/vnc">VNC console</a>
   </div>
   <% end %>
@@ -40,6 +40,10 @@
   <%= tab_link(key == "console" ? "Console log" : label, key == "overview" ? Hotdish::Web::VMPresenter.path(vm.name) : Hotdish::Web::VMPresenter.path(vm.name, "?tab=#{key}"), page.tab == key) %>
   <% end %>
 </ul>
+
+<% if vm.rescue? && page.tab.in?("backups", "snapshots") %>
+<div class="alert alert-info" role="alert"><%= h(vm.name) %> is in rescue mode, so <%= page.tab == "backups" ? "backups are" : "snapshots are" %> paused. Leave rescue on the Overview tab first.</div>
+<% end %>
 
 <% if page.tab == "charts" %>
 <%= render "src/views/vms/_charts.ecr" %>

@@ -410,6 +410,24 @@ module Hotdish
       include JSON::Serializable
     end
 
+    record RescueSpec,
+      username : String,
+      password : String,
+      ssh_keys : Array(String),
+      image : ImageSpec,
+      network : NetworkSpec?,
+      virt_type : String do
+      include JSON::Serializable
+
+      def to_s(io : IO) : Nil
+        io << "RescueSpec(username: " << username << ", image: " << image.name << ")"
+      end
+
+      def inspect(io : IO) : Nil
+        to_s(io)
+      end
+    end
+
     record PendingUpdates, count : Int32, security_count : Int32, reboot_required : Bool, packages : Array(String) do
       include JSON::Serializable
     end

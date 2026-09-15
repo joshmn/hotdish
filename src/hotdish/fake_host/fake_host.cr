@@ -10,6 +10,8 @@ require "./fake_move"
 require "../backups/manifest"
 require "../s3/upload"
 require "./fake_tuning"
+require "./fake_rescue"
+require "../rescue_state"
 
 module Hotdish
   class FakeHost < Host
@@ -400,6 +402,7 @@ module Hotdish
 
     def backup(request : HostTypes::BackupRequest, reporter : Jobs::Reporter) : HostTypes::BackupResult
       domain = fetch(request.vm_name)
+      raise Error.new(RescueState.refusal(request.vm_name, "backing it up")) if rescue?(request.vm_name)
       started = Time.instant
       total = domain.disk_gb * 1024_i64 * 1024 * 1024 // 12
       reporter.phase("preparing")

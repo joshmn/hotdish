@@ -14,7 +14,8 @@
     shutdown: "bg-warning-subtle text-warning-emphasis",
     paused: "bg-warning-subtle text-warning-emphasis",
     shutting_down: "bg-warning-subtle text-warning-emphasis",
-    moving: "bg-info-subtle text-info-emphasis"
+    moving: "bg-info-subtle text-info-emphasis",
+    rescue: "bg-info-subtle text-info-emphasis"
   };
   const liveState = (state, desired) =>
     state === "shutdown" || (state === "running" && desired === "stopped") ? "shutting_down" : state;

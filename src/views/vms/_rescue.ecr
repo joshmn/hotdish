@@ -1,0 +1,75 @@
+<% vm = page.vm %>
+<% session = page.rescue_session %>
+<% path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<section class="border-top border-dark pt-3 mt-5" id="rescue">
+  <h2 class="h4 mb-3">Rescue mode</h2>
+  <% if session.nil? %>
+  <p>Hot Dish has no record of how <%= h(vm.name) %> got into rescue mode. Leave rescue puts it back on its own disk and starts it.</p>
+  <% elsif session.phase == "entering" %>
+  <p>Hot Dish is shutting <%= h(vm.name) %> down and starting the rescue system. This page updates when that's done.</p>
+  <% elsif session.phase == "booting" %>
+  <p>Hot Dish is booting the rescue system again. This page updates when that's done.</p>
+  <% elsif session.phase == "leaving" %>
+  <p>Hot Dish is shutting the rescue system down and putting <%= h(vm.name) %> back on its own disk.</p>
+  <% else %>
+  <% if session.stuck? %>
+  <div class="alert alert-warning" role="alert">
+    <%= h(Hotdish::Web::VMPresenter.sentence(session.error || "the last rescue step didn't finish")) %>
+    Leave rescue puts <%= h(vm.name) %> back on its own disk and starts it. Boot the rescue system again retries the boot.
+  </div>
+  <% end %>
+  <p><%= h(vm.name) %> is running a rescue system: a clean Ubuntu with <%= h(vm.name) %>'s own disk attached as a second disk. Nothing on that disk has changed. Only what you change there sticks.</p>
+  <ol class="mb-3">
+    <li class="mb-2">Open the <a href="<%= h(path) %>/terminal?mode=serial">Terminal</a> or the <a href="<%= h(path) %>/vnc">VNC console</a> and log in as <span class="font-monospace"><%= h(vm.username) %></span> with the password <span class="font-monospace user-select-all"><%= h(page.rescue_password || "-") %></span>. The password only works on these consoles.</li>
+    <li class="mb-2"><%= h(vm.name) %>'s disk is <span class="font-monospace"><%= Hotdish::VMs::Rescue::DISK_DEVICE %></span>. Check before you change anything: <span class="font-monospace">lsblk</span> shows it as the <%= vm.disk_gb %> GB disk, and the rescue system's own disk is <span class="font-monospace">/dev/vda</span>.</li>
+    <li class="mb-2">Mount it: <span class="font-monospace user-select-all">sudo mount <%= Hotdish::VMs::Rescue::PARTITION %> /mnt</span></li>
+    <li class="mb-2">Fix the problem. A bad line in <span class="font-monospace">/mnt/etc/fstab</span> is the usual one, edit it with <span class="font-monospace user-select-all">sudo nano /mnt/etc/fstab</span>.</li>
+    <li class="mb-2">Unmount it: <span class="font-monospace user-select-all">sudo umount -R /mnt</span></li>
+    <li>Press Leave rescue. Hot Dish shuts the rescue system down, puts <%= h(vm.name) %> back on its own disk and starts it normally.</li>
+  </ol>
+  <details class="mb-3">
+    <summary class="text-body-secondary">Working inside <%= h(vm.name) %>'s system, for example to reinstall a kernel</summary>
+    <p class="mt-2 mb-2">After mounting it on <span class="font-monospace">/mnt</span>, run these to use <%= h(vm.name) %>'s own tools. Ubuntu cloud images keep <span class="font-monospace">/boot</span> on partition 16 and the boot loader files on partition 15. Skip a line if <span class="font-monospace">lsblk</span> doesn't show that partition.</p>
+<pre class="small font-monospace bg-body-tertiary rounded p-3 mb-2 user-select-all">sudo mount /dev/vdb16 /mnt/boot
+sudo mount /dev/vdb15 /mnt/boot/efi
+for d in dev proc sys run; do sudo mount --bind /$d /mnt/$d; done
+sudo chroot /mnt</pre>
+    <p class="mb-0">Type <span class="font-monospace">exit</span> when you're done, then unmount with <span class="font-monospace">sudo umount -R /mnt</span>.</p>
+  </details>
+  <ul class="small text-body-secondary mb-3">
+    <li>Rebooting from inside the rescue system shuts it off instead. Use Boot the rescue system again to bring it back.</li>
+    <li>Backups, snapshots and other changes to <%= h(vm.name) %> are on hold until it leaves rescue mode.</li>
+    <li>Anything you install in the rescue system itself is discarded when you leave.</li>
+  </ul>
+  <% end %>
+  <% busy = !page.active_job.nil? %>
+  <div class="d-flex flex-wrap gap-2">
+    <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#modal_rescue_leave"<%= busy ? " disabled" : "" %>>Leave rescue</button>
+    <form method="post" action="<%= h(path) %>/rescue/boot">
+      <%= csrf_field(env) %>
+      <button class="btn btn-outline-secondary" type="submit"<%= busy ? " disabled" : "" %>>Boot the rescue system again</button>
+    </form>
+    <a class="btn btn-outline-secondary" href="<%= h(path) %>/terminal?mode=serial">Terminal</a>
+    <a class="btn btn-outline-secondary" href="<%= h(path) %>/vnc">VNC console</a>
+  </div>
+</section>
+
+<div class="modal fade" id="modal_rescue_leave" tabindex="-1" aria-labelledby="modal_rescue_leave_title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="<%= h(path) %>/rescue/leave">
+      <%= csrf_field(env) %>
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal_rescue_leave_title">Leave rescue</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>Hot Dish shuts the rescue system down, puts <%= h(vm.name) %> back on its own disk and starts it.</p>
+        <p class="mb-0">Unmount <%= h(vm.name) %>'s disk in the rescue system first, so your changes are written out.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">Leave rescue</button>
+      </div>
+    </form>
+  </div>
+</div>

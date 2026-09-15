@@ -165,6 +165,25 @@ module SpecSupport
       calls << "ensure_private_network #{key}"
     end
 
+    property rescue_error : String? = nil
+
+    def rescue_enter(name : String, spec : Hotdish::HostTypes::RescueSpec, reporter : Hotdish::Jobs::Reporter) : String
+      calls << "rescue_enter #{name} #{spec.username} #{spec.image.name}"
+      if message = rescue_error
+        raise Hotdish::Host::Error.new(message)
+      end
+      reporter.log("the rescue system is up")
+      "<domain><name>#{name}</name></domain>"
+    end
+
+    def rescue_boot(name : String, spec : Hotdish::HostTypes::RescueSpec, reporter : Hotdish::Jobs::Reporter) : Nil
+      calls << "rescue_boot #{name}"
+    end
+
+    def rescue_leave(name : String, domain_xml : String?, start : Bool, reporter : Hotdish::Jobs::Reporter) : Nil
+      calls << "rescue_leave #{name} #{domain_xml ? "with" : "without"} #{start}"
+    end
+
     property vlan_error : String? = nil
 
     def ensure_vlan_bridge(bridge : String, vlan : Int32) : String

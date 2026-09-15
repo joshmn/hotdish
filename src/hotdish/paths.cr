@@ -51,6 +51,10 @@ module Hotdish
       File.join(host, "console")
     end
 
+    def self.rescues : String
+      File.join(host, "rescue")
+    end
+
     def self.agent_keys : String
       File.join(host, "keys")
     end

@@ -236,10 +236,15 @@ module Hotdish
 
       private def self.preflight(vm : VMs::VM) : {HostTypes::S3Target, Host}
         raise Error.new("#{vm.name} is moving to another host, back it up once the move finishes") if VMs::Moving.active?(vm.id)
+        raise Error.new("#{vm.name} is in rescue mode, so backups are paused, leave rescue mode first") if in_rescue?(vm.id)
         target = S3Targets.for_host(vm.host_id)
         host = online_host(vm.host_id)
         check_capacity(host, vm)
         {target, host}
+      end
+
+      private def self.in_rescue?(vm_id : Int64) : Bool
+        !Hotdish.db.reader.query_one?("SELECT 1 FROM vm_rescues WHERE vm_id = ?", vm_id, as: Int64).nil?
       end
 
       private def self.online_host(host_id : Int64) : Host
@@ -379,6 +384,7 @@ module Hotdish
       private def self.restore_in_place(backup : Backup, source : VMs::VM?, target : HostTypes::S3Target, actor : Audit::Actor) : Int64
         vm = source || raise NotFound.new("the VM this backup came from no longer exists, restore it as a new VM instead")
         raise ProtectedError.new("#{vm.name} is protected, turn protection off before restoring over it") if vm.protected
+        raise Error.new("#{vm.name} is in rescue mode, leave rescue mode first, then restore over it") if in_rescue?(vm.id)
         host = online_host(vm.host_id)
         request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::InPlace, vm.name, vm.name, backup.object_prefix, target, Keys.age_identity, nil, vm.vcpus.to_i, vm.ram_mb.to_i64, osinfo(vm.image_id), Settings.string("host.virt_type"), *expected(backup))
         request = request.copy_with(chain: chain_for(backup, host))

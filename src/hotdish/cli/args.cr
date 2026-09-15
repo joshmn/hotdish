@@ -29,6 +29,7 @@ module Hotdish
       record VMMove, name : String, to : String?, address : String?, force_off : Bool, check : Bool, yes : Bool, wait : Bool, json : Bool
       record VMExec, name : String, command : String, json : Bool
       record VMSession, name : String
+      record VMRescue, action : String, name : String, stop : Bool, wait : Bool, json : Bool
       record BackupNow, name : String, wait : Bool, json : Bool
       record BackupList, name : String, json : Bool
       record BackupRestore, id : Int64, as_name : String?, in_place : Bool, confirm : String?, wait : Bool, json : Bool, host : String? = nil, address : String? = nil
@@ -377,6 +378,24 @@ module Hotdish
         banner = "vm #{verb} <name>"
         parsed = scan(argv, banner) { |_parser| }
         VMSession.new(vm_name!(exactly(parsed, 1, banner).first))
+      end
+
+      RESCUE_ACTIONS = {"enter", "boot", "leave", "show"}
+
+      def self.vm_rescue(argv : Array(String)) : VMRescue
+        stop = false
+        wait = false
+        json = false
+        banner = "vm rescue enter|boot|leave|show <name> [--stop] [--wait] [--json]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--stop", "with enter, shut the vm down first if it's running") { stop = true }
+          parser.on("--wait", "stay and show progress until the job finishes") { wait = true }
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        action, name = exactly(parsed, 2, banner)
+        raise UsageError.new("usage: hotdish #{banner}") unless RESCUE_ACTIONS.includes?(action)
+        raise UsageError.new("--stop only goes with enter") if stop && action != "enter"
+        VMRescue.new(action, vm_name!(name), stop, wait, json)
       end
 
       def self.backup_now(argv : Array(String)) : BackupNow

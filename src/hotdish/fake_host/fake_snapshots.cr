@@ -16,6 +16,7 @@ module Hotdish
     def create_snapshot(name : String, snapshot : String, description : String) : HostTypes::SnapshotInfo
       domain = fetch(name)
       raise Error.new("#{snapshot} isn't a snapshot name Hot Dish makes") unless SNAPSHOT_NAME.matches?(snapshot)
+      raise Error.new(RescueState.refusal(name, "taking snapshots")) if rescue?(name)
       fail_snapshots!
       forget_checkpoint(name)
       nap(0.3)

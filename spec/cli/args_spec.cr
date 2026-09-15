@@ -160,6 +160,16 @@ describe Hotdish::CLI::Args do
     expect_raises(Hotdish::CLI::UsageError) { A.vm_session("console", [] of String) }
   end
 
+  it "parses vm rescue" do
+    parsed = A.vm_rescue(["enter", "web01", "--stop", "--wait"])
+    {parsed.action, parsed.name, parsed.stop, parsed.wait, parsed.json}.should eq({"enter", "web01", true, true, false})
+    A.vm_rescue(["show", "web01", "--json"]).json.should be_true
+    A.vm_rescue(["leave", "web01"]).stop.should be_false
+    expect_raises(Hotdish::CLI::UsageError, /--stop only goes with enter/) { A.vm_rescue(["leave", "web01", "--stop"]) }
+    expect_raises(Hotdish::CLI::UsageError) { A.vm_rescue(["fix", "web01"]) }
+    expect_raises(Hotdish::CLI::UsageError) { A.vm_rescue(["enter"]) }
+  end
+
   it "parses backup commands" do
     A.backup_now(["web01", "--wait"]).wait.should be_true
     A.backup_list(["web01", "--json"]).json.should be_true

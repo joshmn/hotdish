@@ -64,6 +64,10 @@ module Hotdish
         status == "deleting"
       end
 
+      def rescue? : Bool
+        status == "rescue"
+      end
+
       def desired_running? : Bool
         desired_state == "running"
       end
@@ -72,7 +76,9 @@ module Hotdish
     module Repo
       SELECT = <<-SQL
         SELECT v.id, v.host_id, v.name, v.uuid, v.mac, v.image_id, v.script_id, v.baseline, v.protected,
-          v.vcpus, v.ram_mb, v.disk_gb, v.desired_state, v.status, v.tailscale_ip, v.tailscale_device_id,
+          v.vcpus, v.ram_mb, v.disk_gb, v.desired_state,
+          CASE WHEN EXISTS (SELECT 1 FROM vm_rescues r WHERE r.vm_id = v.id) THEN 'rescue' ELSE v.status END,
+          v.tailscale_ip, v.tailscale_device_id,
           v.notes, v.created_at, v.updated_at,
           (SELECT i.address FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE i.vm_id = v.id AND s.family = 4 AND i.state IN ('used', 'reserved')
            ORDER BY i.is_primary DESC, i.state = 'reserved', i.id LIMIT 1),

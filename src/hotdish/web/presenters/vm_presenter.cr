@@ -9,6 +9,7 @@ require "./bandwidth_presenter"
 require "../../vms/service"
 require "../../vms/service/setup"
 require "../../vms/limits"
+require "../../vms/rescue"
 require "../../hosts"
 require "../../snapshots"
 require "../../monitoring/period"
@@ -129,7 +130,14 @@ module Hotdish
           last_backup_at:  row.last_backup,
           next_backup_at:  row.next_backup,
           limits:          Hotdish::VMs::Limits.for(vm.id),
+          rescue:          rescue_json(vm),
         }
+      end
+
+      def self.rescue_json(vm : Hotdish::VMs::VM) : NamedTuple(phase: String, error: String?, started_at: Int64, started_by: String, disk: String)?
+        return nil unless vm.rescue?
+        session = Hotdish::VMs::Rescue.find?(vm.id) || return nil
+        {phase: session.phase, error: session.error, started_at: session.started_at, started_by: session.started_by, disk: Hotdish::VMs::Rescue::DISK_DEVICE}
       end
 
       def self.free_addresses(host_id : Int64?, same_vlan : Hotdish::VMs::IpPool::VlanMatch = Hotdish::VMs::IpPool::VlanMatch.any) : {Array(FreeAddress), Bool}
@@ -313,6 +321,10 @@ module Hotdish
         page.moving_to = Hotdish::VMs::Moving.target_name(vm.id) if page.state == "moving"
         jobs = Hotdish::Jobs.recent(20, vm.id)
         page.active_job = jobs.find { |job| !job.finished? }
+        if vm.rescue?
+          page.rescue_session = Hotdish::VMs::Rescue.find?(vm.id)
+          page.rescue_password = Hotdish::VMs::Rescue.password(vm.id)
+        end
         if vm.failed?
           page.failed_job = jobs.find { |job| job.status == "failed" }
           page.ssh_keys = Hotdish::SSHKeys.all
