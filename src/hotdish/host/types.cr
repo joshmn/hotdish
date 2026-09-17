@@ -389,7 +389,8 @@ module Hotdish
       expected_virtual_size : Int64,
       expected_source_bytes : Int64,
       urls : RestoreUrls? = nil,
-      chain : Array(ChainPiece) = [] of ChainPiece do
+      chain : Array(ChainPiece) = [] of ChainPiece,
+      data_disks : Array(RestoreDisk) = [] of RestoreDisk do
       include JSON::Serializable
 
       def incremental? : Bool
@@ -407,6 +408,29 @@ module Hotdish
       created_at : Int64,
       domain_state : String,
       disk_bytes : Int64 do
+      include JSON::Serializable
+    end
+
+    record DataDisk,
+      name : String,
+      size_gb : Int64,
+      target : String? = nil do
+      include JSON::Serializable
+    end
+
+    record DiskAttach,
+      target : String,
+      live : Bool do
+      include JSON::Serializable
+    end
+
+    record RestoreDisk,
+      name : String,
+      object : String,
+      sha256 : String,
+      size_bytes : Int64,
+      virtual_size : Int64,
+      source_bytes : Int64 do
       include JSON::Serializable
     end
 

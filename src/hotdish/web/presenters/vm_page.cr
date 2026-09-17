@@ -7,6 +7,7 @@ require "../../vms/ip_pool"
 require "../../private_networks"
 require "../../firewalls"
 require "../../vms/rescue"
+require "../../vms/disks"
 
 module Hotdish
   module Web
@@ -59,6 +60,17 @@ module Hotdish
       property features_error : String? = nil
       property rescue_session : Hotdish::VMs::Rescue::Session? = nil
       property rescue_password : String? = nil
+      property data_disks : Array(Hotdish::VMs::Disks::Disk) = [] of Hotdish::VMs::Disks::Disk
+
+      def data_disk_gb : Int64
+        data_disks.sum(0_i64, &.size_gb)
+      end
+
+      def disk_text : String
+        return "#{vm.disk_gb} GB disk" if data_disks.empty?
+        count = data_disks.size
+        "#{vm.disk_gb + data_disk_gb} GB total (#{vm.disk_gb} GB system disk, #{data_disk_gb} GB on #{count} extra #{count == 1 ? "disk" : "disks"})"
+      end
 
       def initialize(@vm : Hotdish::VMs::VM, @tab : String = "overview", @range : String = "1h")
       end

@@ -40,24 +40,31 @@ module Hotdish
         made = nil.as(String?)
         copied = false
         decided = false
+        extra_scratch = {} of String => String
         begin
           reporter.phase("preparing")
           live = Virsh.live?(vm)
           domain_xml = Virsh.dumpxml(vm)
           disk = DomainXml.primary_disk(domain_xml, Paths.disk(vm))
-          capacity = ensure_scratch_space(vm, disk, reporter)
+          data_disks = DomainXml.data_disks(domain_xml, disk)
+          data_disks.each { |data| extra_scratch[data.target] = Naming.data_disk_scratch(vm, created_at, data.name) }
+          unless data_disks.empty?
+            reporter.log("also backing up #{data_disks.size} extra #{data_disks.size == 1 ? "disk" : "disks"}: #{data_disks.map(&.name).join(", ")}")
+          end
+          capacity = ensure_scratch_space(vm, disk, reporter, data_disks)
           reporter.check_cancelled!
-          decision = Checkpoints.decide(request, live, domain_xml, disk, capacity, client, reporter)
+          decision = Checkpoints.decide(request, live, domain_xml, disk, capacity, client, reporter, data_disks)
           decided = true
           parent = decision.parent
           if live
             made = decision.checkpoint
             loop do
               begin
-                copy_live(vm, domain_xml, disk, scratch, reporter, parent.try(&.checkpoint), made)
+                copy_live(vm, domain_xml, disk, scratch, reporter, extra_scratch, parent.try(&.checkpoint), made)
                 break
               rescue ex : Virsh::BeginFailed
                 File.delete?(scratch)
+                extra_scratch.each_value { |path| File.delete?(path) }
                 Checkpoints.drop_all(vm, reporter)
                 if parent
                   reporter.log("libvirt couldn't start a changes-only backup (#{ex.message}), taking a full backup instead")
@@ -73,6 +80,9 @@ module Hotdish
           else
             reclaim_disks(vm)
             copy_offline(disk, scratch, reporter)
+            data_disks.each do |data|
+              copy_offline(DomainXml::Disk.new("disk", data.target, data.path), extra_scratch[data.target], reporter)
+            end
           end
           reporter.check_cancelled!
           QemuImg.detach(scratch) if parent
@@ -90,14 +100,21 @@ module Hotdish
           reporter.phase("compress, encrypt and upload")
           uploaded = Transfer.upload_file(client, scratch, prefix + Naming::DISK_OBJECT, request.age_recipient, reporter)
           reporter.check_cancelled!
+          entries = data_disks.map do |data|
+            upload_data_disk(client, prefix, data, extra_scratch[data.target], request.age_recipient, reporter)
+          end
           client.put(prefix + Naming::DOMAIN_OBJECT, domain_xml)
           reporter.phase("checking uploaded size")
           remote_size = client.head(prefix + Naming::DISK_OBJECT)
           unless remote_size == uploaded.upload.bytes
             raise Error.new("uploaded #{uploaded.upload.bytes} bytes but the bucket lists #{remote_size.inspect}")
           end
+          entries.each do |entry|
+            reported = client.head(prefix + entry.object)
+            raise Error.new("uploaded #{entry.size_bytes} bytes of #{entry.name} but the bucket lists #{reported.inspect}") unless reported == entry.size_bytes
+          end
           reporter.log("the bucket lists #{remote_size} bytes, which matches what was uploaded")
-          manifest = Manifest.build(request, uploaded.upload, image.virtual_size, source_bytes, created_at, inferred_extra(domain_xml, image.virtual_size), made, parent)
+          manifest = Manifest.build(request, uploaded.upload, image.virtual_size, source_bytes, created_at, inferred_extra(domain_xml, image.virtual_size), made, parent, entries)
           text = manifest.to_text
           client.put(prefix + Naming::MANIFEST_OBJECT, text)
           reporter.log("backup uploaded to #{prefix}")
@@ -111,7 +128,20 @@ module Hotdish
           raise ex
         ensure
           File.delete?(scratch)
+          extra_scratch.each_value { |path| File.delete?(path) }
         end
+      end
+
+      private def self.upload_data_disk(client : S3::Client, prefix : String, data : DomainXml::DataDisk, scratch : String, recipient : String, reporter : Jobs::Reporter) : Manifest::DiskEntry
+        image = QemuImg.info(scratch)
+        source_bytes = File.size(scratch)
+        reporter.log("copied #{Backups.human_bytes(source_bytes)} from the #{Backups.human_bytes(image.virtual_size)} disk #{data.name}")
+        object = Naming.data_disk_object(data.name)
+        reporter.phase("compress, encrypt and upload #{data.name}")
+        uploaded = Transfer.upload_file(client, scratch, prefix + object, recipient, reporter)
+        reporter.check_cancelled!
+        File.delete?(scratch)
+        Manifest::DiskEntry.new(data.name, data.target, object, uploaded.upload.bytes, uploaded.upload.sha256, image.virtual_size, source_bytes)
       end
 
       def self.inferred_extra(domain_xml : String, virtual_size : Int64) : Hash(String, String)
@@ -131,6 +161,7 @@ module Hotdish
         prefix = request.object_prefix
         raise Error.new("#{prefix.inspect} isn't a valid backup prefix, not restoring from it") unless Naming.valid_prefix?(prefix)
         raise Error.new("no recorded checksum for #{prefix}, not restoring data the panel can't verify") if request.expected_sha256.empty? || request.expected_size_bytes <= 0
+        check_data_disks(request)
         Dir.mkdir_p(Paths.scratch)
         client = restore_source(request, reporter)
         reporter.phase("checking backup")
@@ -149,7 +180,7 @@ module Hotdish
 
       def self.restore_source(request : HostTypes::RestoreRequest, reporter : Jobs::Reporter) : S3::Client | S3::UrlReader
         if urls = request.urls
-          missing = Naming::RESTORE_OBJECTS.reject { |name| urls.objects.has_key?(name) }
+          missing = (Naming::RESTORE_OBJECTS + request.data_disks.map(&.object)).reject { |name| urls.objects.has_key?(name) }
           raise Error.new("the panel didn't send download links for these objects: #{missing.join(", ")}") unless missing.empty?
           unsent = request.chain.count { |piece| !urls.pieces.has_key?(piece.object_prefix) }
           raise Error.new("the panel didn't send download links for #{unsent} earlier #{unsent == 1 ? "backup" : "backups"} in the chain") unless unsent == 0
@@ -162,11 +193,11 @@ module Hotdish
         end
       end
 
-      private def self.copy_live(vm : String, domain_xml : String, disk : DomainXml::Disk, scratch : String, reporter : Jobs::Reporter, incremental : String? = nil, checkpoint : String? = nil) : Nil
+      private def self.copy_live(vm : String, domain_xml : String, disk : DomainXml::Disk, scratch : String, reporter : Jobs::Reporter, extra : Hash(String, String) = {} of String => String, incremental : String? = nil, checkpoint : String? = nil) : Nil
         xml_path = File.join(Paths.scratch, "#{vm}-backup.xml")
         checkpoint_path = checkpoint.try { File.join(Paths.scratch, "#{vm}-checkpoint.xml") }
         disks = DomainXml.disks(domain_xml)
-        File.write(xml_path, BackupXml.build(disks, disk, scratch, incremental), perm: 0o600)
+        File.write(xml_path, BackupXml.build(disks, {disk.target => scratch}.merge(extra), incremental), perm: 0o600)
         if checkpoint && checkpoint_path
           File.write(checkpoint_path, BackupXml.checkpoint(checkpoint, disks, disk), perm: 0o600)
         end
@@ -194,11 +225,13 @@ module Hotdish
         finished = false
         begin
           wait_for_copy(vm, scratch, reporter, !incremental.nil?)
+          extra.each_value { |path| raise Error.new("the libvirt backup job finished but didn't leave a file for #{File.basename(path)}") unless File.exists?(path) }
           finished = true
         ensure
           Virsh.job_abort(vm) if begun && !finished
         end
         take_copy(scratch)
+        extra.each_value { |path| take_copy(path) }
       end
 
       SCRATCH_MODE = 0o711
@@ -299,14 +332,15 @@ module Hotdish
         end
       end
 
-      private def self.ensure_scratch_space(vm : String, disk : DomainXml::Disk, reporter : Jobs::Reporter) : Int64
-        capacity = Virsh.capacity(vm, disk.target)
+      private def self.ensure_scratch_space(vm : String, disk : DomainXml::Disk, reporter : Jobs::Reporter, data_disks : Array(DomainXml::DataDisk) = [] of DomainXml::DataDisk) : Int64
+        primary = Virsh.capacity(vm, disk.target)
+        capacity = primary + data_disks.sum(0_i64) { |data| Virsh.capacity(vm, data.target) }
         free = Disk.free_bytes(Paths.scratch)
         if free < capacity
           raise CapacityError.new("the host needs #{Backups.human_bytes(capacity)} free to copy the disks of #{vm} before uploading them, and only #{Backups.human_bytes(free)} is free")
         end
         reporter.log("scratch space has #{Backups.human_bytes(free)} free, the disks need #{Backups.human_bytes(capacity)}")
-        capacity
+        primary
       end
 
       private def self.forget_checkpoint(vm : String, decided : Bool, made : String?, copied : Bool, reporter : Jobs::Reporter) : Nil
@@ -321,7 +355,7 @@ module Hotdish
       end
 
       private def self.clean_stale_scratch(vm : String) : Nil
-        pattern = /\A#{Regex.escape(vm)}-(\d{8}T\d{6}Z\.qcow2|backup\.xml|checkpoint\.xml)\z/
+        pattern = /\A#{Regex.escape(vm)}-(\d{8}T\d{6}Z(-[a-z][a-z0-9]{0,11})?\.qcow2|backup\.xml|checkpoint\.xml)\z/
         Dir.each_child(Paths.scratch) do |entry|
           File.delete?(File.join(Paths.scratch, entry)) if entry.matches?(pattern)
         end
@@ -343,27 +377,46 @@ module Hotdish
 
       private def self.fetch_disk(client : S3::Client | S3::UrlReader, request : HostTypes::RestoreRequest, identity : String, destination : String, reporter : Jobs::Reporter) : String
         return fetch_chain(client, request, identity, destination, reporter) if request.incremental?
+        fetch_object(client, request, identity, destination, reporter, Naming::DISK_OBJECT, request.expected_sha256, request.expected_size_bytes, request.expected_virtual_size, request.expected_source_bytes, nil)
+      end
+
+      private def self.fetch_data_disk(client : S3::Client | S3::UrlReader, request : HostTypes::RestoreRequest, identity : String, disk : HostTypes::RestoreDisk, destination : String, reporter : Jobs::Reporter) : String
+        fetch_object(client, request, identity, destination, reporter, disk.object, disk.sha256, disk.size_bytes, disk.virtual_size, disk.source_bytes, disk.name)
+      end
+
+      def self.check_data_disks(request : HostTypes::RestoreRequest) : Nil
+        request.data_disks.each do |disk|
+          raise Error.new("#{disk.name.inspect} isn't a disk name Hot Dish uses") unless disk.name.matches?(DomainXml::DATA_DISK_NAME)
+          raise Error.new("#{disk.object.inspect} isn't an object name Hot Dish writes for a disk") unless disk.object.matches?(Naming::DATA_DISK_OBJECT)
+          raise Error.new("no recorded checksum for the disk #{disk.name}, not restoring data the panel can't verify") if disk.sha256.empty? || disk.size_bytes <= 0
+        end
+        names = request.data_disks.map(&.name)
+        raise Error.new("the backup lists the same extra disk twice") unless names.uniq.size == names.size
+      end
+
+      private def self.fetch_object(client : S3::Client | S3::UrlReader, request : HostTypes::RestoreRequest, identity : String, destination : String, reporter : Jobs::Reporter, object : String, sha256 : String, size_bytes : Int64, virtual_size : Int64, source_bytes : Int64, label : String?) : String
         directory = File.dirname(destination)
         Dir.mkdir_p(directory)
-        needed = (request.expected_source_bytes * 1.1).to_i64
+        needed = (source_bytes * 1.1).to_i64
         free = Disk.free_bytes(directory)
+        what = label ? "the restored disk #{label}" : "the restored disk"
         if free < needed
-          raise CapacityError.new("#{directory} has #{Backups.human_bytes(free)} free but the restored disk needs #{Backups.human_bytes(needed)}")
+          raise CapacityError.new("#{directory} has #{Backups.human_bytes(free)} free but #{what} needs #{Backups.human_bytes(needed)}")
         end
         restoring = destination + RESTORING_SUFFIX
         File.delete?(restoring)
         begin
-          reporter.phase("download, decrypt and decompress")
-          result = Transfer.download_file(client, request.object_prefix + Naming::DISK_OBJECT, restoring, identity, reporter)
-          unless result.sha256 == request.expected_sha256
-            raise Error.new("checksum mismatch, downloaded #{result.sha256} but the panel recorded #{request.expected_sha256}")
+          reporter.phase(label ? "download, decrypt and decompress #{label}" : "download, decrypt and decompress")
+          result = Transfer.download_file(client, request.object_prefix + object, restoring, identity, reporter)
+          unless result.sha256 == sha256
+            raise Error.new("checksum mismatch#{label ? " on #{label}" : ""}: the download is #{result.sha256} but the panel recorded #{sha256}")
           end
-          unless result.bytes == request.expected_size_bytes
-            raise Error.new("downloaded #{result.bytes} bytes but the panel recorded #{request.expected_size_bytes}")
+          unless result.bytes == size_bytes
+            raise Error.new("downloaded #{result.bytes} bytes#{label ? " of #{label}" : ""} but the panel recorded #{size_bytes}")
           end
-          reporter.log("the checksum matches the panel's record")
+          reporter.log(label ? "the checksum of #{label} matches the panel's record" : "the checksum matches the panel's record")
           reporter.phase("checking the image")
-          QemuImg.verify_qcow2(restoring, request.expected_virtual_size)
+          QemuImg.verify_qcow2(restoring, virtual_size)
           restoring
         rescue ex
           File.delete?(restoring)
@@ -444,44 +497,73 @@ module Hotdish
 
       private def self.restore_in_place(request : HostTypes::RestoreRequest, client : S3::Client | S3::UrlReader, identity : String, reporter : Jobs::Reporter) : Nil
         name = request.target_vm_name
-        disk = DomainXml.primary_disk(Virsh.dumpxml(name), Paths.disk(name))
+        domain_xml = Virsh.dumpxml(name)
+        disk = DomainXml.primary_disk(domain_xml, Paths.disk(name))
         path = disk.source || raise Error.new("#{name} has no disk file to restore over")
         raise Error.new("#{name}'s disk #{path} is missing, so it can't be restored in place. Restore it as a new VM instead") unless File.exists?(path)
-        previous = path + PREVIOUS_SUFFIX
-        if File.exists?(previous)
-          raise Error.new("#{previous} is left over from an earlier restore. Check it, then move or delete it before restoring again")
+        current = DomainXml.data_disks(domain_xml, disk)
+        data_paths = request.data_disks.map do |data|
+          found = current.find { |item| item.name == data.name }
+          unless found && File.exists?(found.path)
+            raise Error.new("the backup has a disk called #{data.name} that #{name} no longer has, so it can't be restored in place. Restore it as a new VM instead")
+          end
+          found.path
         end
-        restoring = fetch_disk(client, request, identity, path, reporter)
-        swapped = false
+        left_alone = current.reject { |item| request.data_disks.any? { |data| data.name == item.name } }
+        unless left_alone.empty?
+          reporter.log("#{left_alone.map(&.name).join(", ")} isn't in this backup, leaving it as it is")
+        end
+        swaps = [path] + data_paths
+        swaps.each do |item|
+          previous = item + PREVIOUS_SUFFIX
+          if File.exists?(previous)
+            raise Error.new("#{previous} is left over from an earlier restore. Check it, then move or delete it before restoring again")
+          end
+        end
+        fetched = [] of String
+        begin
+          fetched << fetch_disk(client, request, identity, path, reporter)
+          request.data_disks.each_with_index do |data, index|
+            fetched << fetch_data_disk(client, request, identity, data, data_paths[index], reporter)
+          end
+        rescue ex
+          fetched.each { |item| File.delete?(item) }
+          raise ex
+        end
+        swapped = [] of String
         begin
           reporter.check_cancelled!
           Checkpoints.invalidate(name, "the disk is being replaced by a restore", reporter)
           reporter.phase("stopping vm")
           stop_domain(name, reporter)
-          File.rename(path, previous)
-          swapped = true
-          File.rename(restoring, path)
+          swaps.each_with_index do |item, index|
+            File.rename(item, item + PREVIOUS_SUFFIX)
+            swapped << item
+            File.rename(fetched[index], item)
+          end
           reporter.phase("starting vm")
           Virsh.start(name)
           wait_for_agent(name, request.virt_type, reporter)
         rescue ex
-          File.delete?(restoring)
-          roll_back(name, path, previous, ex, reporter) if swapped
+          fetched.each { |item| File.delete?(item) }
+          roll_back(name, swapped, ex, reporter) unless swapped.empty?
           raise ex
         end
-        File.delete?(previous)
+        swaps.each { |item| File.delete?(item + PREVIOUS_SUFFIX) }
         reporter.log("restored #{name} in place, the old disk is deleted")
       end
 
-      private def self.roll_back(name : String, path : String, previous : String, cause : ::Exception, reporter : Jobs::Reporter) : Nil
+      private def self.roll_back(name : String, paths : Array(String), cause : ::Exception, reporter : Jobs::Reporter) : Nil
         reporter.log("the restore of #{name} failed (#{cause.message}), putting the old disk back")
         Virsh.destroy(name)
-        File.delete?(path)
-        File.rename(previous, path)
+        paths.each do |path|
+          File.delete?(path)
+          File.rename(path + PREVIOUS_SUFFIX, path)
+        end
         started = Virsh.run(["start", name], Virsh::SLOW)
         unless started.success?
           detail = started.stderr.strip.lines.last? || "no output"
-          raise Error.new("restore of #{name} failed (#{cause.message}) and the old disk is back at #{path}, but #{name} wouldn't start: #{detail}")
+          raise Error.new("the restore of #{name} failed (#{cause.message}) and the old disk is back at #{paths.first}, but #{name} wouldn't start: #{detail}")
         end
         reporter.log("the old disk is back and #{name} started again")
       end
@@ -491,10 +573,12 @@ module Hotdish
         name = request.target_vm_name
         disk = Paths.disk(name)
         refuse_existing(name, disk)
+        refuse_existing_data(request)
         begin
           restoring = fetch_disk(client, request, identity, disk, reporter)
           reporter.check_cancelled!
           File.rename(restoring, disk)
+          fetch_data_disks(client, request, identity, reporter)
           reporter.phase("resetting identity")
           reset_identity(name, disk, network)
           reporter.phase("creating the vm")
@@ -504,7 +588,7 @@ module Hotdish
           reporter.log("restored #{request.source_vm_name} as the new VM #{name}")
         rescue ex
           reporter.log("the restore failed, removing #{name}")
-          discard_domain(name, disk)
+          discard_domain(name, disk, request)
           raise ex
         end
       end
@@ -513,11 +597,13 @@ module Hotdish
         name = request.target_vm_name
         disk = Paths.disk(name)
         refuse_existing(name, disk)
+        refuse_existing_data(request)
         begin
           ensure_drill_network(reporter)
           restoring = fetch_disk(client, request, identity, disk, reporter)
           reporter.check_cancelled!
           File.rename(restoring, disk)
+          fetch_data_disks(client, request, identity, reporter)
           reporter.phase("creating the drill vm")
           interface = DomainXml::Interface.new("network", DRILL_NETWORK)
           define_and_start(request, client, Mac.random, interface, false, reporter)
@@ -525,13 +611,46 @@ module Hotdish
           reporter.log("drill VM #{name} booted and the guest agent answered")
         ensure
           reporter.log("removing drill VM #{name}")
-          discard_domain(name, disk)
+          discard_domain(name, disk, request)
         end
       end
 
       private def self.refuse_existing(name : String, disk : String) : Nil
         raise Error.new("libvirt already has a domain named #{name}") if Virsh.exists?(name)
         raise Error.new("#{disk} is already there") if File.exists?(disk)
+      end
+
+      private def self.refuse_existing_data(request : HostTypes::RestoreRequest) : Nil
+        request.data_disks.each do |data|
+          path = Paths.data_disk(request.target_vm_name, data.name)
+          raise Error.new("#{path} is already there") if File.exists?(path)
+        end
+      end
+
+      private def self.fetch_data_disks(client : S3::Client | S3::UrlReader, request : HostTypes::RestoreRequest, identity : String, reporter : Jobs::Reporter) : Nil
+        request.data_disks.each do |data|
+          path = Paths.data_disk(request.target_vm_name, data.name)
+          restoring = fetch_data_disk(client, request, identity, data, path, reporter)
+          reporter.check_cancelled!
+          File.rename(restoring, path)
+        end
+      end
+
+      private def self.restored_data_disks(request : HostTypes::RestoreRequest, source_xml : String) : Array(DomainXml::DataDisk)
+        targets = begin
+          DomainXml.data_disks(source_xml, DomainXml.primary_disk(source_xml)).to_h { |disk| {disk.name, disk.target} }
+        rescue Error
+          {} of String => String
+        end
+        letters = ("b".."z").map { |letter| "vd#{letter}" }
+        used = Set(String).new
+        request.data_disks.map do |data|
+          target = targets[data.name]?
+          target = nil if target && used.includes?(target)
+          target ||= letters.find { |candidate| !used.includes?(candidate) && !targets.values.includes?(candidate) } || raise Error.new("there are too many extra disks to restore")
+          used << target
+          DomainXml::DataDisk.new(data.name, target, Paths.data_disk(request.target_vm_name, data.name))
+        end
       end
 
       private def self.reset_identity(name : String, disk : String, network : HostTypes::NetworkSpec) : Nil
@@ -563,7 +682,8 @@ module Hotdish
           vcpus: request.vcpus,
           ram_mb: request.ram_mb,
           interface: interface,
-          nvram_path: "/var/lib/libvirt/qemu/nvram/#{name}_VARS.fd"
+          nvram_path: "/var/lib/libvirt/qemu/nvram/#{name}_VARS.fd",
+          data_disks: restored_data_disks(request, source)
         )
         options = TrafficControl.fit(options, source, name) { |line| reporter.log(line) }
         path = File.join(Paths.scratch, "#{name}-domain.xml")
@@ -578,11 +698,16 @@ module Hotdish
         Virsh.start(name)
       end
 
-      private def self.discard_domain(name : String, disk : String) : Nil
+      private def self.discard_domain(name : String, disk : String, request : HostTypes::RestoreRequest) : Nil
         Virsh.destroy(name)
         Virsh.undefine(name)
         File.delete?(disk)
         File.delete?(disk + RESTORING_SUFFIX)
+        request.data_disks.each do |data|
+          path = Paths.data_disk(name, data.name)
+          File.delete?(path)
+          File.delete?(path + RESTORING_SUFFIX)
+        end
         File.delete?(Paths.console_log(name))
       rescue ex
         Log.warn { "couldn't remove everything left over from #{name}: #{ex.message}" }

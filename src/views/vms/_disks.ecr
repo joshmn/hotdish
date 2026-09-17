@@ -1,0 +1,133 @@
+<% vm = page.vm %>
+<% path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<section class="border-top border-dark pt-3 mt-5" id="disks">
+  <h2 class="h4 mb-3">Extra disks</h2>
+  <p class="text-body-secondary">More storage for <%= h(vm.name) %> on separate disks. Each one counts toward the host's disk space, gets backed up and snapshotted with the VM, and comes back when you restore it.</p>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small">
+        <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary">Size</th><th class="text-body-secondary d-none d-md-table-cell">Inside <%= h(vm.name) %></th><th class="pe-0"></th></tr>
+      </thead>
+      <tbody>
+        <% if page.data_disks.empty? %>
+        <tr><td class="ps-0 text-body-secondary" colspan="4">No extra disks. The system disk is <%= vm.disk_gb %> GB.</td></tr>
+        <% end %>
+        <% page.data_disks.each do |disk| %>
+        <tr>
+          <td class="ps-0 fw-medium text-nowrap"><%= h(disk.name) %></td>
+          <td class="text-nowrap"><%= disk.size_gb %> GB</td>
+          <td class="d-none d-md-table-cell small">
+            <span class="font-monospace text-break"><%= h(disk.by_id) %></span>
+            <% if disk.pending_start %>
+            <div class="text-body-secondary">Attaches the next time <%= h(vm.name) %> starts from Hot Dish.</div>
+            <% elsif disk.formatted %>
+            <div class="text-body-secondary">Formatted by Hot Dish, mounted at <span class="font-monospace"><%= h(disk.mount_point) %></span>.</div>
+            <% else %>
+            <div class="text-body-secondary">Usually <span class="font-monospace"><%= h(disk.device) %></span>. Hot Dish hasn't formatted it.</div>
+            <% end %>
+          </td>
+          <td class="pe-0 text-end">
+            <div class="d-inline-flex gap-1">
+              <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_disk_grow_<%= h(disk.name) %>">Grow</button>
+              <% unless disk.formatted %>
+              <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_disk_format_<%= h(disk.name) %>">Format and mount</button>
+              <% end %>
+              <button class="btn btn-sm btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_disk_remove_<%= h(disk.name) %>">Remove</button>
+            </div>
+          </td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+
+  <form class="row g-3 align-items-end" method="post" action="<%= h(path) %>/disks">
+    <%= csrf_field(env) %>
+    <div class="col-sm-5">
+      <label class="form-label" for="disk_name">Name</label>
+      <input class="form-control" id="disk_name" name="name" type="text" autocomplete="off" pattern="[a-z][a-z0-9]{0,11}" maxlength="12" placeholder="data" required>
+    </div>
+    <div class="col-sm-4">
+      <label class="form-label" for="disk_size">Size</label>
+      <input class="form-control" id="disk_size" name="size" type="text" autocomplete="off" placeholder="50G" required>
+    </div>
+    <div class="col-sm-3">
+      <button class="btn btn-primary w-100" type="submit">Add disk</button>
+    </div>
+    <div class="col-12 form-text mt-2">Up to 12 lowercase letters and numbers. If <%= h(vm.name) %> is running, Hot Dish adds the disk right away. If it can't, the disk shows up the next time <%= h(vm.name) %> starts from Hot Dish. A new disk is empty and unformatted. Inside the VM, its name that never changes is <span class="font-monospace">/dev/disk/by-id/virtio-</span> followed by the disk's name.</div>
+  </form>
+</section>
+
+<% page.data_disks.each do |disk| %>
+<div class="modal fade" id="modal_disk_grow_<%= h(disk.name) %>" tabindex="-1" aria-labelledby="modal_disk_grow_<%= h(disk.name) %>_title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="<%= h(path) %>/disks/<%= h(disk.name) %>/grow">
+      <%= csrf_field(env) %>
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal_disk_grow_<%= h(disk.name) %>_title">Grow <%= h(disk.name) %></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="disk_grow_<%= h(disk.name) %>">New size</label>
+        <input class="form-control" id="disk_grow_<%= h(disk.name) %>" name="size" type="text" autocomplete="off" value="<%= h(Hotdish::Web::Params.gb_label(disk.size_gb)) %>" required>
+        <div class="form-text">A disk can only grow, never shrink. If <%= h(vm.name) %> is running, it grows right away.<% if disk.formatted %> Hot Dish then grows the filesystem at <span class="font-monospace"><%= h(disk.mount_point) %></span> through the guest agent.<% else %> Grow the filesystem on it from inside <%= h(vm.name) %> afterwards.<% end %></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">Grow</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<% unless disk.formatted %>
+<div class="modal fade" id="modal_disk_format_<%= h(disk.name) %>" tabindex="-1" aria-labelledby="modal_disk_format_<%= h(disk.name) %>_title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="<%= h(path) %>/disks/<%= h(disk.name) %>/format">
+      <%= csrf_field(env) %>
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal_disk_format_<%= h(disk.name) %>_title">Format and mount <%= h(disk.name) %></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>Hot Dish runs these steps inside <%= h(vm.name) %> through the guest agent:</p>
+        <ol>
+          <% Hotdish::VMs::Disks.format_steps(disk.name).each do |step| %>
+          <li><%= h(step) %></li>
+          <% end %>
+        </ol>
+        <p class="mb-0">The <span class="font-monospace">nofail</span> option means <%= h(vm.name) %> still boots if the disk goes missing. <%= h(vm.name) %> has to be running with its guest agent answering.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">Format and mount</button>
+      </div>
+    </form>
+  </div>
+</div>
+<% end %>
+
+<div class="modal fade" id="modal_disk_remove_<%= h(disk.name) %>" tabindex="-1" aria-labelledby="modal_disk_remove_<%= h(disk.name) %>_title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="<%= h(path) %>/disks/<%= h(disk.name) %>/remove">
+      <%= csrf_field(env) %>
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal_disk_remove_<%= h(disk.name) %>_title">Remove <%= h(disk.name) %></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>Everything on <%= h(disk.name) %> is deleted and this can't be undone. Backups taken before now still have it.</p>
+        <% if disk.formatted %>
+        <p>Hot Dish unmounts <span class="font-monospace"><%= h(disk.mount_point) %></span> and takes its line out of <span class="font-monospace">/etc/fstab</span> first.</p>
+        <% end %>
+        <label class="form-label" for="disk_remove_<%= h(disk.name) %>">Type <span class="font-monospace"><%= h(disk.name) %></span> to confirm the removal</label>
+        <input class="form-control" id="disk_remove_<%= h(disk.name) %>" name="confirm_name" type="text" autocomplete="off" required>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-danger">Remove <%= h(disk.name) %></button>
+      </div>
+    </form>
+  </div>
+</div>
+<% end %>

@@ -18,7 +18,7 @@ MINISIGN_PUBLIC_KEY="RWTcycSBSQfEuQfaO+zURERiFbIzZfkRFmvRPOLHFiIvq49GT98+9oHi"
 APT_UNIT=hotdish-apt-upgrade
 NAME_PATTERN='^[a-z][a-z0-9-]{0,62}$'
 MAX_CONSOLE_BYTES=262144
-BACKUP_COPY_PATTERN='^[a-z][a-z0-9-]{0,62}-[0-9]{8}T[0-9]{6}Z\.qcow2$'
+BACKUP_COPY_PATTERN='^[a-z][a-z0-9-]{0,62}-[0-9]{8}T[0-9]{6}Z(-[a-z][a-z0-9]{0,11})?\.qcow2$'
 VM_DISK_PATTERN='^([a-z][a-z0-9-]{0,62})\.qcow2(\.hd-[0-9]{8}T[0-9]{6}Z)?$'
 QCOW2_MAGIC=514649fb
 

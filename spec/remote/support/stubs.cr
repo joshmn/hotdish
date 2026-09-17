@@ -184,6 +184,29 @@ module SpecSupport
       calls << "rescue_leave #{name} #{domain_xml ? "with" : "without"} #{start}"
     end
 
+    property disk_error : String? = nil
+
+    def add_data_disk(name : String, disk : Hotdish::HostTypes::DataDisk) : Hotdish::HostTypes::DiskAttach
+      calls << "add_data_disk #{name} #{disk.name} #{disk.size_gb}"
+      if message = disk_error
+        raise Hotdish::Host::Error.new(message)
+      end
+      Hotdish::HostTypes::DiskAttach.new("vdb", true)
+    end
+
+    def grow_data_disk(name : String, disk : Hotdish::HostTypes::DataDisk) : Bool
+      calls << "grow_data_disk #{name} #{disk.name} #{disk.size_gb}"
+      false
+    end
+
+    def remove_data_disk(name : String, disk : Hotdish::HostTypes::DataDisk) : Nil
+      calls << "remove_data_disk #{name} #{disk.name}"
+    end
+
+    def data_disks_ready? : Bool
+      disk_error.nil?
+    end
+
     property vlan_error : String? = nil
 
     def ensure_vlan_bridge(bridge : String, vlan : Int32) : String

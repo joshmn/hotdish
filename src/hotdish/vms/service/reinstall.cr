@@ -106,6 +106,7 @@ module Hotdish
           rescue Host::NotFound
             reporter.log("#{vm.name} isn't on the host anymore, nothing to remove there")
           end
+          Hotdish.db.writer.exec("DELETE FROM vm_disks WHERE vm_id = ?", vm.id)
           remove_tailscale_device(vm, reporter)
           forget_known_hosts(vm, reporter)
           key = Tailscale.auth_key_for(vm.name)

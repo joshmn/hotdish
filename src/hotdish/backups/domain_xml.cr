@@ -9,6 +9,8 @@ module Hotdish
 
       record Interface, kind : String, source : String, filter_ip : String? = nil
 
+      record DataDisk, name : String, target : String, path : String
+
       record Options,
         name : String,
         mac : String,
@@ -21,7 +23,30 @@ module Hotdish
         uuid : String? = nil,
         domain_type : String? = nil,
         inbound : Bool = true,
-        outbound : Bool = true
+        outbound : Bool = true,
+        data_disks : Array(DataDisk) = [] of DataDisk
+
+      DATA_DISK_NAME   = /\A[a-z][a-z0-9]{0,11}\z/
+      DATA_DISK_TARGET = /\A(vd|sd)[a-z]{1,2}\z/
+
+      def self.data_disks(xml : String, primary : Disk) : Array(DataDisk)
+        document = parse(xml)
+        found = [] of DataDisk
+        document.xpath_nodes("/domain/devices/disk").each do |node|
+          next unless (node["device"]? || "disk") == "disk"
+          target = node.xpath_node("target").try(&.["dev"]?) || next
+          next if target == primary.target
+          source = node.xpath_node("source").try(&.["file"]?) || next
+          serial = node.xpath_node("serial").try(&.content.strip)
+          name = serial && serial.matches?(DATA_DISK_NAME) ? serial : target
+          next unless name.matches?(DATA_DISK_NAME) && target.matches?(DATA_DISK_TARGET)
+          next if found.any? { |disk| disk.name == name }
+          found << DataDisk.new(name, target, source)
+        end
+        found
+      rescue ex : XML::Error
+        raise Error.new("the domain XML isn't valid: #{ex.message}")
+      end
 
       TOKEN         = /\A[\w.\-:]+\z/
       DIGITS        = /\A\d{1,9}\z/
@@ -288,6 +313,7 @@ module Hotdish
         usb = x86 ? nil : usb_model(devices)
         builder.element("devices") do
           write_disk(devices, builder, options)
+          write_data_disks(builder, options)
           write_interface(devices, builder, options)
           empty(builder, "controller", {"type" => "usb", "index" => "0", "model" => usb}) if usb
           if serial = devices.xpath_node("serial")
@@ -414,6 +440,19 @@ module Hotdish
         end
         return if directions.empty?
         builder.element("bandwidth") { directions.each { |(direction, attributes)| empty(builder, direction, attributes) } }
+      end
+
+      private def self.write_data_disks(builder : XML::Builder, options : Options) : Nil
+        options.data_disks.each do |disk|
+          raise Error.new("#{disk.name.inspect} isn't a disk name Hot Dish uses") unless disk.name.matches?(DATA_DISK_NAME)
+          raise Error.new("#{disk.target.inspect} isn't a disk device Hot Dish uses") unless disk.target.matches?(DATA_DISK_TARGET)
+          builder.element("disk", {"type" => "file", "device" => "disk"}) do
+            empty(builder, "driver", {"name" => "qemu", "type" => "qcow2", "discard" => "unmap"})
+            empty(builder, "source", {"file" => disk.path})
+            empty(builder, "target", {"dev" => disk.target, "bus" => "virtio"})
+            text(builder, "serial", disk.name)
+          end
+        end
       end
 
       private def self.write_interface(devices : XML::Node, builder : XML::Builder, options : Options) : Nil

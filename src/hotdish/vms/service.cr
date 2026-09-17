@@ -188,6 +188,7 @@ module Hotdish
             Repo.set_desired_state(current.id, previous) if desired
             raise error
           end
+          Hotdish.db.writer.exec("UPDATE vm_disks SET pending_start = 0 WHERE vm_id = ?", current.id) if power_action.start?
         end
       end
 

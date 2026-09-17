@@ -366,6 +366,35 @@ module Hotdish
         raise Host::Error.new(old_agent?(error) ? too_old_for_rescue : error.message)
       end
 
+      def add_data_disk(name : String, disk : DataDisk) : DiskAttach
+        call("add_data_disk", Protocol::Params::DataDiskCall.new(name: name, disk: disk), DiskAttach)
+      rescue error : Host::Error
+        raise Host::Error.new(old_agent?(error) ? too_old_for_disks : error.message)
+      end
+
+      def grow_data_disk(name : String, disk : DataDisk) : Bool
+        call("grow_data_disk", Protocol::Params::DataDiskCall.new(name: name, disk: disk), Bool)
+      rescue error : Host::Error
+        raise Host::Error.new(old_agent?(error) ? too_old_for_disks : error.message)
+      end
+
+      def remove_data_disk(name : String, disk : DataDisk) : Nil
+        call("remove_data_disk", Protocol::Params::DataDiskCall.new(name: name, disk: disk), Nil)
+      rescue error : Host::Error
+        raise Host::Error.new(old_agent?(error) ? too_old_for_disks : error.message)
+      end
+
+      def data_disks_ready? : Bool
+        call("data_disks_ready", nil, Bool)
+      rescue error : Host::Error
+        raise error unless old_agent?(error)
+        false
+      end
+
+      def too_old_for_disks : String
+        "update #{@name} first, its agent is too old for extra disks"
+      end
+
       def too_old_for_rescue : String
         "update #{@name} first, its agent is too old for rescue mode"
       end

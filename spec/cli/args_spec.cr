@@ -170,6 +170,20 @@ describe Hotdish::CLI::Args do
     expect_raises(Hotdish::CLI::UsageError) { A.vm_rescue(["enter"]) }
   end
 
+  it "parses vm disk" do
+    A.vm_disk(["list", "web01"]).should eq(Hotdish::CLI::Args::VMDisk.new("list", "web01", nil, nil, false, false))
+    A.vm_disk(["add", "web01", "data", "--size", "50G"]).should eq(Hotdish::CLI::Args::VMDisk.new("add", "web01", "data", 50_i64, false, false))
+    A.vm_disk(["grow", "web01", "data", "--size", "1T", "--json"]).size_gb.should eq(1024)
+    A.vm_disk(["remove", "web01", "data", "--yes"]).yes.should be_true
+    A.vm_disk(["format", "web01", "data"]).action.should eq("format")
+    expect_raises(Hotdish::CLI::UsageError, /needs --size/) { A.vm_disk(["add", "web01", "data"]) }
+    expect_raises(Hotdish::CLI::UsageError, /--size only goes with add and grow/) { A.vm_disk(["format", "web01", "data", "--size", "5G"]) }
+    expect_raises(Hotdish::CLI::UsageError, /--yes is only for remove/) { A.vm_disk(["grow", "web01", "data", "--size", "5G", "--yes"]) }
+    expect_raises(Hotdish::CLI::UsageError, /isn't a valid disk name/) { A.vm_disk(["add", "web01", "My_Disk", "--size", "5G"]) }
+    expect_raises(Hotdish::CLI::UsageError) { A.vm_disk(["wipe", "web01", "data"]) }
+    expect_raises(Hotdish::CLI::UsageError) { A.vm_disk(["remove", "web01"]) }
+  end
+
   it "parses backup commands" do
     A.backup_now(["web01", "--wait"]).wait.should be_true
     A.backup_list(["web01", "--json"]).json.should be_true

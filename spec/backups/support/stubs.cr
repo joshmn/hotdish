@@ -230,6 +230,12 @@ module BackupSpecSupport
     property backup_error : Exception? = nil
     property restore_error : Exception? = nil
     property urls_ready : Bool = true
+    property disks_ready : Bool = true
+
+    def data_disks_ready? : Bool
+      @disks_ready
+    end
+
     getter urls_checks = 0
     property backup_delay : Time::Span = 0.seconds
     property execs = [] of Array(String)

@@ -10,6 +10,7 @@ require "../../vms/service"
 require "../../vms/service/setup"
 require "../../vms/limits"
 require "../../vms/rescue"
+require "../../vms/disks"
 require "../../hosts"
 require "../../snapshots"
 require "../../monitoring/period"
@@ -98,6 +99,7 @@ module Hotdish
       def self.json(row : VmRow) : NamedTuple
         vm = row.vm
         stats = row.stats
+        data_disks = Hotdish::VMs::Disks.list(vm.id)
         {
           id:              vm.id,
           name:            vm.name,
@@ -119,6 +121,8 @@ module Hotdish
           vcpus:           vm.vcpus,
           ram_mb:          vm.ram_mb,
           disk_gb:         vm.disk_gb,
+          disk_total_gb:   vm.disk_gb + data_disks.sum(0_i64, &.size_gb),
+          data_disks:      data_disks.map { |disk| {name: disk.name, size_gb: disk.size_gb, target: disk.target, formatted: disk.formatted, waiting_for_start: disk.pending_start} },
           mac:             vm.mac,
           username:        vm.username,
           notes:           vm.notes,
@@ -321,6 +325,7 @@ module Hotdish
         page.moving_to = Hotdish::VMs::Moving.target_name(vm.id) if page.state == "moving"
         jobs = Hotdish::Jobs.recent(20, vm.id)
         page.active_job = jobs.find { |job| !job.finished? }
+        page.data_disks = Hotdish::VMs::Disks.list(vm.id)
         if vm.rescue?
           page.rescue_session = Hotdish::VMs::Rescue.find?(vm.id)
           page.rescue_password = Hotdish::VMs::Rescue.password(vm.id)

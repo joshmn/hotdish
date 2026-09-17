@@ -31,6 +31,7 @@ module Hotdish
         Routes::VMs.draw
         Routes::Snapshots.draw
         Routes::Rescue.draw
+        Routes::Disks.draw
         Routes::Jobs.draw
         Routes::Scripts.draw
         Routes::Network.draw

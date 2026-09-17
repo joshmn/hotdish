@@ -30,6 +30,7 @@ module Hotdish
       record VMExec, name : String, command : String, json : Bool
       record VMSession, name : String
       record VMRescue, action : String, name : String, stop : Bool, wait : Bool, json : Bool
+      record VMDisk, action : String, name : String, disk : String?, size_gb : Int64?, yes : Bool, json : Bool
       record BackupNow, name : String, wait : Bool, json : Bool
       record BackupList, name : String, json : Bool
       record BackupRestore, id : Int64, as_name : String?, in_place : Bool, confirm : String?, wait : Bool, json : Bool, host : String? = nil, address : String? = nil
@@ -378,6 +379,37 @@ module Hotdish
         banner = "vm #{verb} <name>"
         parsed = scan(argv, banner) { |_parser| }
         VMSession.new(vm_name!(exactly(parsed, 1, banner).first))
+      end
+
+      DISK_ACTIONS = {"list", "add", "grow", "format", "remove"}
+      DISK_NAME    = /\A[a-z][a-z0-9]{0,11}\z/
+
+      def self.vm_disk(argv : Array(String)) : VMDisk
+        size = nil
+        yes = false
+        json = false
+        banner = "vm disk list <vm> | add <vm> <disk> --size SIZE | grow <vm> <disk> --size SIZE | format <vm> <disk> | remove <vm> <disk> [--yes]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--size SIZE", "size of the disk in whole gigabytes, like 50G") { |value| size = Size.disk_gb(value) }
+          parser.on("--yes", "with remove, skip typing the disk name to confirm") { yes = true }
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        action = parsed.positional.first? || raise UsageError.new("usage: hotdish #{banner}")
+        raise UsageError.new("usage: hotdish #{banner}") unless DISK_ACTIONS.includes?(action)
+        if action == "list"
+          _, vm = exactly(parsed, 2, banner)
+          raise UsageError.new("--size only goes with add and grow") if size
+          return VMDisk.new(action, vm_name!(vm), nil, nil, yes, json)
+        end
+        _, vm, disk = exactly(parsed, 3, banner)
+        raise UsageError.new("#{disk} isn't a valid disk name. use 1 to 12 lowercase letters and numbers, and start with a letter") unless DISK_NAME.matches?(disk)
+        if action.in?("add", "grow")
+          raise UsageError.new("#{action} needs --size, like --size 50G") unless size
+        elsif size
+          raise UsageError.new("--size only goes with add and grow")
+        end
+        raise UsageError.new("--yes is only for remove") if yes && action != "remove"
+        VMDisk.new(action, vm_name!(vm), disk, size, yes, json)
       end
 
       RESCUE_ACTIONS = {"enter", "boot", "leave", "show"}

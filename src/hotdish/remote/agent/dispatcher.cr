@@ -164,6 +164,17 @@ module Hotdish
             @host.set_user_password(p[:name], p[:user], p[:password_hash])
             "null"
           when "backup_chains_ready" then @host.backup_chains?.to_json
+          when "data_disks_ready"    then @host.data_disks_ready?.to_json
+          when "add_data_disk"
+            p = params(request, Protocol::Params::DataDiskCall)
+            @host.add_data_disk(p[:name], p[:disk]).to_json
+          when "grow_data_disk"
+            p = params(request, Protocol::Params::DataDiskCall)
+            @host.grow_data_disk(p[:name], p[:disk]).to_json
+          when "remove_data_disk"
+            p = params(request, Protocol::Params::DataDiskCall)
+            @host.remove_data_disk(p[:name], p[:disk])
+            "null"
           when "cancel_domain_job"
             @host.cancel_domain_job(params(request, Protocol::Params::Name)[:name])
             "null"

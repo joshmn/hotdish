@@ -20,6 +20,7 @@ require "./tuning"
 require "./crash_watch"
 require "./traffic_control"
 require "./rescue"
+require "./data_disks"
 require "../runtime"
 require "../realtime/backend"
 require "../realtime/root_shell"
@@ -986,7 +987,11 @@ module Hotdish
     end
 
     private def allocated_virtual_bytes(name : String) : Int64
-      path = Paths.disk(name)
+      paths = [Paths.disk(name)] + Dir.glob(File.join(Paths.disks, "#{name}_*.qcow2"))
+      paths.sum(0_i64) { |path| path_virtual_bytes(path) }
+    end
+
+    private def path_virtual_bytes(path : String) : Int64
       modified = File.info?(path).try(&.modification_time)
       return 0_i64 unless modified
       cached = @disk_mutex.synchronize { @disk_sizes[path]? }

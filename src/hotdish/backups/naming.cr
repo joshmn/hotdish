@@ -12,6 +12,16 @@ module Hotdish
       CHECKPOINT_PREFIX = "hotdish-"
       CHECKPOINT_NAME   = /\Ahotdish-#{TIMESTAMP_PATTERN}-\d+\z/
 
+      DATA_DISK_OBJECT = /\Adisk-[a-z][a-z0-9]{0,11}\.qcow2\.zst\.age\z/
+
+      def self.data_disk_object(name : String) : String
+        "disk-#{name}.qcow2.zst.age"
+      end
+
+      def self.data_disk_scratch(vm_name : String, time : Time, disk_name : String) : String
+        File.join(Paths.scratch, "#{vm_name}-#{timestamp(time)}-#{disk_name}.qcow2")
+      end
+
       def self.timestamp(time : Time) : String
         time.to_utc.to_s(TIMESTAMP_FORMAT)
       end

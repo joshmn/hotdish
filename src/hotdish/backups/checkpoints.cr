@@ -85,14 +85,14 @@ module Hotdish
         Log.warn { "couldn't clear the checkpoints of #{vm_name}: #{ex.message}" }
       end
 
-      def self.decide(request : HostTypes::BackupRequest, live : Bool, domain_xml : String, disk : DomainXml::Disk, capacity : Int64, client : S3::Client, reporter : Jobs::Reporter) : Decision
+      def self.decide(request : HostTypes::BackupRequest, live : Bool, domain_xml : String, disk : DomainXml::Disk, capacity : Int64, client : S3::Client, reporter : Jobs::Reporter, data_disks : Array(DomainXml::DataDisk) = [] of DomainXml::DataDisk) : Decision
         vm = request.vm_name
         plan = request.chain
         unless plan && plan.checkpoints
           drop_all(vm, reporter)
           return Decision.new(nil, nil)
         end
-        if blocker = blocker(live, domain_xml, disk)
+        if blocker = blocker(live, domain_xml, disk) || (data_disks.empty? ? nil : "the vm has extra disks")
           reporter.log("#{blocker}, so taking a full backup and not keeping a checkpoint")
           drop_all(vm, reporter)
           return Decision.new(nil, nil)

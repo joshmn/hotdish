@@ -79,7 +79,7 @@ module Hotdish
         host = online_host(vm.host_id)
         vcpus = {vm.vcpus.to_i, 2}.min
         ram_mb = {vm.ram_mb.to_i64, 2048_i64}.min
-        reasons = VMs::Capacity.check(host, vcpus, ram_mb, vm.disk_gb.to_i64)
+        reasons = VMs::Capacity.check(host, vcpus, ram_mb, vm.disk_gb.to_i64 + manifest_disks(backup).sum(0_i64) { |entry| gb_for(entry.virtual_size) })
         unless reasons.empty?
           message = "the restore drill of #{vm.name} was skipped: #{reasons.join(", ")}"
           Store.insert_drill(vm.id, backup.id, "skipped", reasons.join(", "))
@@ -90,6 +90,7 @@ module Hotdish
         name = Naming.drill_name(vm.name, Time.utc)
         request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::Drill, vm.name, name, backup.object_prefix, target, Keys.age_identity, nil, vcpus, ram_mb, osinfo(vm.image_id), Settings.string("host.virt_type"), *expected(backup))
         request = request.copy_with(chain: chain_for(backup, host))
+        request = with_data_disks(request, backup, host)
         drill_id = Store.insert_drill(vm.id, backup.id)
         Audit.record("backup.drill", actor, target: "vm:#{vm.name}", details: {"drill_id" => drill_id.to_s, "backup_id" => backup.id.to_s})
         job_id = Jobs.enqueue("drill", host_id: vm.host_id, actor: actor, vm_id: vm.id, params: {"drill_id" => drill_id.to_s, "vm" => vm.name, "drill_vm" => name}, subject: Jobs::Subject.backup(backup.id, backup.vm_name, backup.started_at)) do |reporter|
@@ -243,6 +244,50 @@ module Hotdish
         {target, host}
       end
 
+      def self.data_disk_gb(vm_id : Int64) : Int64
+        Hotdish.db.reader.query_one("SELECT COALESCE(SUM(size_gb), 0) FROM vm_disks WHERE vm_id = ?", vm_id, as: Int64)
+      end
+
+      def self.restore_disks(backup : Backup) : Array(HostTypes::RestoreDisk)
+        manifest_disks(backup).map do |entry|
+          HostTypes::RestoreDisk.new(entry.name, entry.object, entry.sha256, entry.size_bytes, entry.virtual_size, entry.source_bytes)
+        end
+      end
+
+      def self.manifest_disks(backup : Backup) : Array(Manifest::DiskEntry)
+        text = backup.manifest || return [] of Manifest::DiskEntry
+        list = JSON.parse(text)["disks"]?.try(&.as_a?) || return [] of Manifest::DiskEntry
+        list.map { |item| Manifest::DiskEntry.from_json(item.to_json) }
+      rescue JSON::ParseException | JSON::SerializableError
+        raise Error.new("backup #{backup.id} lists its extra disks in a way Hot Dish can't read, so it can't be used")
+      end
+
+      private def self.data_disks_for(backup : Backup, host : Host) : Array(HostTypes::RestoreDisk)
+        disks = restore_disks(backup)
+        if !disks.empty? && !host.data_disks_ready?
+          raise Unavailable.new("update #{host.name} first, its agent is too old to restore a backup with extra disks")
+        end
+        disks
+      end
+
+      private def self.with_data_disks(request : HostTypes::RestoreRequest, backup : Backup, host : Host) : HostTypes::RestoreRequest
+        disks = data_disks_for(backup, host)
+        disks.empty? ? request : request.copy_with(data_disks: disks)
+      end
+
+      private def self.record_restored_disks(vm_id : Int64, backup : Backup) : Nil
+        manifest_disks(backup).each do |entry|
+          Hotdish.db.writer.exec(<<-SQL, vm_id, entry.name, entry.target, gb_for(entry.virtual_size))
+            INSERT INTO vm_disks (vm_id, name, target, size_gb) VALUES (?, ?, ?, ?)
+            ON CONFLICT (vm_id, name) DO UPDATE SET size_gb = excluded.size_gb, updated_at = unixepoch()
+            SQL
+        end
+      end
+
+      private def self.gb_for(bytes : Int64) : Int64
+        {(bytes + GIB - 1) // GIB, 1_i64}.max
+      end
+
       private def self.in_rescue?(vm_id : Int64) : Bool
         !Hotdish.db.reader.query_one?("SELECT 1 FROM vm_rescues WHERE vm_id = ?", vm_id, as: Int64).nil?
       end
@@ -254,7 +299,7 @@ module Hotdish
       end
 
       private def self.check_capacity(host : Host, vm : VMs::VM) : Nil
-        reasons = VMs::Capacity.check(host, 0, 0_i64, 0_i64, scratch_bytes: vm.disk_gb.to_i64 * GIB)
+        reasons = VMs::Capacity.check(host, 0, 0_i64, 0_i64, scratch_bytes: (vm.disk_gb.to_i64 + data_disk_gb(vm.id)) * GIB)
         raise CapacityError.new(reasons.join(", ")) unless reasons.empty?
       end
 
@@ -387,7 +432,13 @@ module Hotdish
         raise Error.new("#{vm.name} is in rescue mode, leave rescue mode first, then restore over it") if in_rescue?(vm.id)
         host = online_host(vm.host_id)
         request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::InPlace, vm.name, vm.name, backup.object_prefix, target, Keys.age_identity, nil, vm.vcpus.to_i, vm.ram_mb.to_i64, osinfo(vm.image_id), Settings.string("host.virt_type"), *expected(backup))
+        have = Hotdish.db.reader.query_all("SELECT name FROM vm_disks WHERE vm_id = ?", vm.id, as: String)
+        missing = manifest_disks(backup).map(&.name).reject { |disk| have.includes?(disk) }
+        unless missing.empty?
+          raise Error.new("this backup has #{missing.size == 1 ? "a disk" : "disks"} called #{missing.join(", ")} that #{vm.name} no longer has, so it can't be restored in place, restore it as a new VM instead")
+        end
         request = request.copy_with(chain: chain_for(backup, host))
+        request = with_data_disks(request, backup, host)
         Chain.reset(vm.id, "restored in place")
         Audit.record("backup.restore", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup.id.to_s, "mode" => "in_place"})
         Jobs.enqueue("restore", host_id: vm.host_id, actor: actor, vm_id: vm.id, vm_name: vm.name, params: {"backup_id" => backup.id.to_s, "mode" => "in_place"}, subject: Jobs::Subject.backup(backup.id, backup.vm_name, backup.started_at)) do |reporter|
@@ -398,6 +449,7 @@ module Hotdish
               gate.acquire(reporter)
               acquired = true
               host.restore(request, reporter)
+              record_restored_disks(vm.id, backup)
             end
             VMs::Limits.reapply(host, vm.id, reporter)
           ensure
@@ -434,12 +486,13 @@ module Hotdish
         known_image = source.try(&.image_id) || manifest.image.try { |image| Hotdish.db.reader.query_one?("SELECT id FROM images WHERE name = ?", image, as: Int64) }
         image_id = known_image || Hotdish.db.reader.query_one("SELECT id FROM images ORDER BY id LIMIT 1", as: Int64)
         check_arch(backup, known_image, source_host, host) unless host_id == backup.host_id
-        reasons = VMs::Capacity.check(host, vcpus, ram_mb, disk_gb)
+        reasons = VMs::Capacity.check(host, vcpus, ram_mb, disk_gb + manifest_disks(backup).sum(0_i64) { |entry| gb_for(entry.virtual_size) })
         raise CapacityError.new(reasons.join(", ")) unless reasons.empty?
         cross = host_id != backup.host_id
         if cross && !host.restores_from_urls?
           raise Unavailable.new("update #{host.name} first, its agent is too old to restore a backup from another host")
         end
+        data_disks = data_disks_for(backup, host)
         mac = fresh_mac
         notes = "restored from #{backup.vm_name} backup #{Naming.timestamp(backup.started_time)}"
         vm_id = Hotdish.db.writer.exec(<<-SQL, host_id, name, mac, image_id, source.try(&.script_id), source.try { |vm| vm.baseline ? 1 : 0 } || 1, source.try { |vm| vm.protected ? 1 : 0 } || 1, vcpus, ram_mb, disk_gb, notes).last_insert_id
@@ -455,6 +508,10 @@ module Hotdish
         if source
           VMs::Limits.copy(source.id, vm_id)
           Hotdish.db.writer.exec("INSERT INTO vm_scripts (vm_id, script_id, position) SELECT ?, script_id, position FROM vm_scripts WHERE vm_id = ?", vm_id, source.id)
+        end
+        record_restored_disks(vm_id, backup)
+        if source
+          Hotdish.db.writer.exec("UPDATE vm_disks SET formatted = COALESCE((SELECT s.formatted FROM vm_disks s WHERE s.vm_id = ? AND s.name = vm_disks.name), 0) WHERE vm_id = ?", source.id, vm_id)
         end
         v6_only = picked.nil? && source.try { |vm| vm.ip_address.nil? && !vm.ipv6_address.nil? } || false
         picked_v6 = picked.try { |text| VMs::IPv6.family(text) == 6 } || false
@@ -486,6 +543,7 @@ module Hotdish
         network = VMs::Networking.network_spec(bridge, mac, address, ipv6)
         request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, name, backup.object_prefix, cross ? nil : target, Keys.age_identity, network, vcpus, ram_mb, restore_osinfo(source, manifest, image_id), Settings.string("host.virt_type"), *expected(backup))
         request = request.copy_with(chain: pieces)
+        request = request.copy_with(data_disks: data_disks) unless data_disks.empty?
         hosts = {"source_host" => source_host, "target_host" => host.name}
         Audit.record("backup.restore", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name, "ip" => address.address, "ipv6" => ipv6.try(&.address) || ""}.merge(hosts))
         address_id = address.id
@@ -496,8 +554,8 @@ module Hotdish
       end
 
       def self.with_urls(request : HostTypes::RestoreRequest, source : HostTypes::S3Target, size_bytes : Int64, reporter : Jobs::Reporter) : HostTypes::RestoreRequest
-        ttl = S3::Presign.ttl_for(size_bytes + request.chain.sum(&.size_bytes))
-        urls = S3::Presign.restore_urls(source, request.object_prefix, Naming::RESTORE_OBJECTS, ttl)
+        ttl = S3::Presign.ttl_for(size_bytes + request.chain.sum(&.size_bytes) + request.data_disks.sum(&.size_bytes))
+        urls = S3::Presign.restore_urls(source, request.object_prefix, Naming::RESTORE_OBJECTS + request.data_disks.map(&.object), ttl)
         unless request.chain.empty?
           pieces = request.chain.to_h { |piece| {piece.object_prefix, S3::Presign.url(source, piece.object_prefix + Naming::DISK_OBJECT, ttl)} }
           urls = urls.copy_with(pieces: pieces)

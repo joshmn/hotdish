@@ -63,6 +63,10 @@ module Hotdish
       File.join(disks, "#{vm_name}.qcow2")
     end
 
+    def self.data_disk(vm_name : String, disk_name : String) : String
+      File.join(disks, "#{vm_name}_#{disk_name}.qcow2")
+    end
+
     def self.console_log(vm_name : String) : String
       File.join(console_logs, "#{vm_name}.log")
     end

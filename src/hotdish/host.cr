@@ -190,6 +190,22 @@ module Hotdish
       raise Error.new("update #{@name} first, its agent is too old for rescue mode")
     end
 
+    def add_data_disk(name : String, disk : DataDisk) : DiskAttach
+      raise Error.new("update #{@name} first, its agent is too old for extra disks")
+    end
+
+    def grow_data_disk(name : String, disk : DataDisk) : Bool
+      raise Error.new("update #{@name} first, its agent is too old for extra disks")
+    end
+
+    def remove_data_disk(name : String, disk : DataDisk) : Nil
+      raise Error.new("update #{@name} first, its agent is too old for extra disks")
+    end
+
+    def data_disks_ready? : Bool
+      false
+    end
+
     def ensure_private_network(key : String) : Nil
       raise Error.new("update #{@name} first, its agent is too old for private networks")
     end

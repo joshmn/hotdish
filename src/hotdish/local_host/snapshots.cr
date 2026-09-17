@@ -33,17 +33,22 @@ module Hotdish
       raise Error.new("#{name} already has a snapshot called #{snapshot}") if entries.any? { |entry| entry.name == snapshot }
       rows = Parsers::Domblklist.parse(Virsh.run!(["domblklist", name, "--details"], timeout: Virsh::QUICK).stdout)
       primary = primary_row(rows, name)
-      base = snapshot_base(entries) || primary.source || raise Error.new("couldn't find the disk file of #{name}")
-      overlay = "#{base}.#{snapshot}"
-      raise Error.new("#{overlay} already exists, so the snapshot can't be taken. Delete that file first") if File.exists?(overlay)
+      disks = [primary] + rows.select { |row| row.device == "disk" && row.source && row.target != primary.target }
+      overlays = {} of String => String
+      disks.each do |row|
+        base = snapshot_base(entries, row.target) || row.source || raise Error.new("couldn't find the disk file of #{name}")
+        overlay = "#{base}.#{snapshot}"
+        raise Error.new("#{overlay} already exists, so the snapshot can't be taken. Delete that file first") if File.exists?(overlay)
+        overlays[row.target] = overlay
+      end
       Backups::Checkpoints.invalidate(name, "a snapshot is being taken")
       up = domain_up?(name)
       quiesce = up && agent.ping(name)
-      result = run_snapshot_create(name, snapshot, description, rows, primary.target, overlay, up, quiesce)
+      result = run_snapshot_create(name, snapshot, description, rows, overlays, up, quiesce)
       if !result.success? && quiesce && quiesce_failure?(result.stderr)
         Log.warn { "couldn't freeze the filesystem of #{name}, taking the snapshot without it" }
-        File.delete?(overlay)
-        result = run_snapshot_create(name, snapshot, description, rows, primary.target, overlay, up, false)
+        overlays.each_value { |path| File.delete?(path) }
+        result = run_snapshot_create(name, snapshot, description, rows, overlays, up, false)
       end
       raise Virsh.failure(result) unless result.success?
       snapshot_info(Parsers::SnapshotXml.parse(Virsh.run!(["snapshot-dumpxml", name, snapshot], timeout: Virsh::QUICK).stdout))
@@ -53,33 +58,36 @@ module Hotdish
       entries = snapshot_entries(name)
       index = snapshot_index(entries, name, snapshot)
       entry = entries[index]
-      overlay = entry.overlay || raise Error.new("#{snapshot} has no disk overlay to roll back to")
-      target = entry.target || raise Error.new("#{snapshot} has no disk to roll back")
-      base = snapshot_base(entries) || raise Error.new("couldn't work out the disk chain of #{name}")
-      backing = (index > 0 ? entries[index - 1].overlay : base) || raise Error.new("could not find the layer below #{snapshot}")
-      raise Error.new("#{backing} is missing, refusing to roll back") unless File.exists?(backing)
+      raise Error.new("#{snapshot} has no disk overlay to roll back to") if entry.disks.empty?
+      layers = entry.disks.keys.map { |target| snapshot_layer(entries, index, target, name) }
+      layers.each do |layer|
+        raise Error.new("#{layer.below} is missing, so #{name} wasn't rolled back to #{snapshot}") unless File.exists?(layer.below)
+      end
       Backups::Checkpoints.invalidate(name, "a snapshot is being rolled back", reporter)
-      removable = entries[index..]
       was_up = domain_up?(name)
-      fresh = "#{overlay}#{REVERT_SUFFIX}"
+      fresh = layers.map { |layer| "#{layer.overlay}#{REVERT_SUFFIX}" }
       reporter.check_cancelled!
       if was_up
         reporter.phase("stopping #{name}")
         ignoring_not_running(Virsh.run(["destroy", name]))
       end
-      reporter.phase("putting the disk back")
+      reporter.phase(layers.size > 1 ? "putting the disks back" : "putting the disk back")
       begin
         reclaim_disks(name)
-        File.delete?(fresh)
-        create_overlay(backing, fresh)
-        repoint_disk(name, target, overlay)
+        layers.each_with_index do |layer, position|
+          File.delete?(fresh[position])
+          create_overlay(layer.below, fresh[position])
+          repoint_disk(name, layer.target, layer.overlay)
+        end
       rescue error
-        File.delete?(fresh)
+        fresh.each { |path| File.delete?(path) }
         restart_after_failure(name, was_up, reporter)
         raise error
       end
-      removable.each { |item| item.overlay.try { |path| remove_overlay(path, base) } }
-      File.rename(fresh, overlay)
+      layers.each_with_index do |layer, position|
+        ([layer.overlay] + layer.newer).each { |path| remove_overlay(path, layer.base) }
+        File.rename(fresh[position], layer.overlay)
+      end
       entries[(index + 1)..].reverse_each { |item| drop_snapshot_metadata(name, item.name) }
       if was_up
         reporter.phase("starting #{name}")
@@ -92,20 +100,44 @@ module Hotdish
       entries = snapshot_entries(name)
       index = snapshot_index(entries, name, snapshot)
       entry = entries[index]
-      overlay = entry.overlay || raise Error.new("#{snapshot} has no disk overlay to merge")
-      target = entry.target || raise Error.new("#{snapshot} has no disk to merge")
-      base = snapshot_base(entries) || raise Error.new("couldn't work out the disk chain of #{name}")
-      below = (index > 0 ? entries[index - 1].overlay : base) || raise Error.new("could not find the layer below #{snapshot}")
-      above = entries[index + 1]?.try(&.overlay)
+      raise Error.new("#{snapshot} has no disk overlay to merge") if entry.disks.empty?
+      layers = entry.disks.keys.map { |target| snapshot_layer(entries, index, target, name) }
       Backups::Checkpoints.invalidate(name, "a snapshot is being deleted", reporter)
-      if domain_up?(name)
-        merge_running(name, target, below, overlay, above, reporter)
-      else
-        merge_stopped(name, target, below, overlay, above, reporter)
+      up = domain_up?(name)
+      layers.each do |layer|
+        unless layer_in_use?(name, layer, up)
+          reporter.log("#{File.basename(layer.overlay)} is already merged, skipping it")
+          next
+        end
+        if up
+          merge_running(name, layer.target, layer.below, layer.overlay, layer.above, reporter)
+        else
+          merge_stopped(name, layer.target, layer.below, layer.overlay, layer.above, reporter)
+        end
       end
       drop_snapshot_metadata(name, snapshot)
-      remove_overlay(overlay, base)
+      layers.each { |layer| remove_overlay(layer.overlay, layer.base) }
       reporter.log("deleted snapshot #{snapshot}")
+    end
+
+    private def layer_in_use?(name : String, layer : SnapshotLayer, up : Bool) : Bool
+      return true unless up
+      known = Parsers::DiskXml.chain(Virsh.run!(["dumpxml", name], timeout: Virsh::QUICK).stdout, layer.target)
+      known.size < 2 || known.includes?(layer.overlay)
+    end
+
+    record SnapshotLayer, target : String, overlay : String, base : String, below : String, above : String?, newer : Array(String)
+
+    private def snapshot_layer(entries : Array(Parsers::SnapshotXml::Entry), index : Int32, target : String, name : String) : SnapshotLayer
+      entry = entries[index]
+      overlay = entry.disks[target]
+      chain = entries.select(&.disks.has_key?(target))
+      position = chain.index { |item| item.name == entry.name } || raise Error.new("couldn't work out the disk chain of #{name}")
+      base = snapshot_base(entries, target) || raise Error.new("couldn't work out the disk chain of #{name}")
+      below = position > 0 ? chain[position - 1].disks[target] : base
+      above = chain[position + 1]?.try(&.disks[target])
+      newer = chain[(position + 1)..].map(&.disks[target])
+      SnapshotLayer.new(target, overlay, base, below, above, newer)
     end
 
     private def snapshot_entries(name : String) : Array(Parsers::SnapshotXml::Entry)
@@ -118,7 +150,7 @@ module Hotdish
     end
 
     private def snapshot_info(entry : Parsers::SnapshotXml::Entry) : HostTypes::SnapshotInfo
-      bytes = entry.overlay.try { |path| File.info?(path).try(&.size) } || 0_i64
+      bytes = entry.disks.values.sum(0_i64) { |path| File.info?(path).try(&.size) || 0_i64 }
       HostTypes::SnapshotInfo.new(entry.name, entry.description, entry.created_at, Parsers::SnapshotXml.domain_state(entry.state), bytes.to_i64)
     end
 
@@ -131,9 +163,9 @@ module Hotdish
       entries.index { |entry| entry.name == snapshot } || raise NotFound.new("#{name} has no snapshot called #{snapshot}")
     end
 
-    private def snapshot_base(entries : Array(Parsers::SnapshotXml::Entry)) : String?
-      first = entries.first? || return
-      overlay = first.overlay || return
+    private def snapshot_base(entries : Array(Parsers::SnapshotXml::Entry), target : String) : String?
+      first = entries.find(&.disks.has_key?(target)) || return
+      overlay = first.disks[target]
       suffix = ".#{first.name}"
       raise Error.new("#{overlay} doesn't look like a Hot Dish snapshot file") unless overlay.ends_with?(suffix)
       overlay.rchop(suffix)
@@ -144,14 +176,14 @@ module Hotdish
       disks.find { |row| row.source == Paths.disk(name) } || disks.first? || raise Error.new("#{name} has no disk to snapshot")
     end
 
-    private def run_snapshot_create(name : String, snapshot : String, description : String, rows : Array(Parsers::Domblklist::Row), target : String, overlay : String, up : Bool, quiesce : Bool) : Shell::Result
+    private def run_snapshot_create(name : String, snapshot : String, description : String, rows : Array(Parsers::Domblklist::Row), overlays : Hash(String, String), up : Bool, quiesce : Bool) : Shell::Result
       args = ["snapshot-create-as", name, "--name", snapshot]
       args += ["--description", description] unless description.empty?
       args << "--disk-only"
       args << "--atomic" if up
       args << "--quiesce" if quiesce
-      args += ["--diskspec", "#{target},file=#{overlay},snapshot=external,driver=#{OVERLAY_FORMAT}"]
-      rows.each { |row| args += ["--diskspec", "#{row.target},snapshot=no"] unless row.target == target }
+      overlays.each { |target, overlay| args += ["--diskspec", "#{target},file=#{overlay},snapshot=external,driver=#{OVERLAY_FORMAT}"] }
+      rows.each { |row| args += ["--diskspec", "#{row.target},snapshot=no"] unless overlays.has_key?(row.target) }
       Virsh.run(args, timeout: SNAPSHOT_TIMEOUT)
     end
 

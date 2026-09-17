@@ -72,6 +72,29 @@ describe "hotdish-helper own-backup-copy" do
     File.read(path).should eq("qcow2 bytes")
   end
 
+  it "hands an extra disk's backup copy to the agent user too" do
+    pending!("needs linux") unless BackupCopyHelperSpec.linux?
+    rig = BackupCopyHelperSpec.rig
+    path = BackupCopyHelperSpec.copy(rig, "web01-20261203T030405Z-data.qcow2")
+    code, error = BackupCopyHelperSpec.run(rig, "own-backup-copy", path)
+    error.should eq("")
+    code.should eq(0)
+    File.info(path).permissions.value.should eq(0o600)
+  end
+
+  it "accepts the copy names the pipeline writes and nothing looser" do
+    pattern = File.read(BackupCopyHelperSpec::HELPER)[/^BACKUP_COPY_PATTERN='([^']*)'$/m, 1]
+    regex = Regex.new(pattern)
+    time = Time.utc(2026, 12, 3, 3, 4, 5)
+    Hotdish::Paths.root = SpecSupport.tmpdir
+    File.basename(Hotdish::Backups::Naming.scratch_file("web-01", time)).should match(regex)
+    File.basename(Hotdish::Backups::Naming.data_disk_scratch("web-01", time, "data2")).should match(regex)
+    ["web01-20261203T030405Z-Data.qcow2", "web01-20261203T030405Z-.qcow2", "web01-20261203T030405Z-abcdefghijklm.qcow2",
+     "web01-20261203T030405Z-1x.qcow2", "web01-20261203T030405Z-data.qcow2.zst", "web01-20261203T030405Z-data-x.qcow2"].each do |name|
+      name.should_not match(regex)
+    end
+  end
+
   it "refuses anything that isn't a backup copy sitting in scratch" do
     pending!("needs linux") unless BackupCopyHelperSpec.linux?
     rig = BackupCopyHelperSpec.rig
@@ -86,6 +109,7 @@ describe "hotdish-helper own-backup-copy" do
       "odd name"     => {File.join(rig.scratch, "identity-0123456789abcdef"), "isn't a backup copy"},
       "domain xml"   => {File.join(rig.scratch, "web01-backup.xml"), "isn't a backup copy"},
       "no timestamp" => {File.join(rig.scratch, "web01.qcow2"), "isn't a backup copy"},
+      "bad disk"     => {File.join(rig.scratch, "web01-20261203T030405Z-Data.qcow2"), "isn't a backup copy"},
       "missing"      => {File.join(rig.scratch, "web02-20261203T030405Z.qcow2"), "isn't a plain file"},
     }
     File.write(File.join(rig.scratch, "identity-0123456789abcdef"), "secret", perm: 0o644)

@@ -11,6 +11,7 @@ require "../backups/manifest"
 require "../s3/upload"
 require "./fake_tuning"
 require "./fake_rescue"
+require "./fake_disks"
 require "../rescue_state"
 
 module Hotdish
@@ -162,7 +163,10 @@ module Hotdish
     end
 
     def remove_domain(name : String) : Nil
-      @mutex.synchronize { @domains.delete(name) }
+      @mutex.synchronize do
+        @domains.delete(name)
+        @data_disks.delete(name)
+      end
       forget_checkpoint(name)
     end
 
@@ -391,7 +395,7 @@ module Hotdish
         storage_path: Paths.host,
         disk_total_bytes: 2_000_000_000_000_i64,
         disk_free_bytes: 1_300_000_000_000_i64,
-        disk_allocated_virtual_bytes: domains.sum(0_i64) { |domain| domain.disk_gb * 1024_i64 * 1024 * 1024 },
+        disk_allocated_virtual_bytes: domains.sum(0_i64) { |domain| domain.disk_gb * 1024_i64 * 1024 * 1024 + fake_data_disk_bytes(domain.name) },
         memory_total_mb: 65_536_i64,
         memory_allocated_mb: domains.sum(0_i64, &.ram_mb),
         cpu_count: 32,
@@ -428,7 +432,11 @@ module Hotdish
       checkpoint = nil.as(String?)
       parent = nil.as(HostTypes::ChainParent?)
       plan = request.chain
-      if plan && plan.checkpoints && domain.up? && domain.snapshots.empty?
+      entries = data_disks(request.vm_name).map do |disk_name, disk|
+        size = disk.size_gb * 1024_i64 * 1024 * 1024
+        Backups::Manifest::DiskEntry.new(disk_name, disk.target, "disk-#{disk_name}.qcow2.zst.age", size // 12, Digest::SHA256.hexdigest("#{request.object_prefix}:#{disk_name}"), size, size // 4)
+      end
+      if plan && plan.checkpoints && domain.up? && domain.snapshots.empty? && entries.empty?
         checkpoint = Backups::Naming.checkpoint_name(request.object_prefix)
         if wanted = plan.parent
           held = @mutex.synchronize { @checkpoints[request.vm_name]? }
@@ -443,7 +451,7 @@ module Hotdish
         end
       end
       extra = {"vcpus" => domain.vcpus.to_s, "ram_mb" => domain.ram_mb.to_s, "disk_gb" => domain.disk_gb.to_s}
-      built = Backups::Manifest.build(request, S3::Upload.new(total, sha, 1), virtual, total, Time.utc, extra, checkpoint, parent)
+      built = Backups::Manifest.build(request, S3::Upload.new(total, sha, 1), virtual, total, Time.utc, extra, checkpoint, parent, entries)
       manifest = built.to_text
       if made = checkpoint
         pieces = (parent.try(&.pieces) || [] of HostTypes::ChainPiece) + [built.piece(request.object_prefix)]
@@ -492,7 +500,18 @@ module Hotdish
         nap(0.3)
         domain = FakeDomain.new(request.target_vm_name, new_uuid, HostTypes::DomainState::Running, request.vcpus, request.ram_mb, source_disk, mac.downcase, address)
         domain.console << boot_banner(request.target_vm_name)
-        @mutex.synchronize { @domains[request.target_vm_name] = domain }
+        source_disks = data_disks(request.source_vm_name)
+        @mutex.synchronize do
+          @domains[request.target_vm_name] = domain
+          unless request.data_disks.empty?
+            restored = {} of String => FakeDataDisk
+            request.data_disks.each_with_index do |data, index|
+              target = source_disks[data.name]?.try(&.target) || "vd#{('b'.ord + index).chr}"
+              restored[data.name] = FakeDataDisk.new(target, {(data.virtual_size + 1024_i64**3 - 1) // 1024_i64**3, 1_i64}.max, true)
+            end
+            @data_disks[request.target_vm_name] = restored
+          end
+        end
       end
       reporter.log("restored #{request.target_vm_name}")
     end

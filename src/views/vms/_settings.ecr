@@ -84,6 +84,7 @@
         <button class="btn btn-primary" type="submit">Save limits</button>
       </form>
     </section>
+    <%= render "src/views/vms/_disks.ecr" %>
 
     <section class="border-top border-dark pt-3 mt-5">
       <h2 class="h4 mb-3">SSH keys</h2>
@@ -172,7 +173,7 @@
 
     <section class="border-top border-dark pt-3 mt-5">
       <h2 class="h4 mb-3">Reinstall</h2>
-      <p class="text-body-secondary">Wipes the disk and sets the VM up again from an image. It keeps its name, IP addresses, private networks and backups. Everything on the disk is lost, and its snapshots are deleted.</p>
+      <p class="text-body-secondary">Wipes the disk and sets the VM up again from an image. It keeps its name, IP addresses, private networks and backups. Everything on the disk is lost, extra disks are removed, and its snapshots are deleted.</p>
       <% if vm.protected? %>
       <button class="btn btn-outline-danger" type="button" disabled>Reinstall</button>
       <div class="form-text">Turn protection off on the Overview tab first.</div>

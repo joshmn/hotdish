@@ -102,7 +102,7 @@ module Hotdish
         "journal", "adopt_info", "cancel_job", "replay", "config_sync", "stream_open", "renew",
         "list_snapshots", "tailscale_ssh", "set_tailscale_ssh", "harden", "call_status", "hardening_with", "harden_with", "set_panel_url", "restore_urls_ready", "prepare_ipv6",
         "move_info", "move_source",
-        "vm_passwords_ready", "backup_chains_ready",
+        "vm_passwords_ready", "backup_chains_ready", "data_disks_ready",
         "vm_features", "vm_limits_ready", "vm_shaping",
       }
 
@@ -138,6 +138,9 @@ module Hotdish
         "rescue_enter"         => 2.hours,
         "rescue_boot"          => 2.hours,
         "rescue_leave"         => 30.minutes,
+        "add_data_disk"        => 3.minutes,
+        "grow_data_disk"       => 10.minutes,
+        "remove_data_disk"     => 3.minutes,
         "set_resources"        => 2.minutes,
         "journal"              => 1.minute,
         "smart"                => 1.minute,
@@ -225,6 +228,7 @@ module Hotdish
         alias VmLimits = NamedTuple(name: String, mac: String, limits: HostTypes::VmLimits)
         alias Rescue = NamedTuple(job_id: Int64, name: String, spec: HostTypes::RescueSpec)
         alias RescueLeave = NamedTuple(job_id: Int64, name: String, domain_xml: String?, start: Bool)
+        alias DataDiskCall = NamedTuple(name: String, disk: HostTypes::DataDisk)
       end
 
       record CallState, state : String, response : String? = nil do
