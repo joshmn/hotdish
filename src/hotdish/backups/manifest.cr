@@ -68,7 +68,8 @@ module Hotdish
       end
 
       def piece(prefix : String) : HostTypes::ChainPiece
-        HostTypes::ChainPiece.new(prefix, sha256, size_bytes, source_disk_virtual_size, source_disk_bytes)
+        extra = disks.map { |entry| HostTypes::ChainDisk.new(entry.name, entry.sha256, entry.size_bytes, entry.virtual_size, entry.source_bytes) }
+        HostTypes::ChainPiece.new(prefix, sha256, size_bytes, source_disk_virtual_size, source_disk_bytes, extra)
       end
 
       def self.parse(text : String) : Manifest

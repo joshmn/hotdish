@@ -6,6 +6,7 @@ require "./drill"
 require "./due"
 require "./manifest"
 require "./naming"
+require "./chain"
 
 module Hotdish
   module Backups
@@ -164,7 +165,15 @@ module Hotdish
         return "its list of earlier backups differs from the panel's" unless members.size == manifest.chain.size
         members.zip(manifest.chain).each do |(member, link)|
           return "its list of earlier backups differs from the panel's" unless member.object_prefix == link.object_prefix && member.sha256 == link.sha256 && member.size_bytes == link.size_bytes
+          known = begin
+            Chain.piece(member).disks
+          rescue Error
+            return "an earlier backup in its chain has extra disks the panel can't read"
+          end
+          return "its list of earlier backups differs from the panel's" unless HostTypes::ChainDisk.same?(known, link.disks)
         end
+        names = manifest.disks.map(&.name).sort
+        return "its extra disks differ from the ones in the backups it builds on" unless manifest.chain.all? { |link| link.disks.map(&.name).sort == names }
         nil
       end
 

@@ -305,13 +305,32 @@ module Hotdish
       include JSON::Serializable
     end
 
-    record ChainPiece,
-      object_prefix : String,
+    record ChainDisk,
+      name : String,
       sha256 : String,
       size_bytes : Int64,
       virtual_size : Int64,
       source_bytes : Int64 do
       include JSON::Serializable
+
+      def self.same?(left : Array(ChainDisk), right : Array(ChainDisk)) : Bool
+        return false unless left.size == right.size
+        left.sort_by(&.name).zip(right.sort_by(&.name)).all? { |(a, b)| a.name == b.name && a.sha256 == b.sha256 && a.size_bytes == b.size_bytes }
+      end
+    end
+
+    record ChainPiece,
+      object_prefix : String,
+      sha256 : String,
+      size_bytes : Int64,
+      virtual_size : Int64,
+      source_bytes : Int64,
+      disks : Array(ChainDisk) = [] of ChainDisk do
+      include JSON::Serializable
+
+      def disk(name : String) : ChainDisk?
+        disks.find { |item| item.name == name }
+      end
     end
 
     record ChainParent,
@@ -357,12 +376,13 @@ module Hotdish
     record RestoreUrls,
       objects : Hash(String, String),
       expires_at : Int64,
-      pieces : Hash(String, String) = {} of String => String do
+      pieces : Hash(String, String) = {} of String => String,
+      piece_objects : Hash(String, Hash(String, String)) = {} of String => Hash(String, String) do
       include JSON::Serializable
 
       def secrets : Array(String)
         found = [] of String
-        (objects.values + pieces.values).each do |url|
+        (objects.values + pieces.values + piece_objects.values.flat_map(&.values)).each do |url|
           found << url
           uri = URI.parse(url)
           uri.query.try { |query| found << query }

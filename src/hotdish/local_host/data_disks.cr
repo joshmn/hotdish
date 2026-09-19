@@ -21,6 +21,7 @@ module Hotdish
       raise Error.new("#{path} already exists, so #{name} may already have a disk called #{disk.name}") if File.exists?(path)
       taken = (config_disk_rows(name) + live_disk_rows(name)).map(&.target).to_set
       target = DATA_DISK_TARGETS.find { |candidate| !taken.includes?(candidate) } || raise Error.new("#{name} has no free disk slots left (it can have at most #{DATA_DISK_TARGETS.size} extra disks)")
+      Backups::Checkpoints.invalidate(name, "an extra disk is being added")
       Dir.mkdir_p(Paths.disks)
       Shell.run!("qemu-img", ["create", "-f", "qcow2", path, "#{disk.size_gb}G"], timeout: IMAGE_TIMEOUT)
       device = LocalHost.data_disk_xml(path, target, disk.name)
@@ -53,6 +54,7 @@ module Hotdish
       wanted = disk.size_gb * GIB
       current = virtual_size(path, force: true)
       raise Error.new("disks can only grow: #{disk.name} is already #{current // GIB} GB, so #{disk.size_gb} GB is too small") if wanted < current
+      Backups::Checkpoints.invalidate(name, "an extra disk is being grown") unless wanted == current
       live_target = domain_up?(name) ? live_disk_rows(name).find { |row| row.source == path }.try(&.target) : nil
       grown = if live_target
                 Virsh.run!(["blockresize", name, live_target, "#{wanted // 1024}KiB"]) unless wanted == current
@@ -68,6 +70,7 @@ module Hotdish
     def remove_data_disk(name : String, disk : HostTypes::DataDisk) : Nil
       check_data_disk!(name, disk)
       refuse_data_disk_snapshots!(name, "removing a disk")
+      Backups::Checkpoints.invalidate(name, "an extra disk is being removed")
       path = Paths.data_disk(name, disk.name)
       if domain_up?(name) && (live = live_disk_rows(name).find { |row| row.source == path })
         Virsh.run!(["detach-disk", name, live.target, "--live"], timeout: Virsh::DEFAULT_TIMEOUT)

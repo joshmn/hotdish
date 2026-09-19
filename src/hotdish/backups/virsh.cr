@@ -99,6 +99,16 @@ module Hotdish
         sizes.empty? ? nil : sizes.sum
       end
 
+      def self.checkpoint_bitmaps(name : String, checkpoint : String) : Array(String)?
+        result = run(["checkpoint-dumpxml", name, checkpoint])
+        return nil unless result.success?
+        result.stdout.scan(/<disk\b[^>]*>/).compact_map do |match|
+          tag = match[0]
+          next unless tag.matches?(/\bcheckpoint=['"]bitmap['"]/)
+          tag[/\bname=['"]([^'"]+)['"]/, 1]?
+        end
+      end
+
       def self.checkpoint_delete(name : String, checkpoint : String) : Bool
         return true if run(["checkpoint-delete", name, checkpoint], SLOW).success?
         run(["checkpoint-delete", name, checkpoint, "--metadata"]).success?

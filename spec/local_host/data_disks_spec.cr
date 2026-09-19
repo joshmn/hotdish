@@ -73,6 +73,23 @@ module DataDiskSpecs
 end
 
 describe "LocalHost extra disks" do
+  it "forgets the backup checkpoint record when a disk is added, grown or removed" do
+    rig = DataDiskSpecs::Rig.new
+    save = -> do
+      Hotdish::Backups::Checkpoints.save(Hotdish::Backups::Checkpoints::State.new("web01", "hotdish-20261201T030000Z-1", "hotdish/web01/20261201T030000Z-1/",
+        Hotdish::Paths.disk("web01"), 1_i64, 0_i64, [] of Hotdish::HostTypes::ChainPiece))
+    end
+    save.call
+    rig.host.add_data_disk("web01", Hotdish::HostTypes::DataDisk.new("data", 5_i64))
+    Hotdish::Backups::Checkpoints.load("web01").should be_nil
+    save.call
+    rig.host.grow_data_disk("web01", Hotdish::HostTypes::DataDisk.new("data", 6_i64, "vdb"))
+    Hotdish::Backups::Checkpoints.load("web01").should be_nil
+    save.call
+    rig.host.remove_data_disk("web01", Hotdish::HostTypes::DataDisk.new("data", 6_i64, "vdb"))
+    Hotdish::Backups::Checkpoints.load("web01").should be_nil
+  end
+
   it "creates the file, hot adds it live and in the settings, and skips taken devices including the cdrom" do
     rig = DataDiskSpecs::Rig.new(cdrom_target: "vdb")
     attach = rig.host.add_data_disk("web01", Hotdish::HostTypes::DataDisk.new("data", 5_i64))

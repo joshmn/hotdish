@@ -51,9 +51,10 @@ module Hotdish
           unless data_disks.empty?
             reporter.log("also backing up #{data_disks.size} extra #{data_disks.size == 1 ? "disk" : "disks"}: #{data_disks.map(&.name).join(", ")}")
           end
-          capacity = ensure_scratch_space(vm, disk, reporter, data_disks)
+          data_states = data_disks.map { |data| Checkpoints::DiskState.new(data.name, data.target, data.path, Virsh.capacity(vm, data.target)) }
+          capacity = ensure_scratch_space(vm, disk, reporter, data_states.sum(0_i64, &.virtual_size))
           reporter.check_cancelled!
-          decision = Checkpoints.decide(request, live, domain_xml, disk, capacity, client, reporter, data_disks)
+          decision = Checkpoints.decide(request, live, domain_xml, disk, capacity, client, reporter, data_states)
           decided = true
           parent = decision.parent
           if live
@@ -85,7 +86,10 @@ module Hotdish
             end
           end
           reporter.check_cancelled!
-          QemuImg.detach(scratch) if parent
+          if parent
+            QemuImg.detach(scratch)
+            extra_scratch.each_value { |path| QemuImg.detach(path) }
+          end
           image = QemuImg.info(scratch)
           if parent && image.virtual_size != parent.virtual_size
             raise Error.new("the disk is #{image.virtual_size} bytes but the backup it builds on was #{parent.virtual_size}, this backup couldn't be restored so it wasn't kept")
@@ -101,7 +105,7 @@ module Hotdish
           uploaded = Transfer.upload_file(client, scratch, prefix + Naming::DISK_OBJECT, request.age_recipient, reporter)
           reporter.check_cancelled!
           entries = data_disks.map do |data|
-            upload_data_disk(client, prefix, data, extra_scratch[data.target], request.age_recipient, reporter)
+            upload_data_disk(client, prefix, data, extra_scratch[data.target], request.age_recipient, reporter, parent.try { |found| found.pieces.last?.try(&.disk(data.name)) }, !parent.nil?)
           end
           client.put(prefix + Naming::DOMAIN_OBJECT, domain_xml)
           reporter.phase("checking uploaded size")
@@ -119,7 +123,7 @@ module Hotdish
           client.put(prefix + Naming::MANIFEST_OBJECT, text)
           reporter.log("backup uploaded to #{prefix}")
           if checkpoint = made
-            Checkpoints.settle(vm, checkpoint, prefix, disk.source || Paths.disk(vm), manifest.piece(prefix), parent, created_at, reporter)
+            Checkpoints.settle(vm, checkpoint, prefix, disk.source || Paths.disk(vm), manifest.piece(prefix), parent, created_at, reporter, data_states)
           end
           HostTypes::BackupResult.new(prefix, uploaded.upload.bytes, uploaded.upload.sha256, (Time.instant - started).total_milliseconds.to_i64, text)
         rescue ex
@@ -132,10 +136,20 @@ module Hotdish
         end
       end
 
-      private def self.upload_data_disk(client : S3::Client, prefix : String, data : DomainXml::DataDisk, scratch : String, recipient : String, reporter : Jobs::Reporter) : Manifest::DiskEntry
+      private def self.upload_data_disk(client : S3::Client, prefix : String, data : DomainXml::DataDisk, scratch : String, recipient : String, reporter : Jobs::Reporter, before : HostTypes::ChainDisk? = nil, changes : Bool = false) : Manifest::DiskEntry
         image = QemuImg.info(scratch)
+        if changes
+          earlier = before || raise Error.new("the backup this one builds on has no copy of the disk #{data.name}, this backup couldn't be restored so it wasn't kept")
+          unless image.virtual_size == earlier.virtual_size
+            raise Error.new("the disk #{data.name} is #{image.virtual_size} bytes but the backup it builds on was #{earlier.virtual_size}, this backup couldn't be restored so it wasn't kept")
+          end
+        end
         source_bytes = File.size(scratch)
-        reporter.log("copied #{Backups.human_bytes(source_bytes)} from the #{Backups.human_bytes(image.virtual_size)} disk #{data.name}")
+        if changes
+          reporter.log("copied #{Backups.human_bytes(source_bytes)} of changes from the #{Backups.human_bytes(image.virtual_size)} disk #{data.name}")
+        else
+          reporter.log("copied #{Backups.human_bytes(source_bytes)} from the #{Backups.human_bytes(image.virtual_size)} disk #{data.name}")
+        end
         object = Naming.data_disk_object(data.name)
         reporter.phase("compress, encrypt and upload #{data.name}")
         uploaded = Transfer.upload_file(client, scratch, prefix + object, recipient, reporter)
@@ -182,7 +196,10 @@ module Hotdish
         if urls = request.urls
           missing = (Naming::RESTORE_OBJECTS + request.data_disks.map(&.object)).reject { |name| urls.objects.has_key?(name) }
           raise Error.new("the panel didn't send download links for these objects: #{missing.join(", ")}") unless missing.empty?
-          unsent = request.chain.count { |piece| !urls.pieces.has_key?(piece.object_prefix) }
+          unsent = request.chain.count do |piece|
+            !urls.pieces.has_key?(piece.object_prefix) ||
+              request.data_disks.any? { |disk| !urls.piece_objects[piece.object_prefix]?.try(&.has_key?(Naming.data_disk_object(disk.name))) }
+          end
           raise Error.new("the panel didn't send download links for #{unsent} earlier #{unsent == 1 ? "backup" : "backups"} in the chain") unless unsent == 0
           reporter.log("downloading through links from the panel, good until #{Time.unix(urls.expires_at).to_s("%Y-%m-%d %H:%M UTC")}")
           S3::UrlReader.new(urls, request.object_prefix)
@@ -199,7 +216,7 @@ module Hotdish
         disks = DomainXml.disks(domain_xml)
         File.write(xml_path, BackupXml.build(disks, {disk.target => scratch}.merge(extra), incremental), perm: 0o600)
         if checkpoint && checkpoint_path
-          File.write(checkpoint_path, BackupXml.checkpoint(checkpoint, disks, disk), perm: 0o600)
+          File.write(checkpoint_path, BackupXml.checkpoint(checkpoint, disks, disk, extra.keys), perm: 0o600)
         end
         reporter.phase("freeze")
         needs_thaw = false
@@ -332,9 +349,9 @@ module Hotdish
         end
       end
 
-      private def self.ensure_scratch_space(vm : String, disk : DomainXml::Disk, reporter : Jobs::Reporter, data_disks : Array(DomainXml::DataDisk) = [] of DomainXml::DataDisk) : Int64
+      private def self.ensure_scratch_space(vm : String, disk : DomainXml::Disk, reporter : Jobs::Reporter, extra_bytes : Int64 = 0_i64) : Int64
         primary = Virsh.capacity(vm, disk.target)
-        capacity = primary + data_disks.sum(0_i64) { |data| Virsh.capacity(vm, data.target) }
+        capacity = primary + extra_bytes
         free = Disk.free_bytes(Paths.scratch)
         if free < capacity
           raise CapacityError.new("the host needs #{Backups.human_bytes(capacity)} free to copy the disks of #{vm} before uploading them, and only #{Backups.human_bytes(free)} is free")
@@ -375,13 +392,36 @@ module Hotdish
 
       PIECE_SUFFIX = ".piece"
 
+      record Layer, prefix : String, object : String, sha256 : String, size_bytes : Int64, virtual_size : Int64, source_bytes : Int64
+
       private def self.fetch_disk(client : S3::Client | S3::UrlReader, request : HostTypes::RestoreRequest, identity : String, destination : String, reporter : Jobs::Reporter) : String
-        return fetch_chain(client, request, identity, destination, reporter) if request.incremental?
+        if request.incremental?
+          pieces = request.chain + [request.target_piece]
+          check_pieces(pieces, request.expected_virtual_size)
+          layers = pieces.map { |piece| Layer.new(piece.object_prefix, Naming::DISK_OBJECT, piece.sha256, piece.size_bytes, piece.virtual_size, piece.source_bytes) }
+          return fetch_chain(client, request, identity, destination, reporter, layers, request.expected_virtual_size, nil)
+        end
         fetch_object(client, request, identity, destination, reporter, Naming::DISK_OBJECT, request.expected_sha256, request.expected_size_bytes, request.expected_virtual_size, request.expected_source_bytes, nil)
       end
 
       private def self.fetch_data_disk(client : S3::Client | S3::UrlReader, request : HostTypes::RestoreRequest, identity : String, disk : HostTypes::RestoreDisk, destination : String, reporter : Jobs::Reporter) : String
+        if request.incremental?
+          layers = data_disk_layers(request, disk)
+          return fetch_chain(client, request, identity, destination, reporter, layers, disk.virtual_size, disk.name)
+        end
         fetch_object(client, request, identity, destination, reporter, disk.object, disk.sha256, disk.size_bytes, disk.virtual_size, disk.source_bytes, disk.name)
+      end
+
+      def self.data_disk_layers(request : HostTypes::RestoreRequest, disk : HostTypes::RestoreDisk) : Array(Layer)
+        layers = request.chain.map do |piece|
+          found = piece.disk(disk.name) || raise Error.new("the earlier backup at #{piece.object_prefix} has no copy of the disk #{disk.name}, so this backup can't be restored")
+          if found.sha256.empty? || found.size_bytes <= 0
+            raise Error.new("no recorded checksum for the disk #{disk.name} in #{piece.object_prefix}, not restoring data the panel can't verify")
+          end
+          raise Error.new("the backups in this chain have different sizes for the disk #{disk.name}, so it can't be restored") unless found.virtual_size == disk.virtual_size
+          Layer.new(piece.object_prefix, Naming.data_disk_object(disk.name), found.sha256, found.size_bytes, found.virtual_size, found.source_bytes)
+        end
+        layers << Layer.new(request.object_prefix, disk.object, disk.sha256, disk.size_bytes, disk.virtual_size, disk.source_bytes)
       end
 
       def self.check_data_disks(request : HostTypes::RestoreRequest) : Nil
@@ -424,48 +464,49 @@ module Hotdish
         end
       end
 
-      private def self.fetch_chain(client : S3::Client | S3::UrlReader, request : HostTypes::RestoreRequest, identity : String, destination : String, reporter : Jobs::Reporter) : String
+      private def self.fetch_chain(client : S3::Client | S3::UrlReader, request : HostTypes::RestoreRequest, identity : String, destination : String, reporter : Jobs::Reporter, layers : Array(Layer), virtual_size : Int64, label : String?) : String
         directory = File.dirname(destination)
         Dir.mkdir_p(directory)
-        pieces = request.chain + [request.target_piece]
-        check_pieces(pieces, request.expected_virtual_size)
-        needed = (pieces.sum(&.source_bytes) * 1.1).to_i64 + pieces.max_of(&.source_bytes)
+        what = label ? "the disk #{label}" : "the disk"
+        needed = (layers.sum(&.source_bytes) * 1.1).to_i64 + layers.max_of(&.source_bytes)
         free = Disk.free_bytes(directory)
         if free < needed
-          raise CapacityError.new("#{directory} has #{Backups.human_bytes(free)} free but rebuilding the disk from #{pieces.size} backups needs #{Backups.human_bytes(needed)}")
+          raise CapacityError.new("#{directory} has #{Backups.human_bytes(free)} free but rebuilding #{what} from #{layers.size} backups needs #{Backups.human_bytes(needed)}")
         end
         restoring = destination + RESTORING_SUFFIX
         piece_path = destination + PIECE_SUFFIX
         File.delete?(restoring)
         File.delete?(piece_path)
         begin
-          reporter.log("this backup builds on #{pieces.size - 1} earlier #{pieces.size == 2 ? "backup" : "backups"}, restoring all #{pieces.size} in order, oldest first")
-          pieces.each_with_index do |piece, index|
+          reporter.log("#{label ? "the disk #{label} in " : ""}this backup builds on #{layers.size - 1} earlier #{layers.size == 2 ? "backup" : "backups"}, so all #{layers.size} get restored in order, oldest first")
+          layers.each_with_index do |layer, index|
             reporter.check_cancelled!
-            label = " (#{index + 1} of #{pieces.size})"
+            step = " (#{index + 1} of #{layers.size})"
+            step = " of #{label}#{step}" if label
             into = index == 0 ? restoring : piece_path
-            reporter.phase("download, decrypt and decompress#{label}")
-            source = piece.object_prefix == request.object_prefix ? client : piece_reader(request, client, piece)
-            result = Transfer.download_file(source, piece.object_prefix + Naming::DISK_OBJECT, into, identity, reporter)
-            unless result.sha256 == piece.sha256
-              raise Error.new("checksum mismatch on #{piece.object_prefix}, downloaded #{result.sha256} but the panel recorded #{piece.sha256}")
+            reporter.phase("download, decrypt and decompress#{step}")
+            source = layer.prefix == request.object_prefix ? client : piece_reader(request, client, layer.prefix, layer.object)
+            result = Transfer.download_file(source, layer.prefix + layer.object, into, identity, reporter)
+            named = label ? "#{label} in #{layer.prefix}" : layer.prefix
+            unless result.sha256 == layer.sha256
+              raise Error.new("checksum mismatch on #{named}: the download is #{result.sha256} but the panel recorded #{layer.sha256}")
             end
-            unless result.bytes == piece.size_bytes
-              raise Error.new("downloaded #{result.bytes} bytes of #{piece.object_prefix} but the panel recorded #{piece.size_bytes}")
+            unless result.bytes == layer.size_bytes
+              raise Error.new("downloaded #{result.bytes} bytes of #{named} but the panel recorded #{layer.size_bytes}")
             end
-            reporter.log("checksum of #{piece.object_prefix} matches what the panel recorded")
-            reporter.phase("checking the image#{label}")
-            QemuImg.verify_qcow2(into, piece.virtual_size)
+            reporter.log("the checksum of #{named} matches the panel's record")
+            reporter.phase("checking the image#{step}")
+            QemuImg.verify_qcow2(into, layer.virtual_size)
             next if index == 0
-            reporter.phase("applying changes#{label}")
+            reporter.phase("applying changes#{step}")
             QemuImg.stack(piece_path, restoring)
             QemuImg.commit(piece_path)
             File.delete?(piece_path)
           end
-          reporter.phase("checking the rebuilt disk")
+          reporter.phase(label ? "checking the rebuilt disk #{label}" : "checking the rebuilt disk")
           QemuImg.check(restoring)
-          QemuImg.verify_qcow2(restoring, request.expected_virtual_size)
-          reporter.log("rebuilt the disk from #{pieces.size} backups")
+          QemuImg.verify_qcow2(restoring, virtual_size)
+          reporter.log("rebuilt #{what} from #{layers.size} backups")
           restoring
         rescue ex
           File.delete?(restoring)
@@ -488,11 +529,12 @@ module Hotdish
         end
       end
 
-      private def self.piece_reader(request : HostTypes::RestoreRequest, client : S3::Client | S3::UrlReader, piece : HostTypes::ChainPiece) : S3::Client | S3::UrlReader
+      private def self.piece_reader(request : HostTypes::RestoreRequest, client : S3::Client | S3::UrlReader, prefix : String, object : String) : S3::Client | S3::UrlReader
         urls = request.urls
         return client unless urls
-        url = urls.pieces[piece.object_prefix]? || raise Error.new("the panel didn't send a download link for the earlier backup at #{piece.object_prefix}")
-        S3::UrlReader.new(HostTypes::RestoreUrls.new({Naming::DISK_OBJECT => url}, urls.expires_at), piece.object_prefix)
+        url = object == Naming::DISK_OBJECT ? urls.pieces[prefix]? : urls.piece_objects[prefix]?.try(&.[object]?)
+        link = url || raise Error.new("the panel didn't send a download link for #{object} in the earlier backup at #{prefix}")
+        S3::UrlReader.new(HostTypes::RestoreUrls.new({object => link}, urls.expires_at), prefix)
       end
 
       private def self.restore_in_place(request : HostTypes::RestoreRequest, client : S3::Client | S3::UrlReader, identity : String, reporter : Jobs::Reporter) : Nil

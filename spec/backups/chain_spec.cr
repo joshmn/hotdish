@@ -21,9 +21,13 @@ module ChainSupport
     host
   end
 
-  def self.manifest(vm : String, sha : String, size : Int64, checkpoint : String?, parent : Hotdish::HostTypes::ChainParent? = nil, virtual : Int64 = 1000_i64) : Hotdish::Backups::Manifest
+  def self.manifest(vm : String, sha : String, size : Int64, checkpoint : String?, parent : Hotdish::HostTypes::ChainParent? = nil, virtual : Int64 = 1000_i64, disks : Array(Hotdish::Backups::Manifest::DiskEntry) = [] of Hotdish::Backups::Manifest::DiskEntry) : Hotdish::Backups::Manifest
     Hotdish::Backups::Manifest.new(parent ? 2 : 1, "x", vm, "2026-12-01T03:00:00Z", nil, nil, nil, "disk.qcow2.zst.age", size, sha, virtual, size * 2, "zstd", "age", "age1", {} of String => String,
-      !parent.nil?, checkpoint, parent.try(&.object_prefix), parent.try(&.checkpoint), parent.try(&.pieces) || [] of Hotdish::HostTypes::ChainPiece)
+      !parent.nil?, checkpoint, parent.try(&.object_prefix), parent.try(&.checkpoint), parent.try(&.pieces) || [] of Hotdish::HostTypes::ChainPiece, disks)
+  end
+
+  def self.disk(name : String, sha : String) : Hotdish::Backups::Manifest::DiskEntry
+    Hotdish::Backups::Manifest::DiskEntry.new(name, "vdb", "disk-#{name}.qcow2.zst.age", 40_i64, sha, 2000_i64, 80_i64)
   end
 
   def self.parent_of(id : Int64) : Hotdish::HostTypes::ChainParent
@@ -33,13 +37,13 @@ module ChainSupport
     Hotdish::HostTypes::ChainParent.new(row.object_prefix, row.checkpoint.not_nil!, pieces.last.virtual_size, members.first.started_at, pieces)
   end
 
-  def self.record(vm_id : Int64, at : Int64, parent : Int64? = nil, host_id : Int64 = 1_i64, checkpoint : Bool = true, name : String = "web01", virtual : Int64 = 1000_i64) : Int64
+  def self.record(vm_id : Int64, at : Int64, parent : Int64? = nil, host_id : Int64 = 1_i64, checkpoint : Bool = true, name : String = "web01", virtual : Int64 = 1000_i64, disks : Array(Hotdish::Backups::Manifest::DiskEntry) = [] of Hotdish::Backups::Manifest::DiskEntry) : Int64
     id = Hotdish::Backups::Store.insert_backup(host_id, vm_id, name, "scheduled", "pending-#{Random::Secure.hex(4)}")
     prefix = Hotdish::Backups::Naming.object_prefix("hotdish", name, Time.unix(at), id)
     sha = Digest::SHA256.hexdigest(prefix)
     size = 100_i64 + id
     made = checkpoint ? Hotdish::Backups::Naming.checkpoint_name(prefix) : nil
-    text = manifest(name, sha, size, made, parent.try { |pid| parent_of(pid) }, virtual).to_text
+    text = manifest(name, sha, size, made, parent.try { |pid| parent_of(pid) }, virtual, disks).to_text
     Hotdish.db.writer.exec("UPDATE backups SET object_prefix = ?, status = 'succeeded', manifest = ?, sha256 = ?, size_bytes = ?, started_at = ?, finished_at = ? WHERE id = ?", prefix, text, sha, size, at, at + 60, id)
     Hotdish::Backups::Store.link(id)
     id
@@ -123,6 +127,34 @@ describe "backup chains on the panel" do
     row = ChainSupport.row(orphan)
     row.status.should eq("failed")
     row.error.not_nil!.should contain("can't be restored")
+  end
+
+  it "carries each backup's extra disks through the chain and checks them when linking" do
+    ChainSupport.setup
+    vm_id = BackupSpecSupport.add_vm("web01")
+    now = Time.utc.to_unix
+    full = ChainSupport.record(vm_id, now - 2 * ChainSupport::DAY, disks: [ChainSupport.disk("data", "1" * 64)])
+    one = ChainSupport.record(vm_id, now - ChainSupport::DAY, full, disks: [ChainSupport.disk("data", "2" * 64)])
+    ChainSupport.row(one).status.should eq("succeeded")
+    pieces = Hotdish::Backups::Chain.earlier_pieces(ChainSupport.row(one))
+    pieces.size.should eq(1)
+    pieces.first.disks.map(&.name).should eq(["data"])
+    pieces.first.disks.first.sha256.should eq("1" * 64)
+    pieces.first.disks.first.size_bytes.should eq(40)
+
+    parent = ChainSupport.parent_of(one)
+    forged = parent.copy_with(pieces: parent.pieces.map { |piece| piece.copy_with(disks: piece.disks.map(&.copy_with(sha256: "f" * 64))) })
+    id = Hotdish::Backups::Store.insert_backup(1_i64, vm_id, "web01", "scheduled", "hotdish/web01/20261203T030000Z-98/")
+    text = ChainSupport.manifest("web01", "e" * 64, 5_i64, "hotdish-20261203T030000Z-98", forged, disks: [ChainSupport.disk("data", "3" * 64)]).to_text
+    Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', manifest = ?, sha256 = ?, size_bytes = 5 WHERE id = ?", text, "e" * 64, id)
+    Hotdish::Backups::Store.link(id).should be_false
+    ChainSupport.row(id).error.not_nil!.should contain("differs from the panel's")
+
+    other = Hotdish::Backups::Store.insert_backup(1_i64, vm_id, "web01", "scheduled", "hotdish/web01/20261203T040000Z-97/")
+    text = ChainSupport.manifest("web01", "d" * 64, 5_i64, "hotdish-20261203T040000Z-97", parent, disks: [ChainSupport.disk("logs", "4" * 64)]).to_text
+    Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', manifest = ?, sha256 = ?, size_bytes = 5 WHERE id = ?", text, "d" * 64, other)
+    Hotdish::Backups::Store.link(other).should be_false
+    ChainSupport.row(other).error.not_nil!.should contain("extra disks differ from the ones in the backups it builds on")
   end
 
   it "marks an incremental failed when its record of earlier backups disagrees with the panel" do
@@ -342,6 +374,28 @@ describe "backup chains on the panel" do
       urls.pieces.keys.should eq([ChainSupport.row(full).object_prefix])
       urls.pieces.values.first.should contain("#{ChainSupport.row(full).object_prefix}disk.qcow2.zst.age?")
       urls.secrets.should contain(urls.pieces.values.first)
+    end
+
+    it "makes a download link for every extra disk in every piece when restoring on another host" do
+      ChainSupport.setup
+      rack_id = BackupSpecSupport.add_host("rack")
+      rack = BackupSpecSupport::StubHost.new(rack_id, "rack")
+      rack.chains = true
+      rack.arch = Hotdish.db.reader.query_one("SELECT arch FROM images WHERE id = 1", as: String)
+      Hotdish::Hosts.register(rack)
+      vm_id = BackupSpecSupport.add_vm("web01")
+      full = ChainSupport.record(vm_id, Time.utc.to_unix - 2 * ChainSupport::DAY, disks: [ChainSupport.disk("data", "1" * 64)])
+      one = ChainSupport.record(vm_id, Time.utc.to_unix - ChainSupport::DAY, full, disks: [ChainSupport.disk("data", "2" * 64)])
+      Hotdish::Backups::Service.restore(one, "new", nil, "web01-copy", ChainSupport.actor, rack_id)
+      BackupSpecSupport.wait_idle
+      request = rack.restores.first
+      request.data_disks.map(&.name).should eq(["data"])
+      request.chain.first.disks.map(&.sha256).should eq(["1" * 64])
+      urls = request.urls.not_nil!
+      prefix = ChainSupport.row(full).object_prefix
+      urls.objects.keys.should contain("disk-data.qcow2.zst.age")
+      urls.piece_objects[prefix]["disk-data.qcow2.zst.age"].should contain("#{prefix}disk-data.qcow2.zst.age?")
+      urls.secrets.should contain(urls.piece_objects[prefix]["disk-data.qcow2.zst.age"])
     end
 
     it "tests the whole chain in a restore drill" do

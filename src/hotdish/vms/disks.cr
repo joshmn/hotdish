@@ -1,6 +1,7 @@
 require "json"
 require "./service"
 require "../data_disk_names"
+require "../backups/chain_reset"
 
 module Hotdish
   module VMs
@@ -69,6 +70,7 @@ module Hotdish
             "INSERT INTO vm_disks (vm_id, name, target, size_gb, pending_start) VALUES (?, ?, ?, ?, ?)",
             current.id, clean, attach.target, size, attach.live ? 0 : 1
           )
+          Backups::ChainReset.mark(current.id, "extra disk added")
           disk = find?(current.id, clean).not_nil!
           Repo.publish_state(current.id)
           message = if attach.live
@@ -93,6 +95,7 @@ module Hotdish
           refuse_snapshots!(host, current, "grow a disk")
           live = host.grow_data_disk(current.name, HostTypes::DataDisk.new(name, size, disk.target))
           Hotdish.db.writer.exec("UPDATE vm_disks SET size_gb = ?, updated_at = unixepoch() WHERE id = ?", size, disk.id)
+          Backups::ChainReset.mark(current.id, "extra disk grown")
           Repo.publish_state(current.id)
           grown = find?(current.id, name).not_nil!
           message = "#{name} is now #{size} GB."
@@ -115,6 +118,7 @@ module Hotdish
           release_mount(host, current, disk) if disk.formatted
           host.remove_data_disk(current.name, HostTypes::DataDisk.new(name, disk.size_gb, disk.target))
           Hotdish.db.writer.exec("DELETE FROM vm_disks WHERE id = ?", disk.id)
+          Backups::ChainReset.mark(current.id, "extra disk removed")
           Repo.publish_state(current.id)
         end
       end

@@ -13,6 +13,7 @@ module Hotdish
       domain = fetch(name)
       raise Error.new(DataDiskNames::RULES) unless DataDiskNames.valid?(disk.name)
       raise Error.new(RescueState.refusal(name, "changing its disks")) if rescue?(name)
+      forget_checkpoint(name)
       @mutex.synchronize do
         disks = @data_disks[name] ||= {} of String => FakeDataDisk
         raise Error.new("#{name} already has a disk called #{disk.name}") if disks.has_key?(disk.name)
@@ -27,6 +28,7 @@ module Hotdish
     def grow_data_disk(name : String, disk : HostTypes::DataDisk) : Bool
       domain = fetch(name)
       raise Error.new("#{name} has snapshots, so delete them before growing a disk") unless domain.snapshots.empty?
+      forget_checkpoint(name)
       @mutex.synchronize do
         current = @data_disks[name]?.try(&.[disk.name]?) || raise NotFound.new("#{name} has no disk called #{disk.name}")
         raise Error.new("disks can only grow: #{disk.name} is already #{current.size_gb} GB, so #{disk.size_gb} GB is too small") if disk.size_gb < current.size_gb
@@ -38,6 +40,7 @@ module Hotdish
     def remove_data_disk(name : String, disk : HostTypes::DataDisk) : Nil
       domain = fetch(name)
       raise Error.new("#{name} has snapshots, so delete them before removing a disk") unless domain.snapshots.empty?
+      forget_checkpoint(name)
       @mutex.synchronize { @data_disks[name]?.try(&.delete(disk.name)) }
     end
 

@@ -30,7 +30,7 @@ module Hotdish
         end
       end
 
-      def self.checkpoint(name : String, disks : Array(DomainXml::Disk), primary : DomainXml::Disk) : String
+      def self.checkpoint(name : String, disks : Array(DomainXml::Disk), primary : DomainXml::Disk, extra_targets : Array(String) = [] of String) : String
         XML.build(indent: "  ") do |xml|
           xml.element("domaincheckpoint") do
             xml.element("name") { xml.text(name) }
@@ -38,7 +38,7 @@ module Hotdish
             xml.element("disks") do
               disks.each do |disk|
                 next unless disk.device == "disk"
-                xml.element("disk", {"name" => disk.target, "checkpoint" => disk.target == primary.target ? "bitmap" : "no"})
+                xml.element("disk", {"name" => disk.target, "checkpoint" => disk.target == primary.target || extra_targets.includes?(disk.target) ? "bitmap" : "no"})
               end
             end
           end

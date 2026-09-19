@@ -60,7 +60,17 @@ module Hotdish
         virtual_size = parsed["source_disk_virtual_size"]?.try(&.as_i64?)
         source_bytes = parsed["source_disk_bytes"]?.try(&.as_i64?)
         raise Error.new("backup #{backup.id} has no recorded disk size, so it can't be restored") unless virtual_size && source_bytes
-        HostTypes::ChainPiece.new(backup.object_prefix, sha256, size, virtual_size, source_bytes)
+        HostTypes::ChainPiece.new(backup.object_prefix, sha256, size, virtual_size, source_bytes, chain_disks(backup, parsed))
+      end
+
+      def self.chain_disks(backup : Backup, parsed : JSON::Any) : Array(HostTypes::ChainDisk)
+        list = parsed["disks"]?.try(&.as_a?) || return [] of HostTypes::ChainDisk
+        list.map do |item|
+          entry = Manifest::DiskEntry.from_json(item.to_json)
+          HostTypes::ChainDisk.new(entry.name, entry.sha256, entry.size_bytes, entry.virtual_size, entry.source_bytes)
+        end
+      rescue JSON::SerializableError | JSON::ParseException
+        raise Error.new("backup #{backup.id} lists its extra disks in a way Hot Dish can't read, so it can't be used")
       end
 
       def self.earlier_pieces(backup : Backup) : Array(HostTypes::ChainPiece)

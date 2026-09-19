@@ -57,6 +57,18 @@ describe Hotdish::VMs::Disks do
     audits("vm.disk_add").should eq(1)
   end
 
+  it "makes the next backup a full one after adding, growing or removing a disk" do
+    host = VMSpec.setup(DiskHost.new)
+    vm = disk_vm(host)
+    Hotdish::Backups::ChainReset.at(vm.id).should be_nil
+    disks.add(vm, "data", 10_i64, VMSpec.actor)
+    Hotdish::Backups::ChainReset.at(vm.id).not_nil![1].should eq("extra disk added")
+    disks.grow(vm, "data", 20_i64, VMSpec.actor)
+    Hotdish::Backups::ChainReset.at(vm.id).not_nil![1].should eq("extra disk grown")
+    disks.remove(vm, "data", "data", VMSpec.actor)
+    Hotdish::Backups::ChainReset.at(vm.id).not_nil![1].should eq("extra disk removed")
+  end
+
   it "waits for the next start when the vm can't take the disk while running" do
     host = VMSpec.setup(DiskHost.new)
     vm = disk_vm(host)

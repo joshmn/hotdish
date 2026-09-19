@@ -436,14 +436,17 @@ module Hotdish
         size = disk.size_gb * 1024_i64 * 1024 * 1024
         Backups::Manifest::DiskEntry.new(disk_name, disk.target, "disk-#{disk_name}.qcow2.zst.age", size // 12, Digest::SHA256.hexdigest("#{request.object_prefix}:#{disk_name}"), size, size // 4)
       end
-      if plan && plan.checkpoints && domain.up? && domain.snapshots.empty? && entries.empty?
+      if plan && plan.checkpoints && domain.up? && domain.snapshots.empty?
         checkpoint = Backups::Naming.checkpoint_name(request.object_prefix)
         if wanted = plan.parent
           held = @mutex.synchronize { @checkpoints[request.vm_name]? }
-          if held && held.checkpoint == wanted.checkpoint && held.object_prefix == wanted.object_prefix && wanted.virtual_size == virtual
+          sizes = entries.map { |entry| {entry.name, entry.virtual_size} }.sort
+          earlier = wanted.pieces.last?.try(&.disks.map { |item| {item.name, item.virtual_size} }.sort)
+          if held && held.checkpoint == wanted.checkpoint && held.object_prefix == wanted.object_prefix && wanted.virtual_size == virtual && earlier == sizes
             parent = wanted
             total = {total // 10, 1_i64}.max
             sha = Digest::SHA256.hexdigest("#{request.object_prefix}:#{total}")
+            entries = entries.map { |entry| entry.copy_with(size_bytes: {entry.size_bytes // 10, 1_i64}.max) }
             reporter.log("taking a changes-only backup, just what changed since #{wanted.object_prefix}")
           else
             reporter.log("the last checkpoint doesn't match, taking a full backup instead")
