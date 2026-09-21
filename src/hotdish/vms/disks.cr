@@ -37,6 +37,10 @@ module Hotdish
 
       COLUMNS = "id, vm_id, name, target, size_gb, formatted, pending_start, created_at"
 
+      def self.refuse_moving!(vm : VM) : Nil
+        raise Error.new("#{vm.name} is moving to another host. Change its disks after the move finishes") if Moving.active?(vm.id)
+      end
+
       def self.list(vm_id : Int64) : Array(Disk)
         Hotdish.db.reader.query_all("SELECT #{COLUMNS} FROM vm_disks WHERE vm_id = ? ORDER BY target, id", vm_id) { |rs| row(rs) }
       end
@@ -57,6 +61,7 @@ module Hotdish
         clean = (name || "").strip.downcase
         details = {"disk" => clean, "size_gb" => size_gb.to_s}
         Service.guarded(vm, actor, "vm.disk_add", details) do |current|
+          refuse_moving!(current)
           raise ValidationError.new(DataDiskNames::RULES) unless DataDiskNames.valid?(clean)
           size = check_size!(size_gb)
           raise ValidationError.new("#{current.name} already has a disk called #{clean}") if find?(current.id, clean)
@@ -85,6 +90,7 @@ module Hotdish
       def self.grow(vm : VM, name : String, size_gb : Int64?, actor : Audit::Actor) : Outcome
         details = {"disk" => name, "size_gb" => size_gb.to_s}
         Service.guarded(vm, actor, "vm.disk_grow", details) do |current|
+          refuse_moving!(current)
           disk = find?(current.id, name) || raise NotFoundError.new("#{current.name} has no disk called #{name}")
           size = check_size!(size_gb)
           raise ValidationError.new("disks can only grow. #{name} is #{disk.size_gb} GB, and #{size} GB would shrink it") if size < disk.size_gb
@@ -111,6 +117,7 @@ module Hotdish
       def self.remove(vm : VM, name : String, typed : String?, actor : Audit::Actor) : Nil
         details = {"disk" => name}
         Service.guarded(vm, actor, "vm.disk_remove", details) do |current|
+          refuse_moving!(current)
           disk = find?(current.id, name) || raise NotFoundError.new("#{current.name} has no disk called #{name}")
           raise ValidationError.new("type #{name} to confirm removing the disk") unless typed.try(&.strip) == name
           host = Service.host_for(current)

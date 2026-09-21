@@ -168,6 +168,10 @@ module Hotdish
         unless extras.empty?
           problems << "Remove #{current.name}'s extra addresses first (#{extras.map(&.address).join(", ")}). Only the main address is replaced on the new host"
         end
+        data_disks = Hotdish.db.reader.query_all("SELECT name FROM vm_disks WHERE vm_id = ? ORDER BY name", current.id, as: String)
+        unless data_disks.empty?
+          problems << "#{current.name} has extra disks (#{data_disks.join(", ")}), and a move only copies the main disk. Back it up and restore it as a new VM on the other server instead, or remove the extra disks first"
+        end
         primary = ipv6_only ? nil : IpPool.address_for(current.id)
         arch = arch_of(current.host_id)
         if problem = target_problem(current, host_id, target_name, arch)

@@ -69,6 +69,14 @@ describe Hotdish::VMs::Disks do
     Hotdish::Backups::ChainReset.at(vm.id).not_nil![1].should eq("extra disk removed")
   end
 
+  it "won't change disks while the vm is moving" do
+    host = VMSpec.setup(DiskHost.new)
+    vm = disk_vm(host)
+    Hotdish.db.writer.exec("INSERT INTO vm_moves (vm_id, vm_name, source_host_id, target_host_id, state) VALUES (?, ?, ?, ?, 'running')", vm.id, vm.name, vm.host_id, vm.host_id)
+    expect_raises(Hotdish::VMs::Error, /moving to another host/) { disks.add(vm, "data", 10_i64, VMSpec.actor) }
+    host.added.should be_empty
+  end
+
   it "waits for the next start when the vm can't take the disk while running" do
     host = VMSpec.setup(DiskHost.new)
     vm = disk_vm(host)

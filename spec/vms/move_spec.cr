@@ -142,6 +142,14 @@ describe Hotdish::VMs::Move do
       plan.problems.first.should contain("TCP port 8042")
     end
 
+    it "blocks a vm with extra disks and says how to get it across" do
+      MoveSpec.setup
+      vm = MoveSpec.vm
+      Hotdish.db.writer.exec("INSERT INTO vm_disks (vm_id, name, target, size_gb) VALUES (?, 'data', 'vdb', 10), (?, 'logs', 'vdc', 5)", vm.id, vm.id)
+      plan = Hotdish::VMs::Move.check(vm, 2_i64, probe: false)
+      plan.problems.should contain("#{vm.name} has extra disks (data, logs), and a move only copies the main disk. Back it up and restore it as a new VM on the other server instead, or remove the extra disks first")
+    end
+
     it "blocks a vm in rescue mode" do
       MoveSpec.setup
       vm = MoveSpec.vm
