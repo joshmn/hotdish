@@ -105,7 +105,7 @@ module Hotdish
       Backups::Checkpoints.invalidate(name, "a snapshot is being deleted", reporter)
       up = domain_up?(name)
       layers.each do |layer|
-        unless layer_in_use?(name, layer, up)
+        if layers.size > 1 && !layer_in_use?(name, layer, up)
           reporter.log("#{File.basename(layer.overlay)} is already merged, skipping it")
           next
         end
