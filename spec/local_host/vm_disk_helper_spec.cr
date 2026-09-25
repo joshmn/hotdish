@@ -82,7 +82,22 @@ describe "hotdish-helper own-vm-disk" do
     base = File.basename(Hotdish::Paths.disk("web01"))
     Hotdish::DiskOwner::FILE_NAME.matches?(base).should be_true
     Hotdish::DiskOwner::FILE_NAME.matches?("#{base}.hd-20261203T030405Z").should be_true
-    File.read(VmDiskHelperSpec::HELPER).should contain(%q(VM_DISK_PATTERN='^([a-z][a-z0-9-]{0,62})\.qcow2(\.hd-[0-9]{8}T[0-9]{6}Z)?$'))
+    File.read(VmDiskHelperSpec::HELPER).should contain(%q(VM_DISK_PATTERN='^([a-z][a-z0-9-]{0,62})(_[a-z][a-z0-9]{0,11})?\.qcow2(\.hd-[0-9]{8}T[0-9]{6}Z)?$'))
+  end
+
+  it "covers extra disk files and their overlays and nothing looser" do
+    extra = File.basename(Hotdish::Paths.data_disk("web01", "data"))
+    pattern = Regex.new(File.read(VmDiskHelperSpec::HELPER)[/^VM_DISK_PATTERN='([^']*)'$/m, 1])
+    [extra, "#{extra}.hd-20261203T030405Z", "web-01_logs2.qcow2"].each do |name|
+      Hotdish::DiskOwner::FILE_NAME.matches?(name).should be_true
+      name.should match(pattern)
+    end
+    pattern.match(extra).not_nil![1].should eq("web01")
+    ["web01_Data.qcow2", "web01_.qcow2", "web01_abcdefghijklm.qcow2", "web01_1x.qcow2", "web01_da-ta.qcow2", "web01_data_x.qcow2",
+     "web01_data.qcow2.hd-1", "web01_data.qcow2.moving", "web01_data.qcow2.pre-restore", "web01_data.qcow2.hd-20261203T030405Z.revert", "_data.qcow2"].each do |name|
+      Hotdish::DiskOwner::FILE_NAME.matches?(name).should be_false
+      name.should_not match(pattern)
+    end
   end
 
   it "hands a stopped vm's disk and overlays to the agent user without widening the mode" do
@@ -100,6 +115,23 @@ describe "hotdish-helper own-vm-disk" do
     end
     File.info(base).permissions.value.should eq(0o640)
     File.info(overlay).permissions.value.should eq(0o600)
+  end
+
+  it "hands a stopped vm's extra disk and its overlay to the agent user, checking the vm's own state" do
+    pending!("needs linux") unless VmDiskHelperSpec.linux?
+    rig = VmDiskHelperSpec.rig
+    VmDiskHelperSpec.state(rig, "web01", "shut off")
+    disk = VmDiskHelperSpec.disk(rig, "web01_data.qcow2", 0o600)
+    overlay = VmDiskHelperSpec.disk(rig, "web01_data.qcow2.hd-20261203T030405Z", 0o600)
+    [disk, overlay].each do |path|
+      code, error = VmDiskHelperSpec.run(rig, "own-vm-disk", path)
+      error.should eq("")
+      code.should eq(0)
+    end
+    VmDiskHelperSpec.state(rig, "web01", "running")
+    code, error = VmDiskHelperSpec.run(rig, "own-vm-disk", disk)
+    code.should eq(2)
+    error.should contain("web01 is running")
   end
 
   it "takes a disk whose vm is gone" do
@@ -170,6 +202,8 @@ describe "hotdish-helper own-vm-disk" do
       "other name"  => {File.join(rig.disks, "Web01.qcow2"), "isn't a disk or snapshot file"},
       "raw"         => {File.join(rig.disks, "web01.img"), "isn't a disk or snapshot file"},
       "odd suffix"  => {File.join(rig.disks, "web01.qcow2.hd-1"), "isn't a disk or snapshot file"},
+      "bad extra"   => {File.join(rig.disks, "web01_Data.qcow2"), "isn't a disk or snapshot file"},
+      "extra stage" => {File.join(rig.disks, "web01_data.qcow2.pre-restore"), "isn't a disk or snapshot file"},
       "missing"     => {File.join(rig.disks, "web02.qcow2"), "isn't a plain file"},
     }
     cases.each do |label, (path, message)|
@@ -244,12 +278,14 @@ describe "hotdish-helper own-vm-disk" do
 end
 
 describe Hotdish::DiskOwner do
-  it "lists only a vm's own disk and snapshot overlays" do
+  it "lists only a vm's own disks, extra disks and snapshot overlays" do
     Hotdish::Paths.root = SpecSupport.tmpdir
     Dir.mkdir_p(Hotdish::Paths.disks)
-    names = ["web01.qcow2", "web01.qcow2.hd-20261203T030405Z", "web01.qcow2.hd-20261203T040506Z", "web01.qcow2.hd-20261203T030405Z.revert", "web01.qcow2.moving", "web01.qcow2.pre-restore", "web012.qcow2", "web01-db.qcow2"]
+    names = ["web01.qcow2", "web01.qcow2.hd-20261203T030405Z", "web01.qcow2.hd-20261203T040506Z", "web01.qcow2.hd-20261203T030405Z.revert", "web01.qcow2.moving", "web01.qcow2.pre-restore", "web012.qcow2", "web01-db.qcow2",
+             "web01_data.qcow2", "web01_data.qcow2.hd-20261203T030405Z", "web01_data.qcow2.restoring", "web01_Data.qcow2", "web012_data.qcow2", "web01-db_data.qcow2"]
     names.each { |name| File.write(File.join(Hotdish::Paths.disks, name), "") }
-    Hotdish::DiskOwner.files("web01").map { |path| File.basename(path) }.should eq(["web01.qcow2", "web01.qcow2.hd-20261203T030405Z", "web01.qcow2.hd-20261203T040506Z"])
+    Hotdish::DiskOwner.files("web01").map { |path| File.basename(path) }.should eq(["web01.qcow2", "web01.qcow2.hd-20261203T030405Z", "web01.qcow2.hd-20261203T040506Z", "web01_data.qcow2", "web01_data.qcow2.hd-20261203T030405Z"])
+    Hotdish::DiskOwner.files("web01-db").map { |path| File.basename(path) }.should eq(["web01-db.qcow2", "web01-db_data.qcow2"])
     Hotdish::DiskOwner.files("ghost").should be_empty
   end
 end

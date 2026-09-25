@@ -3,7 +3,7 @@ require "./shell"
 
 module Hotdish
   module DiskOwner
-    FILE_NAME = /\A[a-z][a-z0-9-]{0,62}\.qcow2(\.hd-\d{8}T\d{6}Z)?\z/
+    FILE_NAME = /\A([a-z][a-z0-9-]{0,62})(?:_[a-z][a-z0-9]{0,11})?\.qcow2(?:\.hd-\d{8}T\d{6}Z)?\z/
     TIMEOUT   = 60.seconds
 
     class Error < Exception
@@ -12,10 +12,9 @@ module Hotdish
     class_property uid : String = LibC.getuid.to_s
 
     def self.files(vm : String) : Array(String)
-      base = File.basename(Paths.disk(vm))
       return [] of String unless Dir.exists?(Paths.disks)
       Dir.children(Paths.disks)
-        .select { |entry| (entry == base || entry.starts_with?("#{base}.")) && FILE_NAME.matches?(entry) }
+        .select { |entry| FILE_NAME.match(entry).try(&.[1]) == vm }
         .sort
         .map { |entry| File.join(Paths.disks, entry) }
     end
