@@ -104,7 +104,10 @@ module Hotdish
         "move_info", "move_source",
         "vm_passwords_ready", "backup_chains_ready", "data_disks_ready",
         "vm_features", "vm_limits_ready", "vm_shaping",
+        "features",
       }
+
+      AGENT_FEATURES = %w(os_profiles)
 
       AGENT_RESTARTED = "agent_restarted"
       UPGRADE_BUSY    = "an update is already in progress on this host"

@@ -44,6 +44,7 @@ module Hotdish
         options.address6.try { |value| body["address6"] = JSON::Any.new(value) }
         options.ip_version.try { |value| body["ip_version"] = JSON::Any.new(value) }
         options.image.try { |value| body["image"] = JSON::Any.new(value) }
+        options.os.try { |value| body["os"] = JSON::Any.new(value) }
         options.script.try { |value| body["script"] = JSON::Any.new(value) }
         options.host.try { |value| body["host"] = JSON::Any.new(value) }
         options.password.try { |source| body.merge!(password_body(source)) }

@@ -16,7 +16,7 @@
       <% end %>
       <dt class="col-sm-4 fw-normal text-body-secondary">Tailscale IP</dt><dd class="col-sm-8 font-monospace"><%= h(vm.tailscale_ip || "-") %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Login user</dt><dd class="col-sm-8 font-monospace"><%= h(vm.username) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Image</dt><dd class="col-sm-8"><%= h(page.image_name) %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Operating system</dt><dd class="col-sm-8"><%= h(page.image_name) %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Size</dt><dd class="col-sm-8"><%= vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(vm.ram_mb)) %> RAM, <%= h(page.disk_text) %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Speed limits</dt><dd class="col-sm-8"><%= h(Hotdish::VMs::Limits.summary(Hotdish::VMs::Limits.for(vm.id))) %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Startup</dt>

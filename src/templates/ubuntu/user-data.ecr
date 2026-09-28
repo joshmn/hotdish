@@ -3,7 +3,7 @@ hostname: <%= quote(name) %>
 manage_etc_hosts: true
 users:
   - name: <%= quote(username) %>
-    groups: [sudo]
+    groups: [<%= admin_group %>]
     shell: /bin/bash
     sudo: "ALL=(ALL) NOPASSWD:ALL"
 <% if hash = password_hash -%>
@@ -20,6 +20,10 @@ ssh_pwauth: <%= ssh_password ? "true" : "false" %>
 package_update: true
 packages:
   - <%= quote(guest_agent_package) %>
+<% if unlock_guest_agent -%>
+bootcmd:
+  - <%= quote(UNLOCK_GUEST_AGENT) %>
+<% end -%>
 write_files:
   - path: /etc/cloud/cloud.cfg.d/99-hotdish.cfg
     content: "network: {config: disabled}\n"

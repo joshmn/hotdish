@@ -281,7 +281,8 @@ module Hotdish
           password_hash: choice.password_hash,
           ssh_password: bool(text(fields, "ssh_password"), false),
           ip_version: ip_version(fields),
-          address6: text(fields, "address6", "ipv6")
+          address6: text(fields, "address6", "ipv6"),
+          os: text(fields, "os")
         )
       end
 
@@ -290,6 +291,7 @@ module Hotdish
         baseline = text(fields, "baseline")
         Hotdish::VMs::Service::ReinstallParams.new(
           image_id: image_id(fields),
+          os: text(fields, "os"),
           script_ids: sent_scripts ? script_ids(fields) : nil,
           baseline: baseline ? bool(baseline, true) : nil,
           ssh_key_ids: ssh_key_ids(fields)

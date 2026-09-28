@@ -2,6 +2,7 @@ require "ecr"
 require "json"
 require "socket"
 require "../host"
+require "../os_profiles"
 
 module Hotdish
   class LocalHost < Host
@@ -14,6 +15,16 @@ module Hotdish
       NAME_PATTERN     = /\A[a-z][a-z0-9-]{0,62}\z/
       USERNAME_PATTERN = /\A[a-z_][a-z0-9_-]{0,31}\z/
       PACKAGE_PATTERN  = /\A[a-z0-9][a-z0-9+.\-]*\z/
+      GROUP_PATTERN    = /\A[a-z_][a-z0-9_-]{0,31}\z/
+      SERVICE_PATTERN  = /\A[a-zA-Z0-9][a-zA-Z0-9@._-]{0,63}\z/
+
+      UNLOCK_GUEST_AGENT = <<-'SH'
+        if [ -f /etc/sysconfig/qemu-ga ]; then sed -i -E 's/^(FILTER_RPC_ARGS|BLACKLIST_RPC)=/# hotdish: &/' /etc/sysconfig/qemu-ga; fi
+        if command -v selinuxenabled >/dev/null 2>&1 && selinuxenabled && command -v semodule >/dev/null 2>&1; then
+          if ! semodule -l | grep -qx hotdish_qga; then printf '(typepermissive virt_qemu_ga_t)\n' > /run/hotdish_qga.cil && semodule -i /run/hotdish_qga.cil; rm -f /run/hotdish_qga.cil; fi
+        fi
+        systemctl try-restart qemu-guest-agent
+        SH
 
       PASSWORD_HASH_PATTERN = /\A\$(?:6|5|y)\$[.\/0-9A-Za-z$=]{20,240}\z/
 
@@ -33,13 +44,20 @@ module Hotdish
         getter password_hash : String?
         getter ssh_password : Bool
         getter watchdog : Bool
+        getter guest_agent_service : String
+        getter admin_group : String
+        getter unlock_guest_agent : Bool
 
         WATCHDOG_CONFIG = "[Manager]\nRuntimeWatchdogSec=30s\nRebootWatchdogSec=2min\n"
 
         WATCHDOG_SCRIPT = <<-SH
           #!/bin/sh
           modprobe i6300esb 2>/dev/null && exit 0
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=600 "linux-modules-extra-$(uname -r)" || true
+          if command -v apt-get >/dev/null 2>&1; then
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=600 "linux-modules-extra-$(uname -r)" || true
+          elif command -v dnf >/dev/null 2>&1; then
+            dnf install -y -q "kernel-modules-$(uname -r)" || true
+          fi
           modprobe i6300esb 2>/dev/null || true
           exit 0
 
@@ -61,11 +79,8 @@ module Hotdish
 
           UNIT
 
-        def initialize(@name : String, @username : String, @ssh_keys : Array(String), @guest_agent_package : String, @password_hash : String? = nil, @ssh_password : Bool = false, @watchdog : Bool = false)
-        end
-
-        def guest_agent_service : String
-          "qemu-guest-agent"
+        def initialize(@name : String, @username : String, @ssh_keys : Array(String), @guest_agent_package : String, @password_hash : String? = nil, @ssh_password : Bool = false, @watchdog : Bool = false,
+                       @guest_agent_service : String = "qemu-guest-agent", @admin_group : String = "sudo", @unlock_guest_agent : Bool = false)
         end
 
         def watchdog_config : String
@@ -100,16 +115,22 @@ module Hotdish
 
         getter mac : String
         getter entries : Array(HostTypes::AddressSpec)
+        getter netplan : Bool
 
-        def initialize(@mac : String, @entries : Array(HostTypes::AddressSpec))
+        def initialize(@mac : String, @entries : Array(HostTypes::AddressSpec), @netplan : Bool = true)
         end
 
-        def initialize(mac : String, address : String, prefix : Int32, gateway : String, dns : Array(String), on_link : Bool = false)
-          initialize(mac, [HostTypes::AddressSpec.new(address, prefix, gateway, dns, on_link)])
+        def initialize(mac : String, address : String, prefix : Int32, gateway : String, dns : Array(String), on_link : Bool = false, netplan : Bool = true)
+          initialize(mac, [HostTypes::AddressSpec.new(address, prefix, gateway, dns, on_link)], netplan)
         end
 
         def ipv6? : Bool
           entries.any?(&.ipv6?)
+        end
+
+        def default_route(entry : HostTypes::AddressSpec) : String
+          return "default" if netplan
+          quote(entry.ipv6? ? "::/0" : "0.0.0.0/0")
         end
 
         def dns : Array(String)
@@ -119,17 +140,18 @@ module Hotdish
         ECR.def_to_s "#{__DIR__}/../../templates/ubuntu/network-config.ecr"
       end
 
-      FAMILIES = Set{"ubuntu"}
+      FAMILIES = OsProfiles.all.map(&.family).to_set
 
       def self.render(spec : HostTypes::ProvisionSpec) : Rendered
         validate(spec)
         keys = (spec.ssh_keys + [spec.hotdish_public_key]).map(&.strip).reject(&.empty?).uniq
         network = spec.network
+        image = spec.image
         mac = network.mac.downcase
         {
-          user_data:      UserData.new(spec.name, spec.username, keys, spec.image.guest_agent_package, spec.password_hash.presence, spec.ssh_password, spec.watchdog).to_s,
+          user_data:      UserData.new(spec.name, spec.username, keys, image.guest_agent_package, spec.password_hash.presence, spec.ssh_password, spec.watchdog, image.guest_agent_service, image.admin_group, image.unlock_guest_agent).to_s,
           meta_data:      MetaData.new(spec.name, "hotdish-#{spec.name}-#{mac.delete(':')}").to_s,
-          network_config: NetworkConfig.new(mac, network.entries).to_s,
+          network_config: NetworkConfig.new(mac, network.entries, image.network_renderer != OsProfiles::NETWORK_MANAGER).to_s,
         }
       end
 
@@ -159,6 +181,8 @@ module Hotdish
         raise Error.new("#{spec.name} isn't a valid VM name") unless NAME_PATTERN.matches?(spec.name)
         raise Error.new("#{spec.username} isn't a valid username") unless USERNAME_PATTERN.matches?(spec.username)
         raise Error.new("#{spec.image.guest_agent_package} isn't a valid guest agent package name") unless PACKAGE_PATTERN.matches?(spec.image.guest_agent_package)
+        raise Error.new("#{spec.image.guest_agent_service} isn't a valid guest agent service name") unless SERVICE_PATTERN.matches?(spec.image.guest_agent_service)
+        raise Error.new("#{spec.image.admin_group} isn't a valid admin group name") unless GROUP_PATTERN.matches?(spec.image.admin_group)
         raise Error.new("#{spec.network.mac} isn't a valid MAC address") unless spec.network.mac.matches?(/\A(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\z/i)
         validate_network(spec.network)
         raise Error.new("the VM needs at least one ssh key") if (spec.ssh_keys + [spec.hotdish_public_key]).all?(&.strip.empty?)

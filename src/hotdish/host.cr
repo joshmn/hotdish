@@ -106,6 +106,10 @@ module Hotdish
       false
     end
 
+    def supports?(feature : String) : Bool
+      true
+    end
+
     def tailscale_ssh : String
       raise Error.new("#{@name} can't change Tailscale SSH")
     end

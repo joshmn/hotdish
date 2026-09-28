@@ -168,6 +168,18 @@ describe Hotdish::VMs::Move do
   end
 
   describe ".start" do
+    it "writes a NetworkManager profile into an AlmaLinux VM's disk instead of netplan" do
+      _, target = MoveSpec.setup
+      vm, _ = Hotdish::VMs::Service.create(VMSpec.params("app1", host_id: 1_i64, protect: false, os: "almalinux-9"), VMSpec.actor)
+      VMSpec.wait_idle
+      job = MoveSpec.job(Hotdish::VMs::Move.start(Hotdish::VMs::Repo.find!(vm.id), 2_i64, nil, false, "app1", VMSpec.actor))
+      job.status.should eq("succeeded"), job.log
+      target.file("app1", "/etc/netplan/50-hotdish.yaml").should be_nil
+      keyfile = target.file("app1", Hotdish::GuestNet::Keyfile.main_path).not_nil![0]
+      keyfile.should contain("address1=10.0.1.2/28")
+      keyfile.should contain("mac-address=#{vm.mac.upcase}")
+    end
+
     it "moves the vm, switches the database over and removes the old copy" do
       source, target = MoveSpec.setup
       firewall = Hotdish::Firewalls::Service.create("movers", [Hotdish::Firewalls::RuleInput.new("tcp", "443", "any")], VMSpec.actor)

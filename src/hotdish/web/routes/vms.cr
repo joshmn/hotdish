@@ -175,6 +175,10 @@ module Hotdish
             Api.call(env) { {vms: VMPresenter.rows(Hotdish::VMs::Repo.all).map { |row| VMPresenter.json(row) }}.to_json }
           end
 
+          get "/api/v1/os" do |env|
+            Api.call(env) { {os: VMPresenter.os_json}.to_json }
+          end
+
           get "/api/v1/vms/:name" do |env|
             Api.vm(env) { |vm| {vm: vm_json(vm)}.to_json }
           end

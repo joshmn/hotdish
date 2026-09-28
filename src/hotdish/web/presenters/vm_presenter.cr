@@ -84,6 +84,31 @@ module Hotdish
         end
       end
 
+      def self.os_label(image : Hotdish::VMs::Image?) : String
+        return "Unknown" unless image
+        return "Installed from an ISO" if Hotdish::VMs::GuestOs::ISO_IMAGES.includes?(image.name)
+        Hotdish::VMs::Images.profile_for(image).try(&.label) || image.name
+      end
+
+      def self.os_labels : Hash(Int64, String)
+        Hotdish::VMs::Images.all.to_h { |image| {image.id, os_label(image)} }
+      end
+
+      def self.os_json : Array(NamedTuple(id: String, label: String, family: String, family_label: String, version: String, username: String, arches: Array(String), default: Bool))
+        images = Hotdish::VMs::Images.enabled
+        default = Hotdish::OsProfiles.id_for_image(Hotdish::Settings.string("vm.image"))
+        Hotdish::VMs::Images.available.map do |profile|
+          arches = images.select { |image| Hotdish::OsProfiles.id_for_image(image.name) == profile.id }.map(&.arch).uniq.sort
+          username = Hotdish::Settings.stored?("vm.username") ? Hotdish::Settings.string("vm.username").strip.presence : nil
+          {id: profile.id, label: profile.label, family: profile.family, family_label: profile.family_label, version: profile.version,
+           username: username || profile.default_user, arches: arches, default: profile.id == default}
+        end
+      end
+
+      def self.os_choices : Array(Hotdish::OsProfiles::Profile)
+        Hotdish::VMs::Images.available
+      end
+
       def self.rows(vms : Array(Hotdish::VMs::VM)) : Array(VmRow)
         hosts = host_rows.to_h { |host| {host.id, host.name} }
         images = Hotdish::VMs::Images.all.to_h { |image| {image.id, image.name} }
@@ -108,6 +133,8 @@ module Hotdish
           host:            row.host_name,
           image_id:        vm.image_id,
           image:           row.image_name,
+          os:              Hotdish::VMs::GuestOs::ISO_IMAGES.includes?(row.image_name) ? "iso" : Hotdish::OsProfiles.id_for_image(row.image_name),
+          os_label:        Hotdish::VMs::GuestOs::ISO_IMAGES.includes?(row.image_name) ? "Installed from an ISO" : (Hotdish::OsProfiles.for_image?(row.image_name).try(&.label) || row.image_name),
           script_id:       vm.script_id,
           script_ids:      Hotdish::VMs::Scripts.for_vm(vm.id).map(&.id),
           baseline:        vm.baseline?,
@@ -318,7 +345,7 @@ module Hotdish
         page.range_to = range_to
         page.range_error = range_error
         page.host_name = host_rows.find { |host| host.id == vm.host_id }.try(&.name) || "unknown"
-        page.image_name = Hotdish::VMs::Images.find?(vm.image_id).try(&.name) || "unknown"
+        page.image_name = os_label(Hotdish::VMs::Images.find?(vm.image_id))
         page.script_names = Hotdish::VMs::Scripts.for_vm(vm.id).map(&.name)
         page.stats = Monitoring.latest_vm(vm.name)
         page.state = state(vm, page.stats)

@@ -84,9 +84,9 @@ module Hotdish
           network = Vlans.network_for(@target, network, @address.vlan, @reporter)
           Networking.prepare_ipv6(@target, network, @reporter)
           @reporter.phase("setting up #{name} on #{@target.name}")
-          netplan = Netplan.render_for(@mac, [@address] + (@address6.try { |extra| [extra] } || [] of IpPool::Address))
+          kind, config = guest_config
           @placed = true
-          @uuid = @target.move_place(HostTypes::MovePlace.new(name, disk.xml, network, netplan, @vm.vcpus, @vm.ram_mb, @vm.uuid, disk.bytes, disk.virtual_bytes))
+          @uuid = @target.move_place(HostTypes::MovePlace.new(name, disk.xml, network, config, @vm.vcpus, @vm.ram_mb, @vm.uuid, disk.bytes, disk.virtual_bytes, kind))
           @target.set_ip_filter(name, @mac, network.addresses) if network.uses_ipv6?
           @reporter.log("#{name} is set up on #{@target.name} with #{address_words}")
           apply_firewall
@@ -100,6 +100,19 @@ module Hotdish
           end
           @reporter.phase("switching #{name} over to #{@target.name}")
           switch
+        end
+
+        private def guest_config : {String, String}
+          profile = GuestOs.profile_for(@vm)
+          unless profile
+            @reporter.log("Hot Dish doesn't know how #{name}'s network is set up inside the VM, so set #{address_words} by hand from the Console after the move")
+            return {"none", ""}
+          end
+          kind = profile.network_manager? ? OsProfiles::NETWORK_MANAGER : OsProfiles::NETPLAN
+          if kind != OsProfiles::NETPLAN && !@target.supports?("os_profiles")
+            raise Error.new("update #{@target.name} first, its agent is too old to set up anything but Ubuntu and Debian networking. Then move #{name}")
+          end
+          {kind, GuestOs.render_main(profile, @mac, [@address] + (@address6.try { |extra| [extra] } || [] of IpPool::Address))}
         end
 
         private def shut_down : Nil

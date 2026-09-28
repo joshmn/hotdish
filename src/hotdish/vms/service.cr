@@ -44,7 +44,8 @@ module Hotdish
         password_hash : String? = nil,
         ssh_password : Bool = false,
         ip_version : String = "both",
-        address6 : String? = nil
+        address6 : String? = nil,
+        os : String? = nil
 
       IP_VERSIONS = {"both", "ipv4", "ipv6"}
 
@@ -210,7 +211,7 @@ module Hotdish
         host, image, vm_id, address, mac, skipped_v6 = @@create_lock.synchronize do
           chosen = select_host(params)
           raise ValidationError.new("#{chosen.name} already has a VM named #{name} that Hot Dish doesn't manage. Adopt it from Settings, Drift instead") if chosen.domain(name)
-          chosen_image = resolve_image(params.image_id, chosen)
+          chosen_image = resolve_image(params.image_id, chosen, params.os)
           v6_note = ipv6_gate(chosen, params)
           wanted = v6_note ? params.copy_with(ip_version: "ipv4", address6: nil) : params
           new_id, reserved, new_mac = insert_vm(name, wanted, chosen, chosen_image, scripts, firewalls)
@@ -343,15 +344,28 @@ module Hotdish
         ids.uniq.map { |id| all.find { |key| key.id == id } || raise ValidationError.new("SSH key #{id} doesn't exist") }
       end
 
-      private def self.resolve_image(image_id : Int64?, host : Host) : Image
-        if image_id
-          image = Images.find?(image_id) || raise ValidationError.new("there's no image with that id")
-          raise ValidationError.new("#{image.name} is disabled") unless image.enabled?
-          image
-        else
-          arch = Images.arch_for(host)
-          Images.default_for(arch) || raise ValidationError.new("there's no enabled #{arch} image to create the VM from")
-        end
+      private def self.resolve_image(image_id : Int64?, host : Host, os : String? = nil) : Image
+        image = if os_id = os.try(&.strip.presence)
+                  profile = OsProfiles.find?(os_id) || raise ValidationError.new("there's no operating system called #{os_id}. List them with GET /api/v1/os")
+                  arch = Images.arch_for(host)
+                  Images.for_os?(profile.id, arch) || raise ValidationError.new("#{profile.label} isn't available for #{arch} servers like #{host.name}")
+                elsif image_id
+                  found = Images.find?(image_id) || raise ValidationError.new("there's no image with that id")
+                  raise ValidationError.new("#{found.name} is disabled") unless found.enabled?
+                  found
+                else
+                  arch = Images.arch_for(host)
+                  Images.default_for(arch) || raise ValidationError.new("there's no enabled #{arch} image to create the VM from")
+                end
+        check_os_support!(host, image)
+        image
+      end
+
+      def self.check_os_support!(host : Host, image : Image) : Nil
+        return if image.family == "ubuntu"
+        label = Images.profile_for(image).try(&.label) || image.name
+        return if host.supports?("os_profiles")
+        raise ValidationError.new("update #{host.name} first, its agent is too old to make anything but Ubuntu VMs, so it can't use #{label}")
       end
 
       private def self.select_host(params : CreateParams) : Host

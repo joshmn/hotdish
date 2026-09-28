@@ -1,0 +1,11 @@
+<select class="form-select" id="<%= os_select_id %>" name="os">
+  <% Hotdish::OsProfiles.families.each do |(family, family_label)| %>
+  <% members = os_choices.select { |profile| profile.family == family } %>
+  <% next if members.empty? %>
+  <optgroup label="<%= h(family_label) %>">
+    <% members.each do |profile| %>
+    <option value="<%= h(profile.id) %>"<%= selected(profile.id == os_selected) %>><%= h(profile.label) %></option>
+    <% end %>
+  </optgroup>
+  <% end %>
+</select>

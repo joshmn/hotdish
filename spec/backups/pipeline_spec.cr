@@ -862,3 +862,49 @@ describe Hotdish::Backups::LocalPipeline do
     fake.close
   end
 end
+
+describe "restoring a VM whose system uses NetworkManager or is unknown" do
+  it "uploads a NetworkManager keyfile instead of netplan", tags: "pipeline" do
+    pending!("zstd and qemu-img are needed") unless HAVE_TOOLS
+    fake = FakeS3.new
+    runner = prepare
+    uploaded_text = ""
+    runner.handle("virt-customize", [] of String) do |args|
+      uploaded_text = File.read(args[args.index("--upload").not_nil! + 1].split(":").first)
+      {"", 0}
+    end
+    runner.on("virsh", ["define"])
+    runner.on("virsh", ["start"])
+    runner.on("virsh", ["autostart"])
+    backup_into(fake)
+    request = restore_request(fake, Hotdish::HostTypes::RestoreMode::AsNew, "web02", network).copy_with(guest_network: "networkmanager")
+    Hotdish::Backups::LocalPipeline.restore(request, Hotdish::Jobs::MemoryReporter.new)
+    reset = runner.calls.find { |call| call.command == "virt-customize" }.not_nil!
+    target = "/etc/NetworkManager/system-connections/hotdish-main.nmconnection"
+    reset.args.should contain("0600:#{target}")
+    reset.args.any?(&.ends_with?(":#{target}")).should be_true
+    reset.args.any?(&.includes?("/etc/netplan")).should be_false
+    uploaded_text.should contain("address1=192.168.10.77/")
+    uploaded_text.should contain("mac-address=")
+    fake.close
+  end
+
+  it "resets identity without touching the network and skips the agent wait for an ISO install", tags: "pipeline" do
+    pending!("zstd and qemu-img are needed") unless HAVE_TOOLS
+    fake = FakeS3.new
+    runner = prepare
+    runner.on("virt-customize", [] of String)
+    runner.on("virsh", ["define"])
+    runner.on("virsh", ["start"])
+    runner.on("virsh", ["autostart"])
+    backup_into(fake)
+    reporter = Hotdish::Jobs::MemoryReporter.new
+    request = restore_request(fake, Hotdish::HostTypes::RestoreMode::AsNew, "web02", network).copy_with(guest_network: "none", wait_for_agent: false)
+    Hotdish::Backups::LocalPipeline.restore(request, reporter)
+    reset = runner.calls.find { |call| call.command == "virt-customize" }.not_nil!
+    reset.args.includes?("--upload").should be_false
+    reporter.lines.any?(&.includes?("so it didn't write the new address")).should be_true
+    reporter.lines.any?(&.includes?("not waiting for the guest agent")).should be_true
+    fake.close
+  end
+end

@@ -4,12 +4,14 @@ require "./guest"
 require "../../backups/chain_reset"
 require "../../private_networks/repo"
 require "../../private_networks/netplan"
+require "../../private_networks/guest_config"
 
 module Hotdish
   module VMs
     module Service
       record ReinstallParams,
         image_id : Int64? = nil,
+        os : String? = nil,
         script_ids : Array(Int64)? = nil,
         baseline : Bool? = nil,
         ssh_key_ids : Array(Int64)? = nil
@@ -51,7 +53,10 @@ module Hotdish
           raise Error.new("#{vm.name} has #{pending.address} reserved from an earlier change. Wait for that job to finish before reinstalling")
         end
         host = host_for(vm)
-        image = resolve_image(params.image_id || vm.image_id, host)
+        if params.os.nil? && params.image_id.nil? && GuestOs.iso?(vm)
+          raise ValidationError.new("#{vm.name} was installed from an ISO. Pick an operating system to reinstall it with")
+        end
+        image = resolve_image(params.os.nil? ? (params.image_id || vm.image_id) : nil, host, params.os)
         arch = Images.arch_for(host)
         raise ValidationError.new("#{image.name} is for #{image.arch}, but #{host.name} runs #{arch}") unless image.arch == arch
         baseline = params.baseline.nil? ? vm.baseline? : params.baseline == true
@@ -128,7 +133,7 @@ module Hotdish
 
       def self.finish_reinstall(host : Host, vm : VM, uuid : String, image_name : String, address : String, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
         Hotdish.db.writer.exec("UPDATE vms SET uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm.id)
-        warnings = restore_extra_networking(host, vm, reporter)
+        warnings = restore_extra_networking(host, Repo.find?(vm.id) || vm, reporter)
         reporter.phase("reading the VM's network info")
         Repo.find?(vm.id).try { |fresh| refresh_guest_info(fresh) }
         Repo.set_status(vm.id, "ready")
@@ -190,7 +195,7 @@ module Hotdish
         unless extras.empty?
           reporter.phase("adding the extra addresses back")
           begin
-            write_network(host, vm, Netplan.render_for(vm.mac, held))
+            write_network(host, vm, held)
             wrote = true
           rescue error
             warnings << "couldn't write the network config for the extra addresses: #{error.message}"
@@ -204,7 +209,8 @@ module Hotdish
           begin
             host.ensure_private_network(network.key)
             host.attach_private_nic(vm.name, network.key, member.mac)
-            host.write_file(vm.name, network.netplan_path, PrivateNetworks::Netplan.render(network, member.address, member.mac), 0o600)
+            profile = GuestOs.require!(vm, "put it back on its private networks")
+            PrivateNetworks::GuestConfig.write(host, vm.name, profile, network, member.address, member.mac)
             wrote = true
           rescue error
             warnings << "couldn't put #{vm.name} back on #{network.name}: #{error.message}"
@@ -214,7 +220,7 @@ module Hotdish
         if wrote
           reporter.phase("applying the network config")
           begin
-            apply_netplan(host, vm.name, reporter)
+            apply_network(host, vm, reporter)
           rescue error
             warnings << error.message.to_s
           end

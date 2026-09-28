@@ -102,8 +102,8 @@ module PrivateNetworkSpec
     host
   end
 
-  def self.vm(name : String, host_id : Int64 = 1_i64, status : String = "ready") : Hotdish::VMs::VM
-    image_id = Hotdish.db.reader.query_one("SELECT id FROM images ORDER BY id LIMIT 1", as: Int64)
+  def self.vm(name : String, host_id : Int64 = 1_i64, status : String = "ready", image : String = "ubuntu-24.04") : Hotdish::VMs::VM
+    image_id = Hotdish.db.reader.query_one("SELECT id FROM images WHERE name = ?", image, as: Int64)
     mac = "52:54:00:#{Random::Secure.random_bytes(3).map { |byte| byte.to_s(16).rjust(2, '0') }.join(":")}"
     Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, mac, image_id, vcpus, ram_mb, disk_gb, status) VALUES (?, ?, ?, ?, 2, 4096, 40, ?)", host_id, name, mac, image_id, status)
     Hotdish::VMs::Repo.find_by_name!(name)

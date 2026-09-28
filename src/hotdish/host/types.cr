@@ -151,7 +151,16 @@ module Hotdish
       family : String,
       arch : String,
       username : String,
-      guest_agent_package : String do
+      guest_agent_package : String,
+      os_id : String = "",
+      admin_group : String = "sudo",
+      guest_agent_service : String = "qemu-guest-agent",
+      unlock_guest_agent : Bool = false,
+      network_renderer : String = "netplan",
+      osinfo_fallback : String = "",
+      uefi : Bool = false,
+      source_url : String = "",
+      checksum_url : String = "" do
       include JSON::Serializable
     end
 
@@ -410,7 +419,9 @@ module Hotdish
       expected_source_bytes : Int64,
       urls : RestoreUrls? = nil,
       chain : Array(ChainPiece) = [] of ChainPiece,
-      data_disks : Array(RestoreDisk) = [] of RestoreDisk do
+      data_disks : Array(RestoreDisk) = [] of RestoreDisk,
+      guest_network : String = "netplan",
+      wait_for_agent : Bool = true do
       include JSON::Serializable
 
       def incremental? : Bool

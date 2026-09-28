@@ -175,6 +175,7 @@ module Hotdish
             p = params(request, Protocol::Params::DataDiskCall)
             @host.remove_data_disk(p[:name], p[:disk])
             "null"
+          when "features" then Protocol::AGENT_FEATURES.to_json
           when "cancel_domain_job"
             @host.cancel_domain_job(params(request, Protocol::Params::Name)[:name])
             "null"

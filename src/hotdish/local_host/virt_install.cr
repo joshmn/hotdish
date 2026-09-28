@@ -30,7 +30,7 @@ module Hotdish
           "--virt-type", virt_type,
           "--cpu", cpu_mode(virt_type),
         ]
-        args.concat(["--boot", "uefi"]) if arm?(spec.image.arch)
+        args.concat(["--boot", "uefi"]) if arm?(spec.image.arch) || spec.image.uefi
         args.concat([
           "--network", "bridge=#{spec.network.bridge},mac=#{spec.network.mac.downcase},model=virtio",
           "--graphics", "vnc,listen=127.0.0.1",

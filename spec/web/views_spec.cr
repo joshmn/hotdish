@@ -58,12 +58,17 @@ describe "vm list" do
 end
 
 describe "new vm form" do
-  it "renders the fields, csrf and the image dropdown with one option" do
+  it "renders the fields, csrf and the operating system picker grouped by family" do
     html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults)
     html.should contain(%(name="_csrf" value="csrf-token-value"))
     html.should contain(%(action="/vms"))
-    html.should contain(%(name="image_id"))
-    html.scan(/<option value="\d+"[^>]*>ubuntu-24\.04 /).size.should eq(1)
+    html.should contain(%(<select class="form-select" id="vm_os" name="os">))
+    html.should contain(%(<option value="ubuntu-24.04" selected>Ubuntu 24.04 LTS</option>))
+    html.should contain(%(<optgroup label="Debian">))
+    html.should contain(%(<option value="almalinux-9">AlmaLinux 9</option>))
+    html.should contain(%(<optgroup label="Rocky Linux">))
+    html.should contain(%(<option value="fedora-45">Fedora 45</option>))
+    html.scan(/<option value="ubuntu-24\.04"/).size.should eq(1)
     html.should contain(%(name="vcpus"))
     html.should contain(%(name="ram"))
     html.should contain(%(name="disk"))

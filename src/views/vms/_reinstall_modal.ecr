@@ -12,12 +12,11 @@
       <div class="modal-body">
         <p>This can't be undone. Everything on the disk is lost, extra disks are removed and its snapshots are deleted. The name, IP addresses, private networks, protection and backups stay.</p>
         <div class="mb-3">
-          <label class="form-label" for="reinstall_image">Image</label>
-          <select class="form-select" id="reinstall_image" name="image_id">
-            <% page.images.each do |image| %>
-            <option value="<%= image.id %>"<%= selected(image.id == vm.image_id) %>><%= h(image.name) %> (<%= h(image.arch) %>)</option>
-            <% end %>
-          </select>
+          <label class="form-label" for="reinstall_os">Operating system</label>
+          <% os_select_id = "reinstall_os" %>
+          <% os_selected = Hotdish::VMs::Images.find?(vm.image_id).try { |image| Hotdish::VMs::Images.os_id_for(image) } || Hotdish::OsProfiles::DEFAULT_ID %>
+          <% os_choices = Hotdish::Web::VMPresenter.os_choices %>
+          <%= render "src/views/vms/_os_select.ecr" %>
           <div class="form-text">Currently <%= h(page.image_name) %>.</div>
         </div>
         <div class="form-check form-switch mb-3">

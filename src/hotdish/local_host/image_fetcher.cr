@@ -1,4 +1,5 @@
 require "digest/sha256"
+require "digest/sha512"
 require "http/client"
 require "uri"
 require "../host"
@@ -27,10 +28,12 @@ module Hotdish
           expected = expected_digest(checksum_url, file_name)
           reporter.check_cancelled!
           reporter.phase("downloading #{file_name}")
-          actual = download(source_url, partial, reporter)
-          unless actual == expected
-            raise Host::Error.new("checksum mismatch for #{file_name}: expected #{expected}, got #{actual}")
+          digests = download(source_url, partial, reporter, expected.algorithm == "sha512")
+          got = digests[expected.algorithm]
+          unless got == expected.hex
+            raise Host::Error.new("checksum mismatch for #{file_name}: expected #{expected.algorithm} #{expected.hex}, got #{got}")
           end
+          actual = digests["sha256"]
           reporter.phase("swapping in #{file_name}")
           File.rename(partial, image.path)
           reporter.log("#{image.name} updated, sha256 #{actual}")
@@ -42,13 +45,14 @@ module Hotdish
         raise Host::Error.new("couldn't refresh the image: #{error.message}")
       end
 
-      private def expected_digest(checksum_url : String, file_name : String) : String
+      private def expected_digest(checksum_url : String, file_name : String) : Parsers::Checksums::Found
         body = get(checksum_url) { |response| response.body_io.gets_to_end }
-        Parsers::Checksums.find(body, file_name) || raise Host::Error.new("no checksum for #{file_name} in #{checksum_url}")
+        Parsers::Checksums.find_digest(body, file_name) || raise Host::Error.new("no checksum for #{file_name} in #{checksum_url}")
       end
 
-      private def download(url : String, partial : String, reporter : Jobs::Reporter) : String
+      def download(url : String, partial : String, reporter : Jobs::Reporter, sha512 : Bool = false, limit : Int64? = nil) : Hash(String, String)
         digest = Digest::SHA256.new
+        long_digest = sha512 ? Digest::SHA512.new : nil
         done = 0_i64
         started = Time.instant
         last_report = started
@@ -60,7 +64,11 @@ module Hotdish
               chunk = buffer[0, count]
               file.write(chunk)
               digest.update(chunk)
+              long_digest.try(&.update(chunk))
               done += count
+              if (cap = limit) && done > cap
+                raise Host::Error.new("the download is bigger than the #{cap // (1024 * 1024)} MB it's allowed to use, so it was stopped")
+              end
               now = Time.instant
               if now - last_report >= PROGRESS_EVERY
                 last_report = now
@@ -71,7 +79,9 @@ module Hotdish
             end
           end
         end
-        digest.hexfinal
+        result = {"sha256" => digest.hexfinal}
+        long_digest.try { |value| result["sha512"] = value.hexfinal }
+        result
       end
 
       private def check_scheme(url : String) : Nil
@@ -81,7 +91,7 @@ module Hotdish
         raise Host::Error.new("image links must be https: #{url}")
       end
 
-      private def get(url : String, redirects : Int32 = 0, &block : HTTP::Client::Response -> T) : T forall T
+      def get(url : String, redirects : Int32 = 0, &block : HTTP::Client::Response -> T) : T forall T
         raise Host::Error.new("too many redirects fetching #{url}") if redirects > MAX_REDIRECTS
         check_scheme(url)
         uri = URI.parse(url)

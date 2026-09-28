@@ -553,6 +553,27 @@ module Hotdish
         raise OutdatedAgent.new(passwords_too_old)
       end
 
+      @features : Set(String)? = nil
+      @features_version = ""
+
+      def supports?(feature : String) : Bool
+        known = @mutex.synchronize { @features_version == @agent_version ? @features : nil }
+        unless known
+          list = begin
+            call("features", nil, Array(String))
+          rescue error : Host::Error
+            raise error unless old_agent?(error)
+            [] of String
+          end
+          known = list.to_set
+          @mutex.synchronize do
+            @features = known
+            @features_version = @agent_version
+          end
+        end
+        known.includes?(feature)
+      end
+
       def too_old_for_urls : String
         "update #{@name} first, its agent is too old to restore a backup from another host"
       end

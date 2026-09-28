@@ -6,7 +6,7 @@ describe Hotdish::CLI::Rows do
     json = JSON.parse(%({"vms":[{"name":"web01","status":"running","ip_address":"10.0.0.5","tailscale_ip":null,"vcpus":2,"ram_mb":4096,"disk_gb":40,"host_name":"local"}]}))
     lines = Hotdish::CLI::Rows.vms(json).lines
     lines.first.should start_with("name")
-    lines.last.should eq("web01  running  10.0.0.5  -     -          2    4 GB  40 GB  local")
+    lines.last.should eq("web01  running  10.0.0.5  -     -          2    4 GB  40 GB  local  -")
     dual = JSON.parse(%({"vms":[{"name":"web01","status":"running","ip_address":null,"ipv6_address":"2001:db8::9","vcpus":2,"ram_mb":4096,"disk_gb":40,"host_name":"local"}]}))
     Hotdish::CLI::Rows.vms(dual).lines.last.should contain("2001:db8::9")
   end

@@ -1,5 +1,7 @@
 require "digest/sha256"
 require "./fake_host"
+require "../guest_net/keyfile"
+require "../os_profiles"
 
 module Hotdish
   class FakeHost < Host
@@ -122,7 +124,10 @@ module Hotdish
       network = request.network
       placed = FakeDomain.new(name, request.uuid || new_uuid, HostTypes::DomainState::ShutOff, request.vcpus, request.ram_mb, staged.disk_gb, network.mac.downcase, network.address, staged.base_load)
       placed.tailscale_ip = staged.tailscale_ip
-      placed.files[LocalHost::MOVE_NETPLAN_PATH] = {request.netplan, 0o600}
+      case request.guest_network
+      when OsProfiles::NETWORK_MANAGER then placed.files[GuestNet::Keyfile.main_path] = {request.netplan, 0o600}
+      when OsProfiles::NETPLAN         then placed.files[LocalHost::MOVE_NETPLAN_PATH] = {request.netplan, 0o600}
+      end
       placed.filter_addresses = network.uses_ipv6? ? [] of String : [network.address]
       @mutex.synchronize do
         @domains[name] = placed

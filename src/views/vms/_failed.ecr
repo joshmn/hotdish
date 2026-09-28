@@ -20,7 +20,7 @@
     <dl class="row mb-0">
       <dt class="col-sm-4 fw-normal text-body-secondary">Host</dt><dd class="col-sm-8"><%= h(page.host_name) %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">IP address</dt><dd class="col-sm-8 font-monospace"><%= h(vm.ip_address || "-") %><% if vm.ip_address %> <span class="text-body-secondary">(still reserved)</span><% end %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Image</dt><dd class="col-sm-8"><%= h(page.image_name) %></dd>
+      <dt class="col-sm-4 fw-normal text-body-secondary">Operating system</dt><dd class="col-sm-8"><%= h(page.image_name) %></dd>
       <dt class="col-sm-4 fw-normal text-body-secondary">Size</dt><dd class="col-sm-8"><%= vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(vm.ram_mb)) %> RAM, <%= h(page.disk_text) %></dd>
       <% if failed && (finished = failed.finished_at) %>
       <dt class="col-sm-4 fw-normal text-body-secondary">Failed</dt><dd class="col-sm-8"><%= h(timestamp(finished)) %></dd>

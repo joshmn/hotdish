@@ -53,12 +53,12 @@
       <% end %>
 
       <div class="mb-3">
-        <label class="form-label" for="vm_image">Image</label>
-        <select class="form-select" id="vm_image" name="image_id">
-          <% images.each do |image| %>
-          <option value="<%= image.id %>"<%= selected(image.id == form.image_id) %>><%= h(image.name) %> (<%= h(image.arch) %>)</option>
-          <% end %>
-        </select>
+        <label class="form-label" for="vm_os">Operating system</label>
+        <% os_select_id = "vm_os" %>
+        <% os_selected = form.os %>
+        <% os_choices = Hotdish::Web::VMPresenter.os_choices %>
+        <%= render "src/views/vms/_os_select.ecr" %>
+        <div class="form-text">Each comes from the vendor's official cloud image, checked against the vendor's checksum. The first VM with a system on a server waits while that server downloads it.</div>
       </div>
 
       <div class="row g-3 mb-3">

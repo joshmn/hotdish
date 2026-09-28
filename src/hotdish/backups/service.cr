@@ -9,6 +9,7 @@ require "./gate"
 require "./disk"
 require "./qemu_img"
 require "./netplan"
+require "../os_profiles"
 require "./mac"
 require "./pruner"
 require "./chain"
@@ -352,6 +353,17 @@ module Hotdish
         manifest.extra["osinfo"]?.try(&.presence) || osinfo(image_id)
       end
 
+      ISO_IMAGE_NAMES = Set{"iso", "iso-arm64"}
+
+      def self.guest_network_for(image_id : Int64) : String
+        row = Hotdish.db.reader.query_one?("SELECT name, family, version FROM images WHERE id = ?", image_id, as: {String, String, String})
+        return OsProfiles::NETPLAN unless row
+        name, family, version = row
+        return "none" if ISO_IMAGE_NAMES.includes?(name)
+        profile = OsProfiles.for_image?(name) || OsProfiles.for_family?(family, version)
+        profile && profile.network_manager? ? OsProfiles::NETWORK_MANAGER : OsProfiles::NETPLAN
+      end
+
       private def self.osinfo(image_id : Int64) : String
         Hotdish.db.reader.query_one?("SELECT osinfo FROM images WHERE id = ?", image_id, as: String) || "generic"
       end
@@ -493,6 +505,10 @@ module Hotdish
           raise Unavailable.new("update #{host.name} first, its agent is too old to restore a backup from another host")
         end
         data_disks = data_disks_for(backup, host)
+        guest_network = guest_network_for(image_id)
+        if guest_network != OsProfiles::NETPLAN && !host.supports?("os_profiles")
+          raise Unavailable.new("update #{host.name} first, its agent is too old to restore this VM as a new one")
+        end
         mac = fresh_mac
         notes = "restored from #{backup.vm_name} backup #{Naming.timestamp(backup.started_time)}"
         vm_id = Hotdish.db.writer.exec(<<-SQL, host_id, name, mac, image_id, source.try(&.script_id), source.try { |vm| vm.baseline ? 1 : 0 } || 1, source.try { |vm| vm.protected ? 1 : 0 } || 1, vcpus, ram_mb, disk_gb, notes).last_insert_id
@@ -541,7 +557,7 @@ module Hotdish
         end
         bridge = Hotdish.db.reader.query_one?("SELECT bridge FROM hosts WHERE id = ?", host_id, as: String?).try(&.presence) || Settings.string("host.bridge")
         network = VMs::Networking.network_spec(bridge, mac, address, ipv6)
-        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, name, backup.object_prefix, cross ? nil : target, Keys.age_identity, network, vcpus, ram_mb, restore_osinfo(source, manifest, image_id), Settings.string("host.virt_type"), *expected(backup))
+        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, name, backup.object_prefix, cross ? nil : target, Keys.age_identity, network, vcpus, ram_mb, restore_osinfo(source, manifest, image_id), Settings.string("host.virt_type"), *expected(backup), guest_network: guest_network)
         request = request.copy_with(chain: pieces)
         request = request.copy_with(data_disks: data_disks) unless data_disks.empty?
         hosts = {"source_host" => source_host, "target_host" => host.name}

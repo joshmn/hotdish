@@ -37,10 +37,11 @@
 <div class="table-responsive">
   <table class="table table-hover align-middle">
     <thead class="small">
-      <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary">State</th><% if hosts.size > 1 %><th class="text-body-secondary d-none d-md-table-cell">Host</th><% end %><th class="text-body-secondary">IP</th><th class="text-body-secondary d-none d-lg-table-cell">Size</th><th class="text-body-secondary d-none d-xl-table-cell">Created</th><th class="pe-0"></th></tr>
+      <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary">State</th><% if hosts.size > 1 %><th class="text-body-secondary d-none d-md-table-cell">Host</th><% end %><th class="text-body-secondary">IP</th><th class="text-body-secondary d-none d-lg-table-cell">System</th><th class="text-body-secondary d-none d-lg-table-cell">Size</th><th class="text-body-secondary d-none d-xl-table-cell">Created</th><th class="pe-0"></th></tr>
     </thead>
     <tbody>
       <% extra_disks = Hotdish::VMs::Disks.totals %>
+      <% os_labels = Hotdish::Web::VMPresenter.os_labels %>
       <% rows.each do |row| %>
       <% path = Hotdish::Web::VMPresenter.path(row.vm.name) %>
       <tr>
@@ -48,6 +49,7 @@
         <td><%= state_badge(row.state == "shut_off" ? "stopped" : row.state) %></td>
         <% if hosts.size > 1 %><td class="d-none d-md-table-cell"><%= h(row.host_name) %></td><% end %>
         <td class="font-monospace small"><%= h(row.vm.ip_address || (row.vm.ipv6_address ? "" : "-")) %><% if v6 = row.vm.ipv6_address %><div class="text-body-secondary text-break"><%= h(v6) %></div><% end %><% if tailscale = row.vm.tailscale_ip %><div class="text-body-secondary"><%= h(tailscale) %></div><% end %></td>
+        <td class="d-none d-lg-table-cell text-body-secondary text-nowrap"><%= h(os_labels[row.vm.image_id]? || "Unknown") %></td>
         <td class="d-none d-lg-table-cell text-body-secondary text-nowrap"><%= row.vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(row.vm.ram_mb)) %>, <%= row.vm.disk_gb + (extra_disks[row.vm.id]? || 0_i64) %> GB</td>
         <td class="d-none d-xl-table-cell text-body-secondary text-nowrap"><%= h(timestamp(row.vm.created_at)) %></td>
         <td class="pe-0 text-end">

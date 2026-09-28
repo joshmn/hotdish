@@ -23,6 +23,12 @@ module VMSpec
     getter removed_vlans = [] of Int32
     property vlan_remove_error : String? = nil
     getter private_networks = Set(String).new
+    property features = Set{"os_profiles", "isos"}
+
+    def supports?(feature : String) : Bool
+      @features.includes?(feature)
+    end
+
     getter private_nics = [] of {String, String, String}
 
     property ipv6_ok = true
@@ -162,7 +168,7 @@ module VMSpec
     def exec(name : String, argv : Array(String), input : String? = nil, timeout : Time::Span = 60.seconds) : ExecResult
       raise Hotdish::Host::AgentUnavailable.new("agent is not answering") unless @agent_alive
       @execs << argv
-      if argv == ["netplan", "apply"]
+      if argv == ["netplan", "apply"] || argv[2]? == Hotdish::GuestNet::Scripts::NM_ACTIVATE
         if address = @apply_switches_address
           current = @interfaces[name]? || [] of GuestInterface
           @interfaces[name] = current.map { |iface| iface.name == "eth0" ? GuestInterface.new("eth0", iface.mac, [address]) : iface }
@@ -297,8 +303,8 @@ module VMSpec
     host
   end
 
-  def self.params(name : String = "web01", host_id : Int64? = nil, image_id : Int64? = nil, vcpus : Int32 = 2, ram_mb : Int64 = 2048_i64, disk_gb : Int64 = 20_i64, address : String? = nil, ssh_key_ids : Array(Int64)? = nil, script_id : Int64? = nil, baseline : Bool = true, protect : Bool = true, script_ids : Array(Int64) = [] of Int64, firewall_ids : Array(Int64) = [] of Int64, ip_version : String = "both", address6 : String? = nil) : Hotdish::VMs::Service::CreateParams
+  def self.params(name : String = "web01", host_id : Int64? = nil, image_id : Int64? = nil, vcpus : Int32 = 2, ram_mb : Int64 = 2048_i64, disk_gb : Int64 = 20_i64, address : String? = nil, ssh_key_ids : Array(Int64)? = nil, script_id : Int64? = nil, baseline : Bool = true, protect : Bool = true, script_ids : Array(Int64) = [] of Int64, firewall_ids : Array(Int64) = [] of Int64, ip_version : String = "both", address6 : String? = nil, os : String? = nil) : Hotdish::VMs::Service::CreateParams
     ids = script_id ? [script_id] + script_ids : script_ids
-    Hotdish::VMs::Service::CreateParams.new(name, host_id, image_id, vcpus, ram_mb, disk_gb, address, ssh_key_ids, ids, baseline, protect, firewall_ids: firewall_ids, ip_version: ip_version, address6: address6)
+    Hotdish::VMs::Service::CreateParams.new(name, host_id, image_id, vcpus, ram_mb, disk_gb, address, ssh_key_ids, ids, baseline, protect, firewall_ids: firewall_ids, ip_version: ip_version, address6: address6, os: os)
   end
 end

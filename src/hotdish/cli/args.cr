@@ -20,7 +20,7 @@ module Hotdish
       record Login, url : String, token_stdin : Bool
       record Upgrade, check : Bool, version : String?, force : Bool, allow_downgrade : Bool
       record VMList, json : Bool
-      record VMCreate, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, address : String?, image : String?, script : String?, host : String?, baseline : Bool, protected : Bool, wait : Bool, json : Bool, password : String? = nil, ssh_password : Bool = false, ip_version : String? = nil, address6 : String? = nil
+      record VMCreate, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, address : String?, image : String?, script : String?, host : String?, baseline : Bool, protected : Bool, wait : Bool, json : Bool, password : String? = nil, ssh_password : Bool = false, ip_version : String? = nil, address6 : String? = nil, os : String? = nil
       record VMPassword, name : String, source : String, json : Bool
       record VMPower, action : String, name : String, force : Bool, yes : Bool, wait : Bool, json : Bool
       record VMResize, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, restart : Bool, wait : Bool, json : Bool
@@ -210,6 +210,7 @@ module Hotdish
         disk = nil
         address = nil
         image = nil
+        os = nil
         script = nil
         host = nil
         baseline = true
@@ -220,7 +221,7 @@ module Hotdish
         ssh_password = false
         ip_version = nil
         address6 = nil
-        banner = "vm create <name> [--cpu 2] [--ram 4G] [--disk 40G] [--ip auto|address] [--ipv6 auto|address] [--only-ipv4|--only-ipv6] [--image name] [--script name] [--host name] [--no-baseline] [--unprotected] [--password-prompt|--password-stdin|--password-hash-stdin|--generate-password] [--ssh-password] [--wait] [--json]"
+        banner = "vm create <name> [--cpu 2] [--ram 4G] [--disk 40G] [--ip auto|address] [--ipv6 auto|address] [--only-ipv4|--only-ipv6] [--os id] [--script name] [--host name] [--no-baseline] [--unprotected] [--password-prompt|--password-stdin|--password-hash-stdin|--generate-password] [--ssh-password] [--wait] [--json]"
         parsed = scan(argv, banner) do |parser|
           parser.on("--cpu N", "number of virtual cpus") { |value| vcpus = int!(value, "cpu") }
           parser.on("--ram SIZE", "memory size, like 4G or 2048M") { |value| ram = Size.ram_mb(value) }
@@ -229,7 +230,8 @@ module Hotdish
           parser.on("--ipv6 ADDRESS", "an address from the host's ipv6 block, or auto to pick one") { |value| address6 = value == "auto" ? nil : value }
           parser.on("--only-ipv4", "no ipv6 address, even if the host has a block") { ip_version = "ipv4" }
           parser.on("--only-ipv6", "no ipv4 address (the vm can't reach ipv4-only sites)") { ip_version = "ipv6" }
-          parser.on("--image NAME", "base image name") { |value| image = value }
+          parser.on("--os ID", "operating system id, see hotdish os list") { |value| os = value }
+          parser.on("--image NAME", "base image name (--os is the easier way to pick)") { |value| image = value }
           parser.on("--script NAME", "name of a saved startup script to run on first boot") { |value| script = value }
           parser.on("--host NAME", "host to create the vm on") { |value| host = value }
           parser.on("--no-baseline", "skip the baseline script that runs inside the vm") { baseline = false }
@@ -241,7 +243,7 @@ module Hotdish
         end
         name = vm_name!(exactly(parsed, 1, banner).first)
         raise UsageError.new("--ssh-password needs a password to go with it: add --password-prompt, --password-stdin or --generate-password") if ssh_password && password.nil?
-        VMCreate.new(name, vcpus, ram, disk, address, image, script, host, baseline, protect, wait, json, password, ssh_password, ip_version, address6)
+        VMCreate.new(name, vcpus, ram, disk, address, image, script, host, baseline, protect, wait, json, password, ssh_password, ip_version, address6, os)
       end
 
       def self.vm_password(argv : Array(String)) : VMPassword

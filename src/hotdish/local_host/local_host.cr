@@ -121,6 +121,7 @@ module Hotdish
 
     def provision(spec : HostTypes::ProvisionSpec, reporter : Jobs::Reporter) : String
       name = spec.name
+      spec = with_known_osinfo(spec, reporter)
       virt_type = resolve_virt_type(spec.virt_type)
       rendered = CloudInit.render(spec)
       raise Error.new("#{@name} already has a VM named #{name}") if domain(name)
@@ -132,6 +133,7 @@ module Hotdish
       Dir.mkdir_p(Paths.console_logs)
       make_seed_dirs(seed_dir)
 
+      ensure_image(spec.image, reporter)
       reporter.phase("preparing disk")
       Shell.run!("qemu-img", ["convert", "-O", "qcow2", spec.image.path, disk], timeout: 30.minutes)
       Shell.run!("qemu-img", ["resize", disk, "#{spec.disk_gb}G"], timeout: 5.minutes)
@@ -169,6 +171,7 @@ module Hotdish
 
         reporter.phase("waiting for guest agent")
         wait_for_agent(name, virt_type, reporter)
+        wait_for_exec(name, reporter) if spec.image.unlock_guest_agent
 
         reporter.phase("waiting for cloud-init")
         wait_for_cloud_init(name, reporter)
@@ -811,6 +814,57 @@ module Hotdish
         if now - last_log >= progress_interval
           last_log = now
           reporter.log("still waiting for the guest agent, #{elapsed.total_seconds.to_i}s of #{timeout.total_seconds.to_i}s")
+        end
+        sleep poll_interval
+      end
+    end
+
+    @osinfo_ids : Set(String)? = nil
+    @image_locks = {} of String => Mutex
+    @image_locks_mutex = Mutex.new
+
+    def ensure_image(image : HostTypes::ImageSpec, reporter : Jobs::Reporter) : Nil
+      return if File.exists?(image.path) || image.source_url.empty? || image.checksum_url.empty?
+      lock = @image_locks_mutex.synchronize { @image_locks[image.path] ||= Mutex.new }
+      lock.synchronize do
+        return if File.exists?(image.path)
+        reporter.phase("downloading #{image.name}, the first VM to use it on this host has to wait for this")
+        image_fetcher.fetch(image, image.source_url, image.checksum_url, reporter)
+      end
+    end
+
+    def known_osinfo : Set(String)
+      @osinfo_ids ||= begin
+        result = Shell.run("virt-install", ["--osinfo", "list"], timeout: Virsh::QUICK)
+        result.success? ? Parsers::OsinfoList.parse(result.stdout) : Set(String).new
+      rescue Shell::Error
+        Set(String).new
+      end
+    end
+
+    def with_known_osinfo(spec : HostTypes::ProvisionSpec, reporter : Jobs::Reporter) : HostTypes::ProvisionSpec
+      image = spec.image
+      fallback = image.osinfo_fallback
+      return spec if fallback.empty?
+      known = known_osinfo
+      return spec if known.empty? || known.includes?(image.osinfo)
+      reporter.log("this host's libvirt doesn't know #{image.osinfo} yet, using #{fallback} instead")
+      spec.copy_with(image: image.copy_with(osinfo: fallback))
+    end
+
+    private def wait_for_exec(name : String, reporter : Jobs::Reporter) : Nil
+      deadline = Time.instant + cloud_init_timeout
+      last_error = ""
+      loop do
+        reporter.check_cancelled!
+        raise Error.new("shutting down") if Runtime.stopping?
+        begin
+          return if agent.exec(name, ["true"], timeout: 30.seconds).success?
+        rescue error : Host::Error
+          last_error = error.message.to_s
+        end
+        if Time.instant >= deadline
+          raise Error.new("the guest agent on #{name} answers but won't run commands yet: #{last_error.presence || "no reason given"}")
         end
         sleep poll_interval
       end

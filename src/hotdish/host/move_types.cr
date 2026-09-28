@@ -80,7 +80,8 @@ module Hotdish
       ram_mb : Int64,
       uuid : String?,
       bytes : Int64,
-      virtual_bytes : Int64 do
+      virtual_bytes : Int64,
+      guest_network : String = "netplan" do
       include JSON::Serializable
     end
   end

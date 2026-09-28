@@ -1,5 +1,6 @@
 require "../service"
 require "../netplan"
+require "../guest_os"
 
 module Hotdish
   module VMs
@@ -7,9 +8,7 @@ module Hotdish
       OUTPUT_LIMIT    = 4096
       TAILSCALE_RANGE = IPv4::Cidr.parse("100.64.0.0/10")
 
-      DEMOTE_CLOUD_INIT_NETPLAN = <<-'BASH'
-        if [ -f /etc/netplan/50-cloud-init.yaml ]; then mv -f /etc/netplan/50-cloud-init.yaml /etc/netplan/50-cloud-init.yaml.hotdish-old; fi
-        BASH
+      DEMOTE_CLOUD_INIT_NETPLAN = GuestOs::DEMOTE_CLOUD_INIT_NETPLAN
 
       AUTHORIZE_KEY_SCRIPT = <<-'BASH'
         set -euo pipefail
@@ -64,6 +63,7 @@ module Hotdish
             raise ValidationError.new("#{current.name} already uses #{old.address}")
           end
           raise ValidationError.new(host.ipv6_update_message) if old.ipv6? && !host.ipv6?
+          GuestOs.require!(current, "change its address")
           ensure_agent!(host, current, "the address can't be changed from here")
           fresh = if old.ipv6?
                     IpPool.reserve_ipv6(host.id, current.id, address, IpPool::VlanMatch.only(old.vlan))
@@ -97,6 +97,7 @@ module Hotdish
           elsif IpPool.address_for(current.id).try(&.ipv6?)
             raise ValidationError.new("#{current.name} is IPv6-only, so it can't take IPv4 addresses")
           end
+          GuestOs.require!(current, "add an address")
           ensure_agent!(host, current, "an address can't be added from here")
           fresh = if ipv6
                     IpPool.reserve_ipv6(host.id, current.id, address, IpPool.vlan_match_for(current.id))
@@ -122,6 +123,7 @@ module Hotdish
           target = held.find { |entry| entry.address == wanted } || raise ValidationError.new("#{current.name} doesn't use #{wanted}")
           raise ValidationError.new("#{wanted} is #{current.name}'s main address. Change the main address instead") if target.is_primary
           raise Error.new("#{wanted} is still being set up. Wait for that job to finish") unless target.state == "used"
+          GuestOs.require!(current, "remove an address")
           ensure_agent!(host, current, "an address can't be removed from here")
           enqueue_claimed("vm.remove_ip", host, current.id, current.name, actor, {"address" => wanted}) do |reporter|
             run_remove_ip(host, current, target, actor, reporter)
@@ -228,10 +230,9 @@ module Hotdish
           reporter.phase("writing the network config")
           extras = IpPool.addresses_for(vm.id).reject { |entry| entry.id == old.id || entry.id == fresh.id }
           route_ipv6(host, vm, fresh, reporter)
-          yaml = Netplan.render_for(vm.mac, [fresh] + extras)
-          write_network(host, vm, yaml)
+          write_network(host, vm, [fresh] + extras)
           reporter.phase("applying the network config")
-          apply_netplan(host, vm.name, reporter)
+          apply_network(host, vm, reporter)
           reporter.phase("waiting for #{fresh.address}")
           unless wait_for_address(host, vm.name, fresh.address)
             raise Error.new("#{vm.name} didn't show #{fresh.address} within #{address_timeout.total_seconds.to_i} seconds")
@@ -257,9 +258,9 @@ module Hotdish
           held = IpPool.addresses_for(vm.id)
           route_ipv6(host, vm, fresh, reporter)
           reporter.phase("writing the network config")
-          write_network(host, vm, Netplan.render_for(vm.mac, held))
+          write_network(host, vm, held)
           reporter.phase("applying the network config")
-          apply_netplan(host, vm.name, reporter)
+          apply_network(host, vm, reporter)
           reporter.phase("waiting for #{fresh.address}")
           unless wait_for_address(host, vm.name, fresh.address)
             raise Error.new("#{vm.name} didn't show #{fresh.address} within #{address_timeout.total_seconds.to_i} seconds")
@@ -283,9 +284,9 @@ module Hotdish
         begin
           remaining = IpPool.addresses_for(vm.id).reject { |entry| entry.id == target.id }
           reporter.phase("writing the network config")
-          write_network(host, vm, Netplan.render_for(vm.mac, remaining))
+          write_network(host, vm, remaining)
           reporter.phase("applying the network config")
-          apply_netplan(host, vm.name, reporter)
+          apply_network(host, vm, reporter)
           reporter.phase("updating the traffic filter")
           host.set_ip_filter(vm.name, vm.mac, remaining.map(&.address))
           IpPool.release_address(target.id)
@@ -300,10 +301,12 @@ module Hotdish
         end
       end
 
-      private def self.apply_netplan(host : Host, name : String, reporter : Jobs::Reporter) : Nil
-        result = host.exec(name, ["netplan", "apply"], timeout: netplan_timeout)
+      private def self.apply_network(host : Host, vm : VM, reporter : Jobs::Reporter) : Nil
+        profile = GuestOs.require!(vm, "apply a network change")
+        result = GuestOs.apply_main(host, vm, profile, netplan_timeout)
         return if result.timed_out || result.success?
-        raise Error.new("netplan apply failed on #{name}: #{result.stderr.strip.presence || "exit #{result.exit_code}"}")
+        tool = profile.network_manager? ? "NetworkManager" : "netplan apply"
+        raise Error.new("#{tool} failed on #{vm.name}: #{result.stderr.strip.presence || "exit #{result.exit_code}"}")
       rescue error : Host::Error
         reporter.log("the VM dropped the connection while applying the network change, which is expected: #{error.message}")
       end
@@ -323,15 +326,15 @@ module Hotdish
         end
       end
 
-      private def self.write_network(host : Host, vm : VM, yaml : String) : Nil
-        host.exec(vm.name, ["/bin/bash", "-c", DEMOTE_CLOUD_INIT_NETPLAN], timeout: 20.seconds)
-        host.write_file(vm.name, Netplan::PATH, yaml, 0o600)
+      private def self.write_network(host : Host, vm : VM, addresses : Array(IpPool::Address)) : Nil
+        GuestOs.write_main(host, vm, GuestOs.require!(vm, "write its network settings"), addresses)
       end
 
       private def self.restore_network(host : Host, vm : VM, addresses : Array(IpPool::Address), reporter : Jobs::Reporter) : Nil
         return if addresses.empty?
-        host.write_file(vm.name, Netplan::PATH, Netplan.render_for(vm.mac, addresses), 0o600)
-        host.exec(vm.name, ["netplan", "apply"], timeout: netplan_timeout)
+        profile = GuestOs.require!(vm, "put its network settings back")
+        host.write_file(vm.name, GuestOs.config_path(profile), GuestOs.render_main(profile, vm.mac, addresses), 0o600)
+        GuestOs.apply_main(host, vm, profile, netplan_timeout)
         host.set_ip_filter(vm.name, vm.mac, addresses.map(&.address))
         reporter.log("restored the previous network config on #{vm.name}")
       rescue error

@@ -82,7 +82,7 @@ describe Hotdish::LocalHost::CloudInit do
 
   it "rejects an unknown image family" do
     spec = SpecSupport::Builders.spec
-    other = Hotdish::HostTypes::ProvisionSpec.new(spec.name, spec.vcpus, spec.ram_mb, spec.disk_gb, SpecSupport::Builders.image("arm64", "rocky"), spec.network, spec.username, spec.ssh_keys, spec.hotdish_public_key, nil, spec.startup_scripts, spec.virt_type)
+    other = Hotdish::HostTypes::ProvisionSpec.new(spec.name, spec.vcpus, spec.ram_mb, spec.disk_gb, SpecSupport::Builders.image("arm64", "plan9"), spec.network, spec.username, spec.ssh_keys, spec.hotdish_public_key, nil, spec.startup_scripts, spec.virt_type)
     expect_raises(Hotdish::LocalHost::CloudInit::Error, /family/) { Hotdish::LocalHost::CloudInit.render(other) }
   end
 

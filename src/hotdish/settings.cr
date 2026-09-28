@@ -1,7 +1,7 @@
 module Hotdish
   module Settings
     DEFAULTS = {
-      "vm.username"                       => "ubuntu",
+      "vm.username"                       => "",
       "vm.vcpus"                          => "2",
       "vm.ram_mb"                         => "2048",
       "vm.disk_gb"                        => "20",

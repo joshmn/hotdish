@@ -110,14 +110,17 @@ module Hotdish
       password_mode : String = "none",
       ssh_password : Bool = false,
       ip_version : String = "both",
-      address6 : String? = nil do
+      address6 : String? = nil,
+      os : String = Hotdish::OsProfiles::DEFAULT_ID do
       PASSWORD_MODES = {"none", "set", "generate"}
 
       def self.defaults : CreateForm
         image = Hotdish::VMs::Images.find_by_name?(Hotdish::Settings.string("vm.image")) || Hotdish::VMs::Images.enabled.first?
+        os = Hotdish::OsProfiles.id_for_image(Hotdish::Settings.string("vm.image"))
+        os = Hotdish::OsProfiles::DEFAULT_ID unless Hotdish::OsProfiles.find?(os)
         new("", nil, image.try(&.id), Hotdish::Settings.int("vm.vcpus").to_s,
           Params.mb_label(Hotdish::Settings.int("vm.ram_mb").to_i64), Params.gb_label(Hotdish::Settings.int("vm.disk_gb").to_i64),
-          nil, nil, [] of Int64, Hotdish::Settings.bool("vm.baseline_default"), true)
+          nil, nil, [] of Int64, Hotdish::Settings.bool("vm.baseline_default"), true, os: os)
       end
 
       def self.from_fields(fields : Params::Fields) : CreateForm
@@ -142,7 +145,8 @@ module Hotdish
           Params.text(fields, "password_mode").try { |mode| mode if PASSWORD_MODES.includes?(mode) } || "none",
           (Params.bool(Params.text(fields, "ssh_password"), false) rescue false),
           {"both", "ipv4", "ipv6"}.includes?(Params.text(fields, "ip_version")) ? Params.text(fields, "ip_version").not_nil! : "both",
-          Params.text(fields, "address6")
+          Params.text(fields, "address6"),
+          Params.text(fields, "os") || base.os
         )
       end
     end

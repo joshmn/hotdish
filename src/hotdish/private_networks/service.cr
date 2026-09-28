@@ -2,6 +2,8 @@ require "../vms/vm"
 require "./errors"
 require "./repo"
 require "./netplan"
+require "./guest_config"
+require "../vms/guest_os"
 
 module Hotdish
   module PrivateNetworks
@@ -11,15 +13,8 @@ module Hotdish
       LAST_HOST     = 254
       APPLY_TIMEOUT = 45.seconds
 
-      ALLOW_SCRIPT = <<-'SH'
-        command -v ufw >/dev/null 2>&1 || exit 0
-        ufw allow in on "$1" >/dev/null && echo allowed
-        SH
-
-      DENY_SCRIPT = <<-'SH'
-        command -v ufw >/dev/null 2>&1 || exit 0
-        ufw delete allow in on "$1" >/dev/null 2>&1 || true
-        SH
+      ALLOW_SCRIPT = GuestNet::Scripts::UFW_ALLOW
+      DENY_SCRIPT  = GuestNet::Scripts::UFW_DENY
 
       @@reserved_addresses = {} of Int64 => Set(String)
       @@reserved_macs = Set(String).new
@@ -85,6 +80,7 @@ module Hotdish
         raise RefusedError.new("#{vm.name} is already on #{network.name}") if Repo.member?(network.id, vm.id)
         raise RefusedError.new("#{vm.name} isn't ready yet. Wait for it to finish setting up") unless vm.ready?
         raise RefusedError.new("#{vm.name} is moving to another host. Wait for the move to finish") if VMs::Moving.active?(vm.id)
+        raise RefusedError.new(VMs::GuestOs.refusal(vm, "set up a private network inside it") + ".") unless VMs::GuestOs.profile_for(vm)
         running = host.domain(vm.name).try(&.state.up?) || false
         raise RefusedError.new("start #{vm.name} first. Hot Dish sets up the private address from inside the VM, so it has to be running") unless running
         raise RefusedError.new("#{vm.name} is running but its guest agent isn't answering. Give it a minute and try again") unless host.agent_ping(vm.name)
@@ -108,11 +104,12 @@ module Hotdish
             attached = true
             reporter.check_cancelled!
             reporter.phase("giving #{vm.name} the address #{address}")
-            host.write_file(vm.name, network.netplan_path, Netplan.render(network, address, mac), 0o600)
+            profile = VMs::GuestOs.profile_for(vm) || raise RefusedError.new(VMs::GuestOs.refusal(vm, "set up a private network inside it"))
+            GuestConfig.write(host, vm.name, profile, network, address, mac)
             written = true
-            apply_netplan!(host, vm)
+            apply_private!(host, vm, profile, network)
             Repo.add_member(network.id, vm.id, address, mac)
-            open_firewall(host, network, vm, reporter)
+            open_firewall(host, network, vm, profile, mac, reporter)
             reporter.log("#{vm.name} is on #{network.name} as #{address}")
           rescue error
             reporter.log("rolling back: #{error.message}")
@@ -170,48 +167,58 @@ module Hotdish
       end
 
       private def self.clean_guest(host : Host, network : Network, vm : VMs::VM, reporter : Jobs::Reporter, apply : Bool) : Nil
-        up = host.domain(vm.name).try(&.state.up?) || false
-        unless up && host.agent_ping(vm.name)
-          reporter.log("#{vm.name} isn't running, leaving #{network.netplan_path} in place")
+        profile = VMs::GuestOs.profile_for(vm)
+        unless profile
+          reporter.log("Hot Dish can't change the network inside #{vm.name}, so remove its private address by hand")
           return
         end
-        host.exec(vm.name, ["rm", "-f", network.netplan_path], timeout: 15.seconds)
-        close_firewall(host, network, vm, reporter)
-        apply_netplan!(host, vm) if apply
+        up = host.domain(vm.name).try(&.state.up?) || false
+        unless up && host.agent_ping(vm.name)
+          reporter.log("#{vm.name} isn't running or its guest agent isn't answering, so #{GuestConfig.path(profile, network)} stays in the VM")
+          return
+        end
+        host.exec(vm.name, GuestConfig.remove_command(profile, network), timeout: 30.seconds)
+        close_firewall(host, network, vm, profile, reporter)
+        apply_private!(host, vm, profile, network) if apply && GuestConfig.reapply_after_remove?(profile)
       rescue error : Host::Error | Error
         reporter.log("couldn't clean up inside #{vm.name}: #{error.message}")
       end
 
-      private def self.open_firewall(host : Host, network : Network, vm : VMs::VM, reporter : Jobs::Reporter) : Nil
-        result = host.exec(vm.name, ["/bin/sh", "-c", ALLOW_SCRIPT, "hotdish", network.interface], timeout: 30.seconds)
+      private def self.open_firewall(host : Host, network : Network, vm : VMs::VM, profile : OsProfiles::Profile, mac : String, reporter : Jobs::Reporter) : Nil
+        label = GuestConfig.interface_label(profile, network)
+        result = host.exec(vm.name, GuestConfig.open_firewall_command(profile, network, mac), timeout: 30.seconds)
         if result.success?
-          reporter.log("let traffic in on #{network.interface} through the firewall on #{vm.name}") if result.stdout.includes?("allowed")
+          reporter.log("opened the firewall on #{vm.name} for #{label}") if result.stdout.includes?("allowed")
         else
-          reporter.log("couldn't open the firewall on #{vm.name} for #{network.interface}: #{result.stderr.strip.presence || "exit #{result.exit_code}"}")
+          reporter.log("couldn't open the firewall on #{vm.name} for #{label}: #{result.stderr.strip.presence || "exit #{result.exit_code}"}")
         end
       rescue error : Host::Error
         reporter.log("couldn't open the firewall on #{vm.name} for #{network.interface}: #{error.message}")
       end
 
-      private def self.close_firewall(host : Host, network : Network, vm : VMs::VM, reporter : Jobs::Reporter) : Nil
-        host.exec(vm.name, ["/bin/sh", "-c", DENY_SCRIPT, "hotdish", network.interface], timeout: 30.seconds)
+      private def self.close_firewall(host : Host, network : Network, vm : VMs::VM, profile : OsProfiles::Profile, reporter : Jobs::Reporter) : Nil
+        command = GuestConfig.close_firewall_command(profile, network)
+        return unless command
+        host.exec(vm.name, command, timeout: 30.seconds)
       rescue error : Host::Error
         reporter.log("couldn't remove the firewall rule for #{network.interface} on #{vm.name}: #{error.message}")
       end
 
-      private def self.apply_netplan!(host : Host, vm : VMs::VM) : Nil
-        result = host.exec(vm.name, ["netplan", "apply"], timeout: APPLY_TIMEOUT)
+      private def self.apply_private!(host : Host, vm : VMs::VM, profile : OsProfiles::Profile, network : Network) : Nil
+        result = host.exec(vm.name, GuestConfig.apply_command(profile, network), timeout: APPLY_TIMEOUT)
         return if result.success?
         reason = result.timed_out ? "it timed out" : (result.stderr.strip.presence || "exit #{result.exit_code}")
-        raise Error.new("netplan apply failed on #{vm.name}: #{reason}")
+        tool = profile.network_manager? ? "NetworkManager" : "netplan apply"
+        raise Error.new("#{tool} failed on #{vm.name}: #{reason}")
       end
 
       private def self.rollback(host : Host, network : Network, vm : VMs::VM, mac : String, attached : Bool, written : Bool) : Nil
         if written
+          profile = VMs::GuestOs.profile_for(vm)
           begin
-            host.exec(vm.name, ["rm", "-f", network.netplan_path], timeout: 15.seconds)
+            host.exec(vm.name, profile ? GuestConfig.remove_command(profile, network) : ["rm", "-f", network.netplan_path], timeout: 30.seconds)
           rescue error
-            Log.warn { "couldn't remove #{network.netplan_path} from #{vm.name}: #{error.message}" }
+            Log.warn { "couldn't remove the private network settings from #{vm.name}: #{error.message}" }
           end
         end
         return unless attached

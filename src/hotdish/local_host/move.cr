@@ -3,6 +3,8 @@ require "./local_host"
 require "./move_wire"
 require "../backups/domain_xml"
 require "../backups/disk"
+require "../guest_net/keyfile"
+require "../os_profiles"
 
 module Hotdish
   class LocalHost < Host
@@ -78,7 +80,7 @@ module Hotdish
       raise Error.new("the copy of #{name}'s disk is #{format}, expected qcow2") unless format == "qcow2"
       raise Error.new("the copy of #{name}'s disk points at another file (#{backing}), refusing to use it") if backing
       raise Error.new("the copy of #{name}'s disk has a virtual size of #{virtual} bytes, expected #{request.virtual_bytes}") unless virtual == request.virtual_bytes
-      write_move_network(name, staged, request.netplan)
+      write_move_network(name, staged, request.netplan, request.guest_network)
       File.rename(staged, final)
       network = request.network
       options = Backups::DomainXml::Options.new(
@@ -129,16 +131,22 @@ module Hotdish
       raise Error.new("couldn't read #{path} as a disk image: #{error.message}")
     end
 
-    private def write_move_network(name : String, disk : String, netplan : String) : Nil
+    private def write_move_network(name : String, disk : String, content : String, kind : String = OsProfiles::NETPLAN) : Nil
+      return if kind == "none"
+      target, fix = if kind == OsProfiles::NETWORK_MANAGER
+                      {GuestNet::Keyfile.main_path, "rm -f #{GuestNet::Keyfile::DIRECTORY}/hotdish-private-*.nmconnection"}
+                    else
+                      {MOVE_NETPLAN_PATH, MOVE_NETWORK_FIX}
+                    end
       Dir.mkdir_p(Paths.scratch)
-      file = File.join(Paths.scratch, "#{name}-move-netplan.yaml")
-      File.write(file, netplan, perm: 0o600)
+      file = File.join(Paths.scratch, "#{name}-move-network")
+      File.write(file, content, perm: 0o600)
       begin
         result = Shell.run("virt-customize", [
           "--no-network", "-a", disk,
-          "--run-command", MOVE_NETWORK_FIX,
-          "--upload", "#{file}:#{MOVE_NETPLAN_PATH}",
-          "--chmod", "0600:#{MOVE_NETPLAN_PATH}",
+          "--run-command", fix,
+          "--upload", "#{file}:#{target}",
+          "--chmod", "0600:#{target}",
         ], timeout: customize_timeout)
         unless result.success?
           detail = result.stderr.strip.lines.last(3).join(" ").presence || "exit #{result.exit_code}"

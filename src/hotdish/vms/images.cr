@@ -1,4 +1,5 @@
 require "json"
+require "../os_profiles"
 require "./errors"
 
 module Hotdish
@@ -53,8 +54,29 @@ module Hotdish
 
       def self.default_for(arch : String) : Image?
         candidates = enabled.select { |image| image.arch == arch }
-        preferred = Settings.string("vm.image")
-        candidates.find { |image| image.name == preferred } || candidates.first?
+        preferred = OsProfiles.id_for_image(Settings.string("vm.image"))
+        candidates.find { |image| OsProfiles.id_for_image(image.name) == preferred } ||
+          candidates.find { |image| OsProfiles.id_for_image(image.name) == OsProfiles::DEFAULT_ID } ||
+          candidates.first?
+      end
+
+      def self.for_os?(os_id : String, arch : String) : Image?
+        enabled.find { |image| image.arch == arch && OsProfiles.id_for_image(image.name) == os_id }
+      end
+
+      def self.profile_for(image : Image) : OsProfiles::Profile?
+        OsProfiles.for_image?(image.name) || OsProfiles.for_family?(image.family, image.version)
+      end
+
+      def self.os_id_for(image : Image) : String
+        profile_for(image).try(&.id) || OsProfiles.id_for_image(image.name)
+      end
+
+      def self.available(arch : String? = nil) : Array(OsProfiles::Profile)
+        images = enabled
+        OsProfiles.all.select do |profile|
+          images.any? { |image| OsProfiles.id_for_image(image.name) == profile.id && (arch.nil? || image.arch == arch) }
+        end
       end
 
       def self.arch_for(host : Host) : String
@@ -72,6 +94,7 @@ module Hotdish
       end
 
       def self.to_spec(image : Image) : HostTypes::ImageSpec
+        profile = profile_for(image)
         HostTypes::ImageSpec.new(
           name: image.name,
           path: disk_path(image),
@@ -79,7 +102,16 @@ module Hotdish
           family: image.family,
           arch: image.arch,
           username: username_for(image),
-          guest_agent_package: image.guest_agent_package
+          guest_agent_package: image.guest_agent_package,
+          os_id: profile.try(&.id) || "",
+          admin_group: profile.try(&.admin_group) || "sudo",
+          guest_agent_service: profile.try(&.guest_agent_service) || "qemu-guest-agent",
+          unlock_guest_agent: profile.try(&.unlock_guest_agent) || false,
+          network_renderer: profile.try(&.network) || OsProfiles::NETPLAN,
+          osinfo_fallback: profile.try(&.osinfo_fallback) || "",
+          uefi: profile.try(&.uefi) || false,
+          source_url: image.source_url,
+          checksum_url: image.checksum_url
         )
       end
     end
@@ -112,10 +144,16 @@ module Hotdish
         Images.enabled.each do |image|
           hosts.each do |host|
             next unless Images.arch_for(host) == image.arch
+            next unless wanted_on?(image, host)
             job_ids << enqueue(image, host, actor)
           end
         end
         job_ids
+      end
+
+      def self.wanted_on?(image : Image, host : Host) : Bool
+        return true if Images.default_for(image.arch).try(&.id) == image.id
+        !Hotdish.db.reader.query_one?("SELECT 1 FROM vms WHERE host_id = ? AND image_id = ? LIMIT 1", host.id, image.id, as: Int64).nil?
       end
 
       def self.enqueue(image : Image, host : Host, actor : Audit::Actor) : Int64

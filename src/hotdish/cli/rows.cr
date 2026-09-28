@@ -68,9 +68,9 @@ module Hotdish
 
       def self.vms(json : JSON::Any) : String
         rows = list(json, "vms").map do |machine|
-          [cell(machine, "name"), cell(machine, "status", "state"), cell(machine, "ip_address", "ip"), cell(machine, "ipv6_address"), cell(machine, "tailscale_ip"), cell(machine, "vcpus", "cpu"), megabytes(machine, "ram_mb"), (number(machine, "disk_total_gb") ? gigabytes(machine, "disk_total_gb") : gigabytes(machine, "disk_gb")), cell(machine, "host", "host_name", "host_id")]
+          [cell(machine, "name"), cell(machine, "status", "state"), cell(machine, "ip_address", "ip"), cell(machine, "ipv6_address"), cell(machine, "tailscale_ip"), cell(machine, "vcpus", "cpu"), megabytes(machine, "ram_mb"), (number(machine, "disk_total_gb") ? gigabytes(machine, "disk_total_gb") : gigabytes(machine, "disk_gb")), cell(machine, "host", "host_name", "host_id"), cell(machine, "os")]
         end
-        Table.render(["name", "state", "ip", "ipv6", "tailscale", "cpu", "ram", "disk", "host"], rows)
+        Table.render(["name", "state", "ip", "ipv6", "tailscale", "cpu", "ram", "disk", "host", "os"], rows)
       end
 
       def self.hosts(json : JSON::Any) : String

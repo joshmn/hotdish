@@ -36,7 +36,7 @@ end
 
 describe Hotdish::VMs::Images do
   it "lists the seeded images and picks a default per arch" do
-    Hotdish::VMs::Images.all.size.should eq(2)
+    Hotdish::VMs::Images.all.size.should eq(Hotdish::OsProfiles.all.size * 2)
     Hotdish::VMs::Images.default_for("amd64").not_nil!.name.should eq("ubuntu-24.04")
     Hotdish::VMs::Images.default_for("arm64").not_nil!.name.should eq("ubuntu-24.04-arm64")
     Hotdish::VMs::Images.default_for("riscv").should be_nil
@@ -89,7 +89,7 @@ describe Hotdish::VMs::ImageRefresher do
 
   it "skips disabled images and runs once per day through tick" do
     host = VMSpec.setup
-    Hotdish.db.writer.exec("UPDATE images SET enabled = 0 WHERE name = 'ubuntu-24.04'")
+    Hotdish.db.writer.exec("UPDATE images SET enabled = 0")
     Hotdish::VMs::ImageRefresher.refresh_all(VMSpec.actor).should be_empty
     Hotdish.db.writer.exec("UPDATE images SET enabled = 1 WHERE name = 'ubuntu-24.04'")
     Hotdish::Settings.set("images.refresh_weekday", "3")

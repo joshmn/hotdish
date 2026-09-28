@@ -1,5 +1,6 @@
 require "kemal"
 require "./integrations"
+require "../../vms/images"
 require "../../host_hardening/policy"
 require "../../remote/remote"
 require "../../backups/schedule"
@@ -25,14 +26,13 @@ module Hotdish
         FIREWALL_OPTIONS = HostHardening::Policy::FIREWALL_LABELS.map { |value, label| SettingsForm::Option.new(value, label) }
 
         def self.groups : Array(SettingsForm::Card)
-          images = Hotdish.db.reader.query_all("SELECT name FROM images WHERE enabled = 1 ORDER BY name", as: String)
-          configured = Settings.string("vm.image")
-          images << configured unless configured.empty? || images.includes?(configured)
-          image_options = images.map { |name| SettingsForm::Option.new(name, name) }
+          image_options = Hotdish::VMs::Images.available.map { |profile| SettingsForm::Option.new(profile.id, profile.label) }
+          configured = Hotdish::OsProfiles.id_for_image(Settings.string("vm.image"))
+          image_options << SettingsForm::Option.new(configured, configured) unless configured.empty? || image_options.any? { |option| option.value == configured }
           [
             SettingsForm::Card.new("vm", "New VM defaults", "Pre-filled on the New VM form. VMs you already have keep what they have, so use Resize on a VM to change it. Each new VM keeps a copy of these values on its Overview tab.", [
-              SettingsForm::Field.new("vm.username", "Username", "text", rule: "username"),
-              SettingsForm::Field.new("vm.image", "Base image", "select", options: image_options),
+              SettingsForm::Field.new("vm.username", "Username", "text", help: "Blank means each system's usual name: ubuntu, debian, almalinux, rocky or fedora.", rule: "username"),
+              SettingsForm::Field.new("vm.image", "Operating system", "select", options: image_options),
               SettingsForm::Field.new("vm.vcpus", "vCPUs", "int", min: 1, max: 256),
               SettingsForm::Field.new("vm.ram_mb", "RAM (MB)", "int", min: 256, max: 4_194_304),
               SettingsForm::Field.new("vm.disk_gb", "Disk (GB)", "int", min: 1, max: 65536),

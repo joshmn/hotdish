@@ -11,6 +11,7 @@ require "./transfer"
 require "./disk"
 require "./qemu_img"
 require "./netplan"
+require "./restore_network"
 require "./mac"
 require "./hooks"
 require "./checkpoints"
@@ -585,7 +586,7 @@ module Hotdish
           end
           reporter.phase("starting vm")
           Virsh.start(name)
-          wait_for_agent(name, request.virt_type, reporter)
+          maybe_wait_for_agent(request, name, reporter)
         rescue ex
           fetched.each { |item| File.delete?(item) }
           roll_back(name, swapped, ex, reporter) unless swapped.empty?
@@ -622,11 +623,11 @@ module Hotdish
           File.rename(restoring, disk)
           fetch_data_disks(client, request, identity, reporter)
           reporter.phase("resetting identity")
-          reset_identity(name, disk, network)
+          reset_identity(name, disk, network, request.guest_network, reporter)
           reporter.phase("creating the vm")
           interface = DomainXml::Interface.new("bridge", network.bridge, network.address.includes?(":") ? nil : network.address)
           define_and_start(request, client, network.mac, interface, true, reporter)
-          wait_for_agent(name, request.virt_type, reporter)
+          maybe_wait_for_agent(request, name, reporter)
           reporter.log("restored #{request.source_vm_name} as the new VM #{name}")
         rescue ex
           reporter.log("the restore failed, removing #{name}")
@@ -649,7 +650,7 @@ module Hotdish
           reporter.phase("creating the drill vm")
           interface = DomainXml::Interface.new("network", DRILL_NETWORK)
           define_and_start(request, client, Mac.random, interface, false, reporter)
-          wait_for_agent(name, request.virt_type, reporter)
+          maybe_wait_for_agent(request, name, reporter)
           reporter.log("drill VM #{name} booted and the guest agent answered")
         ensure
           reporter.log("removing drill VM #{name}")
@@ -695,20 +696,41 @@ module Hotdish
         end
       end
 
-      private def self.reset_identity(name : String, disk : String, network : HostTypes::NetworkSpec) : Nil
-        netplan = File.join(Paths.scratch, "#{name}-netplan.yaml")
-        File.write(netplan, Netplan.render(network), perm: 0o600)
+      private def self.reset_identity(name : String, disk : String, network : HostTypes::NetworkSpec, kind : String = "netplan", reporter : Jobs::Reporter? = nil) : Nil
+        args = [
+          "--no-network", "-a", disk,
+          "--delete", "/var/lib/tailscale/tailscaled.state",
+          "--run-command", "rm -f /etc/ssh/ssh_host_*",
+          "--truncate", "/etc/machine-id",
+        ]
+        config = File.join(Paths.scratch, "#{name}-netplan.yaml")
+        target = case kind
+                 when "networkmanager"
+                   File.write(config, RestoreNetwork.keyfile(network), perm: 0o600)
+                   GuestNet::Keyfile.main_path
+                 when "none"
+                   nil
+                 else
+                   File.write(config, Netplan.render(network), perm: 0o600)
+                   "/etc/netplan/50-hotdish.yaml"
+                 end
+        if target
+          args.concat(["--upload", "#{config}:#{target}", "--chmod", "0600:#{target}"])
+        else
+          reporter.try(&.log("Hot Dish doesn't know how this VM configures its network, so it didn't write the new address. Set it by hand from the Console once the restore finishes"))
+        end
         begin
-          Shell.run!("virt-customize", [
-            "--no-network", "-a", disk,
-            "--delete", "/var/lib/tailscale/tailscaled.state",
-            "--run-command", "rm -f /etc/ssh/ssh_host_*",
-            "--truncate", "/etc/machine-id",
-            "--upload", "#{netplan}:/etc/netplan/50-hotdish.yaml",
-            "--chmod", "0600:/etc/netplan/50-hotdish.yaml",
-          ], timeout: 10.minutes)
+          Shell.run!("virt-customize", args, timeout: 10.minutes)
         ensure
-          File.delete?(netplan)
+          File.delete?(config)
+        end
+      end
+
+      private def self.maybe_wait_for_agent(request : HostTypes::RestoreRequest, name : String, reporter : Jobs::Reporter) : Nil
+        if request.wait_for_agent
+          wait_for_agent(name, request.virt_type, reporter)
+        else
+          reporter.log("not waiting for the guest agent, #{request.source_vm_name} never had one that answered")
         end
       end
 
