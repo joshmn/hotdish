@@ -14,3 +14,5 @@ Cmnd_Alias HOTDISH_VM6 = /usr/local/lib/hotdish/hotdish-helper vm6-firewall *
 hotdish ALL=(root) NOPASSWD: HOTDISH_VM6
 Cmnd_Alias HOTDISH_VM_DISK = /usr/local/lib/hotdish/hotdish-helper own-vm-disk /var/lib/hotdish/host/disks/*
 hotdish ALL=(root) NOPASSWD: HOTDISH_VM_DISK
+Cmnd_Alias HOTDISH_ISO = /usr/local/lib/hotdish/hotdish-helper iso-folder *, /usr/local/lib/hotdish/hotdish-helper iso-place *, /usr/local/lib/hotdish/hotdish-helper iso-remove *
+hotdish ALL=(root) NOPASSWD: HOTDISH_ISO

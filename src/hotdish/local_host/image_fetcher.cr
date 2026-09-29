@@ -50,13 +50,13 @@ module Hotdish
         Parsers::Checksums.find_digest(body, file_name) || raise Host::Error.new("no checksum for #{file_name} in #{checksum_url}")
       end
 
-      def download(url : String, partial : String, reporter : Jobs::Reporter, sha512 : Bool = false, limit : Int64? = nil) : Hash(String, String)
+      def download(url : String, partial : String, reporter : Jobs::Reporter, sha512 : Bool = false, limit : Int64? = nil, guard : Proc(String, Nil)? = nil) : Hash(String, String)
         digest = Digest::SHA256.new
         long_digest = sha512 ? Digest::SHA512.new : nil
         done = 0_i64
         started = Time.instant
         last_report = started
-        get(url) do |response|
+        get(url, guard: guard) do |response|
           total = response.headers["Content-Length"]?.try(&.to_i64?)
           File.open(partial, "w", 0o644) do |file|
             buffer = Bytes.new(256 * 1024)
@@ -91,9 +91,10 @@ module Hotdish
         raise Host::Error.new("image links must be https: #{url}")
       end
 
-      def get(url : String, redirects : Int32 = 0, &block : HTTP::Client::Response -> T) : T forall T
+      def get(url : String, redirects : Int32 = 0, guard : Proc(String, Nil)? = nil, &block : HTTP::Client::Response -> T) : T forall T
         raise Host::Error.new("too many redirects fetching #{url}") if redirects > MAX_REDIRECTS
         check_scheme(url)
+        guard.try(&.call(url))
         uri = URI.parse(url)
         client = HTTP::Client.new(uri)
         client.connect_timeout = connect_timeout
@@ -103,7 +104,7 @@ module Hotdish
             if response.status.redirection? && (location = response.headers["Location"]?)
               target = uri.resolve(location).to_s
               response.body_io.skip_to_end
-              return get(target, redirects + 1, &block)
+              return get(target, redirects + 1, guard, &block)
             end
             raise Host::Error.new("#{url} answered #{response.status_code}") unless response.status.success?
             return yield response

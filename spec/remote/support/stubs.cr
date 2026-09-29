@@ -87,6 +87,23 @@ module SpecSupport
     property serial_io : IO? = nil
     property wait_for_cancel : Bool = false
     property provision_gate : Channel(Nil)? = nil
+    getter iso_chunks = [] of {String, Int64, Bytes}
+
+    def iso_folder(folder : String) : Hotdish::HostTypes::IsoFolder
+      calls << "iso_folder #{folder}"
+      Hotdish::HostTypes::IsoFolder.new(folder, [Hotdish::HostTypes::IsoFile.new("debian.iso", 700_i64, 1_i64)], 10_i64, 20_i64)
+    end
+
+    def iso_upload_chunk(upload_id : String, offset : Int64, data : Bytes) : Int64
+      iso_chunks << {upload_id, offset, data}
+      offset + data.size
+    end
+
+    def download_iso(request : Hotdish::HostTypes::IsoDownload, reporter : Hotdish::Jobs::Reporter) : Hotdish::HostTypes::IsoAdded
+      calls << "download_iso #{request.url}"
+      reporter.log("downloading #{request.name}")
+      Hotdish::HostTypes::IsoAdded.new(request.name, 700_i64, "cd" * 32)
+    end
 
     def online? : Bool
       reachable

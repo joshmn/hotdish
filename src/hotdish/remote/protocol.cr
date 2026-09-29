@@ -104,15 +104,15 @@ module Hotdish
         "move_info", "move_source",
         "vm_passwords_ready", "backup_chains_ready", "data_disks_ready",
         "vm_features", "vm_limits_ready", "vm_shaping",
-        "features",
+        "features", "iso_folder", "iso_upload_chunk",
       }
 
-      AGENT_FEATURES = %w(os_profiles)
+      AGENT_FEATURES = %w(os_profiles isos)
 
       AGENT_RESTARTED = "agent_restarted"
       UPGRADE_BUSY    = "an update is already in progress on this host"
 
-      LONG = Set{"provision", "backup", "restore", "restore_urls", "restore_chain", "refresh_image", "apt_upgrade", "revert_snapshot", "delete_snapshot", "delete_all_snapshots", "move_receive", "move_send", "rescue_enter", "rescue_boot", "rescue_leave"}
+      LONG = Set{"provision", "download_iso", "provision_iso", "backup", "restore", "restore_urls", "restore_chain", "refresh_image", "apt_upgrade", "revert_snapshot", "delete_snapshot", "delete_all_snapshots", "move_receive", "move_send", "rescue_enter", "rescue_boot", "rescue_leave"}
 
       TIMEOUTS = {
         "provision"            => 4.hours,
@@ -170,6 +170,14 @@ module Hotdish
         "stream_open"          => 20.seconds,
         "cancel_job"           => 10.seconds,
         "config_sync"          => 30.seconds,
+        "download_iso"         => 12.hours,
+        "provision_iso"        => 30.minutes,
+        "prepare_iso_folder"   => 2.minutes,
+        "start_iso_upload"     => 2.minutes,
+        "iso_upload_chunk"     => 2.minutes,
+        "finish_iso_upload"    => 45.minutes,
+        "delete_iso"           => 5.minutes,
+        "eject_iso"            => 1.minute,
       }
 
       DEFAULT_TIMEOUT = 30.seconds
@@ -232,6 +240,14 @@ module Hotdish
         alias Rescue = NamedTuple(job_id: Int64, name: String, spec: HostTypes::RescueSpec)
         alias RescueLeave = NamedTuple(job_id: Int64, name: String, domain_xml: String?, start: Bool)
         alias DataDiskCall = NamedTuple(name: String, disk: HostTypes::DataDisk)
+        alias IsoFolder = NamedTuple(folder: String)
+        alias DownloadIso = NamedTuple(job_id: Int64, request: HostTypes::IsoDownload)
+        alias IsoUploadStart = NamedTuple(upload: HostTypes::IsoUpload)
+        alias IsoUploadChunk = NamedTuple(upload_id: String, offset: Int64, data: String)
+        alias IsoUploadFinish = NamedTuple(upload: HostTypes::IsoUpload, sha256: String?)
+        alias IsoUploadAbort = NamedTuple(upload_id: String)
+        alias DeleteIso = NamedTuple(folder: String, name: String)
+        alias ProvisionIso = NamedTuple(job_id: Int64, spec: HostTypes::IsoInstallSpec)
       end
 
       record CallState, state : String, response : String? = nil do

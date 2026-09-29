@@ -1,3 +1,4 @@
+require "base64"
 require "../host"
 require "./remote"
 require "./protocol"
@@ -576,6 +577,57 @@ module Hotdish
 
       def too_old_for_urls : String
         "update #{@name} first, its agent is too old to restore a backup from another host"
+      end
+
+      def iso_folder(folder : String) : IsoFolder
+        isos!
+        call("iso_folder", Protocol::Params::IsoFolder.new(folder: folder), IsoFolder)
+      end
+
+      def prepare_iso_folder(folder : String) : String
+        isos!
+        call("prepare_iso_folder", Protocol::Params::IsoFolder.new(folder: folder), String)
+      end
+
+      def download_iso(request : IsoDownload, reporter : Jobs::Reporter) : IsoAdded
+        isos!
+        job_call(reporter, "download_iso", IsoAdded) { |job_id| Protocol::Params::DownloadIso.new(job_id: job_id, request: request) }
+      end
+
+      def start_iso_upload(upload : IsoUpload) : Int64
+        isos!
+        call("start_iso_upload", Protocol::Params::IsoUploadStart.new(upload: upload), Int64)
+      end
+
+      def iso_upload_chunk(upload_id : String, offset : Int64, data : Bytes) : Int64
+        call("iso_upload_chunk", Protocol::Params::IsoUploadChunk.new(upload_id: upload_id, offset: offset, data: Base64.strict_encode(data)), Int64)
+      end
+
+      def finish_iso_upload(upload : IsoUpload, sha256 : String?) : IsoAdded
+        call("finish_iso_upload", Protocol::Params::IsoUploadFinish.new(upload: upload, sha256: sha256), IsoAdded)
+      end
+
+      def abort_iso_upload(upload_id : String) : Nil
+        call("abort_iso_upload", Protocol::Params::IsoUploadAbort.new(upload_id: upload_id), Nil)
+      end
+
+      def delete_iso(folder : String, name : String) : Nil
+        isos!
+        call("delete_iso", Protocol::Params::DeleteIso.new(folder: folder, name: name), Nil)
+      end
+
+      def provision_iso(spec : IsoInstallSpec, reporter : Jobs::Reporter) : String
+        isos!
+        job_call(reporter, "provision_iso", String) { |job_id| Protocol::Params::ProvisionIso.new(job_id: job_id, spec: spec) }
+      end
+
+      def eject_iso(name : String) : Array(String)
+        isos!
+        call("eject_iso", Protocol::Params::Name.new(name: name), Array(String))
+      end
+
+      private def isos! : Nil
+        raise Host::Error.new(iso_refusal) unless supports?("isos")
       end
 
       def cancel_domain_job(name : String) : Nil

@@ -21,6 +21,11 @@ MAX_CONSOLE_BYTES=262144
 BACKUP_COPY_PATTERN='^[a-z][a-z0-9-]{0,62}-[0-9]{8}T[0-9]{6}Z(-[a-z][a-z0-9]{0,11})?\.qcow2$'
 VM_DISK_PATTERN='^([a-z][a-z0-9-]{0,62})(_[a-z][a-z0-9]{0,11})?\.qcow2(\.hd-[0-9]{8}T[0-9]{6}Z)?$'
 QCOW2_MAGIC=514649fb
+ISO_SCRATCH="$HOST_DIR/scratch/isos"
+ISO_NAME_PATTERN='^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}\.iso$'
+ISO_FOLDER_PATTERN='^(/[A-Za-z0-9_+@:,-][A-Za-z0-9._+@:,-]*)+$'
+ISO_FORBIDDEN="/bin /boot /dev /etc /lib /lib32 /lib64 /libx32 /proc /root /run /sbin /snap /sys /usr /tmp /home /var/tmp /var/log /var/cache /var/spool /var/mail /var/backups /var/lib/apt /var/lib/dpkg /var/lib/systemd /var/lib/libvirt/qemu /var/lib/libvirt/dnsmasq /var/lib/libvirt/swtpm /var/lib/tailscale /var/lib/snapd /lost+found /var/lib/hotdish/controller /var/lib/hotdish/host /var/lib/hotdish/rollback /usr/local/lib/hotdish"
+ISO_TOO_BROAD="/var /var/lib /srv /mnt /opt /media /var/lib/libvirt /var/lib/hotdish"
 
 die() {
   echo "hotdish-helper: $*" >&2
@@ -36,7 +41,7 @@ need_tool() {
 }
 
 usage() {
-  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | own-backup-copy <path> | own-vm-disk <path> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status | on | off | harden apply | confirm | undo | host-shell | vlan-bridge <bridge> <vlan> | vlan-bridge-remove <vlan> | ipv6-routed <bridge> [address...] | vm6-firewall set <vm> <address,...> [proto,from,to,source...] | vm6-firewall clear <vm>"
+  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | own-backup-copy <path> | own-vm-disk <path> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status | on | off | harden apply | confirm | undo | host-shell | vlan-bridge <bridge> <vlan> | vlan-bridge-remove <vlan> | ipv6-routed <bridge> [address...] | vm6-firewall set <vm> <address,...> [proto,from,to,source...] | vm6-firewall clear <vm> | iso-folder <folder> | iso-place <folder> <staged> <name> | iso-remove <folder> <name>"
 }
 
 apt_upgrade() {
@@ -2311,6 +2316,143 @@ harden() {
   esac
 }
 
+iso_check_folder() {
+  local folder=$1 root part
+  [ "${#folder}" -le 512 ] || die "the ISO folder path is too long"
+  [[ "$folder" =~ $ISO_FOLDER_PATTERN ]] || die "the ISO folder has to be a full path made of letters, numbers and . _ + @ : , - with no spaces"
+  IFS=/ read -ra parts <<<"${folder#/}"
+  for part in "${parts[@]}"; do
+    case "$part" in
+      . | .. | '') die "the ISO folder can't contain empty parts, . or .." ;;
+    esac
+  done
+  for root in $ISO_FORBIDDEN /etc/hotdish; do
+    case "$folder" in
+      "$root" | "$root"/*) die "$folder is inside $root, which is a system or Hot Dish folder" ;;
+    esac
+  done
+  for root in $ISO_TOO_BROAD; do
+    [ "$folder" != "$root" ] || die "$folder is too broad, pick a folder of its own like /var/lib/hotdish/isos"
+  done
+}
+
+iso_safe_dir() {
+  local dir=$1 owner mode
+  [ ! -L "$dir" ] || die "$dir is a symlink, and the ISO folder can't go through one"
+  [ -d "$dir" ] || die "$dir isn't a folder"
+  owner=$(stat -c %u -- "$dir")
+  mode=$(stat -c %a -- "$dir")
+  [ "$owner" = 0 ] || die "$dir isn't owned by root, so someone else could swap what's in it. run chown root:root $dir"
+  if (((8#$mode & 8#022) != 0)) && (((8#$mode & 8#1000) == 0)); then
+    die "$dir can be changed by users other than root. run chmod go-w $dir"
+  fi
+  (((8#$mode & 8#001) != 0)) || die "$dir isn't searchable by other users, so libvirt can't reach the ISOs. run chmod o+x $dir"
+}
+
+iso_walk() {
+  local folder=$1 create=$2 walk="" part
+  IFS=/ read -ra parts <<<"${folder#/}"
+  for part in "${parts[@]}"; do
+    walk="$walk/$part"
+    if [ ! -e "$walk" ] && [ ! -L "$walk" ]; then
+      [ "$create" = 1 ] || die "$folder doesn't exist on this host"
+      mkdir -m 0755 -- "$walk" || die "couldn't create $walk"
+      chown root:root -- "$walk"
+    fi
+    iso_safe_dir "$walk"
+  done
+  [ "$(realpath -e -- "$folder")" = "$folder" ] || die "$folder doesn't resolve to itself, so it can't be used as the ISO folder"
+}
+
+iso_check_name() {
+  [[ "$1" =~ $ISO_NAME_PATTERN ]] || die "ISO names use letters, numbers, dots, dashes, underscores and plus signs and end in .iso"
+  case "$1" in
+    *..*) die "ISO names can't contain .." ;;
+  esac
+}
+
+iso_readable_by_qemu() {
+  local file=$1 user
+  for user in libvirt-qemu qemu; do
+    if id "$user" >/dev/null 2>&1; then
+      runuser -u "$user" -- test -r "$file" || die "$file was saved but $user can't read it"
+      return 0
+    fi
+  done
+}
+
+iso_folder() {
+  [ "$#" -eq 1 ] || usage
+  iso_check_folder "$1"
+  outside_sandbox iso-folder "$1"
+  iso_walk "$1" 1
+  if command -v aa-status >/dev/null 2>&1 && [ -x /usr/lib/libvirt/virt-aa-helper ]; then
+    echo "apparmor: libvirt adds each VM's ISO to that VM's own profile when it starts"
+  fi
+  echo "$1"
+}
+
+iso_place() {
+  [ "$#" -eq 3 ] || usage
+  local folder=$1 staged=$2 name=$3 target tmp links size
+  iso_check_folder "$folder"
+  iso_check_name "$name"
+  [[ "$staged" =~ ^/var/lib/hotdish/host/scratch/isos/[a-z0-9-]{1,80}\.part$ ]] || die "the staged ISO has to be in $ISO_SCRATCH"
+  outside_sandbox iso-place "$folder" "$staged" "$name"
+  iso_walk "$folder" 0
+  [ ! -L "$staged" ] || die "the staged ISO is a symlink"
+  [ -f "$staged" ] || die "the staged ISO isn't a regular file"
+  links=$(stat -c %h -- "$staged")
+  [ "$links" = 1 ] || die "the staged ISO has more than one name on disk"
+  target="$folder/$name"
+  if [ -e "$target" ] || [ -L "$target" ]; then
+    die "$name is already in $folder"
+  fi
+  tmp="$folder/.$name.placing"
+  rm -f -- "$tmp"
+  if [ "$(stat -c %d -- "$staged")" = "$(stat -c %d -- "$folder")" ]; then
+    mv -T -- "$staged" "$tmp" || die "couldn't move the ISO into $folder"
+  else
+    cp -P --sparse=auto -- "$staged" "$tmp" || {
+      rm -f -- "$tmp"
+      die "couldn't copy the ISO into $folder"
+    }
+  fi
+  if [ -L "$tmp" ] || [ ! -f "$tmp" ] || [ "$(stat -c %h -- "$tmp")" != 1 ]; then
+    rm -f -- "$tmp"
+    die "the staged ISO changed while it was being saved, so it was thrown away"
+  fi
+  chown -h root:root -- "$tmp"
+  chmod 0644 -- "$tmp"
+  mv -T -n -- "$tmp" "$target"
+  if [ -e "$tmp" ]; then
+    rm -f -- "$tmp"
+    die "$name showed up in $folder while this one was being saved"
+  fi
+  rm -f -- "$staged"
+  iso_readable_by_qemu "$target"
+  size=$(stat -c %s -- "$target")
+  echo "$size"
+}
+
+iso_remove() {
+  [ "$#" -eq 2 ] || usage
+  local folder=$1 name=$2 target
+  iso_check_folder "$folder"
+  iso_check_name "$name"
+  outside_sandbox iso-remove "$folder" "$name"
+  iso_walk "$folder" 0
+  target="$folder/$name"
+  if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+    echo "$name isn't in $folder, nothing to remove"
+    return 0
+  fi
+  [ ! -L "$target" ] || die "$name is a symlink, Hot Dish only removes ISOs it put there"
+  [ -f "$target" ] || die "$name isn't a regular file"
+  rm -f -- "$target"
+  echo "removed $name"
+}
+
 outside_sandbox() {
   [ -n "${HOTDISH_HELPER_OUTSIDE:-}${HOTDISH_HELPER_ESCAPED:-}" ] && return 0
   command -v systemd-run >/dev/null 2>&1 || return 0
@@ -2343,6 +2485,9 @@ main() {
     vlan-bridge-remove) vlan_bridge_remove "$@" ;;
     ipv6-routed) ipv6_routed "$@" ;;
     vm6-firewall) vm6_firewall "$@" ;;
+    iso-folder) iso_folder "$@" ;;
+    iso-place) iso_place "$@" ;;
+    iso-remove) iso_remove "$@" ;;
     *) usage ;;
   esac
 }

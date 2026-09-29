@@ -1,3 +1,4 @@
+require "base64"
 require "../remote"
 require "../protocol"
 require "./reporter"
@@ -175,7 +176,30 @@ module Hotdish
             p = params(request, Protocol::Params::DataDiskCall)
             @host.remove_data_disk(p[:name], p[:disk])
             "null"
-          when "features" then Protocol::AGENT_FEATURES.to_json
+          when "features"           then Protocol::AGENT_FEATURES.to_json
+          when "iso_folder"         then @host.iso_folder(params(request, Protocol::Params::IsoFolder)[:folder]).to_json
+          when "prepare_iso_folder" then @host.prepare_iso_folder(params(request, Protocol::Params::IsoFolder)[:folder]).to_json
+          when "download_iso"
+            p = params(request, Protocol::Params::DownloadIso)
+            job(p[:job_id], "download_iso", nil) { |reporter| @host.download_iso(p[:request], reporter) }.to_json
+          when "start_iso_upload" then @host.start_iso_upload(params(request, Protocol::Params::IsoUploadStart)[:upload]).to_json
+          when "iso_upload_chunk"
+            p = params(request, Protocol::Params::IsoUploadChunk)
+            @host.iso_upload_chunk(p[:upload_id], p[:offset], Base64.decode(p[:data])).to_json
+          when "finish_iso_upload"
+            p = params(request, Protocol::Params::IsoUploadFinish)
+            @host.finish_iso_upload(p[:upload], p[:sha256]).to_json
+          when "abort_iso_upload"
+            @host.abort_iso_upload(params(request, Protocol::Params::IsoUploadAbort)[:upload_id])
+            "null"
+          when "delete_iso"
+            p = params(request, Protocol::Params::DeleteIso)
+            @host.delete_iso(p[:folder], p[:name])
+            "null"
+          when "provision_iso"
+            p = params(request, Protocol::Params::ProvisionIso)
+            job(p[:job_id], "provision", p[:spec].name) { |reporter| @host.provision_iso(p[:spec], reporter) }.to_json
+          when "eject_iso" then @host.eject_iso(params(request, Protocol::Params::Name)[:name]).to_json
           when "cancel_domain_job"
             @host.cancel_domain_job(params(request, Protocol::Params::Name)[:name])
             "null"

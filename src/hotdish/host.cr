@@ -1,5 +1,6 @@
 require "./host/types"
 require "./host/move_types"
+require "./host/iso_types"
 require "./host_hardening/choices"
 require "./jobs/reporter"
 
@@ -108,6 +109,50 @@ module Hotdish
 
     def supports?(feature : String) : Bool
       true
+    end
+
+    def iso_folder(folder : String) : IsoFolder
+      raise Error.new(iso_refusal)
+    end
+
+    def prepare_iso_folder(folder : String) : String
+      raise Error.new(iso_refusal)
+    end
+
+    def download_iso(request : IsoDownload, reporter : Jobs::Reporter) : IsoAdded
+      raise Error.new(iso_refusal)
+    end
+
+    def start_iso_upload(upload : IsoUpload) : Int64
+      raise Error.new(iso_refusal)
+    end
+
+    def iso_upload_chunk(upload_id : String, offset : Int64, data : Bytes) : Int64
+      raise Error.new(iso_refusal)
+    end
+
+    def finish_iso_upload(upload : IsoUpload, sha256 : String?) : IsoAdded
+      raise Error.new(iso_refusal)
+    end
+
+    def abort_iso_upload(upload_id : String) : Nil
+      raise Error.new(iso_refusal)
+    end
+
+    def delete_iso(folder : String, name : String) : Nil
+      raise Error.new(iso_refusal)
+    end
+
+    def provision_iso(spec : IsoInstallSpec, reporter : Jobs::Reporter) : String
+      raise Error.new(iso_refusal)
+    end
+
+    def eject_iso(name : String) : Array(String)
+      raise Error.new(iso_refusal)
+    end
+
+    def iso_refusal : String
+      "update #{@name} first, its agent is too old to manage ISOs"
     end
 
     def tailscale_ssh : String
