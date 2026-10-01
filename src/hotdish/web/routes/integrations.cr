@@ -178,6 +178,13 @@ module Hotdish
           list = raw.split(/[\s,]+/).reject(&.empty?)
           return {raw, "enter at least one IP address"} if list.empty?
           list.all? { |entry| valid_ip?(entry) } ? {list.join(","), nil} : {raw, "enter IP addresses, separated by commas"}
+        when "iso_folder"
+          return {raw, nil} if raw.empty?
+          begin
+            {IsoRules.check_folder!(raw), nil}
+          rescue error : IsoRules::Refused
+            {raw, error.message.to_s}
+          end
         when "username"
           raw.empty? || raw.matches?(/\A[a-z_][a-z0-9_-]{0,31}\z/) ? {raw, nil} : {raw, "use lowercase letters, numbers, dashes and underscores"}
         when "tailnet"

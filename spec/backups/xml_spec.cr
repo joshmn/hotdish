@@ -55,6 +55,22 @@ describe Hotdish::Backups::DomainXml do
       )
     end
 
+    it "keeps Hyper-V enlightenments and an emulated TPM, and drops CD drives" do
+      interface = Hotdish::Backups::DomainXml::Interface.new("bridge", "br1", "192.168.10.99")
+      xml = SpecSupport.fixture("backups/domain_live.xml")
+        .sub("<features>", %(<features><hyperv mode="custom"><relaxed state="on"/><spinlocks state="on" retries="8191"/><vendor_id state="on" value="evil"/></hyperv>))
+        .sub("</devices>", %(<disk type="file" device="cdrom"><source file="/srv/isos/win11.iso"/><target dev="sda" bus="sata"/></disk><tpm model="tpm-crb"><backend type="emulator" version="2.0"/></tpm><tpm model="tpm-tis"><backend type="passthrough"/></tpm></devices>))
+      doc = XML.parse(Hotdish::Backups::DomainXml.rewrite(xml, options.call(interface)))
+      doc.xpath_node("/domain/features/hyperv").not_nil!["mode"].should eq("custom")
+      doc.xpath_node("/domain/features/hyperv/spinlocks").not_nil!["retries"].should eq("8191")
+      doc.xpath_node("/domain/features/hyperv/relaxed").not_nil!["state"].should eq("on")
+      doc.xpath_node("/domain/features/hyperv/vendor_id").should be_nil
+      doc.xpath_nodes("/domain/devices/tpm").size.should eq(1)
+      doc.xpath_node("/domain/devices/tpm").not_nil!["model"].should eq("tpm-crb")
+      doc.xpath_node("/domain/devices/tpm/backend").not_nil!["version"].should eq("2.0")
+      doc.xpath_nodes("//disk[@device='cdrom']").size.should eq(0)
+    end
+
     it "makes a new domain out of a live dump" do
       interface = Hotdish::Backups::DomainXml::Interface.new("bridge", "br1", "192.168.10.99")
       result = Hotdish::Backups::DomainXml.rewrite(SpecSupport.fixture("backups/domain_live.xml"), options.call(interface))

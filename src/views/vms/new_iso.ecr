@@ -1,0 +1,170 @@
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb mb-2">
+    <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
+    <li class="breadcrumb-item"><a href="/vms/new">New VM</a></li>
+    <li class="breadcrumb-item active" aria-current="page">From an ISO</li>
+  </ol>
+</nav>
+<h1 class="mb-2">New VM from an ISO</h1>
+<p class="text-body-secondary mb-4">The VM starts from the ISO with an empty disk. You install the system yourself from the Console, and type in the network settings Hot Dish shows you. For Ubuntu, Debian, AlmaLinux, Rocky Linux or Fedora, <a href="/vms/new">a cloud image</a> is quicker and sets everything up for you.</p>
+
+<% unless errors.empty? %>
+<div class="alert alert-danger" role="alert">
+  <% if errors.size == 1 %>
+  <%= h(errors.first) %>
+  <% else %>
+  <p class="mb-2">Couldn't create the VM:</p>
+  <ul class="mb-0">
+    <% errors.each do |message| %>
+    <li><%= h(message) %></li>
+    <% end %>
+  </ul>
+  <% end %>
+</div>
+<% end %>
+
+<% if isos.empty? %>
+<div class="alert alert-warning" role="alert">
+  There are no ISOs yet. Open a host under <a class="alert-link" href="/hosts">Hosts</a>, open its Settings tab, and add one under ISOs by link or upload.
+</div>
+<% elsif chosen.nil? %>
+<h2 class="h4">Pick a server</h2>
+<p class="text-body-secondary">ISOs live on each server, so the VM goes on the server that has the ISO.</p>
+<div class="list-group mb-4">
+  <% with_isos.each do |host| %>
+  <a class="list-group-item list-group-item-action d-flex justify-content-between" href="/vms/new/iso?host=<%= host.id %>">
+    <span><%= h(host.name) %></span>
+    <span class="text-body-secondary"><%= isos.count { |iso| iso.host_id == host.id } %> ISOs</span>
+  </a>
+  <% end %>
+</div>
+<% else %>
+<% if !chosen.accepts_new_vms %>
+<div class="alert alert-warning" role="alert"><%= h(chosen.name) %> isn't taking new VMs. Turn on Accept new VMs on its Settings tab to use it.</div>
+<% end %>
+<div class="row">
+  <div class="col-lg-7">
+    <form method="post" action="/vms/iso">
+      <%= csrf_field(env) %>
+      <input type="hidden" name="host_id" value="<%= chosen.id %>">
+      <div class="mb-3">
+        <label class="form-label" for="iso_vm_name">Name</label>
+        <input class="form-control" id="iso_vm_name" name="name" type="text" maxlength="63" pattern="[a-z][a-z0-9\-]*" autocomplete="off" spellcheck="false" value="<%= h(form.name) %>" required>
+        <div class="form-text">Lowercase letters, numbers and hyphens, and it has to start with a letter. Two VMs can't share a name, even on different hosts.</div>
+      </div>
+
+      <div class="mb-3">
+        <span class="form-label d-block">Server</span>
+        <p class="mb-0"><%= h(chosen.name) %><% if with_isos.size > 1 %> <a class="ms-2" href="/vms/new/iso">Change</a><% end %></p>
+      </div>
+
+      <div class="mb-3">
+        <label class="form-label" for="iso_vm_iso">ISO</label>
+        <select class="form-select" id="iso_vm_iso" name="iso_id" required>
+          <% host_isos.each do |iso| %>
+          <option value="<%= iso.id %>"<%= selected(form.iso_id == iso.id) %>><%= h(iso.name) %></option>
+          <% end %>
+        </select>
+        <div class="form-text">The VM boots from this first. Add more under <a href="/hosts/<%= chosen.id %>?tab=isos">ISOs</a> on the Settings tab for <%= h(chosen.name) %>.</div>
+      </div>
+
+      <div class="mb-3">
+        <label class="form-label" for="iso_vm_system">Operating system</label>
+        <select class="form-select" id="iso_vm_system" name="system">
+          <% systems.each do |system| %>
+          <option value="<%= h(system.id) %>"<%= selected(form.system == system.id) %>><%= h(system.label) %></option>
+          <% end %>
+        </select>
+        <div class="form-text">Sets the virtual hardware. Windows gets Hyper-V enlightenments, and Windows 11 and Server 2025 also get a TPM.</div>
+      </div>
+
+      <div class="mb-3">
+        <label class="form-label" for="iso_vm_drivers">Drivers ISO <span class="text-body-secondary">(optional)</span></label>
+        <select class="form-select" id="iso_vm_drivers" name="drivers_iso_id">
+          <option value="none">None</option>
+          <% host_isos.each do |iso| %>
+          <option value="<%= iso.id %>"<%= selected(form.drivers_iso_id == iso.id) %>><%= h(iso.name) %></option>
+          <% end %>
+        </select>
+        <div class="form-text">For Windows, attach virtio-win.iso here. With it, the VM gets fast VirtIO disk and network devices, and you load the drivers from the second CD drive during setup. Without it, Windows gets slower SATA and Intel network devices, which it already has drivers for. The ISOs section on the host's Settings tab can fetch virtio-win.iso in one click.</div>
+      </div>
+
+      <div class="row g-3 mb-3">
+        <div class="col-sm-6">
+          <label class="form-label" for="iso_vm_firmware">Firmware</label>
+          <select class="form-select" id="iso_vm_firmware" name="firmware">
+            <option value="auto"<%= selected(form.firmware.empty? || form.firmware == "auto") %>>Pick for me</option>
+            <option value="uefi"<%= selected(form.firmware == "uefi") %>>UEFI</option>
+            <option value="bios"<%= selected(form.firmware == "bios") %>>BIOS</option>
+          </select>
+          <div class="form-text">UEFI suits anything recent. ARM servers always use UEFI.</div>
+        </div>
+        <div class="col-sm-6">
+          <label class="form-label" for="iso_vm_tpm">TPM</label>
+          <select class="form-select" id="iso_vm_tpm" name="tpm">
+            <option value="auto"<%= selected(form.tpm.empty? || form.tpm == "auto") %>>Pick for me</option>
+            <option value="true"<%= selected(form.tpm == "true") %>>Add a TPM</option>
+            <option value="false"<%= selected(form.tpm == "false") %>>No TPM</option>
+          </select>
+          <div class="form-text">Windows 11 won't install without one. It needs UEFI and swtpm on the server.</div>
+        </div>
+      </div>
+
+      <div class="row g-3 mb-3">
+        <div class="col-sm-4">
+          <label class="form-label" for="iso_vm_vcpus">vCPUs</label>
+          <input class="form-control" id="iso_vm_vcpus" name="vcpus" type="number" min="1" step="1" value="<%= h(form.vcpus) %>" required>
+        </div>
+        <div class="col-sm-4">
+          <label class="form-label" for="iso_vm_ram">RAM</label>
+          <input class="form-control" id="iso_vm_ram" name="ram" type="text" autocomplete="off" value="<%= h(form.ram) %>" required>
+          <div class="form-text">Something like 4G. Windows 11 needs at least 4G.</div>
+        </div>
+        <div class="col-sm-4">
+          <label class="form-label" for="iso_vm_disk">Disk</label>
+          <input class="form-control" id="iso_vm_disk" name="disk" type="text" autocomplete="off" value="<%= h(form.disk) %>" required>
+          <div class="form-text">Something like 64G. Windows 11 needs at least 64G.</div>
+        </div>
+      </div>
+
+      <div class="mb-3">
+        <span class="form-label d-block">IP address</span>
+        <% ip_id = "iso_vm_ip" %>
+        <% ip_address = form.address %>
+        <%= render "src/views/vms/_ip_picker.ecr" %>
+        <div class="form-text">Hot Dish reserves this address and only lets the VM send traffic from it. You type it into the installer.</div>
+      </div>
+
+      <fieldset class="mb-3">
+        <legend class="form-label fs-6">Firewall</legend>
+        <% if firewalls.empty? %>
+        <p class="text-body-secondary mb-0">No firewalls yet. Make one on the <a href="/network/firewalls">Firewalls</a> page.</p>
+        <% else %>
+        <% firewalls.each do |firewall| %>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="iso_vm_firewall_<%= firewall.id %>" name="firewall_ids[]" value="<%= firewall.id %>"<%= checked(form.firewall_ids.includes?(firewall.id)) %>>
+          <label class="form-check-label" for="iso_vm_firewall_<%= firewall.id %>"><%= h(firewall.name) %></label>
+        </div>
+        <% end %>
+        <% end %>
+      </fieldset>
+
+      <div class="form-check form-switch mb-4">
+        <input type="hidden" name="protected" value="false">
+        <input class="form-check-input" type="checkbox" role="switch" id="iso_vm_protected" name="protected" value="true"<%= checked(form.protected) %>>
+        <label class="form-check-label" for="iso_vm_protected">Protected</label>
+        <div class="form-text">Stop, force off, reinstall, delete, restore in place and snapshot roll-back are blocked until you switch this off.</div>
+      </div>
+
+      <div class="alert alert-secondary" role="note">
+        Until the QEMU guest agent is installed inside this VM, Hot Dish can start it, stop it, back it up and show its console. It can't run commands in it, push SSH keys, change its address, add it to a private network or join it to Tailscale.
+      </div>
+
+      <div class="d-flex gap-2">
+        <button class="btn btn-primary" type="submit">Create VM</button>
+        <a class="btn btn-outline-secondary" href="/vms">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+<% end %>

@@ -10,8 +10,9 @@ module Hotdish
       FIREWALL        = "firewall"
       IMAGE           = "image"
       HOST_INSTALL    = "host_install"
+      ISO             = "iso"
 
-      TYPES = [VM, HOST, BACKUP, PRIVATE_NETWORK, FIREWALL, IMAGE, HOST_INSTALL]
+      TYPES = [VM, HOST, BACKUP, PRIVATE_NETWORK, FIREWALL, IMAGE, HOST_INSTALL, ISO]
 
       def self.vm(id : Int64?, name : String) : Subject
         new(VM, id, name)
@@ -39,6 +40,10 @@ module Hotdish
 
       def self.host_install(id : Int64?, label : String) : Subject
         new(HOST_INSTALL, id, label)
+      end
+
+      def self.iso(id : Int64, name : String) : Subject
+        new(ISO, id, name)
       end
 
       def self.backup_label(vm_name : String, started_at : Int64) : String

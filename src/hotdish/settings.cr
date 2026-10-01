@@ -19,6 +19,7 @@ module Hotdish
       "vm.limit_net_in_burst_mb"          => "0",
       "vm.limit_net_out_mbit"             => "0",
       "vm.limit_net_out_burst_mb"         => "0",
+      "iso.folder"                        => "",
       "host.bridge"                       => "br0",
       "host.virt_type"                    => "auto",
       "capacity.disk_overcommit"          => "1.5",

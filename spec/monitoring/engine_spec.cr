@@ -237,6 +237,33 @@ describe Hotdish::Monitoring::Engine do
       Hotdish::Monitoring::Engine.run
       firing_subjects("agent_unresponsive").should be_empty
     end
+
+    it "stays quiet for an ISO install until its agent answers once, then watches it" do
+      vm_id = MonitoringSpec.insert_vm("inst01")
+      Hotdish.db.writer.exec("INSERT INTO vm_iso_installs (vm_id, iso_name, firmware, osinfo) VALUES (?, 'debian.iso', 'uefi', 'linux2022')", vm_id)
+      host.domains = [MonitoringSpec.domain_stats("inst01")]
+      host.pings["inst01"] = false
+      sample(host, clock)
+      Hotdish::Monitoring::Sampler.check_agents(host, clock.now)
+      clock.advance(600)
+      sample(host, clock)
+      Hotdish::Monitoring::Sampler.check_agents(host, clock.now)
+      Hotdish::Monitoring::Engine.run
+      firing_subjects("agent_unresponsive").should be_empty
+      host.pings["inst01"] = true
+      clock.advance(30)
+      sample(host, clock)
+      Hotdish::Monitoring::Sampler.check_agents(host, clock.now)
+      Hotdish.db.reader.query_one("SELECT agent_seen_at IS NOT NULL FROM vm_iso_installs WHERE vm_id = ?", vm_id, as: Bool).should be_true
+      host.pings["inst01"] = false
+      sample(host, clock)
+      Hotdish::Monitoring::Sampler.check_agents(host, clock.now)
+      clock.advance(400)
+      sample(host, clock)
+      Hotdish::Monitoring::Sampler.check_agents(host, clock.now)
+      Hotdish::Monitoring::Engine.run
+      firing_subjects("agent_unresponsive").should eq ["vm:inst01"]
+    end
   end
 
   describe "check_failing" do

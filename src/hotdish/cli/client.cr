@@ -52,6 +52,24 @@ module Hotdish
         request("PATCH", path, nil, body)
       end
 
+      def put_bytes(path : String, query : Hash(String, String), bytes : Bytes) : JSON::Any
+        target = join(path) + "?#{URI::Params.encode(query)}"
+        headers = auth_headers
+        headers["Accept"] = "application/json"
+        headers["Content-Type"] = "application/octet-stream"
+        client = HTTP::Client.new(base)
+        client.connect_timeout = 15.seconds
+        client.read_timeout = @timeout
+        client.write_timeout = 120.seconds
+        begin
+          interpret(client.exec("PUT", target, headers, bytes))
+        rescue error : IO::Error | Socket::Error | OpenSSL::SSL::Error
+          raise ConnectionError.new("couldn't reach #{base}: #{error.message}")
+        ensure
+          client.close
+        end
+      end
+
       def websocket_uri(path : String, query : Hash(String, String)? = nil) : URI
         uri = base.dup
         uri.scheme = base.scheme == "https" ? "wss" : "ws"

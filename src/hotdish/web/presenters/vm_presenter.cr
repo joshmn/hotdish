@@ -11,6 +11,7 @@ require "../../vms/service/setup"
 require "../../vms/limits"
 require "../../vms/rescue"
 require "../../vms/disks"
+require "../../vms/iso_agent"
 require "../../hosts"
 require "../../snapshots"
 require "../../monitoring/period"
@@ -135,6 +136,7 @@ module Hotdish
           image:           row.image_name,
           os:              Hotdish::VMs::GuestOs::ISO_IMAGES.includes?(row.image_name) ? "iso" : Hotdish::OsProfiles.id_for_image(row.image_name),
           os_label:        Hotdish::VMs::GuestOs::ISO_IMAGES.includes?(row.image_name) ? "Installed from an ISO" : (Hotdish::OsProfiles.for_image?(row.image_name).try(&.label) || row.image_name),
+          iso_install:     Hotdish::VMs::IsoAgent.summary(vm.id),
           script_id:       vm.script_id,
           script_ids:      Hotdish::VMs::Scripts.for_vm(vm.id).map(&.id),
           baseline:        vm.baseline?,

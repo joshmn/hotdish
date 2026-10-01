@@ -100,7 +100,7 @@ module Hotdish
     module HostPresenter
       TABS = [
         {"overview", "Overview"}, {"charts", "Monitoring"}, {"bandwidth", "Bandwidth"}, {"storage", "Storage"},
-        {"security", "Security"}, {"updates", "Updates"}, {"ips", "IP addresses"}, {"agent", "Agent"}, {"jobs", "Jobs"}, {"settings", "Settings"},
+        {"security", "Security"}, {"updates", "Updates"}, {"ips", "IP addresses"}, {"isos", "ISOs"}, {"agent", "Agent"}, {"jobs", "Jobs"}, {"settings", "Settings"},
       ]
       LIVE_TABS = ["storage", "security", "updates"]
       MOVED     = {"hardware" => {"overview", "hardware"}}

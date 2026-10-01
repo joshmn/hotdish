@@ -32,6 +32,7 @@ module Hotdish
       end
 
       def self.vm_create(options : Args::VMCreate) : Int32
+        return MediaCommands.vm_create_iso(options) if options.iso
         body = {
           "name"      => JSON::Any.new(options.name),
           "baseline"  => JSON::Any.new(options.baseline),

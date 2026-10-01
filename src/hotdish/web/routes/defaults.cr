@@ -1,6 +1,7 @@
 require "kemal"
 require "./integrations"
 require "../../vms/images"
+require "../../isos/rules"
 require "../../host_hardening/policy"
 require "../../remote/remote"
 require "../../backups/schedule"
@@ -39,6 +40,7 @@ module Hotdish
               SettingsForm::Field.new("vm.dns", "DNS servers", "text", help: "IP addresses, separated by commas.", rule: "dns"),
               SettingsForm::Field.new("vm.baseline_default", "Apply the guest baseline to new VMs", "bool"),
               SettingsForm::Field.new("vm.watchdog", "Restart the VM if it freezes", "bool", help: "Off by default. Gives new VMs a watchdog: if Ubuntu inside the VM stops responding for 30 seconds, the server restarts the VM and Hot Dish raises an alert. Ubuntu's cloud images leave out the watchdog driver, so each new VM with this on downloads about 120 MB of extra kernel drivers on its first boot, and again after each kernel update. A VM whose kernel crashes is restarted with an alert either way."),
+              SettingsForm::Field.new("iso.folder", "ISO folder", "text", help: "Where hosts keep ISOs, unless a host sets its own on its Settings tab. Blank means #{IsoRules::DEFAULT_FOLDER}. A host switches to a changed folder the next time you add an ISO to it.", rule: "iso_folder", placeholder: IsoRules::DEFAULT_FOLDER),
             ]),
             limits_card,
             SettingsForm::Card.new("capacity", "Capacity", "Hot Dish refuses to create or resize a VM that would push past these limits. They're checked only at that moment, so changing them never touches a VM that's already running.", [

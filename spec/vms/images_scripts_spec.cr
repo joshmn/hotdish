@@ -36,7 +36,8 @@ end
 
 describe Hotdish::VMs::Images do
   it "lists the seeded images and picks a default per arch" do
-    Hotdish::VMs::Images.all.size.should eq(Hotdish::OsProfiles.all.size * 2)
+    Hotdish::VMs::Images.all.size.should eq(Hotdish::OsProfiles.all.size * 2 + 2)
+    Hotdish::VMs::Images.all.count { |image| image.name.starts_with?("iso") }.should eq(2)
     Hotdish::VMs::Images.default_for("amd64").not_nil!.name.should eq("ubuntu-24.04")
     Hotdish::VMs::Images.default_for("arm64").not_nil!.name.should eq("ubuntu-24.04-arm64")
     Hotdish::VMs::Images.default_for("riscv").should be_nil

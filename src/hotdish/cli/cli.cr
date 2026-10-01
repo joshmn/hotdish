@@ -30,8 +30,9 @@ module Hotdish
 
       against a panel's api
         login <panel-url>
-        vm list|create|start|stop|reboot|delete|resize|limits|ip|move|exec|ssh|console|password|rescue|disk
+        vm list|create|start|stop|reboot|delete|resize|limits|ip|move|exec|ssh|console|password|rescue|disk|eject
         os list
+        iso list|add|virtio|upload|delete
         provision <name> ...
         backup now|list|restore
         snapshot schedule <vm>|defaults
@@ -77,7 +78,7 @@ module Hotdish
         uninstall(rest)
       when "serve", "admin", "export", "import", "setting", "doctor", "upgrade", "agent"
         local_command(command, rest)
-      when "login", "provision", "vm", "backup", "snapshot", "ip", "host", "audit", "os"
+      when "login", "provision", "vm", "backup", "snapshot", "ip", "host", "audit", "os", "iso"
         client_command(command, rest)
       else
         raise UsageError.new("there's no command called #{command}, run hotdish help")
@@ -137,6 +138,7 @@ module Hotdish
       when "ip"        then ip(rest)
       when "host"      then host(rest)
       when "os"        then MediaCommands.os(rest)
+      when "iso"       then MediaCommands.iso(rest)
       else
         ClientCommands.audit(Args.audit(rest))
       end
@@ -169,8 +171,9 @@ module Hotdish
       when "password"                          then ClientCommands.vm_password(Args.vm_password(args))
       when "rescue"                            then ClientCommands.vm_rescue(Args.vm_rescue(args))
       when "disk"                              then ClientCommands.vm_disk(Args.vm_disk(args))
+      when "eject"                             then MediaCommands.vm_eject(args)
       else
-        raise UsageError.new("usage: hotdish vm list|create|start|stop|reboot|delete|resize|limits|ip|move|exec|ssh|console|password|rescue|disk")
+        raise UsageError.new("usage: hotdish vm list|create|start|stop|reboot|delete|resize|limits|ip|move|exec|ssh|console|password|rescue|disk|eject")
       end
     end
 

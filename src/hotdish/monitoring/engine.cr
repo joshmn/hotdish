@@ -239,7 +239,7 @@ module Hotdish
         seen = observed(now)
         scope = scope_of(seen)
         findings = Findings.new(scope)
-        vm_rows("status = 'ready' AND #{NOT_MOVING} AND #{NOT_RESCUE}").each do |(host_id, name)|
+        vm_rows("status = 'ready' AND #{NOT_MOVING} AND #{NOT_RESCUE} AND id NOT IN (SELECT vm_id FROM vm_iso_installs WHERE agent_seen_at IS NULL)").each do |(host_id, name)|
           next unless scope.includes?(host_id)
           vm_state = Monitoring.store.vm_state(host_id, name)
           agent = Monitoring.store.agent_state(host_id, name)

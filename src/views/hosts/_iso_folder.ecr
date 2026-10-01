@@ -1,0 +1,16 @@
+<section class="border-top border-dark pt-3 mt-5" id="iso-folder">
+  <h2 class="h4">ISO folder</h2>
+  <% current_iso_folder = Hotdish::Isos.host_folder(row.id) %>
+  <p class="text-body-secondary">Where <%= h(row.name) %> keeps ISOs. Right now it's <span class="font-monospace"><%= h(Hotdish::Isos.folder_for(row.id)) %></span><% unless current_iso_folder %>, the default from <a href="/system/defaults">Defaults</a><% end %>.</p>
+  <div class="row">
+    <div class="col-lg-8 col-xl-6">
+      <form method="post" action="/hosts/<%= row.id %>/iso-folder" autocomplete="off">
+        <%= csrf_field(env) %>
+        <label class="form-label" for="host_iso_folder">Folder</label>
+        <input class="form-control font-monospace" id="host_iso_folder" name="folder" type="text" spellcheck="false" value="<%= h(current_iso_folder || "") %>" placeholder="<%= h(Hotdish::Isos.default_folder) %>">
+        <div class="form-text">A full path like /srv/isos, owned by root. Hot Dish creates it if it's missing. It can't be inside a system folder like /etc or /usr, or inside Hot Dish's own folders, and it can't go through a symlink. Leave it blank to use the default. Eject ISOs from every VM on this server before you move it.</div>
+        <button class="btn btn-outline-secondary mt-2" type="submit">Save folder</button>
+      </form>
+    </div>
+  </div>
+</section>

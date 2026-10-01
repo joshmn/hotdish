@@ -240,8 +240,27 @@ module Hotdish
         features = root.xpath_node("features") || return
         builder.element("features") do
           features.children.select(&.element?).each do |feature|
+            if feature.name == "hyperv"
+              write_hyperv(feature, builder)
+              next
+            end
             next unless {"acpi", "apic", "pae", "vmport", "smm", "ioapic", "gic"}.includes?(feature.name)
             empty(builder, feature.name, pick(feature, ["state", "version", "driver"]))
+          end
+        end
+      end
+
+      HYPERV_FEATURES = {"relaxed", "vapic", "spinlocks", "vpindex", "runtime", "synic", "stimer", "reset", "frequencies", "reenlightenment", "tlbflush", "ipi", "avic", "evmcs"}
+
+      private def self.write_hyperv(hyperv : XML::Node, builder : XML::Builder) : Nil
+        builder.element("hyperv", limited(hyperv, "mode", {"custom", "passthrough"})) do
+          hyperv.children.select(&.element?).each do |feature|
+            next unless HYPERV_FEATURES.includes?(feature.name)
+            attributes = limited(feature, "state", {"on", "off"})
+            if retries = digits(feature["retries"]?)
+              attributes["retries"] = retries
+            end
+            empty(builder, feature.name, attributes)
           end
         end
       end
@@ -352,6 +371,12 @@ module Hotdish
               attributes[key] = value if value
             end
             builder.element("video") { empty(builder, "model", attributes) } if attributes.has_key?("type")
+          end
+          if (tpm = devices.xpath_node("tpm")) && tpm.xpath_node("backend").try(&.["type"]?) == "emulator"
+            builder.element("tpm", limited(tpm, "model", {"tpm-crb", "tpm-tis", "tpm-tis-device"})) do
+              backend = tpm.xpath_node("backend").not_nil!
+              empty(builder, "backend", {"type" => "emulator"}.merge(limited(backend, "version", {"2.0", "1.2"})))
+            end
           end
           if devices.xpath_node("rng")
             builder.element("rng", {"model" => "virtio"}) do

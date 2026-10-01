@@ -180,6 +180,7 @@ module Hotdish
             WHERE id = ?
             SQL
           Scripts.assign(conn, vm.id, plan.scripts)
+          conn.exec("DELETE FROM vm_iso_installs WHERE vm_id = ?", vm.id)
         end
         Repo.publish_state(vm.id)
       end

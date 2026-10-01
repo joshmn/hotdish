@@ -349,7 +349,11 @@ module Hotdish
       end
 
       private def self.restore_osinfo(source : VMs::VM?, manifest : Manifest, image_id : Int64) : String
-        return osinfo(image_id) if source
+        if from = source
+          installed = Hotdish.db.reader.query_one?("SELECT osinfo FROM vm_iso_installs WHERE vm_id = ?", from.id, as: String)
+          return installed if installed
+          return osinfo(image_id)
+        end
         manifest.extra["osinfo"]?.try(&.presence) || osinfo(image_id)
       end
 
@@ -362,6 +366,13 @@ module Hotdish
         return "none" if ISO_IMAGE_NAMES.includes?(name)
         profile = OsProfiles.for_image?(name) || OsProfiles.for_family?(family, version)
         profile && profile.network_manager? ? OsProfiles::NETWORK_MANAGER : OsProfiles::NETPLAN
+      end
+
+      def self.expects_agent?(vm_id : Int64?, image_id : Int64) : Bool
+        name = Hotdish.db.reader.query_one?("SELECT name FROM images WHERE id = ?", image_id, as: String) || ""
+        return true unless ISO_IMAGE_NAMES.includes?(name)
+        return false unless vm_id
+        Hotdish.db.reader.query_one?("SELECT agent_seen_at IS NOT NULL FROM vm_iso_installs WHERE vm_id = ?", vm_id, as: Bool) || false
       end
 
       private def self.osinfo(image_id : Int64) : String
@@ -443,7 +454,7 @@ module Hotdish
         raise ProtectedError.new("#{vm.name} is protected, turn protection off before restoring over it") if vm.protected
         raise Error.new("#{vm.name} is in rescue mode, leave rescue mode first, then restore over it") if in_rescue?(vm.id)
         host = online_host(vm.host_id)
-        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::InPlace, vm.name, vm.name, backup.object_prefix, target, Keys.age_identity, nil, vm.vcpus.to_i, vm.ram_mb.to_i64, osinfo(vm.image_id), Settings.string("host.virt_type"), *expected(backup))
+        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::InPlace, vm.name, vm.name, backup.object_prefix, target, Keys.age_identity, nil, vm.vcpus.to_i, vm.ram_mb.to_i64, osinfo(vm.image_id), Settings.string("host.virt_type"), *expected(backup), wait_for_agent: expects_agent?(vm.id, vm.image_id))
         have = Hotdish.db.reader.query_all("SELECT name FROM vm_disks WHERE vm_id = ?", vm.id, as: String)
         missing = manifest_disks(backup).map(&.name).reject { |disk| have.includes?(disk) }
         unless missing.empty?
@@ -462,6 +473,7 @@ module Hotdish
               acquired = true
               host.restore(request, reporter)
               record_restored_disks(vm.id, backup)
+              Hotdish.db.writer.exec("UPDATE vm_iso_installs SET ejected_at = unixepoch() WHERE vm_id = ? AND ejected_at IS NULL", vm.id)
             end
             VMs::Limits.reapply(host, vm.id, reporter)
           ensure
@@ -557,9 +569,15 @@ module Hotdish
         end
         bridge = Hotdish.db.reader.query_one?("SELECT bridge FROM hosts WHERE id = ?", host_id, as: String?).try(&.presence) || Settings.string("host.bridge")
         network = VMs::Networking.network_spec(bridge, mac, address, ipv6)
-        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, name, backup.object_prefix, cross ? nil : target, Keys.age_identity, network, vcpus, ram_mb, restore_osinfo(source, manifest, image_id), Settings.string("host.virt_type"), *expected(backup), guest_network: guest_network)
+        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, name, backup.object_prefix, cross ? nil : target, Keys.age_identity, network, vcpus, ram_mb, restore_osinfo(source, manifest, image_id), Settings.string("host.virt_type"), *expected(backup), guest_network: guest_network, wait_for_agent: expects_agent?(source.try(&.id), image_id))
         request = request.copy_with(chain: pieces)
         request = request.copy_with(data_disks: data_disks) unless data_disks.empty?
+        if (from = source) && ISO_IMAGE_NAMES.includes?(Hotdish.db.reader.query_one?("SELECT name FROM images WHERE id = ?", image_id, as: String) || "")
+          Hotdish.db.writer.exec(<<-SQL, vm_id, from.id)
+            INSERT OR IGNORE INTO vm_iso_installs (vm_id, iso_id, iso_name, drivers_iso_id, drivers_iso_name, firmware, windows, tpm, osinfo, agent_seen_at, ejected_at)
+            SELECT ?, NULL, iso_name, NULL, drivers_iso_name, firmware, windows, tpm, osinfo, agent_seen_at, unixepoch() FROM vm_iso_installs WHERE vm_id = ?
+            SQL
+        end
         hosts = {"source_host" => source_host, "target_host" => host.name}
         Audit.record("backup.restore", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name, "ip" => address.address, "ipv6" => ipv6.try(&.address) || ""}.merge(hosts))
         address_id = address.id

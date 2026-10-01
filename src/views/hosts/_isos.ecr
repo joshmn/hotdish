@@ -1,0 +1,109 @@
+<% iso_host = Hotdish::Hosts.get?(row.id) %>
+<% listing = iso_host ? Hotdish::Isos.listing(iso_host) : nil %>
+<section id="isos">
+  <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-2">
+    <h2 class="h4 mb-0">ISOs</h2>
+    <a class="btn btn-sm btn-outline-secondary" href="/vms/new/iso?host=<%= row.id %>">New VM from an ISO</a>
+  </div>
+  <p class="text-body-secondary">Install images kept on <%= h(row.name) %>, for VMs you install by hand from the Console. They live in <span class="font-monospace"><%= h(listing.try(&.folder) || Hotdish::Isos.folder_for(row.id)) %></span><% if listing && (free = listing.free_bytes) %>, which has <%= h(bytes(free)) %> free<% end %>. Change the folder on the <a href="<%= Hotdish::Web::HostPresenter.path(row.id, "settings") %>#iso-folder">Settings tab</a>.</p>
+
+  <% if iso_host.nil? %>
+  <div class="alert alert-warning" role="alert"><%= h(row.name) %> isn't connected, so there's no ISO list right now.</div>
+  <% elsif listing && (problem = listing.error) %>
+  <div class="alert alert-warning" role="alert"><%= h(Hotdish::Web::VMPresenter.sentence(problem)) %></div>
+  <% end %>
+
+  <% if listing %>
+  <% if listing.isos.empty? %>
+  <p class="text-body-secondary"><%= h(row.name) %> has no ISOs yet.</p>
+  <% else %>
+  <div class="table-responsive mb-4">
+    <table class="table align-middle">
+      <thead>
+        <tr><th class="ps-0">Name</th><th>Size</th><th>Source</th><th>Status</th><th class="text-end pe-0"><span class="visually-hidden">Actions</span></th></tr>
+      </thead>
+      <tbody>
+        <% listing.isos.each do |iso| %>
+        <% users = Hotdish::Isos::Repo.users(iso.id) %>
+        <tr>
+          <td class="ps-0 font-monospace text-break"><%= h(iso.name) %><% if sha = iso.sha256 %><div class="small text-body-secondary text-truncate" title="<%= h(sha) %>">sha256 <%= h(sha[0, 16]) %></div><% end %></td>
+          <td class="text-nowrap"><%= iso.size_bytes ? h(bytes(iso.size_bytes)) : "-" %></td>
+          <td class="small text-break">
+            <% if iso.source == "url" %>Downloaded from <span class="font-monospace"><%= h(iso.source_url) %></span>
+            <% elsif iso.source == "upload" %>Uploaded by <%= h(iso.created_by) %>
+            <% else %>Was already in the folder
+            <% end %>
+          </td>
+          <td class="text-nowrap">
+            <% if iso.status == "ready" %><span class="badge text-bg-success">Ready</span>
+            <% elsif iso.status == "downloading" %><span class="badge text-bg-info">Downloading</span><% if job = iso.job_id %> <a class="small" href="/jobs/<%= job %>">Progress</a><% end %>
+            <% elsif iso.status == "uploading" %><span class="badge text-bg-info">Uploading</span><div class="small text-body-secondary">Pick the same file below to carry on</div>
+            <% else %><span class="badge text-bg-danger">Failed</span><% if error = iso.error %><div class="small text-body-secondary text-wrap"><%= h(error) %></div><% end %>
+            <% end %>
+            <% unless users.empty? %><div class="small text-body-secondary">In the CD drive of <%= h(users.join(", ")) %></div><% end %>
+          </td>
+          <td class="text-end pe-0">
+            <% unless iso.status == "downloading" %>
+            <form method="post" action="/hosts/<%= row.id %>/isos/<%= iso.id %>/delete" data-iso-confirm="Delete <%= h(iso.name) %> from <%= h(row.name) %>? The file is removed from its ISO folder.">
+              <%= csrf_field(env) %>
+              <button class="btn btn-sm btn-outline-danger" type="submit"<%= users.empty? ? "" : " disabled title=\"Eject it from #{h(users.join(", "))} first\"" %>><%= iso.status == "uploading" ? "Cancel upload" : "Delete" %></button>
+            </form>
+            <% end %>
+          </td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% end %>
+
+  <div class="row g-4">
+    <div class="col-lg-6">
+      <h3 class="h5">Add from a link</h3>
+      <form method="post" action="/hosts/<%= row.id %>/isos" autocomplete="off">
+        <%= csrf_field(env) %>
+        <div class="mb-3">
+          <label class="form-label" for="iso_url">Link</label>
+          <input class="form-control font-monospace" id="iso_url" name="url" type="url" placeholder="https://" pattern="https://.*" required>
+          <div class="form-text"><%= h(row.name) %> downloads it straight from the link, after checking it has room. Links must be https.</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="iso_name">Name <span class="text-body-secondary">(optional)</span></label>
+          <input class="form-control font-monospace" id="iso_name" name="name" type="text" placeholder="from the link">
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="iso_checksum">Checksum <span class="text-body-secondary">(optional)</span></label>
+          <input class="form-control font-monospace" id="iso_checksum" name="checksum" type="text" spellcheck="false">
+          <div class="form-text">The SHA-256 or SHA-512 from the download page. If it doesn't match, the file is thrown away.</div>
+        </div>
+        <button class="btn btn-primary" type="submit">Download</button>
+      </form>
+      <form class="mt-3" method="post" action="/hosts/<%= row.id %>/isos/virtio">
+        <%= csrf_field(env) %>
+        <button class="btn btn-outline-secondary" type="submit">Get the VirtIO drivers for Windows</button>
+        <div class="form-text">Downloads virtio-win.iso, the stable build from the Fedora project. Windows needs it to see VirtIO disks and network cards.</div>
+      </form>
+    </div>
+    <div class="col-lg-6">
+      <h3 class="h5">Upload from this computer</h3>
+      <div data-iso-upload data-host-id="<%= row.id %>">
+        <div class="mb-3">
+          <label class="form-label" for="iso_file">ISO file</label>
+          <input class="form-control" id="iso_file" type="file" accept=".iso" data-iso-file>
+          <div class="form-text">The file goes through the panel to <%= h(row.name) %> in 4 MB pieces. If the upload stops, pick the same file again and it resumes where it left off.</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="iso_upload_checksum">SHA-256 <span class="text-body-secondary">(optional)</span></label>
+          <input class="form-control font-monospace" id="iso_upload_checksum" type="text" spellcheck="false" data-iso-checksum>
+        </div>
+        <button class="btn btn-primary" type="button" data-iso-start>Upload</button>
+        <button class="btn btn-outline-secondary d-none" type="button" data-iso-cancel>Stop</button>
+        <div class="progress mt-3 d-none" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100" data-iso-progress>
+          <div class="progress-bar" data-iso-bar></div>
+        </div>
+        <div class="small text-body-secondary mt-2" data-iso-status aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+  <% end %>
+</section>

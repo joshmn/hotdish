@@ -1,5 +1,6 @@
 require "wait_group"
 require "./monitoring"
+require "../vms/iso_agent"
 
 module Hotdish
   module Monitoring
@@ -111,6 +112,7 @@ module Hotdish
         return unless Monitoring.store.domains_sampled?(host.id)
         names = ready_vm_names(host.id)
         running = names.select { |name| Monitoring.store.vm_up?(host.id, name) }
+        awaiting = VMs::IsoAgent.pending_names(host.id)
         (names - running).each { |name| Monitoring.store.clear_agent(host.id, name) }
         slots = Channel(Nil).new(AGENT_CONCURRENCY)
         WaitGroup.wait do |group|
@@ -122,6 +124,7 @@ module Hotdish
               begin
                 answered = Monitoring.with_timeout(agent_timeout, key) { host.agent_ping(name) } || false
                 Monitoring.store.observe_agent(host.id, name, answered, now)
+                VMs::IsoAgent.answered(host.id, name) if answered && awaiting.includes?(name)
               ensure
                 slots.receive
               end

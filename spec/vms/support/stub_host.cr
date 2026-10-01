@@ -30,6 +30,85 @@ module VMSpec
     end
 
     getter private_nics = [] of {String, String, String}
+    getter iso_files = {} of String => Int64
+    getter iso_folders = [] of String
+    getter iso_downloads = [] of IsoDownload
+    getter iso_uploads = {} of String => {IsoUpload, IO::Memory}
+    getter iso_installs = [] of IsoInstallSpec
+    getter ejected = [] of String
+    getter deleted_isos = [] of String
+    property iso_error : String? = nil
+
+    def iso_folder(folder : String) : IsoFolder
+      raise Hotdish::Host::Error.new(iso_refusal) unless supports?("isos")
+      IsoFolder.new(folder, @iso_files.map { |name, size| IsoFile.new(name, size, 0_i64) }, 100_i64 * 1024 * 1024 * 1024, 200_i64 * 1024 * 1024 * 1024)
+    end
+
+    def prepare_iso_folder(folder : String) : String
+      if message = @iso_error
+        raise Hotdish::Host::Error.new(message)
+      end
+      @iso_folders << folder
+      folder
+    end
+
+    def download_iso(request : IsoDownload, reporter : Hotdish::Jobs::Reporter) : IsoAdded
+      @iso_downloads << request
+      if message = @iso_error
+        raise Hotdish::Host::Error.new(message)
+      end
+      @iso_files[request.name] = 1234_i64
+      IsoAdded.new(request.name, 1234_i64, "ab" * 32)
+    end
+
+    def start_iso_upload(upload : IsoUpload) : Int64
+      existing = @iso_uploads[upload.upload_id]?
+      return existing[1].size.to_i64 if existing
+      @iso_uploads[upload.upload_id] = {upload, IO::Memory.new}
+      0_i64
+    end
+
+    def iso_upload_chunk(upload_id : String, offset : Int64, data : Bytes) : Int64
+      entry = @iso_uploads[upload_id]? || raise Hotdish::Host::Error.new("upload #{upload_id} isn't open on this server, start it again")
+      buffer = entry[1]
+      raise Hotdish::Host::Error.new("this server has #{buffer.size} bytes of the upload, so the next chunk has to start there, not at #{offset}") unless offset == buffer.size
+      buffer.write(data)
+      buffer.size.to_i64
+    end
+
+    def finish_iso_upload(upload : IsoUpload, sha256 : String?) : IsoAdded
+      entry = @iso_uploads.delete(upload.upload_id) || raise Hotdish::Host::Error.new("upload isn't open")
+      data = entry[1].to_slice
+      raise Hotdish::Host::Error.new("this server only has #{data.size} of #{upload.size_bytes} bytes, so the upload isn't done") unless data.size == upload.size_bytes
+      actual = Digest::SHA256.hexdigest(data)
+      raise Hotdish::Host::Error.new("the sha256 of the uploaded file is #{actual}, not #{sha256}, so it was thrown away") if sha256 && sha256 != actual
+      @iso_files[upload.name] = data.size.to_i64
+      IsoAdded.new(upload.name, data.size.to_i64, actual)
+    end
+
+    def abort_iso_upload(upload_id : String) : Nil
+      @iso_uploads.delete(upload_id)
+    end
+
+    def delete_iso(folder : String, name : String) : Nil
+      @deleted_isos << name
+      @iso_files.delete(name)
+    end
+
+    def provision_iso(spec : IsoInstallSpec, reporter : Hotdish::Jobs::Reporter) : String
+      @calls << "provision_iso #{spec.name}"
+      if message = @provision_error
+        raise Hotdish::Host::Error.new(message)
+      end
+      @iso_installs << spec
+      add_domain(spec.name, macs: [spec.network.mac])
+      "uuid-#{spec.name}"
+    end
+
+    def eject_iso(name : String) : Array(String)
+      @ejected << name
+      ["/var/lib/hotdish/isos/#{@iso_installs.find { |spec| spec.name == name }.try(&.iso) || "x.iso"}"]
+    end
 
     property ipv6_ok = true
     getter routed = [] of {String, Array(String)}

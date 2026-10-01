@@ -296,6 +296,8 @@ module Hotdish
             env.set "scripts", "js/system.js js/hosts.js"
           when "settings"
             env.set "scripts", "js/system.js"
+          when "isos"
+            env.set "scripts", "js/isos.js"
           end
           render "src/views/hosts/show.ecr", "src/views/layout.ecr"
         end

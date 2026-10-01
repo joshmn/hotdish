@@ -159,6 +159,9 @@ module Hotdish
         raise ValidationError.new("#{current.name} is already on #{target_name}") if host_id == current.host_id
         problems << status_problem(current) unless current.ready?
         problems << "#{current.name} is already moving" if Moving.active?(current.id)
+        if Hotdish.db.reader.query_one?("SELECT iso_name FROM vm_iso_installs WHERE vm_id = ? AND ejected_at IS NULL", current.id, as: String)
+          problems << "#{current.name} still has an ISO in its CD drive. Eject it first, since the ISO stays on this host"
+        end
         if pending = IpPool.reserved_for(current.id)
           problems << "#{current.name} has #{pending.address} reserved from an earlier address change. Check the jobs page first"
         end

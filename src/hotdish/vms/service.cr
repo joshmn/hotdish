@@ -53,6 +53,10 @@ module Hotdish
 
       @@create_lock = Mutex.new
 
+      def self.create_lock : Mutex
+        @@create_lock
+      end
+
       class_property poll_interval : Time::Span = 2.seconds
       class_property shutdown_timeout : Time::Span = 120.seconds
       class_property force_off_timeout : Time::Span = 15.seconds

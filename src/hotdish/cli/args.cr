@@ -20,7 +20,7 @@ module Hotdish
       record Login, url : String, token_stdin : Bool
       record Upgrade, check : Bool, version : String?, force : Bool, allow_downgrade : Bool
       record VMList, json : Bool
-      record VMCreate, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, address : String?, image : String?, script : String?, host : String?, baseline : Bool, protected : Bool, wait : Bool, json : Bool, password : String? = nil, ssh_password : Bool = false, ip_version : String? = nil, address6 : String? = nil, os : String? = nil
+      record VMCreate, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, address : String?, image : String?, script : String?, host : String?, baseline : Bool, protected : Bool, wait : Bool, json : Bool, password : String? = nil, ssh_password : Bool = false, ip_version : String? = nil, address6 : String? = nil, os : String? = nil, iso : String? = nil, drivers : String? = nil, system : String? = nil, firmware : String? = nil, tpm : Bool? = nil
       record VMPassword, name : String, source : String, json : Bool
       record VMPower, action : String, name : String, force : Bool, yes : Bool, wait : Bool, json : Bool
       record VMResize, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, restart : Bool, wait : Bool, json : Bool
@@ -221,8 +221,19 @@ module Hotdish
         ssh_password = false
         ip_version = nil
         address6 = nil
-        banner = "vm create <name> [--cpu 2] [--ram 4G] [--disk 40G] [--ip auto|address] [--ipv6 auto|address] [--only-ipv4|--only-ipv6] [--os id] [--script name] [--host name] [--no-baseline] [--unprotected] [--password-prompt|--password-stdin|--password-hash-stdin|--generate-password] [--ssh-password] [--wait] [--json]"
+        iso = nil
+        drivers = nil
+        system = nil
+        firmware = nil
+        tpm = nil
+        banner = "vm create <name> [--cpu 2] [--ram 4G] [--disk 40G] [--ip auto|address] [--ipv6 auto|address] [--only-ipv4|--only-ipv6] [--os id] [--script name] [--host name] [--no-baseline] [--unprotected] [--password-prompt|--password-stdin|--password-hash-stdin|--generate-password] [--ssh-password] [--iso name [--drivers name] [--system linux|windows-11|...] [--firmware uefi|bios] [--tpm|--no-tpm]] [--wait] [--json]"
         parsed = scan(argv, banner) do |parser|
+          parser.on("--iso NAME", "install from this ISO by hand instead of using a cloud image") { |value| iso = value }
+          parser.on("--drivers NAME", "attach a second ISO as another cd drive, like virtio-win.iso") { |value| drivers = value }
+          parser.on("--system ID", "what the ISO installs: linux, windows-11, windows-10, windows-server-2025, windows-server-2022, windows-server-2019, freebsd, other") { |value| system = value }
+          parser.on("--firmware TYPE", "uefi or bios (ISO installs only)") { |value| firmware = value }
+          parser.on("--tpm", "add a TPM to the ISO install") { tpm = true }
+          parser.on("--no-tpm", "leave the TPM off the ISO install") { tpm = false }
           parser.on("--cpu N", "number of virtual cpus") { |value| vcpus = int!(value, "cpu") }
           parser.on("--ram SIZE", "memory size, like 4G or 2048M") { |value| ram = Size.ram_mb(value) }
           parser.on("--disk SIZE", "disk size in whole gigabytes, like 40G") { |value| disk = Size.disk_gb(value) }
@@ -243,7 +254,13 @@ module Hotdish
         end
         name = vm_name!(exactly(parsed, 1, banner).first)
         raise UsageError.new("--ssh-password needs a password to go with it: add --password-prompt, --password-stdin or --generate-password") if ssh_password && password.nil?
-        VMCreate.new(name, vcpus, ram, disk, address, image, script, host, baseline, protect, wait, json, password, ssh_password, ip_version, address6, os)
+        if iso.nil? && (drivers || system || firmware || !tpm.nil?)
+          raise UsageError.new("--drivers, --system, --firmware and --tpm only go with --iso")
+        end
+        if iso && (os || image)
+          raise UsageError.new("pick --iso or --os, not both")
+        end
+        VMCreate.new(name, vcpus, ram, disk, address, image, script, host, baseline, protect, wait, json, password, ssh_password, ip_version, address6, os, iso, drivers, system, firmware, tpm)
       end
 
       def self.vm_password(argv : Array(String)) : VMPassword

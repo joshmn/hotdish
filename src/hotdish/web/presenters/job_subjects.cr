@@ -49,6 +49,7 @@ module Hotdish
         when Hotdish::Jobs::Subject::FIREWALL        then "Firewall"
         when Hotdish::Jobs::Subject::IMAGE           then "Image"
         when Hotdish::Jobs::Subject::HOST_INSTALL    then "Server install"
+        when Hotdish::Jobs::Subject::ISO             then "ISO"
         else                                              type.tr("_", " ").capitalize
         end
       end
@@ -103,6 +104,13 @@ module Hotdish
         rows("SELECT id FROM firewalls WHERE id IN (%s)", ids) do |rs|
           id = rs.read(Int64)
           {id, "/network/firewalls/#{id}"}
+        end
+      end
+
+      register(Hotdish::Jobs::Subject::ISO) do |ids|
+        rows("SELECT id, host_id FROM isos WHERE id IN (%s)", ids) do |rs|
+          id = rs.read(Int64)
+          {id, "/hosts/#{rs.read(Int64)}?tab=isos"}
         end
       end
 
