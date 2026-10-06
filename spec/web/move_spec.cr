@@ -81,13 +81,43 @@ describe "vm move routes" do
   end
 
   it "shows what blocks the move and leaves out the confirm form" do
-    source, _ = move_setup
+    source, target = move_setup
     move_vm
+    source.create_snapshot("app1", "hd-20261201T000000Z", "before")
+    target.unsupported = Set{Hotdish::HostTypes::MOVE_DISKS_FEATURE}
+    reply = WebBrowser.session.get("/vms/app1/move?to=2")
+    reply.status.should eq(200)
+    reply.body.should contain("Update rack first, its agent is too old to move a VM with extra disks or snapshots. app1 has 1 snapshot.")
+    reply.body.should_not contain(%(id="modal_move_vm"))
+  end
+
+  it "lists the disks and snapshots that come along" do
+    source, _ = move_setup
+    vm = move_vm
+    Hotdish::VMs::Disks.add(vm, "data", 10_i64, VMSpec.actor)
+    VMSpec.wait_idle
     source.create_snapshot("app1", "hd-20261201T000000Z", "before")
     reply = WebBrowser.session.get("/vms/app1/move?to=2")
     reply.status.should eq(200)
-    reply.body.should contain("Delete app1&#39;s snapshots first.")
-    reply.body.should_not contain(%(id="modal_move_vm"))
+    reply.body.should contain("Main disk")
+    reply.body.should contain("data <span class=\"text-body-secondary\">(<span class=\"font-monospace\">vdb</span>")
+    reply.body.should contain("in 2 files")
+    reply.body.should contain("1 comes along")
+    reply.body.should contain("Its snapshot comes along.")
+    reply.body.should_not contain("network_by_hand")
+  end
+
+  it "asks for consent when the new address has to be set by hand" do
+    move_setup
+    vm = move_vm
+    Hotdish.db.writer.exec("UPDATE vms SET image_id = (SELECT id FROM images WHERE name = 'iso') WHERE id = ?", vm.id)
+    reply = WebBrowser.session.get("/vms/app1/move?to=2")
+    reply.body.should contain("Set by hand from the Console")
+    reply.body.should contain(%(name="network_by_hand" value="true" required))
+    reply.body.should contain("Gateway <span class=\"font-monospace\">10.0.1.1</span>")
+    refused = WebBrowser.token.post_json("/api/v1/vms/app1/move", %({"host": "rack", "confirm_name": "app1"}))
+    refused.status.should eq(422)
+    refused.json["error"].as_s.should contain("set the address from its Console")
   end
 
   it "starts the move from the form and sends the browser to the job" do

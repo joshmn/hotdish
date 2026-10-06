@@ -51,6 +51,10 @@ module Hotdish
         include JSON::Serializable
       end
 
+      record PlanDisk, name : String, target : String, files : Int32, bytes : Int64, virtual_bytes : Int64 do
+        include JSON::Serializable
+      end
+
       record Plan,
         vm_id : Int64,
         vm_name : String,
@@ -78,7 +82,13 @@ module Hotdish
         problems : Array(String),
         ipv6_block : String? = nil,
         old_ipv6 : String? = nil,
-        ipv6_only : Bool = false do
+        ipv6_only : Bool = false,
+        disks : Array(PlanDisk) = [] of PlanDisk,
+        snapshots : Array(String) = [] of String,
+        manual_network : Bool = false,
+        new_prefix : Int32? = nil,
+        new_gateway : String? = nil,
+        new_dns : Array(String) = [] of String do
         include JSON::Serializable
 
         def ready? : Bool
@@ -136,8 +146,12 @@ module Hotdish
             return "#{name} has no IPv6 block with a free address. Add one on its Network tab first, or remove #{vm.name}'s IPv6 address"
           end
         end
+        extra_gb = Hotdish.db.reader.query_one("SELECT COALESCE(SUM(size_gb), 0) FROM vm_disks WHERE vm_id = ?", vm.id, as: Int64)
+        if extra_gb > 0 && !supports_disks?(host)
+          return "#{disks_update_message(name)}. #{vm.name} has extra disks"
+        end
         reasons = begin
-          Capacity.check(host, vm.vcpus, vm.ram_mb, vm.disk_gb)
+          Capacity.check(host, vm.vcpus, vm.ram_mb, vm.disk_gb + extra_gb)
         rescue error : Host::Error
           return "couldn't read how much room #{name} has: #{error.message}"
         end
@@ -173,9 +187,6 @@ module Hotdish
           problems << "Remove #{current.name}'s extra addresses first (#{extras.map(&.address).join(", ")}). Only the main address is replaced on the new host"
         end
         data_disks = Hotdish.db.reader.query_all("SELECT name FROM vm_disks WHERE vm_id = ? ORDER BY name", current.id, as: String)
-        unless data_disks.empty?
-          problems << "#{current.name} has extra disks (#{data_disks.join(", ")}), and a move only copies the main disk. Back it up and restore it as a new VM on the other server instead, or remove the extra disks first"
-        end
         primary = ipv6_only ? nil : IpPool.address_for(current.id)
         arch = arch_of(current.host_id)
         if problem = target_problem(current, host_id, target_name, arch)
@@ -185,26 +196,28 @@ module Hotdish
         source_info = nil
         disk = nil
         running = false
+        snapshot_names = [] of String
         if source.nil? || !online?(source)
           problems << "#{source_name || "The host #{current.name} is on"} is offline"
         else
           begin
             source_info = source.move_info
+            snapshot_names = source.list_snapshots(current.name).map(&.name)
+            if !data_disks.empty? || !snapshot_names.empty?
+              problems << "#{disks_update_message(source.name)}. #{current.name} has #{layers_words(data_disks, snapshot_names)}" unless supports_disks?(source)
+            end
             disk = source.move_source(current.name)
             running = source.domain(current.name).try { |info| !info.state.shut_off? } || false
-            if snapshots?(source, current.name)
-              problems << "Delete #{current.name}'s snapshots first. Snapshots live on #{source.name}'s disk and can't come along"
-            end
           rescue error : Host::Error
             problems << (error.message || "couldn't check #{source.name}")
           end
         end
-        if disk
-          problems << "#{current.name}'s disk is #{disk.format}, only qcow2 disks can move" unless disk.format == "qcow2"
-          if backing = disk.backing_file
-            problems << "#{current.name}'s disk depends on another file (#{backing}), so it can't be copied on its own"
+        if !data_disks.empty? || !snapshot_names.empty?
+          if (target_host = Hosts.get?(host_id)) && online?(target_host) && !supports_disks?(target_host)
+            problems << "#{disks_update_message(target_name)}. #{current.name} has #{layers_words(data_disks, snapshot_names)}"
           end
         end
+        disk.try { |found| problems.concat(source_problems(current.name, found, data_disks)) }
 
         picked = ipv6_only ? nil : peek_address(host_id, address, problems, target_name)
         block = nil
@@ -227,8 +240,8 @@ module Hotdish
           rescue Host::Error
           end
         end
-        if disk && target_info && target_info.disk_free_bytes > 0 && target_info.disk_free_bytes < disk.bytes + SPARE_BYTES
-          problems << "#{target_name} has #{human_bytes(target_info.disk_free_bytes)} free for disks and #{current.name} needs #{human_bytes(disk.bytes + SPARE_BYTES)}"
+        if disk && target_info && target_info.disk_free_bytes > 0 && target_info.disk_free_bytes < disk.total_bytes + SPARE_BYTES
+          problems << "#{target_name} has #{human_bytes(target_info.disk_free_bytes)} free for disks and #{current.name} needs #{human_bytes(disk.total_bytes + SPARE_BYTES)}"
         end
 
         links = links_for(host_id, source_info, target_info)
@@ -247,7 +260,9 @@ module Hotdish
         problems << "Hot Dish doesn't know any address for #{target_name} that #{source_name} could use" if links.empty? && source_info && target_info
 
         via = links.first?.try { |link| tailscale?(link) || link == target_info.try(&.tailscale) ? "Tailscale" : "#{target_name}'s address #{link}" }
-        bytes = disk.try(&.bytes) || current.disk_gb * GIB
+        extra_gb = Hotdish.db.reader.query_one("SELECT COALESCE(SUM(size_gb), 0) FROM vm_disks WHERE vm_id = ?", current.id, as: Int64)
+        bytes = disk.try(&.total_bytes) || (current.disk_gb + extra_gb) * GIB
+        manual = GuestOs.profile_for(current).nil?
         copy = bytes // {rate, 1_i64}.max
         low = SHUTDOWN_GUESS + copy + PREPARE_GUESS + BOOT_GUESS
         high = Service.shutdown_timeout.total_seconds.to_i64 + copy + PREPARE_GUESS * 2 + BOOT_GUESS * 2
@@ -268,7 +283,7 @@ module Hotdish
           rate: rate,
           measured: measured,
           disk_bytes: bytes,
-          virtual_bytes: disk.try(&.virtual_bytes) || current.disk_gb * GIB,
+          virtual_bytes: disk.try { |found| found.all_files.select(&.top).sum(0_i64, &.virtual_bytes) } || (current.disk_gb + extra_gb) * GIB,
           downtime_seconds: low,
           downtime_high_seconds: high,
           running: running,
@@ -278,13 +293,71 @@ module Hotdish
           problems: problems.uniq,
           ipv6_block: block.try(&.cidr),
           old_ipv6: old_ipv6.try(&.address),
-          ipv6_only: ipv6_only
+          ipv6_only: ipv6_only,
+          disks: disk.try { |found| plan_disks(current.name, found) } || [] of PlanDisk,
+          snapshots: snapshot_names,
+          manual_network: manual,
+          new_prefix: manual ? picked.try(&.prefix) : nil,
+          new_gateway: manual ? picked.try(&.gateway) : nil,
+          new_dns: manual ? (picked.try(&.dns) || [] of String) : [] of String
         )
       end
 
-      def self.start(vm : VM, host_id : Int64, address : String?, force_off : Bool, typed_name : String, actor : Audit::Actor) : Int64
+      def self.supports_disks?(host : Host) : Bool
+        host.supports?(HostTypes::MOVE_DISKS_FEATURE)
+      rescue Host::Error
+        false
+      end
+
+      def self.disks_update_message(host_name : String) : String
+        "Update #{host_name} first, its agent is too old to move a VM with extra disks or snapshots"
+      end
+
+      def self.layers_words(data_disks : Array(String), snapshots : Array(String)) : String
+        parts = [] of String
+        parts << "extra disks (#{data_disks.join(", ")})" unless data_disks.empty?
+        parts << "#{snapshots.size} #{snapshots.size == 1 ? "snapshot" : "snapshots"}" unless snapshots.empty?
+        parts.join(" and ")
+      end
+
+      def self.source_problems(name : String, disk : HostTypes::MoveSource, data_disks : Array(String)) : Array(String)
+        problems = [] of String
+        files = disk.all_files
+        odd = files.reject { |file| file.format == "qcow2" }
+        odd.each { |file| problems << "#{file.name == File.basename(disk.disk_path) ? "#{name}'s disk" : file.name} is #{file.format}, but only qcow2 disks can move" }
+        files.group_by(&.drive).each_value do |chain|
+          if backing = chain.first.backing
+            problems << "#{name}'s disk depends on another file (#{backing}), so it can't be copied on its own"
+          end
+        end
+        unless disk.files.empty?
+          copied = disk.files.reject(&.backing).compact_map { |file| file.name.match(/\A#{Regex.escape(name)}_([a-z][a-z0-9]*)\.qcow2\z/).try(&.[1]) }.sort
+          unless copied == data_disks.sort
+            problems << "#{name}'s extra disks in Hot Dish (#{data_disks.join(", ").presence || "none"}) don't match the disks on its host (#{copied.join(", ").presence || "none"}). Check its Extra disks list first"
+          end
+        end
+        problems
+      end
+
+      def self.plan_disks(name : String, disk : HostTypes::MoveSource) : Array(PlanDisk)
+        disk.all_files.group_by(&.drive).map do |drive, chain|
+          base = chain.first.name
+          label = base.match(/\A#{Regex.escape(name)}_([a-z][a-z0-9]*)\.qcow2\z/).try(&.[1]) || "main"
+          PlanDisk.new(label, drive, chain.size, chain.sum(0_i64, &.bytes), chain.last.virtual_bytes)
+        end
+      end
+
+      def self.file_names(host : Host, name : String) : Array(String)?
+        source = host.move_source(name)
+        source.files.empty? ? nil : source.files.map(&.name)
+      rescue Host::Error
+        nil
+      end
+
+      def self.start(vm : VM, host_id : Int64, address : String?, force_off : Bool, typed_name : String, actor : Audit::Actor, network_by_hand : Bool = false) : Int64
         target_name = host_name(host_id) || "host #{host_id}"
         details = {"to" => target_name, "address" => address.presence || "next free", "force_off" => force_off.to_s}
+        details["network_by_hand"] = "yes" if network_by_hand
         Service.guarded(vm, actor, "vm.move", details) do |current|
           raise ValidationError.new("type #{current.name} to confirm the move") unless typed_name.strip == current.name
           if force_off && current.protected?
@@ -292,6 +365,11 @@ module Hotdish
           end
           plan = check(current, host_id, address.presence, probe: false)
           raise Error.new(plan.problems.join(". ")) unless plan.ready?
+          if plan.manual_network && !network_by_hand
+            raise ValidationError.new("Hot Dish can't write the new address into #{current.name}, so it can't be reached on #{plan.target_name} until you set the address from its Console. Confirm that to move it")
+          end
+          details["disks"] = plan.disks.size.to_s if plan.disks.size > 1
+          details["snapshots"] = plan.snapshots.size.to_s unless plan.snapshots.empty?
           source = Service.host_for(current)
           target = Hosts.get?(host_id) || raise Error.new("#{target_name} isn't connected to the panel")
           move_id, reserved, reserved6 = reserve(current, source, target, plan.ipv6_only ? address.presence : plan.address, plan.ipv6_only, !plan.old_ipv6.nil?)
@@ -329,7 +407,8 @@ module Hotdish
         cleaned = false
         if target && online?(target)
           begin
-            target.move_discard(move.vm_name, true)
+            names = Hosts.get?(current.host_id).try { |source| online?(source) ? file_names(source, current.name) : nil }
+            target.move_discard(move.vm_name, true, names)
             cleaned = true
             reporter.log("removed the half-made copy of #{move.vm_name} from #{target.name}")
           rescue error : Host::Error
@@ -365,7 +444,7 @@ module Hotdish
         source = Hosts.get?(move.source_host_id)
         if source && online?(source)
           begin
-            source.remove_domain(vm.name)
+            source.move_discard(vm.name, true, file_names(source, vm.name))
             reporter.log("removed the old copy of #{vm.name} from #{source.name}")
           rescue error : Host::Error
             reporter.log(leftover_message(vm.name, source.name, error.message))
@@ -378,7 +457,7 @@ module Hotdish
       end
 
       def self.leftover_message(name : String, source : String, reason : String?) : String
-        "#{name} runs on its new server, but its old copy on #{source} couldn't be removed (#{reason}). It's switched off. On #{source}, run: virsh undefine #{name} --nvram, then delete its disk from /var/lib/hotdish/host/disks"
+        "#{name} runs on its new host, but its old copy on #{source} couldn't be removed (#{reason}). The old copy is switched off. On #{source}, run: virsh undefine #{name} --nvram --snapshots-metadata, then delete #{name}.qcow2 and any files starting with #{name}.qcow2. or #{name}_ from /var/lib/hotdish/host/disks"
       end
 
       def self.reach_advice(source : String, target : String) : String
@@ -499,12 +578,6 @@ module Hotdish
         end
         raise Error.new(landed.message || "the connection test failed") if landed.is_a?(Exception)
         sent
-      end
-
-      private def self.snapshots?(host : Host, name : String) : Bool
-        !host.list_snapshots(name).empty?
-      rescue Host::Error
-        false
       end
 
       private def self.status_problem(vm : VM) : String

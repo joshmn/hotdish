@@ -12,7 +12,7 @@
 
 <div class="row">
   <div class="col-lg-9 col-xl-8">
-    <p>Moving copies <%= h(vm.name) %> to another server and starts it there. It's on <span class="fw-medium"><%= h(source_name) %></span> now. <%= h(vm.name) %> is switched off while its disk is copied, so expect a short outage.</p>
+    <p>Moving copies <%= h(vm.name) %> to another server and starts it there. It's on <span class="fw-medium"><%= h(source_name) %></span> now. <%= h(vm.name) %> is switched off while its disks are copied, so expect a short outage.</p>
 
     <section class="mt-4" id="destinations">
       <h2 class="h4 mb-3">Pick a server</h2>
@@ -67,10 +67,10 @@
         <dd class="col-sm-8">
           <% if current.running %>
           <%= h(Hotdish::VMs::Move.minutes_words(current.downtime_seconds).capitalize) %>
-          <div class="form-text"><%= h(vm.name) %> is off from when it shuts down until it starts on <%= h(current.target_name) %>. That's based on <%= h(Hotdish::VMs::Move.human_bytes(current.disk_bytes)) %> of disk to copy at <%= h(Hotdish::VMs::Move.rate_words(current.rate)) %><%= current.measured ? ", measured between the two servers just now" : ", a guess, since the link wasn't measured" %>. If <%= h(vm.name) %> is slow to shut down, it can take <%= h(Hotdish::VMs::Move.minutes_words(current.downtime_high_seconds).sub("about ", "up to ")) %>.</div>
+          <div class="form-text"><%= h(vm.name) %> is off from when it shuts down until it starts on <%= h(current.target_name) %>. That's based on <%= h(Hotdish::VMs::Move.human_bytes(current.disk_bytes)) %> to copy at <%= h(Hotdish::VMs::Move.rate_words(current.rate)) %><%= current.measured ? ", measured between the two servers just now" : ", a guess, since the link wasn't measured" %>. If <%= h(vm.name) %> is slow to shut down, it can take <%= h(Hotdish::VMs::Move.minutes_words(current.downtime_high_seconds).sub("about ", "up to ")) %>.</div>
           <% else %>
           None. <%= h(vm.name) %> is off, and it stays off on <%= h(current.target_name) %>.
-          <div class="form-text">Copying <%= h(Hotdish::VMs::Move.human_bytes(current.disk_bytes)) %> of disk should take <%= h(Hotdish::VMs::Move.minutes_words(current.disk_bytes // {current.rate, 1_i64}.max)) %>.</div>
+          <div class="form-text">Copying <%= h(Hotdish::VMs::Move.human_bytes(current.disk_bytes)) %> should take <%= h(Hotdish::VMs::Move.minutes_words(current.disk_bytes // {current.rate, 1_i64}.max)) %>.</div>
           <% end %>
         </dd>
         <% unless current.ipv6_only %>
@@ -95,6 +95,40 @@
           <% end %>
         </dd>
         <% end %>
+        <% if current.manual_network %>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Network settings</dt>
+        <dd class="col-sm-8">
+          Set by hand from the Console
+          <div class="form-text">Hot Dish doesn't know how the network is configured inside <%= h(vm.name) %>, so it can't write the new address into it. <%= h(vm.name) %> starts on <%= h(current.target_name) %> with its old settings and is unreachable until you enter these from its Console:</div>
+          <ul class="form-text mb-0">
+            <% if address = current.address %><li>Address <span class="font-monospace"><%= h(address) %><% if prefix = current.new_prefix %>/<%= prefix %><% end %></span></li><% end %>
+            <% if gateway = current.new_gateway %><li>Gateway <span class="font-monospace"><%= h(gateway) %></span></li><% end %>
+            <% unless current.new_dns.empty? %><li>DNS <span class="font-monospace"><%= h(current.new_dns.join(", ")) %></span></li><% end %>
+          </ul>
+        </dd>
+        <% end %>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Disks</dt>
+        <dd class="col-sm-8">
+          <% if current.disks.empty? %>
+          <span class="text-body-secondary">Unknown until <%= h(current.source_name) %> answers</span>
+          <% else %>
+          <ul class="list-unstyled mb-0">
+            <% current.disks.each do |disk| %>
+            <li><%= h(disk.name == "main" ? "Main disk" : disk.name) %> <span class="text-body-secondary">(<span class="font-monospace"><%= h(disk.target) %></span>, <%= h(Hotdish::VMs::Move.human_bytes(disk.virtual_bytes)) %>, <%= h(Hotdish::VMs::Move.human_bytes(disk.bytes)) %> to copy<%= disk.files > 1 ? " in #{disk.files} files" : "" %>)</span></li>
+            <% end %>
+          </ul>
+          <div class="form-text">Every disk is copied and verified against its own checksum. Extra disks keep their names, so they appear at the same <span class="font-monospace">/dev/disk/by-id/virtio-</span> paths inside the VM.</div>
+          <% end %>
+        </dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Snapshots</dt>
+        <dd class="col-sm-8">
+          <% if current.snapshots.empty? %>
+          <span class="text-body-secondary">None</span>
+          <% else %>
+          <%= current.snapshots.size %> come<%= current.snapshots.size == 1 ? "s" : "" %> along
+          <div class="form-text">The snapshot files are copied along with the disks, and the schedule still treats automatic ones as automatic. Rolling back to a snapshot taken before the move brings back the network settings <%= h(vm.name) %> had on <%= h(current.source_name) %>. If it's running and its guest agent answers after the rollback, Hot Dish writes the new settings back in.</div>
+          <% end %>
+        </dd>
         <dt class="col-sm-4 fw-normal text-body-secondary">Tailscale IP</dt>
         <dd class="col-sm-8">
           <% if tailscale = current.tailscale_ip %>
@@ -151,7 +185,8 @@
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="modal-body">
-            <p><%= current.running ? "#{h(vm.name)} shuts down, its disk is copied to #{h(current.target_name)}, and it starts there with #{h(current.address || "a new address")}." : "#{h(vm.name)}'s disk is copied to #{h(current.target_name)} and it gets #{h(current.address || "a new address")}." %></p>
+            <% copied = current.disks.size > 1 ? "disks are" : "disk is" %>
+            <p><%= current.running ? "#{h(vm.name)} shuts down, its #{copied} copied to #{h(current.target_name)}, and it starts there with #{h(current.address || "a new address")}." : "#{h(vm.name)}'s #{copied} copied to #{h(current.target_name)} and it gets #{h(current.address || "a new address")}." %><% unless current.snapshots.empty? %> <%= current.snapshots.size == 1 ? "Its snapshot comes" : "Its #{current.snapshots.size} snapshots come" %> along.<% end %></p>
             <% if current.running %>
             <% if current.protected %>
             <div class="form-check mb-3">
@@ -166,6 +201,13 @@
               <div class="form-text">If <%= h(vm.name) %> doesn't shut down within <%= Hotdish::VMs::Service.shutdown_timeout.total_minutes.to_i %> minutes, Hot Dish switches it off. Anything it hadn't saved is lost. Leave this off and the move stops instead, leaving <%= h(vm.name) %> still running on <%= h(current.source_name) %>.</div>
             </div>
             <% end %>
+            <% end %>
+            <% if current.manual_network %>
+            <div class="form-check mb-3">
+              <input class="form-check-input" type="checkbox" id="move_network_by_hand" name="network_by_hand" value="true" required>
+              <label class="form-check-label" for="move_network_by_hand">I'll set the new address from the Console</label>
+              <div class="form-text"><%= h(vm.name) %> is unreachable on <%= h(current.target_name) %> until its network settings are changed by hand.</div>
+            </div>
             <% end %>
             <label class="form-label" for="move_confirm">Type <span class="fw-medium"><%= h(vm.name) %></span> to confirm</label>
             <input class="form-control" id="move_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">

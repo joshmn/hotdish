@@ -24,7 +24,7 @@ module Hotdish
       class Failure < Host::Error
       end
 
-      record Header, token : String, purpose : String, bytes : Int64 do
+      record Header, token : String, purpose : String, bytes : Int64, name : String? = nil do
         include JSON::Serializable
       end
 
@@ -35,8 +35,14 @@ module Hotdish
       @@active = {} of String => Receiver
       @@mutex = Mutex.new
 
-      def self.receive(request : HostTypes::MoveReceive, path : String?, reporter : Jobs::Reporter) : HostTypes::MoveTransfer
-        receiver = Receiver.new(request, path, reporter)
+      def self.receive(request : HostTypes::MoveReceive, path : String?, reporter : Jobs::Reporter, paths : Array(String) = [] of String) : HostTypes::MoveTransfer
+        targets = if request.files.empty?
+                    path ? [path] : [] of String
+                  else
+                    raise Failure.new("the panel listed #{request.files.size} files but this host was given #{paths.size} places to put them") unless paths.size == request.files.size
+                    paths
+                  end
+        receiver = Receiver.new(request, targets, reporter)
         @@mutex.synchronize do
           if @@active.has_key?(request.vm_name)
             raise Failure.new("this host is already taking a copy of #{request.vm_name}")
@@ -69,7 +75,7 @@ module Hotdish
         context = with_files(request.keys) { |ca, cert, key| client_context(ca, cert, key) }
         ssl, address = connect(request, context, reporter)
         begin
-          request.probe? ? send_probe(ssl, address, request, reporter) : send_disk(ssl, address, request, reporter)
+          request.probe? ? send_probe(ssl, address, request, reporter) : send_disks(ssl, address, request, reporter)
         ensure
           ssl.close rescue nil
         end
@@ -210,38 +216,72 @@ module Hotdish
         finish(ssl, address, sent, digest.hexfinal, started)
       end
 
-      private def self.send_disk(ssl : OpenSSL::SSL::Socket::Client, address : String, request : HostTypes::MoveSend, reporter : Jobs::Reporter) : HostTypes::MoveTransfer
-        path = request.disk_path || raise Failure.new("the panel didn't say which disk to send")
-        file = File.open(path, "r")
+      record Outgoing, name : String?, path : String, bytes : Int64
+
+      private def self.outgoing(request : HostTypes::MoveSend) : Array(Outgoing)
+        if request.files.empty?
+          path = request.disk_path || raise Failure.new("the panel didn't say which disk to send")
+          return [Outgoing.new(nil, path, -1_i64)]
+        end
+        request.files.map { |file| Outgoing.new(file.name, file.path, file.bytes) }
+      end
+
+      private def self.send_disks(ssl : OpenSSL::SSL::Socket::Client, address : String, request : HostTypes::MoveSend, reporter : Jobs::Reporter) : HostTypes::MoveTransfer
+        entries = outgoing(request)
+        files = entries.map { |entry| File.open(entry.path, "r") }
         begin
-          total = file.size.to_i64
-          write_line(ssl, Header.new(request.token, request.purpose, total))
-          reply = read_reply(ssl)
-          raise Failure.new(reply.error || "the other host refused the copy") unless reply.ok
-          buffer = Bytes.new(CHUNK)
-          digest = Digest::SHA256.new
-          sent = 0_i64
-          started = Time.instant
-          last = started
-          reporter.progress("copying the disk", bytes_done: 0_i64, bytes_total: total, rate: nil)
-          while (count = file.read(buffer)) > 0
-            slice = buffer[0, count]
-            write_chunk(ssl, slice)
-            digest.update(slice)
-            sent += count
-            now = Time.instant
-            if now - last >= 1.second
-              last = now
-              elapsed = (now - started).total_seconds
-              reporter.progress("copying the disk", bytes_done: sent, bytes_total: total, rate: elapsed > 0 ? (sent / elapsed).to_i64 : nil)
-              reporter.check_cancelled!
+          sizes = files.map(&.size.to_i64)
+          entries.each_with_index do |entry, index|
+            if entry.bytes >= 0 && sizes[index] != entry.bytes
+              raise Failure.new("#{File.basename(entry.path)} changed since the move was planned: it was #{entry.bytes} bytes and is #{sizes[index]} bytes now")
             end
           end
-          raise Failure.new("read #{sent} bytes of #{path} but it is #{total} bytes, it changed while it was being copied") unless sent == total
-          reporter.progress("copying the disk", bytes_done: sent, bytes_total: total, rate: nil)
-          finish(ssl, address, sent, digest.hexfinal, started)
+          total = sizes.sum(0_i64)
+          label = entries.size > 1 ? "copying the disks" : "copying the disk"
+          started = Time.instant
+          done = 0_i64
+          last = started
+          results = [] of HostTypes::MoveFileTransfer
+          buffer = Bytes.new(CHUNK)
+          reporter.progress(label, bytes_done: 0_i64, bytes_total: total, rate: nil)
+          entries.each_with_index do |entry, index|
+            file = files[index]
+            size = sizes[index]
+            write_line(ssl, Header.new(request.token, request.purpose, size, entry.name))
+            reply = read_reply(ssl)
+            raise Failure.new(reply.error || "the other host refused the copy") unless reply.ok
+            digest = Digest::SHA256.new
+            sent = 0_i64
+            while (count = file.read(buffer)) > 0
+              slice = buffer[0, count]
+              write_chunk(ssl, slice)
+              digest.update(slice)
+              sent += count
+              done += count
+              now = Time.instant
+              if now - last >= 1.second
+                last = now
+                elapsed = (now - started).total_seconds
+                reporter.progress(label, bytes_done: done, bytes_total: total, rate: elapsed > 0 ? (done / elapsed).to_i64 : nil)
+                reporter.check_cancelled!
+              end
+            end
+            raise Failure.new("#{entry.path} changed while it was being copied: read #{sent} bytes but the file is #{size} bytes") unless sent == size
+            sha256 = digest.hexfinal
+            ssl.write_bytes(0_u32, IO::ByteFormat::BigEndian)
+            ssl.flush
+            answer = read_reply(ssl)
+            raise Failure.new(answer.error || "the other host didn't take the copy") unless answer.ok
+            unless answer.bytes == sent && answer.sha256 == sha256
+              raise Failure.new("the copy of #{File.basename(entry.path)} on the other host doesn't match: sent #{sent} bytes with sha256 #{sha256}, it got #{answer.bytes.inspect} bytes with sha256 #{answer.sha256.inspect}")
+            end
+            results << HostTypes::MoveFileTransfer.new(entry.name || File.basename(entry.path), sent, sha256)
+          end
+          reporter.progress(label, bytes_done: done, bytes_total: total, rate: nil)
+          seconds = (Time.instant - started).total_seconds
+          HostTypes::MoveTransfer.new(address, done, results.first.sha256, seconds, request.files.empty? ? [] of HostTypes::MoveFileTransfer : results)
         ensure
-          file.close
+          files.each { |file| file.close rescue nil }
         end
       end
 
@@ -262,7 +302,7 @@ module Hotdish
         @stopped = Atomic(Bool).new(false)
         @connected = Atomic(Bool).new(false)
 
-        def initialize(@request : HostTypes::MoveReceive, @path : String?, @reporter : Jobs::Reporter)
+        def initialize(@request : HostTypes::MoveReceive, @paths : Array(String), @reporter : Jobs::Reporter)
         end
 
         def stop : Nil
@@ -356,23 +396,69 @@ module Hotdish
           nil
         end
 
-        private def refusal(header : Header) : String?
+        private def refusal(header : Header, index : Int32 = 0) : String?
           if @request.probe?
             return "the test is bigger than the #{PROBE_LIMIT // (1 << 20)} MB limit" if header.bytes > PROBE_LIMIT
+            return nil
+          end
+          if expected = @request.files[index]?
+            return "the panel didn't expect #{header.name || "an unnamed file"} next, it expected #{expected.name}" unless header.name == expected.name
+            return "#{expected.name} is #{header.bytes} bytes but the panel said #{expected.bytes}, so the copy was refused" unless header.bytes == expected.bytes
+          elsif !@request.files.empty?
+            return "the other host sent more files than the panel listed"
           elsif header.bytes != @request.expected_bytes
             return "the disk is #{header.bytes} bytes but the panel said #{@request.expected_bytes}, so the copy was refused"
           end
           nil
         end
 
+        private def next_header(ssl : OpenSSL::SSL::Socket::Server, index : Int32) : Header
+          header = begin
+            Header.from_json(MoveWire.read_line(ssl))
+          rescue error : JSON::ParseException | JSON::SerializableError
+            raise Failure.new("the other host sent something unexpected: #{error.message}")
+          end
+          unless MoveWire.same?(header.token, @request.token) && header.purpose == @request.purpose
+            MoveWire.write_line(ssl, Reply.new(false, "that token isn't for this move")) rescue nil
+            raise Failure.new("the other host switched tokens partway through the copy")
+          end
+          if problem = refusal(header, index)
+            MoveWire.write_line(ssl, Reply.new(false, problem)) rescue nil
+            raise Failure.new(problem)
+          end
+          header
+        end
+
         private def transfer(ssl : OpenSSL::SSL::Socket::Server, tcp : TCPSocket, header : Header) : HostTypes::MoveTransfer
           peer = tcp.remote_address.address rescue "unknown"
-          MoveWire.write_line(ssl, Reply.new(true))
           tcp.read_timeout = MoveWire.stall_timeout
           tcp.write_timeout = MoveWire.stall_timeout
-          file = @path.try { |path| File.open(path, "w", perm: 0o640) }
-          @reporter.log("receiving the disk from #{peer}") if file
           started = Time.instant
+          count = @request.files.empty? ? 1 : @request.files.size
+          results = [] of HostTypes::MoveFileTransfer
+          total = 0_i64
+          begin
+            count.times do |index|
+              current = index == 0 ? header : next_header(ssl, index)
+              MoveWire.write_line(ssl, Reply.new(true))
+              path = @paths[index]?
+              received, sha256 = receive_file(ssl, current, path, peer)
+              total += received
+              results << HostTypes::MoveFileTransfer.new(current.name || path.try { |value| File.basename(value) } || "probe", received, sha256)
+            end
+          rescue error
+            @paths.each { |path| File.delete?(path) }
+            raise Jobs::Cancelled.new if @reporter.cancelled?
+            raise Failure.new("the copy was stopped") if stopped?
+            raise error if error.is_a?(Host::Error)
+            raise Failure.new("the copy broke off: #{error.message}")
+          end
+          HostTypes::MoveTransfer.new(peer, total, results.first.sha256, (Time.instant - started).total_seconds, @request.files.empty? ? [] of HostTypes::MoveFileTransfer : results)
+        end
+
+        private def receive_file(ssl : OpenSSL::SSL::Socket::Server, header : Header, path : String?, peer : String) : {Int64, String}
+          file = path.try { |value| File.open(value, "w", perm: 0o640) }
+          @reporter.log("receiving #{header.name || "the disk"} from #{peer}") if file
           digest = Digest::SHA256.new
           received = 0_i64
           buffer = Bytes.new(CHUNK)
@@ -399,18 +485,14 @@ module Hotdish
               output.fsync
               output.close
             end
-            sha256 = digest.hexfinal
-            MoveWire.write_line(ssl, Reply.new(true, nil, received, sha256))
-            @reporter.log("received #{received} bytes, sha256 #{sha256}") if file
-            HostTypes::MoveTransfer.new(peer, received, sha256, (Time.instant - started).total_seconds)
           rescue error
             file.try { |output| output.close rescue nil }
-            @path.try { |path| File.delete?(path) }
-            raise Jobs::Cancelled.new if @reporter.cancelled?
-            raise Failure.new("the copy was stopped") if stopped?
-            raise error if error.is_a?(Host::Error)
-            raise Failure.new("the copy broke off: #{error.message}")
+            raise error
           end
+          sha256 = digest.hexfinal
+          MoveWire.write_line(ssl, Reply.new(true, nil, received, sha256))
+          @reporter.log("received #{received} bytes of #{header.name || "the disk"}, sha256 #{sha256}") if file
+          {received, sha256}
         end
       end
     end

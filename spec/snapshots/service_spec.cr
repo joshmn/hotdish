@@ -134,6 +134,43 @@ describe Hotdish::Snapshots::Service do
       SnapshotSpec.audit("snapshot.reverted").should eq(1)
     end
 
+    it "writes the new network settings back after rolling back to a snapshot from before a move" do
+      host = SnapshotSpec.setup
+      vm = WebHttp.vm("web01")
+      Hotdish::VMs::IpPool.add_subnet(1_i64, "10.0.1.0/28", "10.0.1.1", ["1.1.1.1"], [] of String, actor)
+      Hotdish.db.writer.exec("UPDATE ips SET state = 'used', vm_id = ?, is_primary = 1 WHERE address = '10.0.1.2'", vm.id)
+      taken = Time.utc.to_unix - 3600
+      host.add_snapshot("web01", SnapshotSpec::FIRST, created_at: taken)
+      host.add_snapshot("web01", SnapshotSpec::SECOND, created_at: Time.utc.to_unix)
+      Hotdish.db.writer.exec("INSERT INTO vm_moves (vm_id, vm_name, source_host_id, target_host_id, state, created_at, finished_at) VALUES (?, 'web01', 2, 1, 'done', ?, ?)", vm.id, taken + 60, taken + 600)
+      Hotdish::Snapshots::MovedNetwork.moved_after?(vm.id, taken).should be_true
+      Hotdish::Snapshots::MovedNetwork.moved_after?(vm.id, Time.utc.to_unix).should be_false
+      job_id = service.revert(vm, SnapshotSpec::FIRST, "web01", actor)
+      Hotdish::Jobs.wait_for_idle(5.seconds).should be_true
+      SnapshotSpec.job_status(job_id).should eq("succeeded")
+      host.file("web01", "/etc/netplan/50-hotdish.yaml").not_nil![0].should contain("10.0.1.2/28")
+      Hotdish::Jobs.find(job_id).not_nil!.log.should contain("wrote 10.0.1.2/28 into web01's network settings, since the snapshot predates its move to local")
+    end
+
+    it "leaves the network alone after rolling back to a snapshot taken since the move, and says so when it can't write it" do
+      host = SnapshotSpec.setup
+      vm = WebHttp.vm("web01")
+      Hotdish::VMs::IpPool.add_subnet(1_i64, "10.0.1.0/28", "10.0.1.1", ["1.1.1.1"], [] of String, actor)
+      Hotdish.db.writer.exec("UPDATE ips SET state = 'used', vm_id = ?, is_primary = 1 WHERE address = '10.0.1.2'", vm.id)
+      taken = Time.utc.to_unix - 3600
+      host.add_snapshot("web01", SnapshotSpec::FIRST, created_at: taken)
+      Hotdish.db.writer.exec("INSERT INTO vm_moves (vm_id, vm_name, source_host_id, target_host_id, state, created_at, finished_at) VALUES (?, 'web01', 2, 1, 'done', ?, ?)", vm.id, taken - 600, taken - 60)
+      job_id = service.revert(vm, SnapshotSpec::FIRST, "web01", actor)
+      Hotdish::Jobs.wait_for_idle(5.seconds).should be_true
+      host.file("web01", "/etc/netplan/50-hotdish.yaml").should be_nil
+      host.power("web01", Hotdish::HostTypes::PowerAction::ForceOff)
+      host.add_snapshot("web01", SnapshotSpec::SECOND, created_at: taken - 3600)
+      job_id = service.revert(vm, SnapshotSpec::SECOND, "web01", actor)
+      Hotdish::Jobs.wait_for_idle(5.seconds).should be_true
+      SnapshotSpec.job_status(job_id).should eq("succeeded")
+      Hotdish::Jobs.find(job_id).not_nil!.log.should contain("It's off, so Hot Dish couldn't write the new ones. Start it and set 10.0.1.2/28 from its Console")
+    end
+
     it "audits a failed rollback" do
       host = SnapshotSpec.setup
       vm = WebHttp.vm("web01")

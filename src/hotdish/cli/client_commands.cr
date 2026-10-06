@@ -176,8 +176,11 @@ module Hotdish
         end
         puts Rows.move_plan(plan) unless options.json
         return(ready ? 0 : 1) if options.check || !ready
+        if plan["manual_network"]?.try(&.as_bool?) && !options.network_by_hand
+          raise Failure.new("hot dish can't write the new address into #{options.name}, so it won't be reachable after the move until you set the address from its console. run it again with --network-by-hand if that's fine")
+        end
         confirm_move(options)
-        body = {"host" => JSON::Any.new(to), "confirm_name" => JSON::Any.new(options.name), "force_off" => JSON::Any.new(options.force_off)}
+        body = {"host" => JSON::Any.new(to), "confirm_name" => JSON::Any.new(options.name), "force_off" => JSON::Any.new(options.force_off), "network_by_hand" => JSON::Any.new(options.network_by_hand)}
         plan["address"]?.try(&.as_s?).try { |value| body["address"] = JSON::Any.new(value) }
         job_result(api, api.post("/api/v1/vms/#{name}/move", body), options.wait, options.json, "moving #{options.name} to #{plan["target_name"]?.try(&.as_s?) || to}")
       end

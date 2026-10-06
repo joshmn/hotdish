@@ -51,6 +51,33 @@ module WireSpec
     Wire.send(request, Hotdish::Jobs::MemoryReporter.new)
   end
 
+  def self.files(dir : String) : Array(Hotdish::HostTypes::MoveFile)
+    main = disk(dir)
+    data = File.join(dir, "app1_data.qcow2")
+    File.write(data, Bytes.new(2 << 20) { |index| (index % 13).to_u8 })
+    overlay = File.join(dir, "app1_data.qcow2.hd-20261201T120000Z")
+    File.write(overlay, "overlay bytes")
+    [
+      Hotdish::HostTypes::MoveFile.new("app1.qcow2", main, File.size(main).to_i64, 1_i64, "qcow2", "vda"),
+      Hotdish::HostTypes::MoveFile.new("app1_data.qcow2", data, File.size(data).to_i64, 1_i64, "qcow2", "vdb", nil, false),
+      Hotdish::HostTypes::MoveFile.new("app1_data.qcow2.hd-20261201T120000Z", overlay, File.size(overlay).to_i64, 1_i64, "qcow2", "vdb", "app1_data.qcow2"),
+    ]
+  end
+
+  def self.receive_files(request : Hotdish::HostTypes::MoveReceive, paths : Array(String)) : Channel(Hotdish::HostTypes::MoveTransfer | Exception)
+    result = Channel(Hotdish::HostTypes::MoveTransfer | Exception).new(1)
+    spawn do
+      outcome = begin
+        Wire.receive(request, nil, Hotdish::Jobs::MemoryReporter.new, paths)
+      rescue error
+        error
+      end
+      result.send(outcome)
+    end
+    Fiber.yield
+    result
+  end
+
   def self.disk(dir : String) : String
     path = File.join(dir, "app1.qcow2")
     File.open(path, "w") do |file|
@@ -138,6 +165,55 @@ describe Hotdish::LocalHost::MoveWire do
     expect_raises(Hotdish::Host::Error, /panel said 42/) { WireSpec.send(keys.sender, port, source) }
     landed.receive.as(Exception).message.to_s.should contain("panel said 42")
     File.exists?(target).should be_false
+  end
+
+  it "copies every disk file over one connection, each with its own checksum" do
+    keys = WireSpec.keys
+    dir = SpecSupport.tmpdir
+    files = WireSpec.files(dir)
+    staged = files.map { |file| File.join(dir, "landed-#{file.name}") }
+    port = WireSpec.port
+    request = Hotdish::HostTypes::MoveReceive.new("app1", "disk", "good-token", keys.receiver, port, 5, files.sum(0_i64, &.bytes), files)
+    landed = WireSpec.receive_files(request, staged)
+    sent = Wire.send(Hotdish::HostTypes::MoveSend.new("app1", "disk", "good-token", keys.sender, ["127.0.0.1"], port, nil, 1, 3, files), Hotdish::Jobs::MemoryReporter.new)
+    received = landed.receive.as(Hotdish::HostTypes::MoveTransfer)
+    sent.files.map(&.name).should eq(files.map(&.name))
+    received.files.should eq(sent.files)
+    sent.bytes.should eq(files.sum(0_i64, &.bytes))
+    files.each_with_index do |file, index|
+      sent.files[index].sha256.should eq(Digest::SHA256.hexdigest(File.read(file.path)))
+      File.read(staged[index]).should eq(File.read(file.path))
+    end
+  end
+
+  it "refuses a file whose size isn't what the panel said and removes what already landed" do
+    keys = WireSpec.keys
+    dir = SpecSupport.tmpdir
+    files = WireSpec.files(dir)
+    staged = files.map { |file| File.join(dir, "landed-#{file.name}") }
+    expected = files.map_with_index { |file, index| index == 1 ? file.copy_with(bytes: 7_i64) : file }
+    port = WireSpec.port
+    request = Hotdish::HostTypes::MoveReceive.new("app1", "disk", "good-token", keys.receiver, port, 5, 0_i64, expected)
+    landed = WireSpec.receive_files(request, staged)
+    expect_raises(Hotdish::Host::Error, /app1_data.qcow2 is #{files[1].bytes} bytes but the panel said 7/) do
+      Wire.send(Hotdish::HostTypes::MoveSend.new("app1", "disk", "good-token", keys.sender, ["127.0.0.1"], port, nil, 1, 3, files), Hotdish::Jobs::MemoryReporter.new)
+    end
+    landed.receive.should be_a(Hotdish::Host::Error)
+    staged.each { |path| File.exists?(path).should be_false }
+  end
+
+  it "refuses a file that changed size since the move was planned" do
+    keys = WireSpec.keys
+    dir = SpecSupport.tmpdir
+    files = WireSpec.files(dir)
+    File.write(files[2].path, "grew", mode: "a")
+    port = WireSpec.port
+    request = Hotdish::HostTypes::MoveReceive.new("app1", "disk", "good-token", keys.receiver, port, 2, 0_i64, files)
+    landed = WireSpec.receive_files(request, files.map { |file| File.join(dir, "landed-#{file.name}") })
+    expect_raises(Hotdish::Host::Error, /app1_data.qcow2.hd-20261201T120000Z changed since the move was planned: it was #{files[2].bytes} bytes and is #{files[2].bytes + 4} bytes now/) do
+      Wire.send(Hotdish::HostTypes::MoveSend.new("app1", "disk", "good-token", keys.sender, ["127.0.0.1"], port, nil, 1, 3, files), Hotdish::Jobs::MemoryReporter.new)
+    end
+    landed.receive.should be_a(Exception)
   end
 
   it "refuses a second copy of the same vm at once" do

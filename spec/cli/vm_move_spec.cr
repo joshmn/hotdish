@@ -35,7 +35,15 @@ describe "hotdish vm move" do
     text.should contain("new public ip: 10.0.1.2 (was 10.0.0.2)")
     text.should contain("tailscale ip stays 100.80.1.2")
     text.should contain("will leave these private networks: back")
-    blocked = JSON.parse(%({"vm_name": "web01", "source_name": "local", "target_name": "rack", "problems": ["Delete web01's snapshots first"]}))
-    Hotdish::CLI::Rows.move_plan(blocked).should eq("moving web01 from local to rack\nit can't move yet:\nDelete web01's snapshots first")
+    Hotdish::CLI::Args.vm_move(["web01"]).network_by_hand.should be_false
+    Hotdish::CLI::Args.vm_move(["web01", "--to", "rack", "--network-by-hand"]).network_by_hand.should be_true
+    layered = JSON.parse(%({"vm_name": "web01", "source_name": "local", "target_name": "rack", "address": "10.0.1.2", "running": false, "problems": [], "disks": [{"name": "main", "target": "vda", "files": 2, "bytes": 3200000000}, {"name": "data", "target": "vdb", "files": 1, "bytes": 500000000}], "snapshots": ["hd-20261201T000000Z"], "manual_network": true, "new_prefix": 28, "new_gateway": "10.0.1.1", "new_dns": ["1.1.1.1"]}))
+    text = Hotdish::CLI::Rows.move_plan(layered)
+    text.should contain("disk main (vda): 3.2 GB to copy in 2 files")
+    text.should contain("disk data (vdb): 0.5 GB to copy")
+    text.should contain("snapshots that move with it: hd-20261201T000000Z")
+    text.should contain("after the move, set it from the console: address 10.0.1.2/28, gateway 10.0.1.1, dns 1.1.1.1")
+    blocked = JSON.parse(%({"vm_name": "web01", "source_name": "local", "target_name": "rack", "problems": ["Remove web01's extra addresses first"]}))
+    Hotdish::CLI::Rows.move_plan(blocked).should eq("moving web01 from local to rack\nit can't move yet:\nRemove web01's extra addresses first")
   end
 end

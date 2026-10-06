@@ -161,7 +161,8 @@ module Hotdish
               fields = Params.from_request(env)
               host_id = Params.existing_host_id(fields)
               force_off = Params.bool(Params.text(fields, "force_off"), false)
-              job_id = Hotdish::VMs::Move.start(vm, host_id, Params.text(fields, "address"), force_off, Params.confirm_name(fields), actor(env))
+              by_hand = Params.bool(Params.text(fields, "network_by_hand"), false)
+              job_id = Hotdish::VMs::Move.start(vm, host_id, Params.text(fields, "address"), force_off, Params.confirm_name(fields), actor(env), by_hand)
               env.response.status_code = 202
               {job_id: job_id}.to_json
             end
@@ -688,7 +689,8 @@ module Hotdish
             fields = Params.from_form(env.params.body)
             host_id = Params.existing_host_id(fields)
             force_off = Params.bool(Params.text(fields, "force_off"), false)
-            job_id = Hotdish::VMs::Move.start(vm, host_id, Params.text(fields, "address"), force_off, Params.confirm_name(fields), actor(env))
+            by_hand = Params.bool(Params.text(fields, "network_by_hand"), false)
+            job_id = Hotdish::VMs::Move.start(vm, host_id, Params.text(fields, "address"), force_off, Params.confirm_name(fields), actor(env), by_hand)
             redirect_with(env, "/jobs/#{job_id}", "success", "Moving #{vm.name}. It stays off until it starts on the new host.")
           end
         end

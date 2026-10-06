@@ -45,6 +45,19 @@ module MoveSpec
     Hotdish::VMs::Repo.find!(vm.id)
   end
 
+  SNAPSHOT = "hd-20261201T000000Z"
+
+  def self.with_layers(name : String = "app1") : Hotdish::VMs::VM
+    vm = self.vm(name)
+    Hotdish::VMs::Disks.add(vm, "data", 10_i64, VMSpec.actor)
+    Hotdish::VMs::Disks.add(Hotdish::VMs::Repo.find!(vm.id), "logs", 5_i64, VMSpec.actor)
+    VMSpec.wait_idle
+    host = Hotdish::Hosts.get(vm.host_id)
+    host.create_snapshot(vm.name, SNAPSHOT, "before")
+    Hotdish.db.writer.exec("INSERT INTO snapshot_autos (vm_id, snapshot) VALUES (?, ?)", vm.id, SNAPSHOT)
+    Hotdish::VMs::Repo.find!(vm.id)
+  end
+
   def self.job(job_id : Int64) : Hotdish::Jobs::Job
     VMSpec.wait_idle
     Hotdish::Jobs.find(job_id).not_nil!
@@ -124,17 +137,14 @@ describe Hotdish::VMs::Move do
       target.name.should eq("rack")
     end
 
-    it "blocks a vm with snapshots, extra addresses or a server it can't reach" do
+    it "blocks a vm with extra addresses or a server it can't reach" do
       source, target = MoveSpec.setup
       vm = MoveSpec.vm
-      source.create_snapshot(vm.name, "hd-20261201T000000Z", "before")
       Hotdish.db.writer.exec("UPDATE ips SET state = 'used', vm_id = ?, is_primary = 0 WHERE address = '10.0.0.9'", vm.id)
       source.move_reachable = false
       plan = Hotdish::VMs::Move.check(vm, 2_i64)
       plan.ready?.should be_false
-      plan.problems.any?(&.includes?("snapshots")).should be_true
       plan.problems.any?(&.includes?("extra addresses first (10.0.0.9)")).should be_true
-      source.delete_snapshot(vm.name, "hd-20261201T000000Z", Hotdish::Jobs::MemoryReporter.new)
       Hotdish.db.writer.exec("UPDATE ips SET state = 'free', vm_id = NULL WHERE address = '10.0.0.9'")
       plan = Hotdish::VMs::Move.check(vm, 2_i64)
       plan.problems.size.should eq(1)
@@ -142,12 +152,50 @@ describe Hotdish::VMs::Move do
       plan.problems.first.should contain("TCP port 8042")
     end
 
-    it "blocks a vm with extra disks and says how to get it across" do
+    it "plans every disk and snapshot and counts them in the copy and the space check" do
+      source, _ = MoveSpec.setup
+      vm = MoveSpec.with_layers
+      plan = Hotdish::VMs::Move.check(vm, 2_i64)
+      plan.problems.should be_empty
+      plan.disks.map { |disk| {disk.name, disk.target, disk.files} }.should eq([{"main", "vda", 2}, {"data", "vdb", 2}, {"logs", "vdc", 2}])
+      plan.snapshots.should eq([MoveSpec::SNAPSHOT])
+      files = source.move_source(vm.name).files
+      files.size.should eq(6)
+      plan.disk_bytes.should eq(files.sum(0_i64, &.bytes))
+      plan.disks.sum(0_i64, &.bytes).should eq(plan.disk_bytes)
+      plan.virtual_bytes.should eq((20_i64 + 10 + 5) * 1024 * 1024 * 1024)
+    end
+
+    it "says which disks don't line up when Hot Dish and the server disagree" do
       MoveSpec.setup
       vm = MoveSpec.vm
-      Hotdish.db.writer.exec("INSERT INTO vm_disks (vm_id, name, target, size_gb) VALUES (?, 'data', 'vdb', 10), (?, 'logs', 'vdc', 5)", vm.id, vm.id)
+      Hotdish.db.writer.exec("INSERT INTO vm_disks (vm_id, name, target, size_gb) VALUES (?, 'data', 'vdb', 10)", vm.id)
       plan = Hotdish::VMs::Move.check(vm, 2_i64, probe: false)
-      plan.problems.should contain("#{vm.name} has extra disks (data, logs), and a move only copies the main disk. Back it up and restore it as a new VM on the other server instead, or remove the extra disks first")
+      plan.problems.should contain("app1's extra disks in Hot Dish (data) don't match the disks on its host (none). Check its Extra disks list first")
+    end
+
+    it "asks to update an agent that can't copy extra disks or snapshots" do
+      source, target = MoveSpec.setup
+      vm = MoveSpec.with_layers
+      target.unsupported = Set{Hotdish::HostTypes::MOVE_DISKS_FEATURE}
+      plan = Hotdish::VMs::Move.check(vm, 2_i64, probe: false)
+      plan.problems.should contain("Update rack first, its agent is too old to move a VM with extra disks or snapshots. app1 has extra disks (data, logs) and 1 snapshot")
+      Hotdish::VMs::Move.destinations(vm).first.reason.should eq("Update rack first, its agent is too old to move a VM with extra disks or snapshots. app1 has extra disks")
+      target.unsupported = Set(String).new
+      source.unsupported = Set{Hotdish::HostTypes::MOVE_DISKS_FEATURE}
+      Hotdish::VMs::Move.check(vm, 2_i64, probe: false).problems.should contain("Update local first, its agent is too old to move a VM with extra disks or snapshots. app1 has extra disks (data, logs) and 1 snapshot")
+      expect_raises(Hotdish::VMs::Error, /Update local first/) { Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor) }
+      Hotdish.db.reader.query_one("SELECT COUNT(*) FROM vm_moves", as: Int64).should eq(0)
+    end
+
+    it "still moves a plain vm through an agent that can't copy extra disks" do
+      source, target = MoveSpec.setup
+      vm = MoveSpec.vm
+      source.unsupported = Set{Hotdish::HostTypes::MOVE_DISKS_FEATURE}
+      target.unsupported = Set{Hotdish::HostTypes::MOVE_DISKS_FEATURE}
+      Hotdish::VMs::Move.check(vm, 2_i64).problems.should be_empty
+      job = MoveSpec.job(Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor))
+      job.status.should eq("succeeded"), job.log
     end
 
     it "blocks a vm in rescue mode" do
@@ -287,9 +335,10 @@ describe Hotdish::VMs::Move do
       vm = MoveSpec.vm(protect: true)
       expect_raises(Hotdish::VMs::ValidationError, /type app1/) { Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "nope", VMSpec.actor) }
       expect_raises(Hotdish::VMs::ProtectedError) { Hotdish::VMs::Move.start(vm, 2_i64, nil, true, "app1", VMSpec.actor) }
-      source.create_snapshot(vm.name, "hd-20261201T000000Z", "before")
-      expect_raises(Hotdish::VMs::Error, /snapshots/) { Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor) }
+      Hotdish.db.writer.exec("UPDATE ips SET state = 'used', vm_id = ?, is_primary = 0 WHERE address = '10.0.0.9'", vm.id)
+      expect_raises(Hotdish::VMs::Error, /extra addresses/) { Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor) }
       MoveSpec.audit("vm.move").map(&.[0]).should eq(["failed", "failed", "failed"])
+      source.name.should eq("local")
       Hotdish.db.reader.query_one("SELECT COUNT(*) FROM vm_moves", as: Int64).should eq(0)
     end
 
@@ -441,5 +490,105 @@ describe "moving a vm with IPv6" do
     Hotdish::VMs::Reconciler.reconcile_job(Hotdish::Jobs.find(job_id).not_nil!)
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE s.host_id = 2 AND s.family = 6", as: Int64).should eq(0)
     Hotdish::VMs::IpPool.ipv6_for(vm.id).not_nil!.address.should start_with("2001:db8:1:1:")
+  end
+end
+
+describe "moving a vm with extra disks and snapshots" do
+  it "copies every disk file in one transfer, keeps the snapshots and moves the disk rows" do
+    source, target = MoveSpec.setup
+    vm = MoveSpec.with_layers
+    names = source.move_source(vm.name).files.map(&.name)
+    job = MoveSpec.job(Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor))
+    job.status.should eq("succeeded"), job.log
+    source.sent_files.should eq([names])
+    names.each { |file| job.log.should contain("#{file}: ") }
+    job.log.should contain("kept 1 snapshot: #{MoveSpec::SNAPSHOT}")
+    target.data_disks("app1").transform_values(&.target).should eq({"data" => "vdb", "logs" => "vdc"})
+    target.list_snapshots("app1").map(&.name).should eq([MoveSpec::SNAPSHOT])
+    target.domain("app1").not_nil!.state.should eq(Hotdish::HostTypes::DomainState::Running)
+    Hotdish.db.reader.query_all("SELECT name, target, pending_start FROM vm_disks WHERE vm_id = ? ORDER BY name", vm.id, as: {String, String, Int64}).should eq([{"data", "vdb", 0_i64}, {"logs", "vdc", 0_i64}])
+    Hotdish.db.reader.query_one("SELECT COUNT(*) FROM snapshot_autos WHERE vm_id = ? AND snapshot = ?", vm.id, MoveSpec::SNAPSHOT, as: Int64).should eq(1)
+    Hotdish::Backups::ChainReset.at(vm.id).not_nil![1].should eq("moved")
+    source.domain("app1").should be_nil
+    source.discarded.should eq([{"app1", true}])
+    source.discarded_files.should eq(names)
+    target.discarded.should be_empty
+    MoveSpec.audit("vm.move").first[1].should contain(%("snapshots":"1"))
+  end
+
+  it "switches nothing over when one disk's checksum doesn't match, and throws away every copy" do
+    source, target = MoveSpec.setup
+    vm = MoveSpec.with_layers
+    names = source.move_source(vm.name).files.map(&.name)
+    target.move_corrupt = "app1_logs.qcow2"
+    job = MoveSpec.job(Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor))
+    job.status.should eq("failed")
+    job.error.to_s.should eq("the copy of app1_logs.qcow2 on rack doesn't match the one on local, so nothing was switched over")
+    target.discarded.should eq([{"app1", false}])
+    target.discarded_files.should eq(names)
+    target.staged?("app1").should be_false
+    target.domain("app1").should be_nil
+    Hotdish::VMs::Repo.find!(vm.id).host_id.should eq(1)
+    source.domain("app1").not_nil!.state.should eq(Hotdish::HostTypes::DomainState::Running)
+    source.list_snapshots("app1").map(&.name).should eq([MoveSpec::SNAPSHOT])
+    source.data_disks("app1").keys.sort.should eq(["data", "logs"])
+    Hotdish.db.reader.query_one("SELECT state FROM ips WHERE address = '10.0.1.2'", as: String).should eq("free")
+  end
+
+  it "removes the placed domain and every disk file from the new server when a later step fails" do
+    source, target = MoveSpec.setup(Hotdish::FakeHost.new(1_i64, "local", 0.0, 1), MoveSpec::QuietFake.new(2_i64, "rack", 0.0, 2))
+    vm = MoveSpec.with_layers
+    names = source.move_source(vm.name).files.map(&.name)
+    job = MoveSpec.job(Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor))
+    job.status.should eq("failed")
+    target.discarded.should eq([{"app1", true}])
+    target.discarded_files.should eq(names)
+    target.domain("app1").should be_nil
+    target.data_disks("app1").should be_empty
+    source.domain("app1").not_nil!.state.should eq(Hotdish::HostTypes::DomainState::Running)
+    Hotdish.db.reader.query_one("SELECT COUNT(*) FROM vm_disks WHERE vm_id = ?", vm.id, as: Int64).should eq(2)
+  end
+
+  it "removes every disk file when the panel restarted before the switch" do
+    source, target = MoveSpec.setup
+    vm = MoveSpec.with_layers
+    names = source.move_source(vm.name).files.map(&.name)
+    address = Hotdish::VMs::IpPool.reserve(2_i64, vm.id, nil, false)
+    job_id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, actor, created_at) VALUES (1, ?, 'app1', 'vm.move', 'running', 'josh', unixepoch() - 7200)", vm.id).last_insert_id
+    Hotdish.db.writer.exec("INSERT INTO vm_moves (vm_id, vm_name, job_id, source_host_id, target_host_id, address_id, was_running) VALUES (?, 'app1', ?, 1, 2, ?, 0)", vm.id, job_id, address.id)
+    Hotdish::VMs::Reconciler.reconcile_job(Hotdish::Jobs.find(job_id).not_nil!)
+    target.discarded.should eq([{"app1", true}])
+    target.discarded_files.should eq(names)
+  end
+end
+
+describe "moving a vm Hot Dish can't write network settings into" do
+  it "needs consent, then starts it without waiting for its address and says what to type in" do
+    source, target = MoveSpec.setup(Hotdish::FakeHost.new(1_i64, "local", 0.0, 1), MoveSpec::QuietFake.new(2_i64, "rack", 0.0, 2))
+    vm = MoveSpec.vm
+    Hotdish.db.writer.exec("UPDATE vms SET image_id = (SELECT id FROM images WHERE name = 'iso') WHERE id = ?", vm.id)
+    vm = Hotdish::VMs::Repo.find!(vm.id)
+    plan = Hotdish::VMs::Move.check(vm, 2_i64)
+    plan.problems.should be_empty
+    plan.manual_network.should be_true
+    plan.new_prefix.should eq(28)
+    plan.new_gateway.should eq("10.0.1.1")
+    expect_raises(Hotdish::VMs::ValidationError, /set the address from its Console/) { Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor) }
+    job = MoveSpec.job(Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor, network_by_hand: true))
+    job.status.should eq("succeeded"), job.log
+    job.log.should contain("Set these from app1's Console after the move: address 10.0.1.2/28, gateway 10.0.1.1")
+    job.log.should contain("didn't wait for its guest agent")
+    target.domain("app1").not_nil!.state.should eq(Hotdish::HostTypes::DomainState::Running)
+    target.file("app1", "/etc/netplan/50-hotdish.yaml").should be_nil
+    Hotdish::VMs::Repo.find!(vm.id).host_id.should eq(2)
+    MoveSpec.audit("vm.move").last[1].should contain(%("network_by_hand":"yes"))
+    source.domain("app1").should be_nil
+  end
+
+  it "doesn't show the settings for a vm Hot Dish can set up itself" do
+    MoveSpec.setup
+    plan = Hotdish::VMs::Move.check(MoveSpec.vm, 2_i64, probe: false)
+    plan.manual_network.should be_false
+    plan.new_gateway.should be_nil
   end
 end

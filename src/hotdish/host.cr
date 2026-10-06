@@ -87,7 +87,7 @@ module Hotdish
       raise Error.new(move_too_old)
     end
 
-    def move_discard(name : String, domain : Bool) : Nil
+    def move_discard(name : String, domain : Bool, files : Array(String)? = nil) : Nil
       raise Error.new(move_too_old)
     end
 

@@ -26,7 +26,7 @@ module Hotdish
       record VMResize, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, restart : Bool, wait : Bool, json : Bool
       record VMLimits, name : String, values : Hash(String, Int64), none : Bool, json : Bool
       record VMIP, name : String, address : String, wait : Bool, json : Bool, family : Int32? = nil
-      record VMMove, name : String, to : String?, address : String?, force_off : Bool, check : Bool, yes : Bool, wait : Bool, json : Bool
+      record VMMove, name : String, to : String?, address : String?, force_off : Bool, check : Bool, yes : Bool, wait : Bool, json : Bool, network_by_hand : Bool = false
       record VMExec, name : String, command : String, json : Bool
       record VMSession, name : String
       record VMRescue, action : String, name : String, stop : Bool, wait : Bool, json : Bool
@@ -372,17 +372,19 @@ module Hotdish
         yes = false
         wait = false
         json = false
-        banner = "vm move <name> --to <server> [--address <ip>] [--force-off] [--check] [--yes] [--wait] [--json]"
+        by_hand = false
+        banner = "vm move <name> --to <host> [--address <ip>] [--force-off] [--network-by-hand] [--check] [--yes] [--wait] [--json]"
         parsed = scan(argv, banner) do |parser|
           parser.on("--to HOST", "the host to move to, by name or id. leave it out to list the hosts") { |value| to = value }
           parser.on("--address IP", "the address to use on the new host (defaults to the next free one)") { |value| address = value }
           parser.on("--force-off", "cut the power if the vm doesn't shut down in time") { force_off = true }
+          parser.on("--network-by-hand", "for a vm hot dish can't write network settings into, agree to set the new address from its console") { by_hand = true }
           parser.on("--check", "run the checks and show the plan, but don't move anything") { check = true }
           parser.on("--yes", "skip typing the vm name to confirm") { yes = true }
           parser.on("--wait", "stay and show progress until the job finishes") { wait = true }
           parser.on("--json", "print the raw api response as json") { json = true }
         end
-        VMMove.new(vm_name!(exactly(parsed, 1, banner).first), to, address, force_off, check, yes, wait, json)
+        VMMove.new(vm_name!(exactly(parsed, 1, banner).first), to, address, force_off, check, yes, wait, json, by_hand)
       end
 
       def self.vm_exec(argv : Array(String)) : VMExec

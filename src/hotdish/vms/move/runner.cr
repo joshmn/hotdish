@@ -12,6 +12,9 @@ module Hotdish
         @mac : String
         @uuid : String? = nil
         @old_addresses : Array(String)
+        @files : Array(String)? = nil
+        @data_drives = 0
+        @manual = false
 
         def initialize(@move_id : Int64, @vm : VM, @source : Host, @target : Host, @address : IpPool::Address, @links : Array(String), @force_off : Bool, @actor : Audit::Actor, @reporter : Jobs::Reporter, @address6 : IpPool::Address? = nil)
           @mac = (@address.provider_mac || @vm.mac).downcase
@@ -73,9 +76,17 @@ module Hotdish
           end
           @reporter.check_cancelled!
           disk = @source.move_source(name)
-          raise Error.new("#{name}'s disk is #{disk.format}, only qcow2 disks can move") unless disk.format == "qcow2"
-          if backing = disk.backing_file
-            raise Error.new("#{name}'s disk depends on another file (#{backing}), so it can't be copied on its own")
+          data_disks = Hotdish.db.reader.query_all("SELECT name FROM vm_disks WHERE vm_id = ? ORDER BY name", @vm.id, as: String)
+          if disk.layered? || !data_disks.empty?
+            {@source, @target}.each do |host|
+              raise Error.new(Move.disks_update_message(host.name)) unless Move.supports_disks?(host)
+            end
+          end
+          problems = Move.source_problems(name, disk, data_disks)
+          raise Error.new(problems.first) unless problems.empty?
+          unless disk.files.empty?
+            @files = disk.files.map(&.name)
+            @data_drives = disk.files.map(&.drive).uniq.size - 1
           end
           copy(disk, keys, token)
           @reporter.check_cancelled!
@@ -86,9 +97,10 @@ module Hotdish
           @reporter.phase("setting up #{name} on #{@target.name}")
           kind, config = guest_config
           @placed = true
-          @uuid = @target.move_place(HostTypes::MovePlace.new(name, disk.xml, network, config, @vm.vcpus, @vm.ram_mb, @vm.uuid, disk.bytes, disk.virtual_bytes, kind))
+          @uuid = @target.move_place(HostTypes::MovePlace.new(name, disk.xml, network, config, @vm.vcpus, @vm.ram_mb, @vm.uuid, disk.bytes, disk.virtual_bytes, kind, disk.files, disk.snapshots))
           @target.set_ip_filter(name, @mac, network.addresses) if network.uses_ipv6?
           @reporter.log("#{name} is set up on #{@target.name} with #{address_words}")
+          @reporter.log("kept #{disk.snapshots.size} #{disk.snapshots.size == 1 ? "snapshot" : "snapshots"}: #{disk.snapshots.map(&.name).join(", ")}") unless disk.snapshots.empty?
           apply_firewall
           if @was_running
             @reporter.check_cancelled!
@@ -96,7 +108,7 @@ module Hotdish
             @started = true
             Moving.mark_started(@move_id)
             @target.power(name, HostTypes::PowerAction::Start)
-            wait_until_up
+            @manual ? wait_until_running : wait_until_up
           end
           @reporter.phase("switching #{name} over to #{@target.name}")
           switch
@@ -105,7 +117,8 @@ module Hotdish
         private def guest_config : {String, String}
           profile = GuestOs.profile_for(@vm)
           unless profile
-            @reporter.log("Hot Dish doesn't know how #{name}'s network is set up inside the VM, so set #{address_words} by hand from the Console after the move")
+            @manual = true
+            @reporter.log("Hot Dish doesn't know how #{name}'s network is set up inside the VM, so it can't write the new address into it. #{manual_settings}")
             return {"none", ""}
           end
           kind = profile.network_manager? ? OsProfiles::NETWORK_MANAGER : OsProfiles::NETPLAN
@@ -113,6 +126,35 @@ module Hotdish
             raise Error.new("update #{@target.name} first, its agent is too old to set up anything but Ubuntu and Debian networking. Then move #{name}")
           end
           {kind, GuestOs.render_main(profile, @mac, [@address] + (@address6.try { |extra| [extra] } || [] of IpPool::Address))}
+        end
+
+        def manual_settings : String
+          parts = ["Set these from #{name}'s Console after the move: address #{@address.address}/#{@address.prefix}"]
+          parts << "gateway #{@address.gateway}" unless @address.gateway.empty?
+          parts << "DNS #{@address.dns.join(", ")}" unless @address.dns.empty?
+          parts << "MAC address #{@mac}"
+          @address6.try { |extra| parts << "and IPv6 address #{extra.address}/#{extra.prefix} with gateway #{extra.gateway}" }
+          parts.join(", ")
+        end
+
+        private def wait_until_running : Nil
+          @reporter.phase("waiting for #{name} to start on #{@target.name}")
+          deadline = Time.instant + Move.boot_timeout
+          loop do
+            info = begin
+              @target.domain(name)
+            rescue Host::Error
+              nil
+            end
+            if info && (info.state.shut_off? || info.state.crashed?)
+              raise Error.new("#{name} stopped while it was starting on #{@target.name}")
+            end
+            break if info && info.state.running?
+            raise Error.new("#{name} didn't start on #{@target.name} within #{Move.boot_timeout.total_minutes.to_i} minutes") if Time.instant >= deadline
+            @reporter.check_cancelled!
+            sleep Move.poll_interval
+          end
+          @reporter.log("#{name} is running on #{@target.name}. Hot Dish didn't wait for its guest agent or its new address, since the address has to be set by hand")
         end
 
         private def shut_down : Nil
@@ -140,10 +182,12 @@ module Hotdish
         end
 
         private def copy(disk : HostTypes::MoveSource, keys : Credentials, token : String) : Nil
-          @reporter.phase("copying the disk to #{@target.name}")
-          @reporter.log("copying #{Move.human_bytes(disk.bytes)} from #{@source.name} to #{@target.name}, trying #{@links.map { |link| "#{link}:#{Move.port}" }.join(", then ")}")
-          receive = HostTypes::MoveReceive.new(name, "disk", token, keys.receiver_keys, Move.port, Move.wait_seconds, disk.bytes)
-          send = HostTypes::MoveSend.new(name, "disk", token, keys.sender_keys, @links, Move.port, disk.disk_path, Move.probe_seconds, Move.connect_seconds)
+          several = disk.files.size > 1
+          @reporter.phase(several ? "copying the disks to #{@target.name}" : "copying the disk to #{@target.name}")
+          what = several ? "#{disk.files.size} disk files (#{disk.files.map(&.name).join(", ")})" : Move.human_bytes(disk.total_bytes)
+          @reporter.log("copying #{several ? "#{Move.human_bytes(disk.total_bytes)} in #{what}" : what} from #{@source.name} to #{@target.name}, trying #{@links.map { |link| "#{link}:#{Move.port}" }.join(", then ")}")
+          receive = HostTypes::MoveReceive.new(name, "disk", token, keys.receiver_keys, Move.port, Move.wait_seconds, disk.total_bytes, disk.files)
+          send = HostTypes::MoveSend.new(name, "disk", token, keys.sender_keys, @links, Move.port, disk.disk_path, Move.probe_seconds, Move.connect_seconds, disk.files)
           landed = Channel(HostTypes::MoveTransfer | Exception).new(1)
           spawn(name: "move-receive-#{name}") do
             outcome = begin
@@ -176,11 +220,23 @@ module Hotdish
             raise Error.new("#{@target.name} never said whether the copy arrived")
           end
           raise Error.new("#{@target.name} couldn't take the copy: #{received.message}") if received.is_a?(Exception)
-          unless received.sha256 == sent.sha256 && received.bytes == sent.bytes && sent.bytes == disk.bytes
-            raise Error.new("the copy on #{@target.name} doesn't match the disk on #{@source.name}, so nothing was switched over")
-          end
           rate = sent.rate
-          @reporter.log("copied #{Move.human_bytes(sent.bytes)} in #{sent.seconds.round.to_i}s#{rate > 0 ? " (#{Move.rate_words(rate)})" : ""} through #{sent.address}, sha256 #{sent.sha256} matches on both hosts")
+          if disk.files.empty?
+            unless received.sha256 == sent.sha256 && received.bytes == sent.bytes && sent.bytes == disk.bytes
+              raise Error.new("the copy on #{@target.name} doesn't match the disk on #{@source.name}, so nothing was switched over")
+            end
+            @reporter.log("copied #{Move.human_bytes(sent.bytes)} in #{sent.seconds.round.to_i}s#{rate > 0 ? " (#{Move.rate_words(rate)})" : ""} through #{sent.address}, sha256 #{sent.sha256} matches on both hosts")
+            return
+          end
+          disk.files.each do |file|
+            mine = sent.files.find { |entry| entry.name == file.name }
+            theirs = received.files.find { |entry| entry.name == file.name }
+            unless mine && theirs && mine.sha256 == theirs.sha256 && mine.bytes == theirs.bytes && mine.bytes == file.bytes
+              raise Error.new("the copy of #{file.name} on #{@target.name} doesn't match the one on #{@source.name}, so nothing was switched over")
+            end
+          end
+          @reporter.log("copied #{Move.human_bytes(sent.bytes)} in #{sent.seconds.round.to_i}s#{rate > 0 ? " (#{Move.rate_words(rate)})" : ""} through #{sent.address}")
+          sent.files.each { |entry| @reporter.log("#{entry.name}: #{Move.human_bytes(entry.bytes)}, sha256 #{entry.sha256} matches on both hosts") }
         end
 
         private def apply_firewall : Nil
@@ -250,6 +306,10 @@ module Hotdish
             end
             conn.exec(IpPool::DROP_FREE_V6_SQL)
             conn.exec("DELETE FROM private_network_members WHERE vm_id = ?", @vm.id)
+            disks = conn.exec("UPDATE vm_disks SET pending_start = 0, updated_at = unixepoch() WHERE vm_id = ?", @vm.id).rows_affected
+            unless @files.nil? || disks == @data_drives
+              raise Error.new("#{name} has #{disks} extra #{disks == 1 ? "disk" : "disks"} in Hot Dish but #{@data_drives} were copied, so it wasn't switched over")
+            end
             {"metrics_1m", "metrics_1h", "bandwidth_daily"}.each do |table|
               conn.exec("UPDATE OR REPLACE #{table} SET host_id = ? WHERE host_id = ? AND subject = ?", @target.id, @source.id, subject)
             end
@@ -262,14 +322,15 @@ module Hotdish
           Backups::ChainReset.mark(@vm.id, "moved")
           Limits.reapply(@target, @vm.id, @reporter) unless Limits.for(@vm.id).none?
           @reporter.log("#{name} now runs on #{@target.name} at #{address_words}")
+          @reporter.log(manual_settings) if @manual
           Audit.record("vm.moved", @actor, name, details)
           notify(@source.id)
           notify(@target.id)
           Vlans.cleanup_unused(@source.id, @actor)
           @reporter.phase("removing the old copy from #{@source.name}")
           begin
-            @source.remove_domain(name)
-            @reporter.log("removed the old copy of #{name} and its disk from #{@source.name}")
+            @source.move_discard(name, true, @files)
+            @reporter.log("removed the old copy of #{name} and its #{(@files.try(&.size) || 1) > 1 ? "disk files" : "disk"} from #{@source.name}")
           rescue error : Host::Error
             @reporter.log(Move.leftover_message(name, @source.name, error.message))
           end
@@ -314,7 +375,7 @@ module Hotdish
         end
 
         private def discard : Bool
-          @target.move_discard(name, @placed)
+          @target.move_discard(name, @placed, @files)
           @reporter.log(@placed ? "removed the new copy of #{name} from #{@target.name}" : "removed the partial copy from #{@target.name}")
           true
         rescue error

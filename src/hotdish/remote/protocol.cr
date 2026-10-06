@@ -107,7 +107,7 @@ module Hotdish
         "features", "iso_folder", "iso_upload_chunk",
       }
 
-      AGENT_FEATURES = %w(os_profiles isos)
+      AGENT_FEATURES = %w(os_profiles isos move_disks)
 
       AGENT_RESTARTED = "agent_restarted"
       UPGRADE_BUSY    = "an update is already in progress on this host"
@@ -234,7 +234,7 @@ module Hotdish
         alias MoveReceive = NamedTuple(job_id: Int64, request: HostTypes::MoveReceive)
         alias MoveSend = NamedTuple(job_id: Int64, request: HostTypes::MoveSend)
         alias MovePlace = NamedTuple(request: HostTypes::MovePlace)
-        alias MoveDiscard = NamedTuple(name: String, domain: Bool)
+        alias MoveDiscard = NamedTuple(name: String, domain: Bool, files: Array(String)?)
         alias SetUserPassword = NamedTuple(name: String, user: String, password_hash: String?)
         alias VmLimits = NamedTuple(name: String, mac: String, limits: HostTypes::VmLimits)
         alias Rescue = NamedTuple(job_id: Int64, name: String, spec: HostTypes::RescueSpec)

@@ -178,6 +178,21 @@ module Hotdish
         if block = plan["ipv6_block"]?.try(&.as_s?)
           lines << "new ipv6: a random address from #{block} (was #{cell(plan, "old_ipv6")})"
         end
+        if plan["manual_network"]?.try(&.as_bool?)
+          settings = ["address #{cell(plan, "address")}/#{cell(plan, "new_prefix")}"]
+          settings << "gateway #{cell(plan, "new_gateway")}" unless cell(plan, "new_gateway") == "-"
+          dns = field(plan, "new_dns").try(&.as_a?) || [] of JSON::Any
+          settings << "dns #{dns.map(&.to_s).join(", ")}" unless dns.empty?
+          lines << "hot dish can't write the new address into #{name}. after the move, set it from the console: #{settings.join(", ")}"
+        end
+        disks = field(plan, "disks").try(&.as_a?) || [] of JSON::Any
+        disks.each do |disk|
+          files = number(disk, "files").try(&.to_i64) || 1_i64
+          bytes = (number(disk, "bytes").try(&.to_i64) || 0_i64) / 1_000_000_000.0
+          lines << "disk #{cell(disk, "name")} (#{cell(disk, "target")}): #{bytes.round(1)} GB to copy#{files > 1 ? " in #{files} files" : ""}"
+        end
+        snapshots = field(plan, "snapshots").try(&.as_a?) || [] of JSON::Any
+        lines << "snapshots that move with it: #{snapshots.map(&.to_s).join(", ")}" unless snapshots.empty?
         tailscale = cell(plan, "tailscale_ip")
         lines << (tailscale == "-" ? "not on tailscale" : "tailscale ip stays #{tailscale}")
         networks = field(plan, "private_networks").try(&.as_a?) || [] of JSON::Any

@@ -530,8 +530,8 @@ module Hotdish
         raise move_error(error)
       end
 
-      def move_discard(name : String, domain : Bool) : Nil
-        call("move_discard", Protocol::Params::MoveDiscard.new(name: name, domain: domain), Nil)
+      def move_discard(name : String, domain : Bool, files : Array(String)? = nil) : Nil
+        call("move_discard", Protocol::Params::MoveDiscard.new(name: name, domain: domain, files: files), Nil)
       rescue error : Host::Error
         raise move_error(error)
       end

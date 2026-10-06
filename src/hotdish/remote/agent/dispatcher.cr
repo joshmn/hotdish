@@ -157,7 +157,7 @@ module Hotdish
             @host.move_place(params(request, Protocol::Params::MovePlace)[:request]).to_json
           when "move_discard"
             p = params(request, Protocol::Params::MoveDiscard)
-            @host.move_discard(p[:name], p[:domain])
+            @host.move_discard(p[:name], p[:domain], p[:files])
             "null"
           when "vm_passwords_ready" then @host.sets_vm_passwords?.to_json
           when "set_user_password"

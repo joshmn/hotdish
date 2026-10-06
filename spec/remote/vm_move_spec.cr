@@ -58,6 +58,34 @@ describe "moving vms between remote hosts" do
     request.params["request"]["addresses"].as_a.map(&.as_s).should eq(["100.64.0.3"])
   end
 
+  it "sends the disk files to throw away, and old agents read the call without them" do
+    host, remote = move_rig
+    seen = Channel(Hotdish::Remote::Protocol::Request).new(1)
+    spawn do
+      request = next_request(remote)
+      seen.send(request)
+      remote.send(Hotdish::Remote::Protocol::Response.new(request.id, JSON.parse("null")))
+    end
+    host.move_discard("app1", true, ["app1.qcow2", "app1_data.qcow2"])
+    request = seen.receive
+    request.params["files"].as_a.map(&.as_s).should eq(["app1.qcow2", "app1_data.qcow2"])
+    old = NamedTuple(name: String, domain: Bool).from_json(request.params.to_json)
+    old.should eq({name: "app1", domain: true})
+    Hotdish::Remote::Protocol::Params::MoveDiscard.from_json(%({"name": "app1", "domain": false}))[:files].should be_nil
+  end
+
+  it "reads a move source from an old agent as one disk" do
+    source = Hotdish::HostTypes::MoveSource.from_json(%({"xml": "<domain/>", "disk_path": "/var/lib/hotdish/host/disks/app1.qcow2", "format": "qcow2", "bytes": 100, "virtual_bytes": 200}))
+    source.files.should be_empty
+    source.layered?.should be_false
+    source.all_files.map { |file| {file.name, file.bytes, file.top} }.should eq([{"app1.qcow2", 100_i64, true}])
+    Hotdish::HostTypes::MoveTransfer.from_json(%({"address": "a", "bytes": 1, "sha256": "x", "seconds": 1.0})).files.should be_empty
+  end
+
+  it "says the agent can copy extra disks and snapshots" do
+    Hotdish::Remote::Protocol::AGENT_FEATURES.should contain(Hotdish::HostTypes::MOVE_DISKS_FEATURE)
+  end
+
   it "keeps keys out of logs and the stored command history" do
     move_keys.inspect.should_not contain("secret key pem")
     move_keys.to_s.should_not contain("cert pem")
