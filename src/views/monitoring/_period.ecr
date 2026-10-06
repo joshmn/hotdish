@@ -1,5 +1,8 @@
 <form class="row g-2 align-items-end mb-2" method="get" action="<%= h(period_action) %>" data-chart-period-form>
   <input type="hidden" name="tab" value="charts">
+  <% if (period_bw = page.bandwidth) && period_bw.month != Hotdish::Web::BandwidthPresenter.month_key(Time.utc) %>
+  <input type="hidden" name="month" value="<%= h(period_bw.month) %>">
+  <% end %>
   <% if (custom_from = page.range_from) && (custom_to = page.range_to) %>
   <input type="hidden" name="from" value="<%= custom_from %>">
   <input type="hidden" name="to" value="<%= custom_to %>">

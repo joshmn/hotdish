@@ -166,16 +166,21 @@ describe "host page" do
     html.should_not contain("/jobs/#{vm_job}")
   end
 
-  it "has eleven tabs with Hardware folded into Overview and Bandwidth kept like on a VM" do
-    Hotdish::Web::HostPresenter.tab_keys.should eq(["overview", "charts", "bandwidth", "storage", "security", "updates", "ips", "isos", "agent", "jobs", "settings"])
-    Hotdish::Web::VMPresenter.tab_keys.should contain("bandwidth")
+  it "has ten tabs with Hardware folded into Overview and Bandwidth into Monitoring" do
+    Hotdish::Web::HostPresenter.tab_keys.should eq(["overview", "charts", "storage", "security", "updates", "ips", "isos", "agent", "jobs", "settings"])
+    Hotdish::Web::VMPresenter.tab_keys.should_not contain("bandwidth")
     html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("overview"), Hotdish::Web::Routes::Hosts.rows.first)
     html.should contain(%(id="hardware"))
     html.should contain("Temperatures")
     html.should contain("Network interfaces")
     html.should_not contain("?tab=hardware")
     Hotdish::Web::HostPresenter.moved_path(4_i64, "hardware").should eq("/hosts/4#hardware")
-    Hotdish::Web::HostPresenter.moved_path(4_i64, "bandwidth").should be_nil
+    Hotdish::Web::HostPresenter.moved_path(4_i64, "bandwidth").should eq("/hosts/4?tab=charts#bandwidth")
+    Hotdish::Web::HostPresenter.moved_path(4_i64, "bandwidth", "2026-11").should eq("/hosts/4?tab=charts&month=2026-11#bandwidth")
+    Hotdish::Web::HostPresenter.moved_path(4_i64, "hardware", "2026-11").should eq("/hosts/4#hardware")
+    Hotdish::Web::VMPresenter.moved_path("web 1", "bandwidth").should eq("/vms/web%201?tab=charts#bandwidth")
+    Hotdish::Web::VMPresenter.moved_path("web1", "bandwidth", "2026-11").should eq("/vms/web1?tab=charts&month=2026-11#bandwidth")
+    Hotdish::Web::VMPresenter.moved_path("web1", "charts").should be_nil
     Hotdish::Web::HostPresenter.moved_path(4_i64, "agent").should be_nil
   end
 

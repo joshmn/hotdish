@@ -243,8 +243,9 @@ describe "vm page" do
     error_html.should contain(%(<option value="1h" selected>Last hour</option>))
   end
 
-  it "renders the bandwidth tab with totals and a month picker" do
-    pg = page(WebSpec.vm, "bandwidth")
+  it "renders bandwidth below the charts on the monitoring tab" do
+    pg = page(WebSpec.vm, "charts")
+    pg.range = "6h"
     totals = Hotdish::Monitoring::Bandwidth::Totals
     pg.bandwidth = Hotdish::Web::BandwidthView.new(
       today: totals.new(1024.0 * 1024 * 1024, 0.0),
@@ -263,6 +264,13 @@ describe "vm page" do
     html.should contain("Daily traffic, December 2026")
     html.should contain(%(<option value="2026-11">November 2026</option>))
     html.should contain("data-bandwidth-chart")
+    html.should contain(%(<section id="bandwidth">))
+    html.should contain(%(<h2 class="h5 mb-3">Bandwidth</h2>))
+    html.should contain(%(action="/vms/web01#bandwidth"))
+    html.should contain(%(<input type="hidden" name="range" value="6h">))
+    html.should_not contain(%(value="bandwidth"))
+    html.should_not contain("?tab=bandwidth")
+    html.index("data-vm-charts").not_nil!.should be < html.index(%(id="bandwidth")).not_nil!
   end
 
   it "renders the console tab with links and escaped output" do

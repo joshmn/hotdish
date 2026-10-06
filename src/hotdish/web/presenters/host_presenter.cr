@@ -99,11 +99,11 @@ module Hotdish
 
     module HostPresenter
       TABS = [
-        {"overview", "Overview"}, {"charts", "Monitoring"}, {"bandwidth", "Bandwidth"}, {"storage", "Storage"},
+        {"overview", "Overview"}, {"charts", "Monitoring"}, {"storage", "Storage"},
         {"security", "Security"}, {"updates", "Updates"}, {"ips", "IP addresses"}, {"isos", "ISOs"}, {"agent", "Agent"}, {"jobs", "Jobs"}, {"settings", "Settings"},
       ]
       LIVE_TABS = ["storage", "security", "updates"]
-      MOVED     = {"hardware" => {"overview", "hardware"}}
+      MOVED     = {"hardware" => {"overview", "hardware"}, "bandwidth" => {"charts", "bandwidth"}}
       CHARTS    = [
         {"CPU usage", "percent", "cpu"},
         {"Memory usage", "percent", "mem"},
@@ -126,9 +126,11 @@ module Hotdish
         "/hosts/#{id}/tab/#{tab}/fresh"
       end
 
-      def self.moved_path(id : Int64, tab : String) : String?
+      def self.moved_path(id : Int64, tab : String, month : String? = nil) : String?
         target = MOVED[tab]? || return nil
-        "#{path(id, target[0])}##{target[1]}"
+        base = path(id, target[0])
+        base += "#{base.includes?('?') ? '&' : '?'}month=#{URI.encode_www_form(month)}" if month && target[0] == "charts"
+        "#{base}##{target[1]}"
       end
 
       def self.page(row : Routes::Hosts::Row, tab : String, range : String, month : String? = nil, from : String? = nil, to : String? = nil, fresh : Bool = false) : HostPage
@@ -153,7 +155,6 @@ module Hotdish
           page.health = health(row.id)
         when "charts"
           page.charts = charts(row.id, range, range_from, range_to)
-        when "bandwidth"
           page.bandwidth = BandwidthPresenter.view(row.id, nil, month)
         when "storage"
           load_smart(page, live)

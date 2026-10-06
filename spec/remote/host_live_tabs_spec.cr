@@ -163,14 +163,20 @@ describe "host tabs that read from the host" do
 end
 
 describe "moved host settings and old tab urls" do
-  it "sends the old hardware tab to the overview and keeps the bandwidth tab" do
+  it "sends the old hardware and bandwidth tabs to their new sections" do
     browser = HostIntakeBrowser.session
     reply = browser.get("/hosts/1?tab=hardware")
     reply.status.should eq(302)
     reply.headers["Location"].should eq("/hosts/1#hardware")
-    bandwidth = browser.get("/hosts/1?tab=bandwidth")
-    bandwidth.status.should eq(200)
-    bandwidth.body.should contain(%(href="/hosts/1?tab=bandwidth" aria-current="page">Bandwidth</a>))
+    bandwidth = browser.get("/hosts/1?tab=bandwidth&month=2026-11")
+    bandwidth.status.should eq(302)
+    bandwidth.headers["Location"].should eq("/hosts/1?tab=charts&month=2026-11#bandwidth")
+    charts = browser.get("/hosts/1?tab=charts")
+    charts.status.should eq(200)
+    charts.body.should contain(%(<section id="bandwidth">))
+    charts.body.should contain("data-bandwidth-chart")
+    charts.body.should contain("js/monitoring.js")
+    charts.body.should_not contain(">Bandwidth</a>")
     browser.get("/hosts/1?tab=agent").status.should eq(200)
     browser.get("/hosts/1?tab=nope").body.should contain(%(href="/hosts/1" aria-current="page">Overview</a>))
   end

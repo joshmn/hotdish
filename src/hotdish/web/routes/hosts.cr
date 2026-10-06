@@ -256,7 +256,7 @@ module Hotdish
         def self.show(env : HTTP::Server::Context, error : String? = nil, form : HostIpForm? = nil) : String
           row = find(env)
           return Pages.not_found(env, "hosts", "Host not found", "That host doesn't exist.", "/hosts", "Back to hosts") unless row
-          if moved = HostPresenter.moved_path(row.id, env.params.query["tab"]? || "")
+          if moved = HostPresenter.moved_path(row.id, env.params.query["tab"]? || "", env.params.query["month"]?)
             env.redirect(moved)
             return ""
           end
@@ -287,7 +287,7 @@ module Hotdish
           case page.tab
           when "overview"
             env.set "scripts", "js/dashboard.js"
-          when "charts", "bandwidth"
+          when "charts"
             env.set "scripts", "vendor/uplot/uPlot.iife.min.js js/charts.js js/monitoring.js"
             env.set "styles", "vendor/uplot/uPlot.min.css"
           when "storage", "security"

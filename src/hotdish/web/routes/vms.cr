@@ -42,6 +42,10 @@ module Hotdish
           end
 
           get "/vms/:name" do |env|
+            if moved = VMPresenter.moved_path(env.params.url["name"], env.params.query["tab"]? || "", env.params.query["month"]?)
+              env.redirect(moved)
+              next ""
+            end
             show(env)
           end
 

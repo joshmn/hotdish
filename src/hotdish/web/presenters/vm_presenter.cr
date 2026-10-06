@@ -20,9 +20,10 @@ module Hotdish
   module Web
     module VMPresenter
       TABS = [
-        {"overview", "Overview"}, {"charts", "Monitoring"}, {"bandwidth", "Bandwidth"}, {"console", "Console"}, {"run", "Run command"},
+        {"overview", "Overview"}, {"charts", "Monitoring"}, {"console", "Console"}, {"run", "Run command"},
         {"backups", "Backups"}, {"snapshots", "Snapshots"}, {"network", "Network"}, {"settings", "Settings"}, {"history", "History"},
       ]
+      MOVED   = {"bandwidth" => {"charts", "bandwidth"}}
       RANGES  = Hotdish::Monitoring::Period.keys
       PERIODS = Hotdish::Monitoring::Period.labels.merge({Hotdish::Monitoring::Period::CUSTOM => "Custom range"})
       CHARTS  = [
@@ -42,6 +43,13 @@ module Hotdish
 
       def self.tab_keys : Array(String)
         TABS.map(&.[0])
+      end
+
+      def self.moved_path(name : String, tab : String, month : String? = nil) : String?
+        target = MOVED[tab]? || return nil
+        query = {"tab" => target[0]}
+        query["month"] = month if month
+        path(name, "?#{HTTP::Params.encode(query)}##{target[1]}")
       end
 
       def self.sentence(message : String?) : String
@@ -371,7 +379,6 @@ module Hotdish
           page.sparks = sparks(vm)
         when "charts"
           page.charts = charts(vm, range, range_from, range_to)
-        when "bandwidth"
           page.bandwidth = BandwidthPresenter.view(vm.host_id, "vm:#{vm.name}", month)
         when "console"
           page.console_text = console_text(vm)
