@@ -263,6 +263,34 @@ describe "Hotdish::LocalHost domains" do
       File.exists?(Hotdish::Paths.disk("web01")).should be_false
     end
 
+    it "removes leftover extra disk files even when the domain is gone, and leaves other VMs' files alone" do
+      harness = SpecSupport::Harness.new
+      Dir.mkdir_p(Hotdish::Paths.disks)
+      File.write(Hotdish::Paths.disk("web01"), "x")
+      File.write(Hotdish::Paths.data_disk("web01", "data"), "x")
+      File.write(Hotdish::Paths.data_disk("web01-b", "data"), "x")
+      File.write(File.join(Hotdish::Paths.disks, "web01_data.qcow2.moving"), "x")
+      harness.runner.on("virsh", host_args("destroy"), stderr: "error: failed to get domain 'web01'", exit_code: 1)
+      harness.runner.on("virsh", host_args("undefine"), stderr: "error: failed to get domain 'web01'", exit_code: 1)
+      harness.host.remove_domain("web01")
+      File.exists?(Hotdish::Paths.data_disk("web01", "data")).should be_false
+      File.exists?(Hotdish::Paths.data_disk("web01-b", "data")).should be_true
+      File.exists?(File.join(Hotdish::Paths.disks, "web01_data.qcow2.moving")).should be_true
+    end
+
+    it "keeps the extra disk files when asked to, and still removes the main disk" do
+      harness = SpecSupport::Harness.new
+      Dir.mkdir_p(Hotdish::Paths.disks)
+      File.write(Hotdish::Paths.disk("web01"), "x")
+      File.write(Hotdish::Paths.data_disk("web01", "data"), "x")
+      File.write(Hotdish::Paths.data_disk("web01", "logs"), "x")
+      harness.host.remove_domain_keeping_data_disks("web01")
+      harness.runner.ran?("virsh", host_args("undefine", "web01", "--nvram")).should be_true
+      File.exists?(Hotdish::Paths.disk("web01")).should be_false
+      File.exists?(Hotdish::Paths.data_disk("web01", "data")).should be_true
+      File.exists?(Hotdish::Paths.data_disk("web01", "logs")).should be_true
+    end
+
     it "raises on other undefine failures and keeps the disk" do
       harness = SpecSupport::Harness.new
       Dir.mkdir_p(Hotdish::Paths.disks)

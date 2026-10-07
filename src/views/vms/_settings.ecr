@@ -173,7 +173,7 @@
 
     <section class="border-top border-dark pt-3 mt-5">
       <h2 class="h4 mb-3">Reinstall</h2>
-      <p class="text-body-secondary">Wipes the disk and sets the VM up again from an image. It keeps its name, IP addresses, private networks and backups. Everything on the disk is lost, extra disks are removed, and its snapshots are deleted.</p>
+      <p class="text-body-secondary">Wipes the disk and sets the VM up again from an image. It keeps its name, IP addresses, private networks and backups. Everything on the main disk is lost and its snapshots are deleted. Extra disks are kept unless you choose to delete them.</p>
       <% if vm.protected? %>
       <button class="btn btn-outline-danger" type="button" disabled>Reinstall</button>
       <div class="form-text">Turn protection off on the Overview tab first.</div>

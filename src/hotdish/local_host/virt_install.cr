@@ -1,4 +1,5 @@
 require "../host"
+require "../paths"
 
 module Hotdish
   class LocalHost < Host
@@ -24,12 +25,15 @@ module Hotdish
           "--memory", spec.ram_mb.to_s,
           "--vcpus", spec.vcpus.to_s,
           "--import",
-          "--disk", "path=#{disk_path},format=qcow2,bus=virtio,discard=unmap,detect_zeroes=unmap",
+          "--disk", "path=#{disk_path},format=qcow2,bus=virtio,discard=unmap,detect_zeroes=unmap#{spec.data_disks.empty? ? "" : ",target.dev=vda"}",
           "--disk", "path=#{seed_path},device=cdrom",
           "--osinfo", spec.image.osinfo,
           "--virt-type", virt_type,
           "--cpu", cpu_mode(virt_type),
         ]
+        spec.data_disks.each do |disk|
+          args.concat(["--disk", "path=#{Paths.data_disk(spec.name, disk.name)},format=qcow2,bus=virtio,discard=unmap,target.dev=#{disk.target},serial=#{disk.name}"])
+        end
         args.concat(["--boot", "uefi"]) if arm?(spec.image.arch) || spec.image.uefi
         args.concat([
           "--network", "bridge=#{spec.network.bridge},mac=#{spec.network.mac.downcase},model=virtio",

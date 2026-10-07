@@ -329,6 +329,11 @@ module Hotdish
         call("remove_domain", Protocol::Params::Name.new(name: name), Nil)
       end
 
+      def remove_domain_keeping_data_disks(name : String) : Nil
+        raise Host::Error.new(keep_data_disks_refusal) unless keeps_data_disks?
+        call("remove_domain_keep", Protocol::Params::Name.new(name: name), Nil)
+      end
+
       def list_snapshots(name : String) : Array(SnapshotInfo)
         call("list_snapshots", Protocol::Params::Name.new(name: name), Array(SnapshotInfo))
       end

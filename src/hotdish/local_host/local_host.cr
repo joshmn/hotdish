@@ -129,6 +129,7 @@ module Hotdish
       disk = Paths.disk(name)
       raise Error.new("#{disk} already exists, so #{name} can't be created on #{@name}") if File.exists?(disk)
       check_shaping!(spec.limits)
+      check_kept_data_disks!(spec)
       seed_dir = File.join(Paths.seeds, name)
       Dir.mkdir_p(Paths.disks)
       Dir.mkdir_p(Paths.console_logs)
@@ -275,6 +276,14 @@ module Hotdish
     end
 
     def remove_domain(name : String) : Nil
+      remove_domain_and_disks(name, keep_data_disks: false)
+    end
+
+    def remove_domain_keeping_data_disks(name : String) : Nil
+      remove_domain_and_disks(name, keep_data_disks: true)
+    end
+
+    private def remove_domain_and_disks(name : String, keep_data_disks : Bool) : Nil
       ignoring_missing(Virsh.run(["destroy", name]))
       sources = disk_sources(name)
       result = Virsh.run(["undefine", name, "--nvram", "--managed-save", "--snapshots-metadata", "--checkpoints-metadata"])
@@ -289,7 +298,9 @@ module Hotdish
       end
       remove_firewall_filter(name)
       Backups::Checkpoints.forget(name)
-      owned = ([Paths.disk(name)] + sources).uniq
+      data = data_disk_files(name)
+      owned = ([Paths.disk(name)] + sources + data).uniq
+      owned.reject! { |source| data.includes?(source) || data_disk_file?(name, source) } if keep_data_disks
       owned.each do |source|
         if inside_disks?(source)
           File.delete?(source)
@@ -979,6 +990,34 @@ module Hotdish
       result = Virsh.run(["domblklist", name, "--details"], timeout: Virsh::QUICK)
       return [] of String unless result.success?
       Parsers::Domblklist.parse(result.stdout).select { |row| row.device == "disk" }.compact_map(&.source)
+    end
+
+    private def check_kept_data_disks!(spec : HostTypes::ProvisionSpec) : Nil
+      targets = Set(String).new
+      spec.data_disks.each do |disk|
+        raise Error.new(DataDiskNames::RULES) unless DataDiskNames.valid?(disk.name)
+        target = disk.target || raise Error.new("the extra disk #{disk.name} has no device name to attach it at")
+        raise Error.new("#{target} isn't a device name Hot Dish can attach an extra disk at") unless DATA_DISK_TARGETS.includes?(target)
+        raise Error.new("two extra disks both want #{target}") unless targets.add?(target)
+        path = Paths.data_disk(spec.name, disk.name)
+        raise Error.new("the extra disk #{disk.name} isn't on the host at #{path}") unless File.exists?(path)
+      end
+    end
+
+    private def data_disk_files(name : String) : Array(String)
+      return [] of String unless CloudInit::NAME_PATTERN.matches?(name) && Dir.exists?(Paths.disks)
+      Dir.children(Paths.disks).compact_map do |file|
+        path = File.join(Paths.disks, file)
+        path if data_disk_file?(name, path)
+      end.sort
+    end
+
+    private def data_disk_file?(name : String, path : String) : Bool
+      return false unless File.dirname(File.expand_path(path)) == File.expand_path(Paths.disks)
+      base = File.basename(path)
+      prefix = "#{name}_"
+      return false unless base.starts_with?(prefix) && base.ends_with?(".qcow2")
+      DataDiskNames.valid?(base[prefix.size...-6])
     end
 
     private def inside_disks?(path : String) : Bool

@@ -299,7 +299,8 @@ module Hotdish
       password_hash : String? = nil,
       ssh_password : Bool = false,
       limits : VmLimits? = nil,
-      watchdog : Bool = false do
+      watchdog : Bool = false,
+      data_disks : Array(DataDisk) = [] of DataDisk do
       include JSON::Serializable
     end
 
@@ -445,7 +446,8 @@ module Hotdish
     record DataDisk,
       name : String,
       size_gb : Int64,
-      target : String? = nil do
+      target : String? = nil,
+      formatted : Bool = false do
       include JSON::Serializable
     end
 

@@ -107,7 +107,7 @@ module Hotdish
         "features", "iso_folder", "iso_upload_chunk",
       }
 
-      AGENT_FEATURES = %w(os_profiles isos move_disks)
+      AGENT_FEATURES = %w(os_profiles isos move_disks reinstall_keeps_disks)
 
       AGENT_RESTARTED = "agent_restarted"
       UPGRADE_BUSY    = "an update is already in progress on this host"
@@ -132,6 +132,7 @@ module Hotdish
         "write_file"           => 2.minutes,
         "power"                => 3.minutes,
         "remove_domain"        => 5.minutes,
+        "remove_domain_keep"   => 5.minutes,
         "grow_disk"            => 10.minutes,
         "list_snapshots"       => 1.minute,
         "create_snapshot"      => 10.minutes,

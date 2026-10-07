@@ -96,6 +96,46 @@ describe "Hotdish::LocalHost#provision" do
     args.should_not contain("--boot")
   end
 
+  it "attaches kept extra disks at their old targets with their serials and remounts the formatted ones" do
+    harness = SpecSupport::Harness.new
+    seen = {} of String => String
+    harness.runner.handle do |command, args, _|
+      next unless command == "cloud-localds"
+      seen["user-data"] = File.read(File.join(File.dirname(args[1]), "user-data"))
+      File.write(args[1], "iso")
+      SpecSupport::ScriptedRunner.result
+    end
+    Dir.mkdir_p(Hotdish::Paths.disks)
+    File.write(Hotdish::Paths.data_disk("web01", "data"), "x")
+    File.write(Hotdish::Paths.data_disk("web01", "logs"), "x")
+    disks = [
+      Hotdish::HostTypes::DataDisk.new("data", 50_i64, "vdc", true),
+      Hotdish::HostTypes::DataDisk.new("logs", 10_i64, "vdb", false),
+    ]
+    harness.host.provision(SpecSupport::Builders.spec(arch: "amd64", virt_type: "kvm").copy_with(data_disks: disks), harness.reporter)
+    args = virt_install_args(harness.runner)
+    disk_args = args.each_index.select { |index| args[index] == "--disk" }.map { |index| args[index + 1] }.to_a
+    disk_args[0].should end_with(",target.dev=vda")
+    disk_args.should contain("path=#{Hotdish::Paths.data_disk("web01", "data")},format=qcow2,bus=virtio,discard=unmap,target.dev=vdc,serial=data")
+    disk_args.should contain("path=#{Hotdish::Paths.data_disk("web01", "logs")},format=qcow2,bus=virtio,discard=unmap,target.dev=vdb,serial=logs")
+    runcmd = YAML.parse(seen["user-data"])["runcmd"].as_a
+    mounts = runcmd.select { |entry| entry.as_a?.try { |list| list[0].as_s == "sh" } }
+    mounts.size.should eq(1)
+    script = mounts.first.as_a[2].as_s
+    script.should contain("dev=/dev/disk/by-id/virtio-data")
+    script.should contain("LABEL=data /mnt/data $fs defaults,nofail 0 $pass")
+    script.should_not contain("logs")
+  end
+
+  it "refuses to provision when a kept extra disk is missing" do
+    harness = SpecSupport::Harness.new
+    disks = [Hotdish::HostTypes::DataDisk.new("data", 50_i64, "vdb", true)]
+    expect_raises(Hotdish::Host::Error, /isn't on the host/) do
+      harness.host.provision(SpecSupport::Builders.spec.copy_with(data_disks: disks), harness.reporter)
+    end
+    harness.runner.find("virt-install").should be_nil
+  end
+
   it "resolves auto from /dev/kvm" do
     harness = SpecSupport::Harness.new
     harness.host.kvm_device = File.join(harness.root, "kvm")

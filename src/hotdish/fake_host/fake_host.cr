@@ -78,6 +78,11 @@ module Hotdish
       spec.password_hash.presence.try { |hash| domain.passwords[spec.username] = hash }
       domain.ssh_password = spec.ssh_password
       @mutex.synchronize do
+        kept = @data_disks[name]? || {} of String => FakeDataDisk
+        spec.data_disks.each do |disk|
+          raise Error.new("#{name} has no extra disk called #{disk.name} to attach") unless kept.has_key?(disk.name)
+        end
+        @data_disks[name] = spec.data_disks.to_h { |disk| {disk.name, FakeDataDisk.new(disk.target || kept[disk.name].target, disk.size_gb, true)} }
         @domains[name] = domain
         @bridges[name] = spec.network.bridge
       end
@@ -166,6 +171,14 @@ module Hotdish
       @mutex.synchronize do
         @domains.delete(name)
         @data_disks.delete(name)
+      end
+      forget_checkpoint(name)
+    end
+
+    def remove_domain_keeping_data_disks(name : String) : Nil
+      @mutex.synchronize do
+        @domains.delete(name)
+        @data_disks[name]?.try { |disks| disks.each { |key, disk| disks[key] = disk.copy_with(live: false) } }
       end
       forget_checkpoint(name)
     end

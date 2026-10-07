@@ -39,6 +39,9 @@ write_files:
 runcmd:
   - systemctl start <%= guest_agent_service %>
   - systemctl enable --now fstrim.timer
+<% data_mounts.each do |script| -%>
+  - [sh, -c, <%= quote(script) %>]
+<% end -%>
 <% if watchdog -%>
   - systemctl daemon-reload
   - systemctl enable hotdish-watchdog.service

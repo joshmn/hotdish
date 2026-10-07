@@ -294,7 +294,8 @@ module Hotdish
           os: text(fields, "os"),
           script_ids: sent_scripts ? script_ids(fields) : nil,
           baseline: baseline ? bool(baseline, true) : nil,
-          ssh_key_ids: ssh_key_ids(fields)
+          ssh_key_ids: ssh_key_ids(fields),
+          delete_disks: bool(text(fields, "delete_disks", "delete_extra_disks"), false)
         )
       end
 

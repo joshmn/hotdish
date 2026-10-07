@@ -1,5 +1,6 @@
 require "../../firewalls"
 require "../service"
+require "../disks"
 require "./guest"
 require "../../backups/chain_reset"
 require "../../private_networks/repo"
@@ -14,7 +15,8 @@ module Hotdish
         os : String? = nil,
         script_ids : Array(Int64)? = nil,
         baseline : Bool? = nil,
-        ssh_key_ids : Array(Int64)? = nil
+        ssh_key_ids : Array(Int64)? = nil,
+        delete_disks : Bool = false
 
       record ReinstallPlan,
         vm : VM,
@@ -23,7 +25,9 @@ module Hotdish
         address : IpPool::Address,
         scripts : Array(Script),
         baseline : Bool,
-        spec : HostTypes::ProvisionSpec
+        spec : HostTypes::ProvisionSpec,
+        disks : Array(Disks::Disk),
+        keep_disks : Bool
 
       def self.reinstall(vm : VM, params : ReinstallParams, typed_name : String, actor : Audit::Actor) : Int64
         details = {} of String => String
@@ -40,6 +44,7 @@ module Hotdish
             "scripts"  => plan.scripts.map(&.name).join(", "),
             "ssh_keys" => plan.spec.ssh_keys.size.to_s,
           })
+          details["extra_disks"] = "#{plan.keep_disks ? "kept" : "deleted"} #{plan.disks.map(&.name).join(", ")}" unless plan.disks.empty?
           job_id = begin_reinstall(plan, actor)
           details["job_id"] = job_id.to_s
           job_id
@@ -78,7 +83,13 @@ module Hotdish
         keys = resolve_keys(params.ssh_key_ids)
         spec = build_spec(vm.name, create_params, host, image, address, vm.mac, keys, scripts, Firewalls::Repo.for_vm(vm.id), IpPool.ipv6_for(vm.id))
         raise ValidationError.new(host.ipv6_update_message) if spec.network.uses_ipv6? && !host.ipv6?
-        ReinstallPlan.new(vm, host, image, address, scripts, baseline, spec)
+        disks = Disks.list(vm.id)
+        keep = !params.delete_disks && !disks.empty?
+        raise ValidationError.new(host.keep_data_disks_refusal) if keep && !host.keeps_data_disks?
+        if keep
+          spec = spec.copy_with(data_disks: disks.map { |disk| HostTypes::DataDisk.new(disk.name, disk.size_gb, disk.target, disk.formatted) })
+        end
+        ReinstallPlan.new(vm, host, image, address, scripts, baseline, spec, disks, keep)
       end
 
       private def self.begin_reinstall(plan : ReinstallPlan, actor : Audit::Actor) : Int64
@@ -107,11 +118,20 @@ module Hotdish
           reporter.phase("removing the old disk")
           Backups::ChainReset.mark(vm.id, "reinstalled")
           begin
-            host.remove_domain(vm.name)
+            if plan.keep_disks
+              host.remove_domain_keeping_data_disks(vm.name)
+            else
+              host.remove_domain(vm.name)
+            end
           rescue Host::NotFound
             reporter.log("#{vm.name} isn't on the host anymore, nothing to remove there")
           end
-          Hotdish.db.writer.exec("DELETE FROM vm_disks WHERE vm_id = ?", vm.id)
+          if plan.keep_disks
+            reporter.log("keeping #{plan.disks.size == 1 ? "1 extra disk" : "#{plan.disks.size} extra disks"}: #{plan.disks.map(&.name).join(", ")}")
+          else
+            reporter.log("deleted the extra disks: #{plan.disks.map(&.name).join(", ")}") unless plan.disks.empty?
+            Hotdish.db.writer.exec("DELETE FROM vm_disks WHERE vm_id = ?", vm.id)
+          end
           remove_tailscale_device(vm, reporter)
           forget_known_hosts(vm, reporter)
           key = Tailscale.auth_key_for(vm.name)
@@ -133,6 +153,7 @@ module Hotdish
 
       def self.finish_reinstall(host : Host, vm : VM, uuid : String, image_name : String, address : String, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
         Hotdish.db.writer.exec("UPDATE vms SET uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm.id)
+        Hotdish.db.writer.exec("UPDATE vm_disks SET pending_start = 0, updated_at = unixepoch() WHERE vm_id = ?", vm.id)
         warnings = restore_extra_networking(host, Repo.find?(vm.id) || vm, reporter)
         reporter.phase("reading the VM's network info")
         Repo.find?(vm.id).try { |fresh| refresh_guest_info(fresh) }

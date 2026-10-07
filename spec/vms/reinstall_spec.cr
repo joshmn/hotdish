@@ -19,6 +19,12 @@ class ReinstallHost < VMSpec::StubHost
     @snapshots.clear
   end
 
+  def remove_domain_keeping_data_disks(name : String) : Nil
+    @calls << "remove_domain_keeping_data_disks #{name}"
+    @removed << name
+    @domains.delete(name)
+  end
+
   def ensure_private_network(key : String) : Nil
     @ensured << key
   end
@@ -143,6 +149,52 @@ describe "Hotdish::VMs::Service.reinstall" do
     job.log.should contain("reinstalled web01 from")
     audit_count("vm.reinstall", "ok").should eq(1)
     audit_count("vm.reinstalled", "ok").should eq(1)
+  end
+
+  it "keeps extra disks by default and attaches them again at the same targets" do
+    host = VMSpec.setup(ReinstallHost.new)
+    host.features << "reinstall_keeps_disks"
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    Hotdish.db.writer.exec("INSERT INTO vm_disks (vm_id, name, target, size_gb, formatted, pending_start) VALUES (?, 'data', 'vdc', 50, 1, 0), (?, 'logs', 'vdb', 10, 0, 1)", vm.id, vm.id)
+    service.reinstall(vm, params, "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    host.calls.first(2).should eq(["remove_domain_keeping_data_disks web01", "provision web01"])
+    host.provisioned.first.data_disks.should eq([
+      Hotdish::HostTypes::DataDisk.new("logs", 10_i64, "vdb", false),
+      Hotdish::HostTypes::DataDisk.new("data", 50_i64, "vdc", true),
+    ])
+    disks = Hotdish::VMs::Disks.list(vm.id)
+    disks.map { |disk| {disk.name, disk.target, disk.formatted, disk.pending_start} }.should eq([{"logs", "vdb", false, false}, {"data", "vdc", true, false}])
+    Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
+    details = Hotdish.db.reader.query_one("SELECT details FROM audit_log WHERE action = 'vm.reinstall' AND result = 'ok'", as: String)
+    JSON.parse(details)["extra_disks"].as_s.should eq("kept logs, data")
+  end
+
+  it "deletes the extra disks when asked to" do
+    host = VMSpec.setup(ReinstallHost.new)
+    host.features << "reinstall_keeps_disks"
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    Hotdish.db.writer.exec("INSERT INTO vm_disks (vm_id, name, target, size_gb, formatted) VALUES (?, 'data', 'vdb', 50, 1)", vm.id)
+    service.reinstall(vm, params(delete_disks: true), "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    host.calls.first(2).should eq(["remove_domain web01", "provision web01"])
+    host.provisioned.first.data_disks.should be_empty
+    Hotdish::VMs::Disks.list(vm.id).should be_empty
+  end
+
+  it "refuses to keep extra disks on a server whose agent can't, and says how to go on" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    Hotdish.db.writer.exec("INSERT INTO vm_disks (vm_id, name, target, size_gb) VALUES (?, 'data', 'vdb', 50)", vm.id)
+    expect_raises(Hotdish::VMs::ValidationError, /Also delete the extra disks/) { service.reinstall(vm, params, "web01", VMSpec.actor) }
+    host.calls.should be_empty
+    Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
+    service.reinstall(vm, params(delete_disks: true), "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    host.calls.first(2).should eq(["remove_domain web01", "provision web01"])
   end
 
   it "keeps the current scripts, baseline and every key by default" do

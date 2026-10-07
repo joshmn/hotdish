@@ -62,6 +62,9 @@ module Hotdish
           when "remove_domain"
             @host.remove_domain(params(request, Protocol::Params::Name)[:name])
             "null"
+          when "remove_domain_keep"
+            @host.remove_domain_keeping_data_disks(params(request, Protocol::Params::Name)[:name])
+            "null"
           when "set_ip_filter"
             p = params(request, Protocol::Params::SetIpFilter)
             @host.set_ip_filter(p[:name], p[:mac], p[:addresses])

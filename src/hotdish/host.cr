@@ -255,6 +255,18 @@ module Hotdish
       false
     end
 
+    def remove_domain_keeping_data_disks(name : String) : Nil
+      raise Error.new(keep_data_disks_refusal)
+    end
+
+    def keeps_data_disks? : Bool
+      supports?("reinstall_keeps_disks")
+    end
+
+    def keep_data_disks_refusal : String
+      "update #{@name} first, its agent is too old to keep extra disks through a reinstall, or tick Also delete the extra disks"
+    end
+
     def ensure_private_network(key : String) : Nil
       raise Error.new("update #{@name} first, its agent is too old for private networks")
     end

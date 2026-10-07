@@ -3,6 +3,7 @@ require "json"
 require "socket"
 require "../host"
 require "../os_profiles"
+require "../data_disk_names"
 
 module Hotdish
   class LocalHost < Host
@@ -47,6 +48,7 @@ module Hotdish
         getter guest_agent_service : String
         getter admin_group : String
         getter unlock_guest_agent : Bool
+        getter data_mounts : Array(String)
 
         WATCHDOG_CONFIG = "[Manager]\nRuntimeWatchdogSec=30s\nRebootWatchdogSec=2min\n"
 
@@ -80,7 +82,8 @@ module Hotdish
           UNIT
 
         def initialize(@name : String, @username : String, @ssh_keys : Array(String), @guest_agent_package : String, @password_hash : String? = nil, @ssh_password : Bool = false, @watchdog : Bool = false,
-                       @guest_agent_service : String = "qemu-guest-agent", @admin_group : String = "sudo", @unlock_guest_agent : Bool = false)
+                       @guest_agent_service : String = "qemu-guest-agent", @admin_group : String = "sudo", @unlock_guest_agent : Bool = false,
+                       @data_mounts : Array(String) = [] of String)
         end
 
         def watchdog_config : String
@@ -149,10 +152,17 @@ module Hotdish
         image = spec.image
         mac = network.mac.downcase
         {
-          user_data:      UserData.new(spec.name, spec.username, keys, image.guest_agent_package, spec.password_hash.presence, spec.ssh_password, spec.watchdog, image.guest_agent_service, image.admin_group, image.unlock_guest_agent).to_s,
+          user_data:      UserData.new(spec.name, spec.username, keys, image.guest_agent_package, spec.password_hash.presence, spec.ssh_password, spec.watchdog, image.guest_agent_service, image.admin_group, image.unlock_guest_agent, data_mounts(spec)).to_s,
           meta_data:      MetaData.new(spec.name, "hotdish-#{spec.name}-#{mac.delete(':')}").to_s,
           network_config: NetworkConfig.new(mac, network.entries, image.network_renderer != OsProfiles::NETWORK_MANAGER).to_s,
         }
+      end
+
+      def self.data_mounts(spec : HostTypes::ProvisionSpec) : Array(String)
+        spec.data_disks.select(&.formatted).map do |disk|
+          raise Error.new(DataDiskNames::RULES) unless DataDiskNames.valid?(disk.name)
+          DataDiskNames.remount_script(disk.name)
+        end
       end
 
       private def self.family(address : String) : Socket::Family?

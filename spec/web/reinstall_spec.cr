@@ -45,6 +45,12 @@ describe "vm reinstall params" do
     params.script_ids.should eq([3_i64, 4_i64])
     params.ssh_key_ids.should eq([2_i64])
     params.baseline.should be_true
+    params.delete_disks.should be_false
+  end
+
+  it "reads the delete extra disks box" do
+    fields = Hotdish::Web::Params.from_form(HTTP::Params.parse("delete_disks=true&confirm_name=web01"))
+    Hotdish::Web::Params.reinstall(fields).delete_disks.should be_true
   end
 end
 
@@ -75,6 +81,17 @@ describe "vm reinstall view" do
     html.should contain(%(name="ssh_key_ids[]" value="1" checked>))
     html.should contain(%(id="reinstall_confirm" name="confirm_name"))
     html.scan(/<form [^>]*method="post"/).size.should eq(html.scan(/name="_csrf"/).size)
+    html.should_not contain(%(name="delete_disks"))
+  end
+
+  it "offers to delete the extra disks, unticked, when the VM has some" do
+    WebHttp.setup
+    vm = WebHttp.vm("web01", locked: false)
+    Hotdish.db.writer.exec("INSERT INTO vm_disks (vm_id, name, target, size_gb) VALUES (?, 'data', 'vdb', 50)", vm.id)
+    html = WebSpec.render_vm_show(settings_page(vm))
+    html.should contain("Extra disks are kept and attached again in the same spots: data (50 GB).")
+    html.should contain(%(<input class="form-check-input" type="checkbox" id="reinstall_delete_disks" name="delete_disks" value="true">))
+    html.should contain("Also delete the extra disks")
   end
 end
 
