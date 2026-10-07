@@ -197,6 +197,7 @@ module Hotdish
         disk = nil
         running = false
         snapshot_names = [] of String
+        stale_source = false
         if source.nil? || !online?(source)
           problems << "#{source_name || "The host #{current.name} is on"} is offline"
         else
@@ -204,7 +205,10 @@ module Hotdish
             source_info = source.move_info
             snapshot_names = source.list_snapshots(current.name).map(&.name)
             if !data_disks.empty? || !snapshot_names.empty?
-              problems << "#{disks_update_message(source.name)}. #{current.name} has #{layers_words(data_disks, snapshot_names)}" unless supports_disks?(source)
+              unless supports_disks?(source)
+                stale_source = true
+                problems << "#{disks_update_message(source.name)}. #{current.name} has #{layers_words(data_disks, snapshot_names)}"
+              end
             end
             disk = source.move_source(current.name)
             running = source.domain(current.name).try { |info| !info.state.shut_off? } || false
@@ -217,7 +221,7 @@ module Hotdish
             problems << "#{disks_update_message(target_name)}. #{current.name} has #{layers_words(data_disks, snapshot_names)}"
           end
         end
-        disk.try { |found| problems.concat(source_problems(current.name, found, data_disks)) }
+        disk.try { |found| problems.concat(source_problems(current.name, found, data_disks)) } unless stale_source
 
         picked = ipv6_only ? nil : peek_address(host_id, address, problems, target_name)
         block = nil
