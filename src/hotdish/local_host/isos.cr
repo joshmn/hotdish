@@ -198,14 +198,14 @@ module Hotdish
         if rules = spec.firewall_rules
           reporter.phase("applying the firewall")
           begin
-            set_firewall(name, spec.network.mac, [spec.network.address], rules)
+            set_firewall(name, spec.network.mac, spec.network.addresses, rules)
           rescue error : Host::Error
             reporter.log("couldn't apply the firewall, so #{name} has the basic traffic filter for now: #{error.message}")
-            set_ip_filter(name, spec.network.mac, [spec.network.address])
+            set_ip_filter(name, spec.network.mac, spec.network.addresses)
           end
         else
           reporter.phase("locking the VM to its address")
-          set_ip_filter(name, spec.network.mac, [spec.network.address])
+          set_ip_filter(name, spec.network.mac, spec.network.addresses)
         end
       rescue error : Exception
         Virsh.run(["autostart", "--disable", name])

@@ -98,9 +98,28 @@ describe "ISOs over HTTP" do
     page.should contain("Installed from an ISO")
     page.should contain(%(data-copy="#iso_net_address"))
     page.should contain("255.255.255.240 (/28)")
+    page.should_not contain(%(data-copy="#iso_net6_address"))
     page.should contain(%(action="/vms/inst02/eject-iso"))
     page.should contain("run commands or saved scripts inside it")
     Hotdish::VMs::IsoAgent.answered(1_i64, "inst02")
     browser.get("/vms/inst02").body.should contain("The QEMU guest agent answered on")
+  end
+
+  it "lists the IPv6 settings to type into the installer when the VM has an IPv6 address" do
+    host = Hotdish::Hosts.get?(1_i64).as(VMSpec::StubHost)
+    host.features << "iso_ipv6"
+    VMSpec.seed_ipv6
+    host.iso_files["debian.iso"] = 100_i64
+    Hotdish::Isos.listing(host)
+    iso = Hotdish::Isos::Repo.find_by_name?(1_i64, "debian.iso").not_nil!
+    Hotdish::VMs::IsoInstalls.create(Hotdish::VMs::IsoInstalls::Params.new(name: "inst03", iso_id: iso.id, vcpus: 1, ram_mb: 1024_i64, disk_gb: 10_i64, protected: false), VMSpec.actor)
+    VMSpec.wait_idle
+    v6 = Hotdish::VMs::IpPool.ipv6_for(Hotdish::VMs::Repo.find_by_name!("inst03").id).not_nil!
+    page = WebBrowser.session.get("/vms/inst03").body
+    page.should contain(%(id="iso_net6_address" type="text" value="#{v6.address}"))
+    page.should contain(%(id="iso_net6_prefix" type="text" value="64"))
+    page.should contain(%(id="iso_net6_gateway" type="text" value="fe80::1"))
+    page.should contain(%(id="iso_net6_dns" type="text" value="2606:4700:4700::1111"))
+    page.should contain(%(id="iso_net_address" type="text" value="10.0.0.))
   end
 end

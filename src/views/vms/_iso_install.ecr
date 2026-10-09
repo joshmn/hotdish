@@ -1,7 +1,8 @@
 <% if install = Hotdish::VMs::IsoInstalls.find?(vm.id) %>
 <% vm_path = Hotdish::Web::VMPresenter.path(vm.name) %>
 <% iso_addresses = Hotdish::VMs::Repo.addresses(vm.id) %>
-<% iso_primary = iso_addresses.find(&.is_primary) || iso_addresses.first? %>
+<% iso_primary = iso_addresses.find { |entry| entry.is_primary && !entry.ipv6? } || iso_addresses.find { |entry| !entry.ipv6? } %>
+<% iso_v6 = iso_addresses.find(&.ipv6?) %>
 <section class="card mb-4" id="iso-install">
   <div class="card-body">
     <h2 class="h5 card-title">Installed from an ISO</h2>
@@ -22,6 +23,20 @@
       <% end %>
     </div>
     <% if primary.on_link %><p class="small text-body-secondary">The gateway is outside this subnet, so the installer has to add a route to it on the network card before the default route. Some installers can't, and you set it up after the install.</p><% end %>
+    <% end %>
+    <% if v6 = iso_v6 %>
+    <p class="mb-2">IPv6, if the installer asks. Some installers only take IPv4, and you add these afterward.</p>
+    <div class="row g-2 mb-3">
+      <% [{"IPv6 address", v6.address, "iso_net6_address"}, {"Prefix length", v6.prefix.to_s, "iso_net6_prefix"}, {"IPv6 gateway", v6.gateway, "iso_net6_gateway"}, {"IPv6 DNS servers", v6.dns.join(", "), "iso_net6_dns"}].each do |(label, value, field)| %>
+      <div class="col-sm-6">
+        <label class="form-label small text-body-secondary mb-1" for="<%= field %>"><%= label %></label>
+        <div class="input-group input-group-sm">
+          <input class="form-control font-monospace" id="<%= field %>" type="text" value="<%= h(value) %>" readonly>
+          <button class="btn btn-outline-secondary" type="button" data-copy="#<%= field %>">Copy</button>
+        </div>
+      </div>
+      <% end %>
+    </div>
     <% end %>
     <p class="small text-body-secondary">When the install is done, eject the ISO so the VM boots from its disk. If the VM is running, the CD comes out right away and the boot order changes at the next start.</p>
     <form method="post" action="<%= h(vm_path) %>/eject-iso">

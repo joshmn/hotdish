@@ -1,6 +1,8 @@
 require "./service"
 require "./guest_os"
 require "./iso_agent"
+require "./limits"
+require "./networking"
 require "../isos"
 
 module Hotdish
@@ -135,6 +137,9 @@ module Hotdish
         if VirtInstallArch.arm?(host.arch) && firmware == "bios"
           firmware = "uefi"
         end
+        limits = Limits.defaults
+        Limits.check_host!(host, limits)
+        v6_note = ipv6_note(host)
 
         vm_id, address, mac = Service.create_lock.synchronize do
           Intake.check!(host.id, host.name)
@@ -142,8 +147,9 @@ module Hotdish
           raise CapacityError.new(reasons) unless reasons.empty?
           raise ValidationError.new("#{host.name} already has a VM named #{name} that Hot Dish doesn't manage. Adopt it from Settings, Drift instead") if host.domain(name)
           image = Images.find_by_name?(host.arch == "arm64" ? "iso-arm64" : "iso") || raise Error.new("the ISO image record is missing from the database. Run the migrations")
-          insert(name, params, host, image, iso, drivers, system, firmware, tpm, firewalls)
+          insert(name, params, host, image, iso, drivers, system, firewalls, limits, v6_note.nil?, firmware, tpm)
         end
+        ipv6 = IpPool.ipv6_for(vm_id)
 
         begin
           spec = HostTypes::IsoInstallSpec.new(
@@ -154,7 +160,7 @@ module Hotdish
             folder: Isos.folder_for(host.id),
             iso: iso.name,
             drivers_iso: drivers.try(&.name),
-            network: HostTypes::NetworkSpec.new(Service.bridge_for(host), mac, address.address, address.prefix, address.gateway, address.dns, address.on_link),
+            network: Networking.network_spec(Service.bridge_for(host), mac, address, ipv6),
             firmware: firmware,
             osinfo: system.osinfo,
             windows: system.windows,
@@ -163,10 +169,18 @@ module Hotdish
             firewall_rules: Firewalls::Repo.rules_for(firewalls.map(&.id)).try { |rules| rules.map(&.to_host).uniq }
           )
           job_params = {"source" => "iso", "iso" => iso.name, "address" => address.address, "vcpus" => params.vcpus.to_s, "ram_mb" => params.ram_mb.to_s, "disk_gb" => params.disk_gb.to_s, "firmware" => firmware, "system" => system.id}
+          ipv6.try { |entry| job_params["ipv6"] = entry.address }
           job_id = Service.enqueue_claimed("vm.create", host, vm_id, name, actor, job_params) do |reporter|
+            v6_note.try { |note| reporter.log(note) if IpPool.ipv6_block?(host.id) }
             Service.complete_create(vm_id, name, address.id, address.address, actor, reporter) do
               network = Vlans.network_for(host, spec.network, address.vlan, reporter)
-              host.provision_iso(spec.copy_with(network: network), reporter)
+              Networking.prepare_ipv6(host, network, reporter)
+              uuid = host.provision_iso(spec.copy_with(network: network), reporter)
+              unless limits.none?
+                reporter.phase("setting speed limits")
+                host.set_vm_limits(name, mac, limits)
+              end
+              uuid
             end
           end
         rescue error
@@ -183,6 +197,7 @@ module Hotdish
           "firmware"  => firmware,
           "tpm"       => tpm.to_s,
           "address"   => address.address,
+          "ipv6"      => ipv6.try(&.address) || "",
           "vcpus"     => params.vcpus.to_s,
           "ram_mb"    => params.ram_mb.to_s,
           "disk_gb"   => params.disk_gb.to_s,
@@ -193,7 +208,12 @@ module Hotdish
         {Repo.find!(vm_id), job_id}
       end
 
-      private def self.insert(name : String, params : Params, host : Host, image : Image, iso : Isos::Iso, drivers : Isos::Iso?, system : System, firmware : String, tpm : Bool, firewalls : Array(Firewalls::Firewall)) : {Int64, IpPool::Address, String}
+      def self.ipv6_note(host : Host) : String?
+        return nil if host.ipv6? && host.supports?("iso_ipv6")
+        "#{host.name} has an IPv6 block, but its agent is too old to give ISO-installed VMs an IPv6 address, so this VM only gets IPv4. Update the agent on #{host.name} to fix that"
+      end
+
+      private def self.insert(name : String, params : Params, host : Host, image : Image, iso : Isos::Iso, drivers : Isos::Iso?, system : System, firewalls : Array(Firewalls::Firewall), limits : HostTypes::VmLimits, ipv6 : Bool, firmware : String, tpm : Bool) : {Int64, IpPool::Address, String}
         Hotdish.db.transaction do |conn|
           raise ValidationError.new("a VM named #{name} already exists") if conn.query_one?("SELECT 1 FROM vms WHERE name = ?", name, as: Int32)
           row_id, provider_mac = IpPool.pick(conn, host.id, params.address)
@@ -203,12 +223,16 @@ module Hotdish
             VALUES (?, ?, ?, ?, NULL, 0, ?, ?, ?, ?, 'running', 'provisioning', '')
             SQL
           CreatedWith.record(conn, id)
+          Limits.store(conn, id, limits)
           conn.exec(<<-SQL, id, iso.id, iso.name, drivers.try(&.id), drivers.try(&.name), firmware, system.windows ? 1 : 0, tpm ? 1 : 0, system.osinfo)
             INSERT INTO vm_iso_installs (vm_id, iso_id, iso_name, drivers_iso_id, drivers_iso_name, firmware, windows, tpm, osinfo)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             SQL
           Firewalls::Repo.assign(conn, id, firewalls.map(&.id))
           reserved = IpPool.assign(conn, row_id, id, true)
+          if ipv6 && IpPool.ipv6_block_in?(conn, host.id, IpPool::VlanMatch.only(reserved.vlan))
+            IpPool.reserve_ipv6_in(conn, host.id, id, nil, IpPool::VlanMatch.only(reserved.vlan))
+          end
           conn.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", id)
           {id, reserved, new_mac}
         end
