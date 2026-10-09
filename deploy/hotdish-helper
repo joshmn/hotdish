@@ -1073,6 +1073,7 @@ CONVERGE_STEPS=(
   002-vm-firewall
   003-harden-fixes
   004-vm-firewall-ipv6
+  005-swtpm
 )
 
 step_001-tailscale-ssh() {
@@ -1142,6 +1143,22 @@ step_004-vm-firewall-ipv6() {
     sed -i '/^net\.bridge\.bridge-nf-call-ip6tables = 0$/d' "$SYSCTL_FILE" || return 1
   fi
   sysctl -q -w net.bridge.bridge-nf-call-ip6tables=1 >/dev/null
+}
+
+step_005-swtpm() {
+  local -a missing=()
+  local package
+  for package in swtpm swtpm-tools; do
+    [ "$(dpkg-query -W -f='${db:Status-Abbrev}' "$package" 2>/dev/null || true)" = "ii " ] || missing+=("$package")
+  done
+  [ "${#missing[@]}" -eq 0 ] && return 0
+  if DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 update -qq >/dev/null 2>&1 &&
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y -qq "${missing[@]}" >/dev/null 2>&1; then
+    echo "installed ${missing[*]} for VM TPMs"
+  else
+    echo "couldn't install ${missing[*]}, VMs with a TPM won't start on this host until you run apt install swtpm swtpm-tools"
+  fi
+  return 0
 }
 
 IPV6_SYSCTL=/etc/sysctl.d/92-hotdish-ipv6.conf

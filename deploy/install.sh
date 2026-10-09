@@ -240,7 +240,7 @@ install_packages() {
   local -a missing=()
   local package
   if runs_host; then
-    wanted+=(libvirt-daemon-system libvirt-clients virtinst qemu-utils cloud-image-utils xorriso libguestfs-tools smartmontools iptables ebtables dnsmasq-base apparmor ubuntu-cloudimage-keyring)
+    wanted+=(libvirt-daemon-system libvirt-clients virtinst qemu-utils cloud-image-utils xorriso libguestfs-tools smartmontools iptables ebtables dnsmasq-base apparmor ubuntu-cloudimage-keyring swtpm swtpm-tools)
     if [ "$AUTO_UPDATES" -eq 1 ]; then
       wanted+=(unattended-upgrades)
     fi
