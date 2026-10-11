@@ -64,6 +64,6 @@ describe "extra disks on the web" do
 
   it "says what the reinstall does to extra disks" do
     disk_setup
-    WebBrowser.session.get("/vms/web01?tab=settings").body.should contain("extra disks are removed")
+    WebBrowser.session.get("/vms/web01?tab=settings").body.should contain("and so do extra disks unless you choose to delete them.")
   end
 end
