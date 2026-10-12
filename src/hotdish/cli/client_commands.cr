@@ -298,9 +298,13 @@ module Hotdish
           user = info["username"]?.try(&.as_s?) || "ubuntu"
           password = info["password"]?.try(&.as_s?) || "-"
           disk = info["disk"]?.try(&.as_s?) || "/dev/vdb"
-          partition = info["partition"]?.try(&.as_s?) || "/dev/vdb1"
+          mount = info["mount"]?.try(&.as_s?) || info["partition"]?.try(&.as_s?).try { |partition| "sudo mount #{partition} /mnt" }
           lines << "open the console with hotdish vm console #{name} and log in as #{user}, password #{password}"
-          lines << "#{name}'s own disk is #{disk}, check with lsblk, then mount it with: sudo mount #{partition} /mnt"
+          if mount
+            lines << "#{name}'s own disk shows up as #{disk}. check it with lsblk -f #{disk}, then mount it with: #{mount}"
+          else
+            lines << "#{name}'s own disk shows up as #{disk}. run lsblk -f #{disk} to find the partition with its system on it, then mount that on /mnt"
+          end
           lines << "make your fixes, then unmount with: sudo umount -R /mnt"
         end
         lines << "when you're done, run: hotdish vm rescue leave #{name}"

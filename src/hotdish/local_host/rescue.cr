@@ -63,10 +63,10 @@ module Hotdish
         <<-TEXT
           Hot Dish rescue system for #{name}.
 
-          #{name}'s own disk is attached as /dev/vdb. Check with: lsblk
-          Its main partition is usually /dev/vdb1. To look at it:
-            sudo mount /dev/vdb1 /mnt
-          Fix what you need, then: sudo umount /mnt
+          #{name}'s own disk is /dev/vdb here. Check it with: lsblk -f /dev/vdb
+          The Rescue mode section on #{name}'s page in Hot Dish has the
+          mount steps for the system it runs.
+          When you're done, run: sudo umount -R /mnt
           Then press Leave rescue in Hot Dish to boot #{name} from its own disk again.
 
           TEXT

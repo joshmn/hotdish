@@ -79,6 +79,9 @@ describe "rescue on the web" do
     info["active"].as_bool.should be_true
     info["phase"].as_s.should eq("ready")
     info["disk"].as_s.should eq("/dev/vdb")
+    info["partition"].as_s.should eq("/dev/vdb1")
+    info["filesystem"].as_s.should eq("ext4")
+    info["mount"].as_s.should eq("sudo mount /dev/vdb1 /mnt")
     info["password"].as_s.should eq(Hotdish::VMs::Rescue.password(vm.id))
     api.get("/api/v1/vms/web01").json["vm"]["status"].as_s.should eq("rescue")
     api.get("/api/v1/vms/web01").json["vm"]["rescue"]["phase"].as_s.should eq("ready")
@@ -95,5 +98,34 @@ describe "rescue on the web" do
     reply = WebBrowser.token.post_json("/api/v1/vms/web01/stop", "{}")
     reply.status.should eq(409)
     reply.json["error"].as_s.should eq("web01 is in rescue mode. Leave rescue mode first")
+  end
+
+  it "shows the XFS steps and SELinux relabeling for a Rocky Linux VM" do
+    rescue_setup
+    Hotdish.db.writer.exec("UPDATE vms SET image_id = (SELECT id FROM images WHERE name = 'rocky-9'), username = 'rocky' WHERE name = 'web01'")
+    in_rescue
+    body = WebBrowser.session.get("/vms/web01").body
+    body.should contain("sudo mount /dev/vdb4 /mnt")
+    body.should contain("Rocky Linux 9 keeps its system on <span class=\"font-monospace\">/dev/vdb4</span>, the biggest partition, as XFS.")
+    body.should contain("sudo vgchange -ay")
+    body.should contain("sudo touch /mnt/.autorelabel")
+    body.should contain("sudo xfs_repair /dev/vdb4")
+    body.should contain("sudo mount /dev/vdb3 /mnt/boot")
+    body.should_not contain("sudo mount /dev/vdb1 /mnt")
+    WebBrowser.token.get("/api/v1/vms/web01/rescue").json["rescue"]["mount"].as_s.should eq("sudo mount /dev/vdb4 /mnt")
+  end
+
+  it "turns rescue off for a Windows install and says why" do
+    rescue_setup
+    vm = Hotdish::VMs::Repo.find_by_name!("web01")
+    Hotdish.db.writer.exec("UPDATE vms SET image_id = (SELECT id FROM images WHERE name = 'iso'), username = '' WHERE id = ?", vm.id)
+    Hotdish.db.writer.exec("INSERT INTO vm_iso_installs (vm_id, iso_id, iso_name, firmware, windows, tpm, osinfo) VALUES (?, NULL, 'win.iso', 'uefi', 1, 1, 'win11')", vm.id)
+    body = WebBrowser.session.get("/vms/web01").body
+    body.should contain(%(<button class="btn btn-outline-secondary" type="button" disabled>Boot into rescue</button>))
+    body.should contain("web01 runs Windows, and the rescue system is Linux, which can&#39;t repair a Windows disk.")
+    body.should_not contain(%(id="modal_rescue"))
+    reply = WebBrowser.token.post_json("/api/v1/vms/web01/rescue", %({"stop": true}))
+    reply.status.should eq(422)
+    reply.json["error"].as_s.should contain("runs Windows")
   end
 end

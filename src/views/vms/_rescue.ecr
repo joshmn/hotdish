@@ -19,21 +19,49 @@
   </div>
   <% end %>
   <p><%= h(vm.name) %> is running a rescue system: a clean Ubuntu with <%= h(vm.name) %>'s own disk attached as a second disk. Nothing on that disk has changed. Only what you change there sticks.</p>
+  <% steps = Hotdish::VMs::RescueSteps.for(vm) %>
   <ol class="mb-3">
-    <li class="mb-2">Open the <a href="<%= h(path) %>/terminal?mode=serial">Terminal</a> or the <a href="<%= h(path) %>/vnc">VNC console</a> and log in as <span class="font-monospace"><%= h(vm.username) %></span> with the password <span class="font-monospace user-select-all"><%= h(page.rescue_password || "-") %></span>. The password only works on these consoles.</li>
-    <li class="mb-2"><%= h(vm.name) %>'s disk is <span class="font-monospace"><%= Hotdish::VMs::Rescue::DISK_DEVICE %></span>. Check before you change anything: <span class="font-monospace">lsblk</span> shows it as the <%= vm.disk_gb %> GB disk, and the rescue system's own disk is <span class="font-monospace">/dev/vda</span>.</li>
-    <li class="mb-2">Mount it: <span class="font-monospace user-select-all">sudo mount <%= Hotdish::VMs::Rescue::PARTITION %> /mnt</span></li>
-    <li class="mb-2">Fix the problem. A bad line in <span class="font-monospace">/mnt/etc/fstab</span> is the usual one, edit it with <span class="font-monospace user-select-all">sudo nano /mnt/etc/fstab</span>.</li>
+    <li class="mb-2">Open the <a href="<%= h(path) %>/terminal?mode=serial">Terminal</a> or the <a href="<%= h(path) %>/vnc">VNC console</a> and log in as <span class="font-monospace"><%= h(Hotdish::VMs::RescueSteps.login(vm)) %></span> with the password <span class="font-monospace user-select-all"><%= h(page.rescue_password || "-") %></span>. That password only works on these two consoles.</li>
+    <li class="mb-2"><%= h(vm.name) %>'s disk is <span class="font-monospace"><%= Hotdish::VMs::Rescue::DISK_DEVICE %></span>. Check before you change anything: <span class="font-monospace user-select-all">lsblk -f <%= Hotdish::VMs::Rescue::DISK_DEVICE %></span> shows it as the <%= vm.disk_gb %> GB disk with its partitions and filesystems, and the rescue system's own disk is <span class="font-monospace">/dev/vda</span>.</li>
+    <% if mount = steps.mount %>
+    <li class="mb-2">Mount the system: <span class="font-monospace user-select-all"><%= h(mount) %></span>
+      <% if steps.filesystem == "xfs" %>
+      <div class="small text-body-secondary mt-1"><%= h(steps.system) %> keeps its system on <span class="font-monospace"><%= h(steps.root || "") %></span>, the biggest partition, as XFS. If <span class="font-monospace">lsblk -f</span> shows a different number for the biggest partition, use that one. If it shows <span class="font-monospace">LVM2_member</span>, run <span class="font-monospace user-select-all">sudo vgchange -ay</span>, then mount the root volume <span class="font-monospace">sudo lvs</span> lists, like <span class="font-monospace">sudo mount /dev/rl/root /mnt</span>.</div>
+      <% elsif steps.filesystem == "btrfs" %>
+      <div class="small text-body-secondary mt-1"><%= h(steps.system) %> keeps its system on <span class="font-monospace"><%= h(steps.root || "") %></span> as Btrfs, in a subvolume called root, which is why the command names it.</div>
+      <% else %>
+      <div class="small text-body-secondary mt-1"><%= h(steps.system) %> keeps its system on <span class="font-monospace"><%= h(steps.root || "") %></span> as ext4.</div>
+      <% end %>
+    </li>
+    <% else %>
+    <li class="mb-2">Find the partition that holds its system. It's usually the biggest one in <span class="font-monospace">lsblk -f</span>. Mount it with its number, like <span class="font-monospace">sudo mount /dev/vdb2 /mnt</span>. If <span class="font-monospace">lsblk -f</span> shows <span class="font-monospace">LVM2_member</span>, run <span class="font-monospace user-select-all">sudo vgchange -ay</span> first, then mount the root volume <span class="font-monospace">sudo lvs</span> lists, like <span class="font-monospace">sudo mount /dev/&lt;group&gt;/root /mnt</span>. For Btrfs, add <span class="font-monospace">-o subvol=</span> and the name of the root subvolume.</li>
+    <% end %>
+    <li class="mb-2">Fix the problem. A bad line in <span class="font-monospace">/mnt/etc/fstab</span> is the usual culprit. Edit it with <span class="font-monospace user-select-all">sudo nano /mnt/etc/fstab</span>.<% if steps.selinux %> <%= h(steps.system) %> uses SELinux, so after changing files run <span class="font-monospace user-select-all">sudo touch /mnt/.autorelabel</span>. The next boot then labels them again, takes a few minutes longer and restarts once.<% end %></li>
     <li class="mb-2">Unmount it: <span class="font-monospace user-select-all">sudo umount -R /mnt</span></li>
     <li>Press Leave rescue. Hot Dish shuts the rescue system down, puts <%= h(vm.name) %> back on its own disk and starts it normally.</li>
   </ol>
   <details class="mb-3">
+    <summary class="text-body-secondary">Checking a damaged filesystem</summary>
+    <p class="mt-2 mb-0">Only check it while it's unmounted.
+    <% if check = steps.check %>
+    For <%= h(steps.system) %>, run <span class="font-monospace user-select-all"><%= h(check) %></span>.
+    <% if steps.filesystem == "xfs" %>On XFS, <span class="font-monospace">fsck</span> does nothing, so use <span class="font-monospace">xfs_repair</span>. If it says the log needs replaying, mount the filesystem once and unmount it, then run it again.<% end %>
+    <% if steps.filesystem == "btrfs" %>That only reports problems. <span class="font-monospace">btrfs check --repair</span> can make things worse, so take a backup or snapshot of <%= h(vm.name) %> first.<% end %>
+    <% else %>
+    For ext4, run <span class="font-monospace">sudo fsck -f</span> and the partition. For XFS, run <span class="font-monospace">sudo xfs_repair</span> and the partition. For Btrfs, run <span class="font-monospace">sudo btrfs check --readonly</span> and the partition.
+    <% end %>
+    </p>
+  </details>
+  <details class="mb-3">
     <summary class="text-body-secondary">Working inside <%= h(vm.name) %>'s system, for example to reinstall a kernel</summary>
-    <p class="mt-2 mb-2">After mounting it on <span class="font-monospace">/mnt</span>, run these to use <%= h(vm.name) %>'s own tools. Ubuntu cloud images keep <span class="font-monospace">/boot</span> on partition 16 and the boot loader files on partition 15. Skip a line if <span class="font-monospace">lsblk</span> doesn't show that partition.</p>
-<pre class="small font-monospace bg-body-tertiary rounded p-3 mb-2 user-select-all">sudo mount /dev/vdb16 /mnt/boot
-sudo mount /dev/vdb15 /mnt/boot/efi
-for d in dev proc sys run; do sudo mount --bind /$d /mnt/$d; done
+    <% if steps.known? %>
+    <p class="mt-2 mb-2">After mounting it on <span class="font-monospace">/mnt</span>, run these to use <%= h(vm.name) %>'s own tools. They mount its <span class="font-monospace">/boot</span> and boot loader partitions first. Skip a line if <span class="font-monospace">lsblk -f</span> doesn't show that partition.</p>
+<pre class="small font-monospace bg-body-tertiary rounded p-3 mb-2 user-select-all"><%= h(steps.chroot_lines.join("\n")) %></pre>
+    <% else %>
+    <p class="mt-2 mb-2">After mounting it on <span class="font-monospace">/mnt</span>, mount its <span class="font-monospace">/boot</span> partition on <span class="font-monospace">/mnt/boot</span> if it has a separate one, and its EFI partition on <span class="font-monospace">/mnt/boot/efi</span>. Then run these to use <%= h(vm.name) %>'s own tools.</p>
+<pre class="small font-monospace bg-body-tertiary rounded p-3 mb-2 user-select-all">for d in dev proc sys run; do sudo mount --bind /$d /mnt/$d; done
 sudo chroot /mnt</pre>
+    <% end %>
     <p class="mb-0">Type <span class="font-monospace">exit</span> when you're done, then unmount with <span class="font-monospace">sudo umount -R /mnt</span>.</p>
   </details>
   <ul class="small text-body-secondary mb-3">

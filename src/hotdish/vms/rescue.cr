@@ -1,5 +1,6 @@
 require "json"
 require "./service"
+require "./rescue_steps"
 
 module Hotdish
   module VMs
@@ -54,6 +55,7 @@ module Hotdish
         details = {"stop" => stop.to_s}
         Service.guarded(vm, actor, "vm.rescue", details) do |current|
           raise Error.new("#{current.name} is moving to another host. Try rescue once the move finishes") if Moving.active?(current.id)
+          RescueSteps.refusal(current).try { |reason| raise ValidationError.new(reason) }
           host = Service.host_for(current)
           image = rescue_image(current, host)
           info = host.domain(current.name) || raise Error.new("#{current.name} isn't defined on #{host.name}, so there's nothing to rescue")
@@ -159,7 +161,7 @@ module Hotdish
         network = IpPool.address_for(vm.id).try do |address|
           HostTypes::NetworkSpec.new("", vm.mac, address.address, address.prefix, address.gateway, address.dns, address.on_link)
         end
-        HostTypes::RescueSpec.new(vm.username, password, keys, Images.to_spec(image), network, Settings.string("host.virt_type"))
+        HostTypes::RescueSpec.new(RescueSteps.login(vm), password, keys, Images.to_spec(image), network, Settings.string("host.virt_type"))
       end
 
       private def self.in_rescue!(vm : VM) : Session

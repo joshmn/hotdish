@@ -1,5 +1,7 @@
 <% vm = page.vm %>
 <% path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<% format_refusal = Hotdish::VMs::Disks.format_refusal(vm) %>
+<% disk_filesystem = Hotdish::VMs::Disks.filesystem_for(vm) %>
 <section class="border-top border-dark pt-3 mt-5" id="disks">
   <h2 class="h4 mb-3">Extra disks</h2>
   <p class="text-body-secondary">More storage for <%= h(vm.name) %> on separate disks. Each one counts toward the host's disk space, gets backed up and snapshotted with the VM, and comes back when you restore it.</p>
@@ -29,7 +31,7 @@
           <td class="pe-0 text-end">
             <div class="d-inline-flex gap-1">
               <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_disk_grow_<%= h(disk.name) %>">Grow</button>
-              <% unless disk.formatted %>
+              <% unless disk.formatted || format_refusal %>
               <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_disk_format_<%= h(disk.name) %>">Format and mount</button>
               <% end %>
               <button class="btn btn-sm btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_disk_remove_<%= h(disk.name) %>">Remove</button>
@@ -40,6 +42,9 @@
       </tbody>
     </table>
   </div>
+  <% if (reason = format_refusal) && !page.data_disks.empty? %>
+  <p class="small text-body-secondary"><%= h(Hotdish::Web::VMPresenter.sentence(reason)) %></p>
+  <% end %>
 
   <form class="row g-3 align-items-end" method="post" action="<%= h(path) %>/disks">
     <%= csrf_field(env) %>
@@ -80,7 +85,7 @@
   </div>
 </div>
 
-<% unless disk.formatted %>
+<% unless disk.formatted || format_refusal %>
 <div class="modal fade" id="modal_disk_format_<%= h(disk.name) %>" tabindex="-1" aria-labelledby="modal_disk_format_<%= h(disk.name) %>_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="<%= h(path) %>/disks/<%= h(disk.name) %>/format">
@@ -92,7 +97,7 @@
       <div class="modal-body">
         <p>Hot Dish runs these steps inside <%= h(vm.name) %> through the guest agent:</p>
         <ol>
-          <% Hotdish::VMs::Disks.format_steps(disk.name).each do |step| %>
+          <% Hotdish::VMs::Disks.format_steps(disk.name, disk_filesystem).each do |step| %>
           <li><%= h(step) %></li>
           <% end %>
         </ol>

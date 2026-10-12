@@ -70,19 +70,22 @@ module Hotdish
           VMPresenter.path(vm.name, "#rescue")
         end
 
-        def self.json(vm : Hotdish::VMs::VM) : NamedTuple(active: Bool, phase: String?, error: String?, started_at: Int64?, started_by: String?, username: String, password: String?, disk: String, partition: String)
+        def self.json(vm : Hotdish::VMs::VM) : NamedTuple(active: Bool, phase: String?, error: String?, started_at: Int64?, started_by: String?, username: String, password: String?, disk: String, partition: String?, filesystem: String?, mount: String?)
           current = Hotdish::VMs::Repo.find?(vm.id) || vm
           session = current.rescue? ? Hotdish::VMs::Rescue.find?(current.id) : nil
+          steps = Hotdish::VMs::RescueSteps.for(current)
           {
             active:     current.rescue?,
             phase:      session.try(&.phase),
             error:      session.try(&.error),
             started_at: session.try(&.started_at),
             started_by: session.try(&.started_by),
-            username:   current.username,
+            username:   Hotdish::VMs::RescueSteps.login(current),
             password:   session ? Hotdish::VMs::Rescue.password(current.id) : nil,
             disk:       Hotdish::VMs::Rescue::DISK_DEVICE,
-            partition:  Hotdish::VMs::Rescue::PARTITION,
+            partition:  steps.root,
+            filesystem: steps.filesystem,
+            mount:      steps.mount,
           }
         end
       end

@@ -20,7 +20,7 @@
             <input class="form-control" id="resize_disk" name="disk" type="text" autocomplete="off" value="<%= h(Hotdish::Web::Params.gb_label(vm.disk_gb)) %>" required>
           </div>
         </div>
-        <div class="form-text mb-3">vCPU and RAM changes apply the next time the VM starts. Disks can only get bigger, and the VM starts using the extra space after its next restart.</div>
+        <div class="form-text mb-3">vCPU and RAM changes apply the next time the VM starts. Disks can only get bigger<% if Hotdish::VMs::GuestOs.iso?(vm) %>. A VM installed from an ISO doesn't grow its partition and filesystem on its own, so grow them from inside the VM afterwards<% else %>, and the VM starts using the extra space after its next restart<% end %>.</div>
         <div class="d-flex flex-wrap gap-2">
           <button class="btn btn-primary" type="submit" name="restart" value="false">Save</button>
           <button class="btn btn-outline-secondary" type="submit" name="restart" value="true">Save and restart</button>
