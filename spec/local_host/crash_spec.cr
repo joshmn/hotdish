@@ -78,6 +78,7 @@ describe "crash recovery on new VMs" do
     script["permissions"].as_s.should eq("0755")
     script["content"].as_s.should start_with("#!/bin/sh\nmodprobe i6300esb")
     script["content"].as_s.should contain(%(apt-get install -y -q -o DPkg::Lock::Timeout=600 "linux-modules-extra-$(uname -r)" || true))
+    script["content"].as_s.should contain(%(if [ "$os_id" = ubuntu ] && command -v apt-get >/dev/null 2>&1; then))
     script["content"].as_s.should end_with("exit 0\n")
     files["/etc/systemd/system/hotdish-watchdog.service"]["content"].as_s.should contain("ExecStart=/usr/local/sbin/hotdish-watchdog")
     data["runcmd"].as_a.map(&.as_s).should eq([

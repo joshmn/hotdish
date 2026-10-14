@@ -39,7 +39,7 @@ module Hotdish
               SettingsForm::Field.new("vm.disk_gb", "Disk (GB)", "int", min: 1, max: 65536),
               SettingsForm::Field.new("vm.dns", "DNS servers", "text", help: "IP addresses, separated by commas.", rule: "dns"),
               SettingsForm::Field.new("vm.baseline_default", "Apply the guest baseline to new VMs", "bool"),
-              SettingsForm::Field.new("vm.watchdog", "Restart the VM if it freezes", "bool", help: "Off by default. Gives new VMs a watchdog: if Ubuntu inside the VM stops responding for 30 seconds, the server restarts the VM and Hot Dish raises an alert. Ubuntu's cloud images leave out the watchdog driver, so each new VM with this on downloads about 120 MB of extra kernel drivers on its first boot, and again after each kernel update. A VM whose kernel crashes is restarted with an alert either way."),
+              SettingsForm::Field.new("vm.watchdog", "Restart the VM if it freezes", "bool", help: "Off by default. Gives new VMs a watchdog. If the system inside a VM stops responding for 30 seconds, the host restarts it and Hot Dish raises an alert. Ubuntu's cloud images don't ship the watchdog driver, so a new Ubuntu VM with this on downloads about 120 MB of extra kernel drivers on first boot, and again after each kernel update. Debian's cloud kernel already has it. A VM whose kernel crashes gets restarted with an alert either way."),
               SettingsForm::Field.new("iso.folder", "ISO folder", "text", help: "Where hosts keep ISOs, unless a host sets its own on its Settings tab. Blank means #{IsoRules::DEFAULT_FOLDER}. A host switches to a changed folder the next time you add an ISO to it.", rule: "iso_folder", placeholder: IsoRules::DEFAULT_FOLDER),
             ]),
             limits_card,
@@ -109,7 +109,7 @@ module Hotdish
               "After each good backup, Hot Dish keeps the newest one plus the newest from each day, week and month you asked for. Then it deletes backups past the age limit, then the oldest ones until the VM fits its space limit. It never deletes the newest backup, one that's still running, or one that a kept backup builds on. If a VM still doesn't fit, you get an alert.",
               "Between full backups, Hot Dish uploads only what changed on the disk since the previous backup. Those are a lot smaller and faster.",
               "A changes-only backup needs the full backup before it and every backup in between to restore. Hot Dish restores them in order, and retention never deletes a backup a kept one still needs, so you may see more backups kept than the schedule says.",
-              "Hot Dish takes a full backup on its own after anything that could make the change tracking wrong: taking, rolling back or deleting a snapshot, growing the disk, restoring in place, moving the VM to another server, the VM being off at backup time, or any error from the server.",
+              "Hot Dish takes a full backup on its own after anything that could throw off change tracking: taking, rolling back or deleting a snapshot, growing the disk, adding, growing or removing an extra disk, reinstalling, restoring in place, moving the VM to another host, the VM being off at backup time, or any error from the host.",
             ])
         end
 

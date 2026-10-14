@@ -55,7 +55,9 @@ module Hotdish
         WATCHDOG_SCRIPT = <<-SH
           #!/bin/sh
           modprobe i6300esb 2>/dev/null && exit 0
-          if command -v apt-get >/dev/null 2>&1; then
+          os_id=
+          if [ -r /etc/os-release ]; then os_id=$(. /etc/os-release && echo "$ID"); fi
+          if [ "$os_id" = ubuntu ] && command -v apt-get >/dev/null 2>&1; then
             DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=600 "linux-modules-extra-$(uname -r)" || true
           elif command -v dnf >/dev/null 2>&1; then
             dnf install -y -q "kernel-modules-$(uname -r)" || true
