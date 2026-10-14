@@ -1,11 +1,13 @@
 require "kemal"
 require "json"
 require "../helpers"
+require "../auth_handler"
 require "../../remote/enrollment"
 require "../../remote/controller"
 require "../../host_hardening"
 require "../../remote/installer"
 require "../../remote/move"
+require "../../remote/join"
 require "../presenters/params"
 require "../presenters/vm_presenter"
 require "../presenters/api"
@@ -103,6 +105,32 @@ module Hotdish
 
           post "/hosts/install" do |env|
             install_server(env)
+          end
+
+          post "/hosts/join" do |env|
+            create_join(env)
+          end
+
+          post "/hosts/joins/:id/cancel" do |env|
+            id = env.params.url["id"].to_i64?
+            row = id ? Remote::Join.cancel(id, actor(env)) : nil
+            next redirect_with(env, "/hosts", "error", "That join command is already gone.") unless row
+            redirect_with(env, "/hosts", "success", "Cancelled the join command for #{row.label}. It can't be used any more.")
+          end
+
+          post "/api/v1/hosts/join" do |env|
+            Api.call(env) do
+              fields = Params.from_request(env)
+              tailscale = Params.bool(Params.text(fields, "tailscale"), true)
+              bridge = Params.bool(Params.text(fields, "create_bridge", "bridge"), false)
+              created = begin
+                make_join(env, Params.text(fields, "name"), tailscale, bridge)
+              rescue error : Remote::Join::Error
+                raise Hotdish::VMs::ValidationError.new(error.message || "couldn't create the join command")
+              end
+              env.response.status_code = 201
+              created.to_json_hash.to_json
+            end
           end
 
           post "/hosts/installs/:id/retry" do |env|
@@ -353,6 +381,7 @@ module Hotdish
           nav = "hosts"
           hosts = rows
           installs = Remote::Installer::Pending.all
+          joins = Remote::Join.pending
           command = new_token ? "hotdish agent enroll #{new_token} --panel #{panel_url(env)}" : nil
           min_version = Remote::MIN_AGENT_VERSION
           s3_global = !Settings.string("s3.bucket").empty?
@@ -360,9 +389,11 @@ module Hotdish
           render "src/views/hosts/index.ecr", "src/views/layout.ecr"
         end
 
-        def self.new_server(env : HTTP::Server::Context, error : String? = nil, fields : Params::Fields = Params::Fields.new) : String
+        def self.new_server(env : HTTP::Server::Context, error : String? = nil, fields : Params::Fields = Params::Fields.new, via : String? = nil, created : Remote::Join::Created? = nil) : String
           title = "Add server"
           nav = "hosts"
+          via = via || (env.params.query["via"]? == "command" ? "command" : "ssh")
+          env.set "scripts", "js/system.js"
           address = Remote::Installer::Request.field(fields, "address")
           port = Remote::Installer::Request.field(fields, "port").presence || "22"
           username = Remote::Installer::Request.field(fields, "username")
@@ -373,6 +404,8 @@ module Hotdish
           use_tailscale = fields.empty? ? !public_mode : Remote::Installer::Request.wants_tailscale?(fields)
           auto_harden = Hotdish::HostHardening::Policy.auto?
           harden_summary = Hotdish::HostHardening::Policy.panel_choices.summary
+          join_agent = install_panel_url(env)
+          join_web = Remote::Join.web_base(env.request.headers["Host"]?, Web.https?(env), public_mode)
           render "src/views/hosts/new.ecr", "src/views/layout.ecr"
         end
 
@@ -401,6 +434,24 @@ module Hotdish
             fallback = "https://#{host}:#{port}"
           end
           Remote::Installer.panel_url(fallback)
+        end
+
+        def self.make_join(env : HTTP::Server::Context, name : String?, tailscale : Bool, bridge : Bool) : Remote::Join::Created
+          agent = install_panel_url(env) || raise Remote::Join::Error.new("the panel doesn't know what address hosts should use to reach it. Set Public address under Settings, Defaults, like 203.0.113.10 or panel.your-tailnet.ts.net")
+          web = Remote::Join.web_base(env.request.headers["Host"]?, Web.https?(env), Remote.public?)
+          Remote::Join.create(name, tailscale, bridge, agent, web, actor(env))
+        end
+
+        def self.create_join(env : HTTP::Server::Context) : String
+          fields = Params.from_form(env.params.body)
+          tailscale = Remote::Installer::Request.wants_tailscale?(fields)
+          bridge = Remote::Installer::Request.flag(fields, "create_bridge")
+          name = Remote::Installer::Request.field(fields, "name")
+          created = make_join(env, name, tailscale, bridge)
+          new_server(env, nil, fields, "command", created)
+        rescue error : Remote::Join::Error
+          env.response.status_code = 422
+          new_server(env, VMPresenter.sentence(error.message), fields || Params::Fields.new, "command")
         end
 
         def self.install_server(env : HTTP::Server::Context) : String?

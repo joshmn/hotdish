@@ -54,6 +54,7 @@ module Hotdish
         Routes::Socket.draw
         Routes::Terminal.draw
         Routes::Agent.draw
+        Routes::Join.draw
         error 404 do |env|
           env.response.content_type = "text/plain"
           "not found"

@@ -56,9 +56,13 @@ module Hotdish
         end
 
         def self.read_command(nic : String) : String
+          "sh -c #{Process.quote_posix(read_script(nic))}"
+        end
+
+        def self.read_script(nic : String) : String
           raise Failure.new("the network card has an odd name (#{nic}), stopping") unless nic.matches?(NIC_FORMAT)
           quoted = Process.quote_posix(nic)
-          script = <<-SH
+          <<-SH
             S=""
             [ "$(id -u)" = 0 ] || S="sudo -n"
             echo "@@addr"
@@ -79,7 +83,6 @@ module Hotdish
             done
             exit 0
             SH
-          "sh -c #{Process.quote_posix(script)}"
         end
 
         def self.default_nic(route_json : String) : String
@@ -405,8 +408,11 @@ module Hotdish
         end
 
         def self.verify_command(bridge : String = BRIDGE_NAME) : String
-          script = "echo @@addr; ip -j addr show dev #{bridge}; echo @@route4; ip -j -4 route show default; echo @@route6; ip -j -6 route show default; exit 0"
-          "sh -c #{Process.quote_posix(script)}"
+          "sh -c #{Process.quote_posix(verify_script(bridge))}"
+        end
+
+        def self.verify_script(bridge : String = BRIDGE_NAME) : String
+          "echo @@addr; ip -j addr show dev #{bridge}; echo @@route4; ip -j -4 route show default; echo @@route6; ip -j -6 route show default; exit 0"
         end
 
         def self.verify(state : State, output : String, bridge : String = BRIDGE_NAME) : String?

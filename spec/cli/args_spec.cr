@@ -224,6 +224,25 @@ describe Hotdish::CLI::Args do
     expect_raises(Hotdish::CLI::UsageError) { A.host_set(["--new-vms", "off"]) }
   end
 
+  it "parses host join-command" do
+    plain = A.host_join_command([] of String)
+    plain.name.should be_nil
+    plain.tailscale.should be_true
+    plain.bridge.should be_false
+    options = A.host_join_command(["--name", "rack2", "--no-tailscale", "--bridge", "--json"])
+    options.name.should eq("rack2")
+    options.tailscale.should be_false
+    options.bridge.should be_true
+    options.json.should be_true
+    expect_raises(Hotdish::CLI::UsageError) { A.host_join_command(["rack2"]) }
+  end
+
+  it "parses agent make-bridge" do
+    A.make_bridge([] of String).existing.should be_false
+    A.make_bridge(["--existing"]).existing.should be_true
+    expect_raises(Hotdish::CLI::UsageError) { A.make_bridge(["br0"]) }
+  end
+
   it "parses audit" do
     A.audit([] of String).since.should eq("24h")
     options = A.audit(["--since", "7d", "--limit", "20"])

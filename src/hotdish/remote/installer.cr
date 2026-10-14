@@ -131,6 +131,10 @@ module Hotdish
       end
 
       def lock_down(host_id : Int64, name : String) : Nil
+        Installer.lock_down(host_id, name, actor, reporter)
+      end
+
+      def self.lock_down(host_id : Int64, name : String, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
         unless HostHardening::Policy.auto?
           reporter.log("automatic hardening is off in Defaults, so #{name} stays as it is. harden it from Security on its Maintenance tab when you want to")
           return
@@ -214,6 +218,11 @@ module Hotdish
       def install_flags : Array(String)
         flags = [] of String
         flags << "--no-tailscale" unless use_tailscale
+        flags + Installer.choice_flags
+      end
+
+      def self.choice_flags : Array(String)
+        flags = [] of String
         flags << "--no-tailscale-ssh" unless HostHardening::Policy.tailscale_ssh?
         choices = HostHardening::Policy.panel_choices
         flags << "--no-auto-updates" unless choices.updates
@@ -223,7 +232,7 @@ module Hotdish
       end
 
       def stage(ssh : Ssh) : Nil
-        reporter.phase("copying the install scripts over")
+        reporter.phase("sending the install files")
         stage = ssh.exec!("mktemp -d /tmp/hotdish-install.XXXXXX").stdout.strip
         raise Failure.new("the host gave back an odd temp folder name, stopping") unless stage.matches?(STAGE_FORMAT)
         @stage = stage

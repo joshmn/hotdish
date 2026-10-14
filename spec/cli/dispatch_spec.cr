@@ -12,7 +12,7 @@ module DispatchSupport
       next if name.empty?
       subs = [] of String
       if second = words[1]?
-        subs = second.split('|') if second =~ /\A[a-z]+(\|[a-z]+)*\z/ && second != name
+        subs = second.split('|') if second =~ /\A[a-z][a-z-]*(\|[a-z][a-z-]*)*\z/ && second != name
       end
       if subs.empty?
         list << [name]

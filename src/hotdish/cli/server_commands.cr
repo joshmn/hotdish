@@ -8,10 +8,25 @@ require "../config"
 require "../database"
 require "../secret_box"
 require "../backups/store"
+require "../remote/installer/local_bridge"
 
 module Hotdish
   module CLI
     module ServerCommands
+      def self.make_bridge(options : Args::MakeBridge) : Int32
+        raise Failure.new("hotdish: run this as root") unless LibC.getuid == 0
+        bridge = Remote::Installer::LocalBridge.new
+        if options.existing
+          found = bridge.existing.first? || raise Failure.new("hotdish: this host has no network bridge yet")
+          puts found
+          return 0
+        end
+        puts bridge.run
+        0
+      rescue error : Remote::Installer::Failure
+        raise Failure.new("hotdish: #{error.message}")
+      end
+
       def self.serve(options : Args::Serve) : Int32
         config = Config.load(options.config_path || Paths.config_file)
         options.role.try { |role| config.role = role }

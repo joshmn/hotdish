@@ -5,7 +5,7 @@
 </div>
 <p class="text-body-secondary">The panel and every server it runs VMs on. Each server connects out to the panel, so a server behind a router or firewall works as long as it can reach this one.</p>
 
-<% unless installs.empty? %>
+<% unless installs.empty? && joins.empty? %>
 <div class="table-responsive mb-4">
   <table class="table table-hover align-middle">
     <thead class="small">
@@ -46,6 +46,38 @@
             <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
           </form>
           <% end %>
+        </td>
+      </tr>
+      <% end %>
+      <% joins.each do |join| %>
+      <tr>
+        <td class="ps-0">
+          <span class="fw-medium"><%= h(join.label) %></span>
+          <div class="small text-body-secondary">Join command<% if ip = join.source_ip %>, running on <span class="font-monospace"><%= h(ip) %></span><% end %></div>
+        </td>
+        <td>
+          <% if join.failed? %>
+          <span class="badge text-bg-danger">Join failed</span>
+          <div class="small text-body-secondary"><%= h(join.error.to_s) %></div>
+          <% elsif join.running? %>
+          <span class="badge text-bg-warning">Installing</span>
+          <% if text = join.step_text %>
+          <div class="small text-body-secondary"><%= h(VMPresenter.sentence(text)) %></div>
+          <% end %>
+          <% else %>
+          <span class="badge text-bg-secondary">Waiting for the command</span>
+          <div class="small text-body-secondary">Expires in <%= join.minutes_left %> <%= join.minutes_left == 1 ? "minute" : "minutes" %></div>
+          <% end %>
+        </td>
+        <td class="text-body-secondary d-none d-md-table-cell"><%= h(time_ago(join.created_at)) %></td>
+        <td class="pe-0 text-end text-nowrap">
+          <% if job_id = join.job_id %>
+          <a class="btn btn-sm btn-outline-secondary" href="/jobs/<%= job_id %>">Log</a>
+          <% end %>
+          <form class="d-inline" method="post" action="/hosts/joins/<%= join.id %>/cancel">
+            <%= csrf_field(env) %>
+            <button class="btn btn-sm btn-outline-secondary" type="submit"><%= join.failed? ? "Remove" : "Cancel" %></button>
+          </form>
         </td>
       </tr>
       <% end %>

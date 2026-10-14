@@ -14,6 +14,7 @@ require "./session"
 require "./stream_broker"
 require "./releases"
 require "./reattach"
+require "./join"
 
 module Hotdish
   module Remote
@@ -141,6 +142,8 @@ module Hotdish
           stream(ssl, tcp, request, fingerprint, path.lchop("/agent/stream/"))
         when path.starts_with?("/agent/release/") && request.method == "GET"
           release(ssl, tcp, path.lchop("/agent/release/"), fingerprint)
+        when Join::Endpoints.join_path?(path)
+          join(ssl, tcp, request)
         else
           Listener.respond(ssl, 404, "not found")
         end
@@ -171,6 +174,17 @@ module Hotdish
       rescue error : JSON::ParseException | KeyError | TypeCastError
         sleep 1.second
         Listener.respond(ssl, 400, {error: "couldn't read that enrollment request"}.to_json, "application/json")
+      end
+
+      private def join(ssl : OpenSSL::SSL::Socket::Server, tcp : TCPSocket, request : HTTP::Request) : Nil
+        body = request.method == "POST" ? (Listener.read_body(request, Join::Endpoints::MAX_BODY) || "") : nil
+        ip = tcp.remote_address.address rescue "unknown"
+        reply = Join::Endpoints.handle(request.method, request.path, request.query, body, ip)
+        tcp.read_timeout = nil
+        tcp.write_timeout = 5.minutes
+        ssl << "HTTP/1.1 #{reply.status} #{HTTP::Status.new(reply.status).description}\r\nContent-Type: #{reply.content_type}\r\nContent-Length: #{reply.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+        reply.write_body(ssl)
+        ssl.flush
       end
 
       private def release(ssl : OpenSSL::SSL::Socket::Server, tcp : TCPSocket, rest : String, fingerprint : String?) : Nil

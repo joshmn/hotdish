@@ -5,7 +5,15 @@
   </ol>
 </nav>
 <h1 class="mb-3">Add server</h1>
+<ul class="nav nav-underline border-bottom mb-3" aria-label="Ways to add a server">
+  <%= tab_link("Log in over SSH", "/hosts/new", via == "ssh") %>
+  <%= tab_link("Paste a command on the server", "/hosts/new?via=command", via == "command") %>
+</ul>
+<% if via == "ssh" %>
 <p class="text-body-secondary">Hot Dish connects to your server over SSH once, installs what it needs, and then the server talks to this panel on its own. Your password or key is kept encrypted only until the install finishes, so you can retry, and then it is deleted.</p>
+<% else %>
+<p class="text-body-secondary">Hot Dish makes a one line command. You paste it into a terminal on the new server, and the server downloads Hot Dish from this panel, installs it and connects back. The panel never needs your server's password or key.</p>
+<% end %>
 <% if auto_harden %>
 <p class="text-body-secondary">The last step locks the server down the way you set it under <a href="/system/defaults/hardening">Defaults</a>: <%= h(harden_summary) %>. Your VMs are not affected.</p>
 <% else %>
@@ -16,6 +24,7 @@
 <div class="alert alert-danger" role="alert"><%= h(error) %></div>
 <% end %>
 
+<% if via == "ssh" %>
 <div class="row">
   <div class="col-lg-7">
     <form method="post" action="/hosts/install" autocomplete="off">
@@ -83,5 +92,64 @@
     </form>
   </div>
 </div>
+
+<% else %>
+<% if created %>
+<section class="mb-4" aria-labelledby="join-command-title">
+  <h2 class="h5" id="join-command-title">Run this on <%= h(created.row.name || "the new server") %></h2>
+  <div class="input-group mb-2">
+    <input class="form-control font-monospace" id="join_command" type="text" value="<%= h(created.command) %>" readonly spellcheck="false" aria-label="Join command">
+    <button class="btn btn-outline-secondary" type="button" data-copy="#join_command">Copy</button>
+  </div>
+  <% if note = Hotdish::Remote::Join.note(created.row.trusted) %>
+  <p class="small text-body-secondary mb-2"><%= h(note) %></p>
+  <% end %>
+  <p class="mb-2">Log in to the server, paste the command and press Enter. It checks the server is Ubuntu 24.04 or newer with <code>/dev/kvm</code>, downloads Hot Dish from this panel and checks it, <%= created.row.create_bridge ? "moves the network onto a bridge if the server has none, " : "" %>installs it and connects the server to this panel. Then the panel locks the server down and the server shows up on the Hosts page.</p>
+  <p class="mb-2">The command works once and stops working in an hour. Anyone who has it in that hour can add a server to this panel, so don't share it. This is the only time it's shown.</p>
+  <p class="mb-0">The server must be able to reach <code><%= h(created.row.base_url) %></code><% if created.row.agent_url != created.row.base_url %> and <code><%= h(created.row.agent_url) %></code><% end %>.<% if created.row.tailscale %> Over Tailscale, that means the server is already on your tailnet<% if public_mode %>, or reaches this panel's public address<% end %>.<% else %> That's this panel's public address, so check your firewall lets it through.<% end %></p>
+  <p class="mt-3"><a class="btn btn-outline-secondary" href="/hosts">Go to Hosts</a></p>
+</section>
+<% else %>
+<div class="row">
+  <div class="col-lg-7">
+    <% if join_agent %>
+    <p>The command will use <code><%= h(join_web || join_agent.not_nil!) %></code><% if join_web %> and the server then connects to <code><%= h(join_agent) %></code><% end %>. The server must be able to reach <%= join_web ? "both" : "it" %>, over Tailscale or, if this panel has a public address, over the internet.</p>
+    <% end %>
+    <form method="post" action="/hosts/join" autocomplete="off">
+      <%= csrf_field(env) %>
+      <div class="mb-3">
+        <label class="form-label" for="join_name">Name in the panel</label>
+        <input class="form-control" id="join_name" name="name" type="text" value="<%= h(name) %>" autocomplete="off" spellcheck="false">
+        <div class="form-text">Leave blank to use the server's own name.</div>
+      </div>
+      <div class="form-check mb-3">
+        <input class="form-check-input" id="join_create_bridge" name="create_bridge" type="checkbox" value="1"<%= create_bridge ? " checked" : "" %>>
+        <label class="form-check-label" for="join_create_bridge">Create a network bridge if the server doesn't have one</label>
+        <div class="form-text">Virtual machines need a bridge to get their own addresses on your network. Hot Dish moves the server's current network settings onto a new one called br0, and undoes the change by itself after 3 minutes if the bridge doesn't work.</div>
+      </div>
+      <fieldset class="mb-3">
+        <legend class="form-label fs-6">Tailscale</legend>
+        <div class="form-check">
+          <input class="form-check-input" id="join_tailscale_yes" name="tailscale" type="radio" value="yes"<%= use_tailscale ? " checked" : "" %>>
+          <label class="form-check-label" for="join_tailscale_yes">Use Tailscale on this server (recommended)</label>
+          <div class="form-text">If the server isn't on Tailscale yet, the command gets a one time key from the panel, using the Tailscale connection under Integrations.</div>
+        </div>
+        <div class="form-check mt-2">
+          <input class="form-check-input" id="join_tailscale_no" name="tailscale" type="radio" value="no"<%= use_tailscale ? "" : " checked" %><%= public_mode ? "" : " disabled" %>>
+          <label class="form-check-label" for="join_tailscale_no">Don't use Tailscale on this server</label>
+          <% if public_mode %>
+          <div class="form-text">The server connects to this panel's public address instead.</div>
+          <% else %>
+          <div class="form-text">Servers reach this panel over Tailscale right now. To add one without it, set How servers reach this panel to a public address under <a href="/system/defaults/servers">Defaults</a> first.</div>
+          <% end %>
+        </div>
+      </fieldset>
+      <button class="btn btn-primary" type="submit">Make the command</button>
+      <a class="btn btn-outline-secondary" href="/hosts">Cancel</a>
+    </form>
+  </div>
+</div>
+<% end %>
+<% end %>
 
 <p class="mt-4"><a href="/hosts#add-host">Install it yourself instead</a></p>

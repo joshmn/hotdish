@@ -38,6 +38,8 @@ module Hotdish
       record IPList, json : Bool
       record HostList, json : Bool
       record HostSet, name : String, new_vms : Bool, json : Bool
+      record HostJoinCommand, name : String?, tailscale : Bool, bridge : Bool, json : Bool
+      record MakeBridge, existing : Bool
       record Audit, since : String, limit : Int32?, json : Bool
 
       record Parsed, positional : Array(String), after : Array(String)
@@ -114,6 +116,16 @@ module Hotdish
         end
         raise UsageError.new("usage: hotdish #{banner}") unless parsed.after.empty? && parsed.positional.size == (stdin ? 0 : 1)
         panel.try { |address| Enroll.new(parsed.positional.first?, address, stdin) } || raise UsageError.new("--panel is required. use the panel's agent address from the hosts page")
+      end
+
+      def self.make_bridge(argv : Array(String)) : MakeBridge
+        existing = false
+        banner = "agent make-bridge [--existing]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--existing", "only print a bridge this host already has, never make one") { existing = true }
+        end
+        exactly(parsed, 0, banner)
+        MakeBridge.new(existing)
       end
 
       def self.repoint(argv : Array(String)) : Repoint
@@ -570,6 +582,22 @@ module Hotdish
         chosen = new_vms
         raise UsageError.new("say what to change, like --new-vms off") if chosen.nil?
         HostSet.new(name, chosen, json)
+      end
+
+      def self.host_join_command(argv : Array(String)) : HostJoinCommand
+        name = nil
+        tailscale = true
+        bridge = false
+        json = false
+        banner = "host join-command [--name NAME] [--no-tailscale] [--bridge] [--json]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--name NAME", "what the host is called in the panel, the host's own name if left out") { |value| name = value }
+          parser.on("--no-tailscale", "the host connects to the panel's public address instead of over tailscale") { tailscale = false }
+          parser.on("--bridge", "create a network bridge if the host has none") { bridge = true }
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        exactly(parsed, 0, banner)
+        HostJoinCommand.new(name, tailscale, bridge, json)
       end
 
       def self.audit(argv : Array(String)) : Audit

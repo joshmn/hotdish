@@ -20,6 +20,7 @@ module Hotdish
         admin create|passwd [username] [--password-stdin]
         agent enroll --token-stdin --panel <url>
         agent repoint <panel-url>
+        agent make-bridge [--existing]
         export --out hotdish.tar.age
         import <file> | import --from-s3 --recovery-kit <file>
         setting set <key> [value]
@@ -37,7 +38,7 @@ module Hotdish
         backup now|list|restore
         snapshot schedule <vm>|defaults
         ip list
-        host list|set
+        host list|set|join-command
         audit --since 24h
 
       commands in that second group take --json, and the ones that start a job take --wait.
@@ -148,7 +149,10 @@ module Hotdish
       if rest.first? == "repoint"
         return ServerCommands.repoint(Args.repoint(rest[1..]))
       end
-      raise UsageError.new("usage: hotdish agent enroll --token-stdin --panel <url> | hotdish agent repoint <panel-url>") unless rest.first? == "enroll"
+      if rest.first? == "make-bridge"
+        return ServerCommands.make_bridge(Args.make_bridge(rest[1..]))
+      end
+      raise UsageError.new("usage: hotdish agent enroll --token-stdin --panel <url> | hotdish agent repoint <panel-url> | hotdish agent make-bridge [--existing]") unless rest.first? == "enroll"
       options = Args.enroll(rest[1..])
       Privilege.run_as_hotdish("agent", rest)
       ServerCommands.enroll(options)
@@ -206,10 +210,11 @@ module Hotdish
 
     def self.host(rest : Array(String)) : Int32
       case rest.first?
-      when "list" then ClientCommands.host_list(Args.host_list(rest[1..]))
-      when "set"  then ClientCommands.host_set(Args.host_set(rest[1..]))
+      when "list"         then ClientCommands.host_list(Args.host_list(rest[1..]))
+      when "set"          then ClientCommands.host_set(Args.host_set(rest[1..]))
+      when "join-command" then ClientCommands.host_join_command(Args.host_join_command(rest[1..]))
       else
-        raise UsageError.new("usage: hotdish host list|set")
+        raise UsageError.new("usage: hotdish host list|set|join-command")
       end
     end
   end
