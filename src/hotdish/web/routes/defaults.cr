@@ -27,13 +27,9 @@ module Hotdish
         FIREWALL_OPTIONS = HostHardening::Policy::FIREWALL_LABELS.map { |value, label| SettingsForm::Option.new(value, label) }
 
         def self.groups : Array(SettingsForm::Card)
-          image_options = Hotdish::VMs::Images.available.map { |profile| SettingsForm::Option.new(profile.id, profile.label) }
-          configured = Hotdish::OsProfiles.id_for_image(Settings.string("vm.image"))
-          image_options << SettingsForm::Option.new(configured, configured) unless configured.empty? || image_options.any? { |option| option.value == configured }
           [
             SettingsForm::Card.new("vm", "New VM defaults", "Pre-filled on the New VM form. VMs you already have keep what they have, so use Resize on a VM to change it. Each new VM keeps a copy of these values on its Overview tab.", [
               SettingsForm::Field.new("vm.username", "Username", "text", help: "Blank means each system's usual name: ubuntu, debian, almalinux, rocky or fedora.", rule: "username"),
-              SettingsForm::Field.new("vm.image", "Operating system", "select", options: image_options),
               SettingsForm::Field.new("vm.vcpus", "vCPUs", "int", min: 1, max: 256),
               SettingsForm::Field.new("vm.ram_mb", "RAM (MB)", "int", min: 256, max: 4_194_304),
               SettingsForm::Field.new("vm.disk_gb", "Disk (GB)", "int", min: 1, max: 65536),
@@ -41,7 +37,7 @@ module Hotdish
               SettingsForm::Field.new("vm.baseline_default", "Apply the guest baseline to new VMs", "bool"),
               SettingsForm::Field.new("vm.watchdog", "Restart the VM if it freezes", "bool", help: "Off by default. Gives new VMs a watchdog. If the system inside a VM stops responding for 30 seconds, the host restarts it and Hot Dish raises an alert. Ubuntu's cloud images don't ship the watchdog driver, so a new Ubuntu VM with this on downloads about 120 MB of extra kernel drivers on first boot, and again after each kernel update. Debian's cloud kernel already has it. A VM whose kernel crashes gets restarted with an alert either way."),
               SettingsForm::Field.new("iso.folder", "ISO folder", "text", help: "Where hosts keep ISOs, unless a host sets its own on its Settings tab. Blank means #{IsoRules::DEFAULT_FOLDER}. A host switches to a changed folder the next time you add an ISO to it.", rule: "iso_folder", placeholder: IsoRules::DEFAULT_FOLDER),
-            ]),
+            ], notes: ["The operating system new VMs start with is set under Images, along with which systems New VM offers."]),
             limits_card,
             SettingsForm::Card.new("capacity", "Capacity", "Hot Dish refuses to create or resize a VM that would push past these limits. They're checked only at that moment, so changing them never touches a VM that's already running.", [
               SettingsForm::Field.new("capacity.disk_overcommit", "Disk overcommit ratio", "float", help: "How much VM disk you can hand out per GB of real disk. A VM's disk only uses what the VM has written to it, so going above 1 is normal.", min: 1, max: 10),

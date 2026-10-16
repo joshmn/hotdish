@@ -292,21 +292,7 @@ module Hotdish
     end
 
     private def check_iso_url!(url : String) : Nil
-      uri = URI.parse(url)
-      raise Error.new("ISO links have to start with https://") unless uri.scheme == "https"
-      host = uri.host.presence || raise Error.new("#{url} has no server name in it")
-      return unless iso_url_check
-      addresses = Socket::Addrinfo.resolve(host, uri.port || 443, type: Socket::Type::STREAM)
-      addresses.each do |info|
-        ip = info.ip_address
-        if ip.loopback? || ip.link_local? || ip.unspecified?
-          raise Error.new("#{host} points at #{ip.address}, which is this server or its cloud metadata service. Hot Dish won't download from there")
-        end
-      end
-    rescue error : Socket::Error
-      raise Error.new("couldn't look up #{url}: #{error.message}")
-    rescue error : URI::Error
-      raise Error.new("#{url} isn't a valid link")
+      check_download_url!(url, "ISO links", iso_url_check)
     end
 
     private def iso_user(path : String) : String?

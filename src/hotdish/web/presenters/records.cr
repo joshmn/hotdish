@@ -116,8 +116,8 @@ module Hotdish
 
       def self.defaults : CreateForm
         image = Hotdish::VMs::Images.find_by_name?(Hotdish::Settings.string("vm.image")) || Hotdish::VMs::Images.enabled.first?
-        os = Hotdish::OsProfiles.id_for_image(Hotdish::Settings.string("vm.image"))
-        os = Hotdish::OsProfiles::DEFAULT_ID unless Hotdish::OsProfiles.find?(os)
+        os = Hotdish::VMs::Systems.default_id
+        os = Hotdish::OsProfiles::DEFAULT_ID unless Hotdish::VMs::Systems.find?(os)
         new("", nil, image.try(&.id), Hotdish::Settings.int("vm.vcpus").to_s,
           Params.mb_label(Hotdish::Settings.int("vm.ram_mb").to_i64), Params.gb_label(Hotdish::Settings.int("vm.disk_gb").to_i64),
           nil, nil, [] of Int64, Hotdish::Settings.bool("vm.baseline_default"), true, os: os)

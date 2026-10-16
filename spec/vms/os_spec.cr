@@ -55,7 +55,7 @@ describe "creating VMs from other systems" do
     VMSpec.seed_pool
     Hotdish.db.writer.exec("UPDATE images SET enabled = 0 WHERE name = 'rocky-9'")
     error = expect_raises(Hotdish::VMs::ValidationError) { Hotdish::VMs::Service.create(VMSpec.params(os: "rocky-9"), VMSpec.actor) }
-    error.message.to_s.should contain("Rocky Linux 9 isn't available")
+    error.message.to_s.should contain("Rocky Linux 9 is turned off")
   end
 
   it "refuses anything but Ubuntu on a server whose agent is too old" do

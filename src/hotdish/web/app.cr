@@ -39,6 +39,7 @@ module Hotdish
         Routes::Firewalls.draw
         Routes::Hosts.draw
         Routes::Isos.draw
+        Routes::Images.draw
         Routes::HostTerminal.draw
         Routes::SSHKeys.draw
         Routes::Integrations.draw

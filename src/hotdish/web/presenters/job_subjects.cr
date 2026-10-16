@@ -114,6 +114,12 @@ module Hotdish
         end
       end
 
+      register(Hotdish::Jobs::Subject::IMAGE) do |ids|
+        rows("SELECT id FROM images WHERE id IN (%s)", ids) do |rs|
+          {rs.read(Int64), "/system/images"}
+        end
+      end
+
       register(Hotdish::Jobs::Subject::HOST_INSTALL) do |ids|
         rows("SELECT id FROM host_installs WHERE id IN (%s)", ids) do |rs|
           {rs.read(Int64), "/hosts"}

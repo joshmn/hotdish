@@ -643,6 +643,25 @@ module Hotdish
         job_call(reporter, "refresh_image", String) { |job_id| Protocol::Params::RefreshImage.new(job_id: job_id, image: image, source_url: source_url, checksum_url: checksum_url) }
       end
 
+      def list_images : Array(ImageFile)
+        images!
+        call("list_images", nil, Array(ImageFile))
+      end
+
+      def fetch_image(image : ImageSpec, reporter : Jobs::Reporter) : ImageFile
+        images!
+        job_call(reporter, "fetch_image", ImageFile) { |job_id| Protocol::Params::FetchImage.new(job_id: job_id, image: image) }
+      end
+
+      def delete_image(file : String) : Nil
+        images!
+        call("delete_image", Protocol::Params::DeleteImage.new(file: file), Nil)
+      end
+
+      private def images! : Nil
+        raise Host::Error.new(images_refusal) unless supports?("images")
+      end
+
       def console_log(name : String, bytes : Int32 = 65536) : String
         call("console_log", Protocol::Params::ConsoleLog.new(name: name, bytes: bytes), String)
       end

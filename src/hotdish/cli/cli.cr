@@ -5,6 +5,7 @@ require "./client"
 require "./privilege"
 require "./client_commands"
 require "./media_commands"
+require "./image_commands"
 require "./server_commands"
 require "file_utils"
 require "random/secure"
@@ -32,7 +33,8 @@ module Hotdish
       against a panel's api
         login <panel-url>
         vm list|create|start|stop|reboot|delete|resize|limits|ip|move|exec|ssh|console|password|rescue|disk|eject
-        os list
+        os list|enable|disable|default
+        image list|download|refresh|delete|custom
         iso list|add|virtio|upload|delete
         provision <name> ...
         backup now|list|restore
@@ -79,7 +81,7 @@ module Hotdish
         uninstall(rest)
       when "serve", "admin", "export", "import", "setting", "doctor", "upgrade", "agent"
         local_command(command, rest)
-      when "login", "provision", "vm", "backup", "snapshot", "ip", "host", "audit", "os", "iso"
+      when "login", "provision", "vm", "backup", "snapshot", "ip", "host", "audit", "os", "image", "iso"
         client_command(command, rest)
       else
         raise UsageError.new("there's no command called #{command}, run hotdish help")
@@ -138,7 +140,8 @@ module Hotdish
       when "snapshot"  then snapshot(rest)
       when "ip"        then ip(rest)
       when "host"      then host(rest)
-      when "os"        then MediaCommands.os(rest)
+      when "os"        then ImageCommands.os(rest)
+      when "image"     then ImageCommands.image(rest)
       when "iso"       then MediaCommands.iso(rest)
       else
         ClientCommands.audit(Args.audit(rest))

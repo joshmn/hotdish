@@ -12,6 +12,7 @@ require "../s3/upload"
 require "./fake_tuning"
 require "./fake_rescue"
 require "./fake_disks"
+require "./fake_images"
 require "../rescue_state"
 
 module Hotdish
@@ -60,6 +61,7 @@ module Hotdish
       LocalHost::CloudInit.render(spec)
       raise Error.new("#{@name} already has a VM named #{name}") if @mutex.synchronize { @domains.has_key?(name) }
 
+      remember_image(spec.image) unless spec.image.path.empty? || list_images.any? { |file| file.file == File.basename(spec.image.path) }
       reporter.phase("preparing disk")
       reporter.log("converting #{File.basename(spec.image.path)} to a qcow2 disk")
       nap(1.2)

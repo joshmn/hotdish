@@ -160,7 +160,8 @@ module Hotdish
       osinfo_fallback : String = "",
       uefi : Bool = false,
       source_url : String = "",
-      checksum_url : String = "" do
+      checksum_url : String = "",
+      checksum : String = "" do
       include JSON::Serializable
     end
 

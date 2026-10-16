@@ -19,19 +19,38 @@ module Hotdish
       guest_agent_package : String,
       enabled : Bool,
       refreshed_at : Int64?,
-      created_at : Int64 do
+      created_at : Int64,
+      custom : Bool = false,
+      label : String = "",
+      checksum : String = "",
+      behaves_like : String = "",
+      created_by : String = "",
+      updated_at : Int64? = nil do
       include JSON::Serializable
 
-      COLUMNS = "id, name, arch, family, version, osinfo, source_url, checksum_url, local_path, sha256, default_username, guest_agent_package, enabled, refreshed_at, created_at"
+      COLUMNS = "id, name, arch, family, version, osinfo, source_url, checksum_url, local_path, sha256, default_username, guest_agent_package, enabled, refreshed_at, created_at, custom, label, checksum, behaves_like, created_by, updated_at"
 
       def self.from_rs(rs : DB::ResultSet) : Image
         new(rs.read(Int64), rs.read(String), rs.read(String), rs.read(String), rs.read(String), rs.read(String),
           rs.read(String), rs.read(String), rs.read(String), rs.read(String?), rs.read(String), rs.read(String),
-          rs.read(Int64) == 1, rs.read(Int64?), rs.read(Int64))
+          rs.read(Int64) == 1, rs.read(Int64?), rs.read(Int64), rs.read(Int64) == 1, rs.read(String), rs.read(String),
+          rs.read(String), rs.read(String), rs.read(Int64?))
       end
 
       def enabled? : Bool
         @enabled
+      end
+
+      def custom? : Bool
+        @custom
+      end
+
+      def iso? : Bool
+        family == "iso"
+      end
+
+      def file_name : String
+        File.basename(local_path)
       end
     end
 
@@ -69,7 +88,25 @@ module Hotdish
       end
 
       def self.os_id_for(image : Image) : String
+        return image.name if image.custom?
         profile_for(image).try(&.id) || OsProfiles.id_for_image(image.name)
+      end
+
+      def self.label_for(image : Image) : String
+        return image.label.presence || image.name if image.custom?
+        profile_for(image).try(&.label) || image.name
+      end
+
+      def self.for_os_any?(os_id : String, arch : String) : Image?
+        all.find { |image| !image.iso? && image.arch == arch && OsProfiles.id_for_image(image.name) == os_id }
+      end
+
+      def self.refreshable : Array(Image)
+        all.reject { |image| image.custom? || image.iso? }
+      end
+
+      def self.custom : Array(Image)
+        Hotdish.db.reader.query_all("SELECT #{Image::COLUMNS} FROM images WHERE custom = 1 ORDER BY label, name") { |rs| Image.from_rs(rs) }
       end
 
       def self.available(arch : String? = nil) : Array(OsProfiles::Profile)
@@ -111,7 +148,8 @@ module Hotdish
           osinfo_fallback: profile.try(&.osinfo_fallback) || "",
           uefi: profile.try(&.uefi) || false,
           source_url: image.source_url,
-          checksum_url: image.checksum_url
+          checksum_url: image.checksum_url,
+          checksum: image.checksum
         )
       end
     end
@@ -141,7 +179,7 @@ module Hotdish
       def self.refresh_all(actor : Audit::Actor) : Array(Int64)
         hosts = Hosts.all.sort_by(&.id)
         job_ids = [] of Int64
-        Images.enabled.each do |image|
+        Images.refreshable.each do |image|
           hosts.each do |host|
             next unless Images.arch_for(host) == image.arch
             next unless wanted_on?(image, host)

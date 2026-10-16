@@ -1,6 +1,7 @@
 require "./host/types"
 require "./host/move_types"
 require "./host/iso_types"
+require "./host/image_types"
 require "./host_hardening/choices"
 require "./jobs/reporter"
 
@@ -153,6 +154,22 @@ module Hotdish
 
     def iso_refusal : String
       "update #{@name} first, its agent is too old to manage ISOs"
+    end
+
+    def list_images : Array(ImageFile)
+      raise Error.new(images_refusal)
+    end
+
+    def fetch_image(image : ImageSpec, reporter : Jobs::Reporter) : ImageFile
+      raise Error.new(images_refusal)
+    end
+
+    def delete_image(file : String) : Nil
+      raise Error.new(images_refusal)
+    end
+
+    def images_refusal : String
+      "update #{@name} first, its agent is too old to list, download or delete images"
     end
 
     def tailscale_ssh : String

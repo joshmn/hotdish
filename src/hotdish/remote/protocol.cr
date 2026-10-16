@@ -104,15 +104,15 @@ module Hotdish
         "move_info", "move_source",
         "vm_passwords_ready", "backup_chains_ready", "data_disks_ready",
         "vm_features", "vm_limits_ready", "vm_shaping",
-        "features", "iso_folder", "iso_upload_chunk",
+        "features", "iso_folder", "iso_upload_chunk", "list_images",
       }
 
-      AGENT_FEATURES = %w(os_profiles isos move_disks reinstall_keeps_disks iso_ipv6)
+      AGENT_FEATURES = %w(os_profiles isos move_disks reinstall_keeps_disks iso_ipv6 images)
 
       AGENT_RESTARTED = "agent_restarted"
       UPGRADE_BUSY    = "an update is already in progress on this host"
 
-      LONG = Set{"provision", "download_iso", "provision_iso", "backup", "restore", "restore_urls", "restore_chain", "refresh_image", "apt_upgrade", "revert_snapshot", "delete_snapshot", "delete_all_snapshots", "move_receive", "move_send", "rescue_enter", "rescue_boot", "rescue_leave"}
+      LONG = Set{"provision", "download_iso", "provision_iso", "backup", "restore", "restore_urls", "restore_chain", "refresh_image", "fetch_image", "apt_upgrade", "revert_snapshot", "delete_snapshot", "delete_all_snapshots", "move_receive", "move_send", "rescue_enter", "rescue_boot", "rescue_leave"}
 
       TIMEOUTS = {
         "provision"            => 4.hours,
@@ -127,6 +127,9 @@ module Hotdish
         "move_discard"         => 5.minutes,
         "restore_chain"        => 24.hours,
         "refresh_image"        => 2.hours,
+        "fetch_image"          => 2.hours,
+        "list_images"          => 1.minute,
+        "delete_image"         => 5.minutes,
         "apt_upgrade"          => 2.hours,
         "exec"                 => 10.minutes,
         "write_file"           => 2.minutes,
@@ -208,6 +211,8 @@ module Hotdish
         alias Backup = NamedTuple(job_id: Int64, request: HostTypes::BackupRequest)
         alias Restore = NamedTuple(job_id: Int64, request: HostTypes::RestoreRequest)
         alias RefreshImage = NamedTuple(job_id: Int64, image: HostTypes::ImageSpec, source_url: String, checksum_url: String)
+        alias FetchImage = NamedTuple(job_id: Int64, image: HostTypes::ImageSpec)
+        alias DeleteImage = NamedTuple(file: String)
         alias ConsoleLog = NamedTuple(name: String, bytes: Int32)
         alias ConsoleRead = NamedTuple(name: String, offset: Int64)
         alias StreamOpen = NamedTuple(kind: String, vm: String, token: String, cols: Int32?, rows: Int32?)

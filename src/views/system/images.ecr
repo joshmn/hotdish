@@ -1,0 +1,255 @@
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="mb-0">Images</h1>
+</div>
+<p class="text-body-secondary">The operating systems new VMs can start from, what each server has downloaded, and your own cloud images.</p>
+
+<section id="systems">
+  <h2 class="h4">Systems offered</h2>
+  <p class="text-body-secondary">A system that's turned off disappears from New VM, Reinstall, the API and the CLI. VMs that already run it keep working, and their servers keep refreshing it while they use it. The default is what the New VM form picks for you.</p>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small">
+        <tr><th class="ps-0 text-body-secondary">System</th><th class="text-body-secondary d-none d-md-table-cell">id</th><th class="text-body-secondary d-none d-md-table-cell">Login user</th><th class="text-body-secondary">Offered</th><th class="pe-0 text-end text-body-secondary">Default</th></tr>
+      </thead>
+      <tbody>
+        <% builtin.each do |choice| %>
+        <tr>
+          <td class="ps-0"><%= h(choice.label) %><div class="small text-body-secondary"><%= h(choice.group_label) %>, <%= h(choice.arches.join(" and ")) %></div></td>
+          <td class="d-none d-md-table-cell font-monospace small"><%= h(choice.id) %></td>
+          <td class="d-none d-md-table-cell font-monospace small"><%= h(choice.username) %></td>
+          <td>
+            <form method="post" action="/system/images/systems/<%= h(URI.encode_path_segment(choice.id)) %>/<%= choice.enabled? ? "disable" : "enable" %>">
+              <%= csrf_field(env) %>
+              <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" role="switch" id="system_<%= h(choice.id) %>" aria-label="Offer <%= h(choice.label) %>" data-images-switch<%= checked(choice.enabled?) %><%= choice.default? ? " disabled" : "" %>>
+                <label class="form-check-label small text-body-secondary" for="system_<%= h(choice.id) %>"><%= choice.default? ? "The default stays on" : (choice.enabled? ? "On" : "Off") %></label>
+              </div>
+            </form>
+          </td>
+          <td class="pe-0 text-end">
+            <% if choice.default? %>
+            <span class="badge bg-primary-subtle text-primary-emphasis">Default</span>
+            <% elsif choice.enabled? %>
+            <form method="post" action="/system/images/systems/<%= h(URI.encode_path_segment(choice.id)) %>/default">
+              <%= csrf_field(env) %>
+              <button class="btn btn-sm btn-outline-secondary" type="submit">Make default</button>
+            </form>
+            <% end %>
+          </td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="border-top border-dark pt-3 mt-5" id="servers">
+  <h2 class="h4">Images on each server</h2>
+  <p class="text-body-secondary">A server downloads a system the first time a VM there needs it, and refreshes the default and any system its VMs use once a week. Download now gets it ready ahead of time. Refresh checks the vendor for a newer build. Deleting frees the space, and the server downloads it again the next time a VM needs it.</p>
+  <% if servers.empty? %>
+  <p class="text-body-secondary">No servers yet. Add one under <a href="/hosts">Hosts</a>.</p>
+  <% else %>
+  <% if servers.size > 1 %>
+  <ul class="nav nav-underline border-bottom mb-3 flex-nowrap overflow-x-auto text-nowrap" aria-label="Servers">
+    <% servers.each do |choice| %>
+    <%= tab_link(choice.name, Hotdish::Web::Routes::Images.host_path(choice.id), choice.id == server.try(&.id)) %>
+    <% end %>
+  </ul>
+  <% end %>
+  <% if server %>
+  <% if server.live.nil? %>
+  <div class="alert alert-warning" role="alert">Can't list images on <%= h(server.name) %> because it isn't connected.</div>
+  <% elsif listing %>
+  <% if problem = listing.error %>
+  <div class="alert alert-warning" role="alert"><%= h(Hotdish::Web::VMPresenter.sentence(problem)) %></div>
+  <% end %>
+  <% if listing.rows.empty? %>
+  <p class="text-body-secondary">Nothing for <%= h(listing.arch) %> servers like <%= h(server.name) %> yet.</p>
+  <% else %>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small">
+        <tr><th class="ps-0 text-body-secondary">System</th><th class="text-body-secondary">Size</th><th class="text-body-secondary d-none d-md-table-cell">Downloaded</th><th class="text-body-secondary d-none d-lg-table-cell">Source</th><th class="text-body-secondary">VMs</th><th class="pe-0"><span class="visually-hidden">Actions</span></th></tr>
+      </thead>
+      <tbody>
+        <% listing.rows.each do |row| %>
+        <% published = row.published.try { |text| HTTP.parse_time(text) } %>
+        <tr>
+          <td class="ps-0">
+            <%= h(row.label) %>
+            <div class="small text-body-secondary font-monospace text-break"><%= h(row.file) %>, <%= h(row.arch) %></div>
+            <% if row.state == "missing" %><span class="badge bg-body-secondary text-body-secondary">Not downloaded</span><% end %>
+            <% if row.state == "unused" %><span class="badge bg-body-secondary text-body-secondary">Not used by any system</span><% end %>
+            <% if row.image_id && !row.enabled %><span class="badge bg-body-secondary text-body-secondary">Turned off</span><% end %>
+          </td>
+          <td class="text-nowrap"><%= row.size_bytes ? h(bytes(row.size_bytes)) : "-" %></td>
+          <td class="d-none d-md-table-cell text-nowrap"><%= row.downloaded_at ? h(timestamp(row.downloaded_at)) : "-" %></td>
+          <td class="d-none d-lg-table-cell small">
+            <% if published %>Published <%= h(published.to_s("%b %-d, %Y")) %><% elsif row.downloaded? %>Unknown<% else %>-<% end %>
+            <% if sha = row.sha256 %><div class="text-body-secondary font-monospace" title="<%= h(sha) %>">sha256 <%= h(sha[0, 12]) %></div><% end %>
+          </td>
+          <td>
+            <% if row.used_by.empty? %><span class="text-body-secondary">0</span><% else %><span title="<%= h(row.used_by.join(", ")) %>"><%= row.used_by.size %></span><% end %>
+            <% unless row.rescue_for.empty? %><div class="small text-body-secondary">Rescue mode for <%= h(row.rescue_for.join(", ")) %></div><% end %>
+          </td>
+          <td class="pe-0 text-end text-nowrap">
+            <% if (os_id = row.os_id) && row.image_id && listing.error.nil? %>
+            <% if row.missing? %>
+            <form class="d-inline" method="post" action="/system/images/hosts/<%= server.id %>/download">
+              <%= csrf_field(env) %>
+              <input type="hidden" name="os" value="<%= h(os_id) %>">
+              <button class="btn btn-sm btn-outline-secondary" type="submit">Download now</button>
+            </form>
+            <% elsif !row.custom %>
+            <form class="d-inline" method="post" action="/system/images/hosts/<%= server.id %>/refresh">
+              <%= csrf_field(env) %>
+              <input type="hidden" name="os" value="<%= h(os_id) %>">
+              <button class="btn btn-sm btn-outline-secondary" type="submit">Refresh</button>
+            </form>
+            <% end %>
+            <% end %>
+            <% if row.downloaded? && row.state != "unknown" && listing.error.nil? %>
+            <form class="d-inline" method="post" action="/system/images/hosts/<%= server.id %>/delete" data-images-confirm="Delete <%= h(row.file) %> from <%= h(server.name) %>? <%= h(server.name) %> downloads it again the next time a VM needs it.">
+              <%= csrf_field(env) %>
+              <input type="hidden" name="file" value="<%= h(row.file) %>">
+              <button class="btn btn-sm btn-outline-danger" type="submit"<%= row.in_use? ? %( disabled title="#{h((row.used_by + row.rescue_for).uniq.join(", "))} still #{(row.used_by + row.rescue_for).uniq.size == 1 ? "needs" : "need"} it") : "" %>>Delete</button>
+            </form>
+            <% end %>
+          </td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% end %>
+  <% end %>
+  <% end %>
+  <% end %>
+</section>
+
+<section class="border-top border-dark pt-3 mt-5" id="custom">
+  <h2 class="h4">Your own images</h2>
+  <p class="text-body-secondary">Add any cloud image by its link. It has to be a cloud image with cloud-init in it, like the ones vendors publish for OpenStack or KVM. Hot Dish sets the VM's address, login user and SSH keys through cloud-init, so an image without it boots with no network and you can't get in. Your images show on the New VM form in their own group, and each server downloads one the first time a VM there uses it. Servers only download it again if you change its link or checksum.</p>
+
+  <% unless customs.empty? %>
+  <div class="table-responsive mb-4">
+    <table class="table table-hover align-middle">
+      <thead class="small">
+        <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary d-none d-md-table-cell">Behaves like</th><th class="text-body-secondary d-none d-lg-table-cell">Link</th><th class="text-body-secondary">VMs</th><th class="text-body-secondary">Offered</th><th class="pe-0"><span class="visually-hidden">Actions</span></th></tr>
+      </thead>
+      <tbody>
+        <% customs.each do |image| %>
+        <% choice = systems.find { |entry| entry.id == image.name } %>
+        <% users = Hotdish::VMs::CustomImages.users(image) %>
+        <% label = Hotdish::VMs::Images.label_for(image) %>
+        <tr>
+          <td class="ps-0"><%= h(label) %><div class="small text-body-secondary"><span class="font-monospace"><%= h(image.name) %></span>, <%= h(image.arch) %></div><% if choice.try(&.default?) %><span class="badge bg-primary-subtle text-primary-emphasis">Default</span><% end %></td>
+          <td class="d-none d-md-table-cell"><%= h(Hotdish::VMs::Systems.like_label(image.behaves_like)) %><div class="small text-body-secondary">User <span class="font-monospace"><%= h(choice.try(&.username) || image.default_username) %></span></div></td>
+          <td class="d-none d-lg-table-cell small font-monospace text-break"><%= h(image.source_url) %><div class="text-body-secondary"><%= h(image.checksum.partition(':')[0]) %> <%= h(image.checksum.partition(':')[2][0, 12]) %></div></td>
+          <td><% if users.empty? %><span class="text-body-secondary">0</span><% else %><span title="<%= h(users.join(", ")) %>"><%= users.size %></span><% end %></td>
+          <td>
+            <form method="post" action="/system/images/systems/<%= h(URI.encode_path_segment(image.name)) %>/<%= image.enabled? ? "disable" : "enable" %>">
+              <%= csrf_field(env) %>
+              <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" role="switch" id="system_<%= h(image.name) %>" aria-label="Offer <%= h(label) %>" data-images-switch<%= checked(image.enabled?) %><%= choice.try(&.default?) ? " disabled" : "" %>>
+                <label class="form-check-label small text-body-secondary" for="system_<%= h(image.name) %>"><%= image.enabled? ? "On" : "Off" %></label>
+              </div>
+            </form>
+          </td>
+          <td class="pe-0 text-end text-nowrap">
+            <% if image.enabled? && !choice.try(&.default?) %>
+            <form class="d-inline" method="post" action="/system/images/systems/<%= h(URI.encode_path_segment(image.name)) %>/default">
+              <%= csrf_field(env) %>
+              <button class="btn btn-sm btn-outline-secondary" type="submit">Make default</button>
+            </form>
+            <% end %>
+            <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_image_<%= image.id %>">Edit</button>
+            <form class="d-inline" method="post" action="/system/images/custom/<%= image.id %>/delete" data-images-confirm="Delete <%= h(label) %>? Your servers delete their copies too.">
+              <%= csrf_field(env) %>
+              <button class="btn btn-sm btn-outline-danger" type="submit"<%= users.empty? ? "" : %( disabled title="#{h(users.join(", "))} #{users.size == 1 ? "was" : "were"} made from it") %>>Delete</button>
+            </form>
+          </td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% customs.each do |image| %>
+  <div class="modal fade" id="modal_image_<%= image.id %>" tabindex="-1" aria-labelledby="modal_image_<%= image.id %>_title" aria-hidden="true">
+    <div class="modal-dialog">
+      <form class="modal-content" method="post" action="/system/images/custom/<%= image.id %>" autocomplete="off">
+        <%= csrf_field(env) %>
+        <div class="modal-header">
+          <h2 class="modal-title h5" id="modal_image_<%= image.id %>_title">Edit <%= h(Hotdish::VMs::Images.label_for(image)) %></h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label" for="image_<%= image.id %>_name">Name</label>
+            <input class="form-control" id="image_<%= image.id %>_name" name="name" type="text" maxlength="<%= Hotdish::VMs::CustomImages::LABEL_LIMIT %>" value="<%= h(image.label) %>" required>
+            <div class="form-text">The id stays <span class="font-monospace"><%= h(image.name) %></span> even if you rename it.</div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="image_<%= image.id %>_url">Link</label>
+            <input class="form-control font-monospace" id="image_<%= image.id %>_url" name="url" type="url" pattern="https://.*" value="<%= h(image.source_url) %>" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="image_<%= image.id %>_checksum">Checksum</label>
+            <input class="form-control font-monospace" id="image_<%= image.id %>_checksum" name="checksum" type="text" spellcheck="false" value="<%= h(image.checksum.partition(':')[2]) %>" required>
+            <div class="form-text">Changing the link or the checksum makes each server download it again the next time a VM uses it. The architecture and family can't change, add it again as a new image for that.</div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <% end %>
+  <% end %>
+
+  <h3 class="h5">Add an image</h3>
+  <% unless errors.empty? %>
+  <div class="alert alert-danger" role="alert"><% errors.each do |message| %><div><%= h(message) %></div><% end %></div>
+  <% end %>
+  <form method="post" action="/system/images/custom" autocomplete="off">
+    <%= csrf_field(env) %>
+    <div class="row g-3">
+      <div class="col-lg-6">
+        <label class="form-label" for="custom_name">Name</label>
+        <input class="form-control" id="custom_name" name="name" type="text" maxlength="<%= Hotdish::VMs::CustomImages::LABEL_LIMIT %>" value="<%= h(form.name) %>" placeholder="Ubuntu 24.04 with Docker" required>
+        <div class="form-text">Shown on New VM. The API and CLI use an id built from it, starting with <span class="font-monospace">custom-</span>.</div>
+      </div>
+      <div class="col-lg-6">
+        <label class="form-label" for="custom_url">Link</label>
+        <input class="form-control font-monospace" id="custom_url" name="url" type="url" pattern="https://.*" value="<%= h(form.url) %>" placeholder="https://" required>
+        <div class="form-text">Has to be https. Each server downloads it straight from here. Hot Dish refuses links that point at the server itself or at a cloud metadata address.</div>
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="custom_checksum">Checksum</label>
+        <input class="form-control font-monospace" id="custom_checksum" name="checksum" type="text" spellcheck="false" value="<%= h(form.checksum) %>" required>
+        <div class="form-text">The SHA-256 or SHA-512 from the vendor's download page. Hosts check every download against it and throw away any that don't match.</div>
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <label class="form-label" for="custom_arch">Architecture</label>
+        <select class="form-select" id="custom_arch" name="arch">
+          <option value="amd64"<%= selected(form.arch == "amd64") %>>amd64 (Intel and AMD)</option>
+          <option value="arm64"<%= selected(form.arch == "arm64") %>>arm64 (ARM)</option>
+        </select>
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <label class="form-label" for="custom_like">Behaves like</label>
+        <select class="form-select" id="custom_like" name="behaves_like">
+          <option value="ubuntu"<%= selected(form.like == "ubuntu") %>>Ubuntu-like</option>
+          <option value="debian"<%= selected(form.like == "debian") %>>Debian-like</option>
+          <option value="rhel"<%= selected(form.like == "rhel") %>>RHEL-like</option>
+        </select>
+      </div>
+      <div class="col-lg-6">
+        <div class="form-text mt-lg-4">This picks how Hot Dish sets up the network inside the VM, which guest agent package it installs, which firewall the Guest baseline uses and the default login user. Ubuntu-like uses netplan, ufw and the user ubuntu. Debian-like uses netplan, ufw and the user debian. RHEL-like, for AlmaLinux, Rocky Linux, CentOS Stream and Fedora, uses NetworkManager, firewalld and the user cloud-user.</div>
+      </div>
+    </div>
+    <button class="btn btn-primary mt-3" type="submit">Add image</button>
+  </form>
+</section>

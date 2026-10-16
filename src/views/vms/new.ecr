@@ -61,7 +61,7 @@
         <% os_selected = form.os %>
         <% os_choices = Hotdish::Web::VMPresenter.os_choices %>
         <%= render "src/views/vms/_os_select.ecr" %>
-        <div class="form-text">Each comes from the vendor's official cloud image, checked against the vendor's checksum. The first VM with a system on a server waits while that server downloads it.</div>
+        <div class="form-text">Each comes from the vendor's official cloud image, checked against the vendor's checksum, or from your own images. The first VM with a system on a server waits while that server downloads it. Pick which systems show here under <a href="/system/images">Images</a>.</div>
       </div>
 
       <div class="row g-3 mb-3">

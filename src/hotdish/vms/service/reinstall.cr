@@ -61,7 +61,7 @@ module Hotdish
         if params.os.nil? && params.image_id.nil? && GuestOs.iso?(vm)
           raise ValidationError.new("#{vm.name} was installed from an ISO. Pick an operating system to reinstall it with")
         end
-        image = resolve_image(params.os.nil? ? (params.image_id || vm.image_id) : nil, host, params.os)
+        image = resolve_image(params.os.nil? ? (params.image_id || vm.image_id) : nil, host, params.os, keep: vm.image_id)
         arch = Images.arch_for(host)
         raise ValidationError.new("#{image.name} is for #{image.arch}, but #{host.name} runs #{arch}") unless image.arch == arch
         baseline = params.baseline.nil? ? vm.baseline? : params.baseline == true

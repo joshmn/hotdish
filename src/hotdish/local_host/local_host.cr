@@ -16,6 +16,7 @@ require "./virt_install"
 require "./snapshots"
 require "../backups/checkpoints"
 require "./isos"
+require "./images"
 require "./nwfilter"
 require "./tuning"
 require "./crash_watch"
@@ -836,12 +837,11 @@ module Hotdish
     @image_locks_mutex = Mutex.new
 
     def ensure_image(image : HostTypes::ImageSpec, reporter : Jobs::Reporter) : Nil
-      return if File.exists?(image.path) || image.source_url.empty? || image.checksum_url.empty?
-      lock = @image_locks_mutex.synchronize { @image_locks[image.path] ||= Mutex.new }
-      lock.synchronize do
-        return if File.exists?(image.path)
+      return if File.exists?(image.path) || image.source_url.empty? || (image.checksum_url.empty? && image.checksum.empty?)
+      with_image_lock(image.path) do
+        next if File.exists?(image.path)
         reporter.phase("downloading #{image.name}, the first VM to use it on this host has to wait for this")
-        image_fetcher.fetch(image, image.source_url, image.checksum_url, reporter)
+        download_image(image, reporter)
       end
     end
 

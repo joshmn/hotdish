@@ -19,16 +19,26 @@ module Hotdish
       def fetch(image : HostTypes::ImageSpec, source_url : String, checksum_url : String, reporter : Jobs::Reporter) : String
         check_scheme(source_url)
         check_scheme(checksum_url)
-        file_name = File.basename(URI.parse(source_url).path)
-        raise Host::Error.new("couldn't work out a file name from #{source_url}") if file_name.empty? || file_name == "/"
+        file_name = file_name_for(source_url)
+        reporter.phase("fetching checksums")
+        expected = expected_digest(checksum_url, file_name)
+        reporter.check_cancelled!
+        fetch_verified(image, source_url, expected, reporter)
+      end
+
+      def fetch_verified(image : HostTypes::ImageSpec, source_url : String, expected : Parsers::Checksums::Found, reporter : Jobs::Reporter, guard : Proc(String, Nil)? = nil) : String
+        check_scheme(source_url)
+        file_name = file_name_for(source_url)
+        if current = up_to_date(image.path, expected)
+          reporter.log("#{image.name} already matches #{expected.algorithm} #{expected.hex}, nothing to download")
+          return current
+        end
         Dir.mkdir_p(File.dirname(image.path))
         partial = "#{image.path}.partial"
         begin
-          reporter.phase("fetching checksums")
-          expected = expected_digest(checksum_url, file_name)
-          reporter.check_cancelled!
           reporter.phase("downloading #{file_name}")
-          digests = download(source_url, partial, reporter, expected.algorithm == "sha512")
+          published : String? = nil
+          digests = download(source_url, partial, reporter, expected.algorithm == "sha512", guard: guard, headers: ->(headers : HTTP::Headers) { published = headers["Last-Modified"]?; nil })
           got = digests[expected.algorithm]
           unless got == expected.hex
             raise Host::Error.new("checksum mismatch for #{file_name}: expected #{expected.algorithm} #{expected.hex}, got #{got}")
@@ -36,6 +46,7 @@ module Hotdish
           actual = digests["sha256"]
           reporter.phase("swapping in #{file_name}")
           File.rename(partial, image.path)
+          write_manifest(image.path, HostTypes::ImageManifest.new(actual, digests["sha512"]?, source_url, published, Time.utc.to_unix))
           reporter.log("#{image.name} updated, sha256 #{actual}")
           actual
         ensure
@@ -45,12 +56,43 @@ module Hotdish
         raise Host::Error.new("couldn't refresh the image: #{error.message}")
       end
 
+      def self.manifest_path(path : String) : String
+        File.join(File.dirname(path), ".#{File.basename(path)}.json")
+      end
+
+      def self.manifest(path : String) : HostTypes::ImageManifest?
+        HostTypes::ImageManifest.from_json(File.read(manifest_path(path)))
+      rescue File::Error | JSON::ParseException | JSON::SerializableError
+        nil
+      end
+
+      private def up_to_date(path : String, expected : Parsers::Checksums::Found) : String?
+        return nil unless File.file?(path)
+        manifest = ImageFetcher.manifest(path) || return nil
+        known = expected.algorithm == "sha512" ? manifest.sha512 : manifest.sha256
+        known == expected.hex ? manifest.sha256 : nil
+      end
+
+      private def write_manifest(path : String, manifest : HostTypes::ImageManifest) : Nil
+        target = ImageFetcher.manifest_path(path)
+        File.write("#{target}.new", manifest.to_json, perm: 0o644)
+        File.rename("#{target}.new", target)
+      rescue error : File::Error
+        Log.warn { "couldn't write the image notes for #{path}: #{error.message}" }
+      end
+
+      private def file_name_for(source_url : String) : String
+        file_name = File.basename(URI.parse(source_url).path)
+        raise Host::Error.new("couldn't work out a file name from #{source_url}") if file_name.empty? || file_name == "/"
+        file_name
+      end
+
       private def expected_digest(checksum_url : String, file_name : String) : Parsers::Checksums::Found
         body = get(checksum_url) { |response| response.body_io.gets_to_end }
         Parsers::Checksums.find_digest(body, file_name) || raise Host::Error.new("no checksum for #{file_name} in #{checksum_url}")
       end
 
-      def download(url : String, partial : String, reporter : Jobs::Reporter, sha512 : Bool = false, limit : Int64? = nil, guard : Proc(String, Nil)? = nil) : Hash(String, String)
+      def download(url : String, partial : String, reporter : Jobs::Reporter, sha512 : Bool = false, limit : Int64? = nil, guard : Proc(String, Nil)? = nil, headers : Proc(HTTP::Headers, Nil)? = nil) : Hash(String, String)
         digest = Digest::SHA256.new
         long_digest = sha512 ? Digest::SHA512.new : nil
         done = 0_i64
@@ -58,6 +100,7 @@ module Hotdish
         last_report = started
         get(url, guard: guard) do |response|
           total = response.headers["Content-Length"]?.try(&.to_i64?)
+          headers.try(&.call(response.headers))
           File.open(partial, "w", 0o644) do |file|
             buffer = Bytes.new(256 * 1024)
             while (count = response.body_io.read(buffer)) > 0

@@ -7,6 +7,7 @@ require "./job_subjects"
 require "./snapshots_presenter"
 require "./bandwidth_presenter"
 require "../../vms/service"
+require "../../vms/systems"
 require "../../vms/service/setup"
 require "../../vms/limits"
 require "../../vms/rescue"
@@ -96,26 +97,30 @@ module Hotdish
       def self.os_label(image : Hotdish::VMs::Image?) : String
         return "Unknown" unless image
         return "Installed from an ISO" if Hotdish::VMs::GuestOs::ISO_IMAGES.includes?(image.name)
-        Hotdish::VMs::Images.profile_for(image).try(&.label) || image.name
+        Hotdish::VMs::Images.label_for(image)
       end
 
       def self.os_labels : Hash(Int64, String)
         Hotdish::VMs::Images.all.to_h { |image| {image.id, os_label(image)} }
       end
 
-      def self.os_json : Array(NamedTuple(id: String, label: String, family: String, family_label: String, version: String, username: String, arches: Array(String), default: Bool))
-        images = Hotdish::VMs::Images.enabled
-        default = Hotdish::OsProfiles.id_for_image(Hotdish::Settings.string("vm.image"))
-        Hotdish::VMs::Images.available.map do |profile|
-          arches = images.select { |image| Hotdish::OsProfiles.id_for_image(image.name) == profile.id }.map(&.arch).uniq.sort
-          username = Hotdish::Settings.stored?("vm.username") ? Hotdish::Settings.string("vm.username").strip.presence : nil
-          {id: profile.id, label: profile.label, family: profile.family, family_label: profile.family_label, version: profile.version,
-           username: username || profile.default_user, arches: arches, default: profile.id == default}
-        end
+      def self.os_json : Array(NamedTuple(id: String, label: String, family: String, family_label: String, version: String, username: String, arches: Array(String), default: Bool, custom: Bool, behaves_like: String))
+        Hotdish::VMs::Systems.offered.map { |choice| os_entry(choice) }
       end
 
-      def self.os_choices : Array(Hotdish::OsProfiles::Profile)
-        Hotdish::VMs::Images.available
+      def self.os_entry(choice : Hotdish::VMs::Systems::Choice) : NamedTuple(id: String, label: String, family: String, family_label: String, version: String, username: String, arches: Array(String), default: Bool, custom: Bool, behaves_like: String)
+        version = Hotdish::OsProfiles.find?(choice.id).try(&.version) || ""
+        {id: choice.id, label: choice.label, family: choice.group, family_label: choice.group_label, version: version,
+         username: choice.username, arches: choice.arches, default: choice.default?, custom: choice.custom?, behaves_like: choice.behaves_like}
+      end
+
+      def self.os_choices(keep : Hotdish::VMs::Image? = nil) : Array(Hotdish::VMs::Systems::Choice)
+        offered = Hotdish::VMs::Systems.offered
+        return offered unless keep
+        id = Hotdish::VMs::Images.os_id_for(keep)
+        return offered if offered.any? { |choice| choice.id == id }
+        Hotdish::VMs::Systems.find?(id).try { |choice| offered << choice }
+        offered
       end
 
       def self.rows(vms : Array(Hotdish::VMs::VM)) : Array(VmRow)

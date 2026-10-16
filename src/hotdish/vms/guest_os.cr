@@ -25,6 +25,9 @@ module Hotdish
       end
 
       def self.label_for(vm : VM) : String
+        if (image = Images.find?(vm.image_id)) && image.custom?
+          return Images.label_for(image)
+        end
         profile_for(vm).try(&.label) || (iso?(vm) ? "Installed from an ISO" : "Unknown")
       end
 

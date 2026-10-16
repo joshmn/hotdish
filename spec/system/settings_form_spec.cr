@@ -129,7 +129,6 @@ describe Hotdish::Web::SettingsForm do
       "vm.vcpus"                 => "0",
       "vm.username"              => "Bad Name",
       "vm.dns"                   => "1.1.1.1, nope",
-      "vm.image"                 => "windows-95",
       "audit.retention_days"     => "7",
       "capacity.ram_overcommit"  => "0.1",
       "capacity.vcpu_ratio"      => "abc",

@@ -209,6 +209,13 @@ module Hotdish
           when "refresh_image"
             p = params(request, Protocol::Params::RefreshImage)
             job(p[:job_id], "refresh_image", nil) { |reporter| @host.refresh_image(p[:image], p[:source_url], p[:checksum_url], reporter) }.to_json
+          when "list_images" then @host.list_images.to_json
+          when "fetch_image"
+            p = params(request, Protocol::Params::FetchImage)
+            job(p[:job_id], "fetch_image", nil) { |reporter| @host.fetch_image(p[:image], reporter) }.to_json
+          when "delete_image"
+            @host.delete_image(params(request, Protocol::Params::DeleteImage)[:file])
+            "null"
           when "console_log"
             p = params(request, Protocol::Params::ConsoleLog)
             @host.console_log(p[:name], p[:bytes]).to_json

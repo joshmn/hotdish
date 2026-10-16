@@ -4,6 +4,7 @@ require "./vm"
 require "./ip_pool"
 require "./capacity"
 require "./images"
+require "./systems"
 require "./scripts"
 require "./created_with"
 require "./passwords"
@@ -348,26 +349,35 @@ module Hotdish
         ids.uniq.map { |id| all.find { |key| key.id == id } || raise ValidationError.new("SSH key #{id} doesn't exist") }
       end
 
-      private def self.resolve_image(image_id : Int64?, host : Host, os : String? = nil) : Image
+      private def self.resolve_image(image_id : Int64?, host : Host, os : String? = nil, keep : Int64? = nil) : Image
+        arch = Images.arch_for(host)
         image = if os_id = os.try(&.strip.presence)
-                  profile = OsProfiles.find?(os_id) || raise ValidationError.new("there's no operating system called #{os_id}. List them with GET /api/v1/os")
-                  arch = Images.arch_for(host)
-                  Images.for_os?(profile.id, arch) || raise ValidationError.new("#{profile.label} isn't available for #{arch} servers like #{host.name}")
+                  choice = Systems.find?(os_id) || raise ValidationError.new("there's no operating system called #{os_id}. List them with GET /api/v1/os")
+                  found = Images.for_os_any?(choice.id, arch) || raise ValidationError.new("#{choice.label} isn't available for #{arch} hosts like #{host.name}")
+                  check_turned_on!(found, keep)
+                  found
                 elsif image_id
                   found = Images.find?(image_id) || raise ValidationError.new("there's no image with that id")
-                  raise ValidationError.new("#{found.name} is disabled") unless found.enabled?
+                  check_turned_on!(found, keep)
                   found
                 else
-                  arch = Images.arch_for(host)
                   Images.default_for(arch) || raise ValidationError.new("there's no enabled #{arch} image to create the VM from")
                 end
         check_os_support!(host, image)
         image
       end
 
+      def self.check_turned_on!(image : Image, keep : Int64? = nil) : Nil
+        return if image.enabled? || image.id == keep
+        raise ValidationError.new("#{Images.label_for(image)} is turned off. Turn it on under Images or pick a different system")
+      end
+
       def self.check_os_support!(host : Host, image : Image) : Nil
+        label = Images.label_for(image)
+        if image.custom? && !host.supports?("images")
+          raise ValidationError.new("update #{host.name} first, its agent is too old to download your own images like #{label}")
+        end
         return if image.family == "ubuntu"
-        label = Images.profile_for(image).try(&.label) || image.name
         return if host.supports?("os_profiles")
         raise ValidationError.new("update #{host.name} first, its agent is too old to make anything but Ubuntu VMs, so it can't use #{label}")
       end
