@@ -215,6 +215,18 @@ describe Hotdish::VMs::Rescue do
     vm_rescue.rescue_image(vm, host).arch.should eq("arm64")
   end
 
+  it "never boots a custom image as the rescue system" do
+    host = VMSpec.setup(RescueHost.new)
+    vm = rescue_vm(host)
+    custom = Hotdish::VMs::CustomImages.add(Hotdish::VMs::CustomImages::Input.new("Golden", "https://images.example.com/golden.img", "a" * 64, "amd64", "ubuntu"), VMSpec.actor)
+    custom.family.should eq("ubuntu")
+    Hotdish.db.writer.exec("UPDATE vms SET image_id = ? WHERE id = ?", custom.id, vm.id)
+    current = Hotdish::VMs::Repo.find!(vm.id)
+    vm_rescue.rescue_image(current, host).name.should eq("ubuntu-24.04")
+    Hotdish::VMs::Systems.set_default("custom-golden", VMSpec.actor)
+    vm_rescue.rescue_image(current, host).name.should eq("ubuntu-24.04")
+  end
+
   it "won't start rescue while the VM is moving" do
     host = VMSpec.setup(RescueHost.new)
     vm = rescue_vm(host)

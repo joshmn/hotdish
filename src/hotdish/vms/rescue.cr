@@ -147,8 +147,9 @@ module Hotdish
           raise Error.new("rescue mode only works on amd64 and arm64 hosts, and #{host.name} is #{arch}")
         end
         own = Images.find?(vm.image_id)
-        return own if own && own.arch == arch && own.family == "ubuntu"
-        Images.default_for(arch).try { |image| return image if image.family == "ubuntu" }
+        return own if own && own.arch == arch && own.family == "ubuntu" && !own.custom?
+        Images.default_for(arch).try { |image| return image if image.family == "ubuntu" && !image.custom? }
+        Images.for_os_any?(OsProfiles::DEFAULT_ID, arch).try { |image| return image } if Images.default_for(arch).try(&.custom?)
         raise Error.new("there's no Ubuntu #{arch} image to boot the rescue system from. Add one, or turn one on, under Images first")
       end
 
