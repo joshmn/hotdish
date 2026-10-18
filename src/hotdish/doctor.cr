@@ -177,7 +177,7 @@ module Hotdish
       info = File.info(path)
       secure = info.owner_id == "0" && (info.permissions.value & 0o022) == 0 && File::Info.executable?(path)
       results = [secure ? Result.new(Level::Ok, "root helper", path) : Result.new(Level::Fail, "root helper", "#{path} must be owned by root, executable and not writable by others, run the installer again")]
-      sudo = Shell.run("sudo", ["-n", "-l", path])
+      sudo = Shell.run("sudo", ["-n", "-l", path, "harden-check"])
       results << (sudo.success? ? Result.new(Level::Ok, "sudoers line", "hotdish is allowed to run the helper") : Result.new(Level::Fail, "sudoers line", "sudo won't let hotdish run the helper, run the installer again to put /etc/sudoers.d/hotdish back"))
       results
     end

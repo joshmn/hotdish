@@ -28,4 +28,25 @@ describe Hotdish::Doctor do
     Hotdish::Audit.record("test.two")
     Hotdish::Doctor.audit_check.level.should eq(Hotdish::Doctor::Level::Ok)
   end
+
+  it "asks sudo about a helper command the sudoers file actually allows" do
+    path = File.join(SpecSupport.tmpdir, "hotdish-helper")
+    File.write(path, "#!/bin/sh\n", perm: 0o755)
+    runner = Hotdish::Shell.runner.as(SpecSupport::FakeRunner)
+    runner.on("sudo", ["-n", "-l", path], exit_code: 1)
+    runner.on("sudo", ["-n", "-l", path, "harden-check"], stdout: "#{path} harden-check\n")
+    previous = ENV["HOTDISH_HELPER"]?
+    ENV["HOTDISH_HELPER"] = path
+    begin
+      line = Hotdish::Doctor.helper_checks.find!(&.name.==("sudoers line"))
+      line.level.should eq(Hotdish::Doctor::Level::Ok)
+      runner.ran?("sudo", "-n", "-l", path, "harden-check").should be_true
+    ensure
+      if previous
+        ENV["HOTDISH_HELPER"] = previous
+      else
+        ENV.delete("HOTDISH_HELPER")
+      end
+    end
+  end
 end
