@@ -17,7 +17,8 @@ describe Hotdish::LocalHost::VirtInstall do
       "--vcpus", "2",
       "--import",
       "--disk", "path=/var/lib/hotdish/host/disks/web01.qcow2,format=qcow2,bus=virtio,discard=unmap,detect_zeroes=unmap",
-      "--disk", "path=/var/lib/hotdish/host/seeds/web01/seed.iso,device=cdrom",
+      "--controller", "type=scsi,model=virtio-scsi",
+      "--disk", "path=/var/lib/hotdish/host/seeds/web01/seed.iso,device=cdrom,bus=scsi",
       "--osinfo", "ubuntu24.04",
       "--virt-type", "qemu",
       "--cpu", "max",
@@ -41,6 +42,12 @@ describe Hotdish::LocalHost::VirtInstall do
     args[args.index("--virt-type").not_nil! + 1].should eq("kvm")
     args[args.index("--cpu").not_nil! + 1].should eq("host-model")
     args.should_not contain("--boot")
+  end
+
+  it "puts the seed disk on virtio-scsi so cloud kernels without ahci, like debian 12's, can read it" do
+    args = Hotdish::LocalHost::VirtInstall.args(SpecSupport::Builders.spec(arch: "amd64", virt_type: "kvm"), "kvm", "/d.qcow2", "/s.iso", "/c.log")
+    args[args.index("--controller").not_nil! + 1].should eq("type=scsi,model=virtio-scsi")
+    args.should contain("path=/s.iso,device=cdrom,bus=scsi")
   end
 
   it "adds uefi for aarch64 spelled either way" do
