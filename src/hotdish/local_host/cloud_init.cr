@@ -25,7 +25,10 @@ module Hotdish
           if ! semodule -l | grep -qx hotdish_qga; then printf '(typepermissive virt_qemu_ga_t)\n' > /run/hotdish_qga.cil && semodule -i /run/hotdish_qga.cil; rm -f /run/hotdish_qga.cil; fi
         fi
         systemctl try-restart qemu-guest-agent
+        touch /run/hotdish-qga-ready
         SH
+
+      GUEST_AGENT_READY = "/run/hotdish-qga-ready"
 
       PASSWORD_HASH_PATTERN = /\A\$(?:6|5|y)\$[.\/0-9A-Za-z$=]{20,240}\z/
 

@@ -116,6 +116,7 @@ describe "cloud-init per system" do
     script.should contain("(typepermissive virt_qemu_ga_t)")
     script.should contain("semodule -i /run/hotdish_qga.cil")
     script.should contain("systemctl try-restart qemu-guest-agent")
+    script.lines.map(&.strip).reject(&.empty?).last.should eq("touch #{Hotdish::LocalHost::CloudInit::GUEST_AGENT_READY}")
   end
 
   it "leaves bootcmd out on Ubuntu and Debian" do

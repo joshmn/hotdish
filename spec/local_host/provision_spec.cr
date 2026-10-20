@@ -244,6 +244,26 @@ describe "Hotdish::LocalHost#provision" do
     harness.agent.exec_argvs.last.should eq(["rm", "-f", "/root/hotdish-startup-1.sh"])
   end
 
+  it "waits for the unlock to finish before asking cloud-init anything on systems that lock the agent" do
+    harness = SpecSupport::Harness.new
+    spec = SpecSupport::Builders.spec
+    spec = spec.copy_with(image: spec.image.copy_with(unlock_guest_agent: true))
+    harness.host.provision(spec, harness.reporter)
+    argvs = harness.agent.exec_argvs
+    probe = argvs.index(["test", "-e", "/run/hotdish-qga-ready"]).not_nil!
+    probe.should be < argvs.index(["cloud-init", "status", "--wait"]).not_nil!
+  end
+
+  it "keeps waiting while the agent answers but the unlock hasn't finished" do
+    harness = SpecSupport::Harness.new
+    harness.agent.exec_results["test -e /run/hotdish-qga-ready"] = {1, "", ""}
+    harness.host.cloud_init_timeout = 20.milliseconds
+    spec = SpecSupport::Builders.spec
+    spec = spec.copy_with(image: spec.image.copy_with(unlock_guest_agent: true))
+    expect_raises(Hotdish::Host::Error, /won't run commands yet/) { harness.host.provision(spec, harness.reporter) }
+    harness.agent.exec_argvs.should_not contain(["cloud-init", "status", "--wait"])
+  end
+
   it "fails when cloud-init reports an error" do
     harness = SpecSupport::Harness.new
     harness.agent.exec_results["cloud-init status --wait"] = {1, "status: error\n", ""}

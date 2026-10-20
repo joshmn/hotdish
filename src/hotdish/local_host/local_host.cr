@@ -871,7 +871,7 @@ module Hotdish
         reporter.check_cancelled!
         raise Error.new("shutting down") if Runtime.stopping?
         begin
-          return if agent.exec(name, ["true"], timeout: 30.seconds).success?
+          return if agent.exec(name, ["test", "-e", CloudInit::GUEST_AGENT_READY], timeout: 30.seconds).success?
         rescue error : Host::Error
           last_error = error.message.to_s
         end
