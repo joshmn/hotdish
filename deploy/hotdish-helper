@@ -301,6 +301,8 @@ check_bridge_filtering() {
     item bridge_nf "$label" false "these are still on:${bad}" harden
   elif [ "$value" != "1" ]; then
     item bridge_nf "$label" false "net.bridge.bridge-nf-call-iptables is ${value}, so VM firewalls have no effect" harden
+  elif vm_firewall_ipv6 && [ "$(sysctl_value net.bridge.bridge-nf-call-ip6tables)" != "1" ]; then
+    item bridge_nf "$label" false "net.bridge.bridge-nf-call-ip6tables is $(sysctl_value net.bridge.bridge-nf-call-ip6tables), so VM firewalls don't cover ipv6. run sudo sysctl -p $VM_FIREWALL_SYSCTL" manual
   elif vm_firewall_ipv6; then
     item bridge_nf "$label" true "bridge filtering is on for iptables and ip6tables (VM firewalls), off for arptables" harden
   else

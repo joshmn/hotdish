@@ -13,6 +13,7 @@ STATE_DIR=/var/lib/hotdish
 CONTROLLER_DIR="$STATE_DIR/controller"
 HOST_DIR="$STATE_DIR/host"
 UNIT_PATH=/etc/systemd/system/hotdish.service
+VM_FIREWALL_SYSCTL=/etc/sysctl.d/91-hotdish-vm-firewall.conf
 SUDOERS_PATH=/etc/sudoers.d/hotdish
 CONFIRM_FILE=/run/hotdish-confirm
 LOCKDOWN_LOCK=/run/hotdish-lockdown.lock
@@ -917,6 +918,27 @@ forwarding_needed() {
   return 1
 }
 
+hotdish_sysctl() {
+  local forward=$1 rp=$2 bridge_nf=$3
+  printf '%s\n' \
+    "net.ipv4.ip_forward = ${forward}" \
+    "net.ipv4.conf.all.rp_filter = ${rp}" \
+    "net.ipv4.conf.default.rp_filter = ${rp}" \
+    "net.ipv4.conf.all.accept_redirects = 0" \
+    "net.ipv4.conf.default.accept_redirects = 0" \
+    "net.ipv4.conf.all.send_redirects = 0" \
+    "net.ipv6.conf.all.accept_redirects = 0" \
+    "net.ipv6.conf.default.accept_redirects = 0" \
+    "kernel.kptr_restrict = 2" \
+    "kernel.dmesg_restrict = 1" \
+    "kernel.unprivileged_bpf_disabled = 1" \
+    "net.bridge.bridge-nf-call-iptables = ${bridge_nf}"
+  if ! grep -qx 'net.bridge.bridge-nf-call-ip6tables = 1' "$VM_FIREWALL_SYSCTL" 2>/dev/null; then
+    printf '%s\n' "net.bridge.bridge-nf-call-ip6tables = 0"
+  fi
+  printf '%s\n' "net.bridge.bridge-nf-call-arptables = 0"
+}
+
 harden_sysctl_and_logs() {
   modprobe br_netfilter 2>/dev/null || warn "couldn't load br_netfilter, the bridge sysctls will apply once it loads"
   write_if_changed /etc/modules-load.d/hotdish.conf "br_netfilter" || true
@@ -933,24 +955,15 @@ harden_sysctl_and_logs() {
   if jq -e '((.AdvertiseRoutes // []) | length > 0) or ((.ExitNodeID // "") != "")' >/dev/null 2>&1 <<<"$prefs"; then
     rp=2
   fi
-  local sysctl_content='net.ipv4.ip_forward = '"${forward}"'
-net.ipv4.conf.all.rp_filter = '"${rp}"'
-net.ipv4.conf.default.rp_filter = '"${rp}"'
-net.ipv4.conf.all.accept_redirects = 0
-net.ipv4.conf.default.accept_redirects = 0
-net.ipv4.conf.all.send_redirects = 0
-net.ipv6.conf.all.accept_redirects = 0
-net.ipv6.conf.default.accept_redirects = 0
-kernel.kptr_restrict = 2
-kernel.dmesg_restrict = 1
-kernel.unprivileged_bpf_disabled = 1
-net.bridge.bridge-nf-call-iptables = '"${bridge_nf}"'
-net.bridge.bridge-nf-call-ip6tables = 0
-net.bridge.bridge-nf-call-arptables = 0'
+  local sysctl_content
+  sysctl_content=$(hotdish_sysctl "$forward" "$rp" "$bridge_nf")
   if write_if_changed /etc/sysctl.d/90-hotdish.conf "$sysctl_content"; then
     log "wrote /etc/sysctl.d/90-hotdish.conf"
   fi
   sysctl -q -p /etc/sysctl.d/90-hotdish.conf >/dev/null || warn "some sysctl values didn't apply"
+  if [ "$bridge_nf" = 1 ] && grep -qx 'net.bridge.bridge-nf-call-ip6tables = 1' "$VM_FIREWALL_SYSCTL" 2>/dev/null; then
+    sysctl -q -w net.bridge.bridge-nf-call-ip6tables=1 >/dev/null || warn "couldn't turn on ipv6 bridge filtering, vm firewalls won't cover ipv6 until the next reboot"
+  fi
 
   local journal_content='[Journal]
 Storage=persistent
