@@ -1076,7 +1076,12 @@ CONVERGE_STEPS=(
   003-harden-fixes
   004-vm-firewall-ipv6
   005-swtpm
+  006-virt-aa-helper-disks
 )
+
+VIRT_AA_PROFILE=/etc/apparmor.d/usr.lib.libvirt.virt-aa-helper
+VIRT_AA_LOCAL=/etc/apparmor.d/local/usr.lib.libvirt.virt-aa-helper
+VIRT_AA_RULE="  $DISKS_DIR/* r,"
 
 step_001-tailscale-ssh() {
   command -v tailscale >/dev/null 2>&1 || return 0
@@ -1161,6 +1166,18 @@ step_005-swtpm() {
     echo "couldn't install ${missing[*]}, VMs with a TPM won't start on this host until you run apt install swtpm swtpm-tools"
   fi
   return 0
+}
+
+step_006-virt-aa-helper-disks() {
+  [ -f "$VIRT_AA_PROFILE" ] || return 0
+  mkdir -p "${VIRT_AA_LOCAL%/*}" || return 1
+  if ! grep -qxF "$VIRT_AA_RULE" "$VIRT_AA_LOCAL" 2>/dev/null; then
+    printf '%s\n' "$VIRT_AA_RULE" >>"$VIRT_AA_LOCAL" || return 1
+  fi
+  if command -v apparmor_parser >/dev/null 2>&1 && [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" = Y ]; then
+    apparmor_parser -r "$VIRT_AA_PROFILE" || return 1
+  fi
+  echo "let libvirt read VM disks after snapshots, so VMs start again after a rollback"
 }
 
 IPV6_SYSCTL=/etc/sysctl.d/92-hotdish-ipv6.conf

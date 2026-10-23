@@ -114,6 +114,12 @@ for file in /etc/ssh/sshd_config.d/10-hotdish.conf /etc/systemd/system/ssh.socke
   fi
 done
 
+virt_aa_local=/etc/apparmor.d/local/usr.lib.libvirt.virt-aa-helper
+if [ -f "$virt_aa_local" ] && grep -qxF '  /var/lib/hotdish/host/disks/* r,' "$virt_aa_local"; then
+  sed -i '\|^  /var/lib/hotdish/host/disks/\* r,$|d' "$virt_aa_local"
+  apparmor_parser -r /etc/apparmor.d/usr.lib.libvirt.virt-aa-helper >/dev/null 2>&1 || true
+fi
+
 journal_changed=0
 [ -e /etc/systemd/journald.conf.d/90-hotdish.conf ] && journal_changed=1
 rm -f /etc/systemd/journald.conf.d/90-hotdish.conf /etc/modules-load.d/hotdish.conf /etc/kernel/postinst.d/zz-hotdish-vmlinuz
