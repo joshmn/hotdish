@@ -41,12 +41,21 @@ module Hotdish
           boot = family == "ubuntu" && major >= 24 ? "/dev/vdb16" : nil
           Steps.new(profile.label, "ext4", "/dev/vdb1", "sudo mount /dev/vdb1 /mnt", boot, "/dev/vdb15", "sudo fsck -f /dev/vdb1", false, false)
         elsif RHEL_FAMILY.includes?(family)
-          Steps.new(profile.label, "xfs", "/dev/vdb4", "sudo mount /dev/vdb4 /mnt", "/dev/vdb3", "/dev/vdb2", "sudo xfs_repair /dev/vdb4", true, true)
+          arm = arm?(vm)
+          root, boot, efi = arm ? {"/dev/vdb3", "/dev/vdb2", "/dev/vdb1"} : {"/dev/vdb4", "/dev/vdb3", "/dev/vdb2"}
+          Steps.new(profile.label, "xfs", root, "sudo mount #{root} /mnt", boot, efi, "sudo xfs_repair #{root}", true, true)
         elsif family == "fedora"
-          Steps.new(profile.label, "btrfs", "/dev/vdb4", "sudo mount -o subvol=root /dev/vdb4 /mnt", "/dev/vdb3", "/dev/vdb2", "sudo btrfs check --readonly /dev/vdb4", false, true)
+          arm = arm?(vm)
+          root, efi = arm ? {"/dev/vdb2", "/dev/vdb1"} : {"/dev/vdb3", "/dev/vdb2"}
+          Steps.new(profile.label, "btrfs", root, "sudo mount -o subvol=root #{root} /mnt", "-o subvol=boot #{root}", efi, "sudo btrfs check --readonly #{root}", false, true)
         else
           unknown(vm)
         end
+      end
+
+      def self.arm?(vm : VM) : Bool
+        arch = Images.find?(vm.image_id).try(&.arch) || "amd64"
+        arch == "arm64" || arch == "aarch64"
       end
 
       def self.unknown(vm : VM) : Steps

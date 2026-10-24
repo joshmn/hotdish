@@ -94,8 +94,8 @@ describe "rescue steps for each system" do
     host = VMSpec.setup
     fedora = steps.for(vm_on(host, "fedora-45"))
     fedora.filesystem.should eq("btrfs")
-    fedora.mount.should eq("sudo mount -o subvol=root /dev/vdb4 /mnt")
-    fedora.check.should eq("sudo btrfs check --readonly /dev/vdb4")
+    fedora.mount.should eq("sudo mount -o subvol=root /dev/vdb3 /mnt")
+    fedora.check.should eq("sudo btrfs check --readonly /dev/vdb3")
     fedora.selinux.should be_true
   end
 
