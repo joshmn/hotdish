@@ -28,7 +28,7 @@ module Hotdish
 
         def self.groups : Array(SettingsForm::Card)
           [
-            SettingsForm::Card.new("vm", "New VM defaults", "Pre-filled on the New VM form. VMs you already have keep what they have, so use Resize on a VM to change it. Each new VM keeps a copy of these values on its Overview tab.", [
+            SettingsForm::Card.new("vm", "New VM defaults", "Starting values on the New VM form. You can change them for any one VM there. VMs you already have keep what they have, so to resize one later, use the Size section on its Settings tab. A new VM's Overview tab records what these said when it was made. A host can use its own ISO folder, set on that host's Settings tab.", [
               SettingsForm::Field.new("vm.username", "Username", "text", help: "Blank means each system's usual name: ubuntu, debian, almalinux, rocky or fedora.", rule: "username"),
               SettingsForm::Field.new("vm.vcpus", "vCPUs", "int", min: 1, max: 256),
               SettingsForm::Field.new("vm.ram_mb", "RAM (MB)", "int", min: 256, max: 4_194_304),
@@ -39,6 +39,8 @@ module Hotdish
               SettingsForm::Field.new("iso.folder", "ISO folder", "text", help: "Where hosts keep ISOs, unless a host sets its own on its Settings tab. Blank means #{IsoRules::DEFAULT_FOLDER}. A host switches to a changed folder the next time you add an ISO to it.", rule: "iso_folder", placeholder: IsoRules::DEFAULT_FOLDER),
             ], notes: ["The operating system new VMs start with is set under Images, along with which systems New VM offers."]),
             limits_card,
+            backups_card,
+            snapshots_card,
             SettingsForm::Card.new("capacity", "Capacity", "Hot Dish refuses to create or resize a VM that would push past these limits. They're checked only at that moment, so changing them never touches a VM that's already running.", [
               SettingsForm::Field.new("capacity.disk_overcommit", "Disk overcommit ratio", "float", help: "How much VM disk you can hand out per GB of real disk. A VM's disk only uses what the VM has written to it, so going above 1 is normal.", min: 1, max: 10),
               SettingsForm::Field.new("capacity.disk_min_free_percent", "Minimum free disk (%)", "int", help: "Real free space has to stay above this after the change.", min: 1, max: 90),
@@ -46,17 +48,15 @@ module Hotdish
               SettingsForm::Field.new("capacity.ram_overcommit", "RAM overcommit ratio", "float", min: 0.5, max: 4),
               SettingsForm::Field.new("capacity.vcpu_ratio", "vCPU to core ratio", "float", min: 1, max: 32),
             ]),
-            SettingsForm::Card.new("retention", "Retention", "How long records are kept.", [
-              SettingsForm::Field.new("audit.retention_days", "Audit log (days)", "int", help: "Entries newer than this can't be deleted. Minimum 30.", min: 30, max: 3650),
-              SettingsForm::Field.new("terminal.recording_retention_days", "Terminal recordings (days)", "int", min: 1, max: 3650),
-              SettingsForm::Field.new("terminal.idle_minutes", "Close idle terminals after (minutes)", "int", min: 1, max: 1440),
-            ]),
-            backups_card,
-            snapshots_card,
             servers_card,
             checkins_card,
             hardening_card,
             panel_card,
+            SettingsForm::Card.new("retention", "Retention", "How long the panel keeps its audit log and terminal recordings, and when it closes a terminal nobody is using.", [
+              SettingsForm::Field.new("audit.retention_days", "Audit log (days)", "int", help: "Entries newer than this can't be deleted. Minimum 30.", min: 30, max: 3650),
+              SettingsForm::Field.new("terminal.recording_retention_days", "Terminal recordings (days)", "int", min: 1, max: 3650),
+              SettingsForm::Field.new("terminal.idle_minutes", "Close idle terminals after (minutes)", "int", min: 1, max: 1440),
+            ]),
           ]
         end
 
@@ -114,7 +114,7 @@ module Hotdish
             SettingsForm::Field.new(Hotdish::VMs::Limits.setting_key(field.key), "#{field.label} (#{field.unit})", "int", help: "#{field.help} 0 means no limit.", min: 0, max: field.max.to_f)
           end
           SettingsForm::Card.new("limits", "Speed limits for new VMs",
-            "Caps on how hard one VM can use the server's disk and network, so a busy VM can't slow down the others. They're off (0) by default. New VMs start with these. VMs you already have keep theirs, change them on each VM's Settings tab.",
+            "Caps on how hard one VM can hit the host's disk and network, so a busy VM can't starve the others. They're off (0) by default. New VMs start with these, and VMs you already have keep theirs. To change one VM, use the Speed limits section on its Settings tab.",
             fields,
             notes: ["MB/s is megabytes per second, Mbit/s is megabits per second. 8 Mbit/s is 1 MB/s."])
         end
@@ -154,7 +154,7 @@ module Hotdish
             ],
             notes: [
               "Port #{port} is safe to open to the internet. Every host connection needs a certificate this panel issued. Without one, the port only hands out the panel's public certificate and lets a new host join with a one-time token, which expires after an hour.",
-              "The web panel on port 8040 is a separate decision. Opening #{port} doesn't open the panel itself. See the Public panel tab.",
+              "The web panel on port 8040 is a separate decision, and opening #{port} doesn't open it. See Opening the panel to the internet, under Panel on the Defaults page.",
               "Hosts you already added keep the address they were set up with. To give them a new one, use Move panel on the Hosts page. If you switch to Tailscale, hosts connecting over the public address go offline until you add them again.",
             ],
             warning: Remote.firewall_blocks_agent_port?(port || Remote::DEFAULT_PORT) ? firewall_warning(port || Remote::DEFAULT_PORT) : nil)
@@ -223,6 +223,12 @@ module Hotdish
         def self.fields : Array(SettingsForm::Field)
           groups.flat_map(&.fields)
         end
+
+        SECTIONS = [
+          {"vms", "VMs", ["vm", "limits", "backups", "snapshots", "capacity"]},
+          {"servers", "Hosts", ["servers", "checkins", "hardening"]},
+          {"panel", "Panel", ["panel", "retention"]},
+        ]
 
         TAB_LABELS = {
           "vm"        => "New VMs",
@@ -295,8 +301,19 @@ module Hotdish
           "/system/defaults/#{card.id}"
         end
 
+        def self.section_for(card_id : String?) : {String, String, Array(String)}
+          SECTIONS.find { |section| section[2].includes?(card_id) } || SECTIONS.first
+        end
+
+        def self.sections(cards : Array(SettingsForm::Card)) : Array({String, String, Array(SettingsForm::Card)})
+          SECTIONS.map do |(id, label, ids)|
+            {id, label, ids.compact_map { |card_id| cards.find { |card| card.id == card_id } }}
+          end
+        end
+
         def self.tabs(current : String?) : Array({String, String, Bool})
-          groups.map { |card| {TAB_LABELS[card.id]? || card.title, path(card), card.id == current} }
+          ids = section_for(current)[2]
+          groups.select { |card| ids.includes?(card.id) }.map { |card| {TAB_LABELS[card.id]? || card.title, path(card), card.id == current} }
         end
 
         def self.status(card : SettingsForm::Card) : {String, Bool}?
@@ -321,7 +338,7 @@ module Hotdish
         def self.index(env : HTTP::Server::Context, errors : Array(String) = [] of String) : String
           title = "Defaults"
           nav = "defaults"
-          cards = groups.map { |card| {card, status(card)} }
+          sections = sections(groups).map { |(id, label, cards)| {id, label, cards.map { |card| {card, status(card)} }} }
           render "src/views/system/defaults.ecr", "src/views/layout.ecr"
         end
 
@@ -332,6 +349,7 @@ module Hotdish
           values.merge!(submitted)
           secret_state = {} of String => Bool
           tabs = tabs(card.id)
+          section = section_for(card.id)
           render "src/views/system/default.ecr", "src/views/layout.ecr"
         end
 

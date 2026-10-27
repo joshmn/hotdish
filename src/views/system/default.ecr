@@ -1,6 +1,7 @@
 <nav aria-label="breadcrumb">
   <ol class="breadcrumb mb-2">
     <li class="breadcrumb-item"><a href="/system/defaults">Defaults</a></li>
+    <li class="breadcrumb-item"><a href="/system/defaults#<%= h(section[0]) %>"><%= h(section[1]) %></a></li>
     <li class="breadcrumb-item active" aria-current="page"><%= h(card.title) %></li>
   </ol>
 </nav>
@@ -8,7 +9,7 @@
   <h1 class="mb-0"><%= h(card.title) %></h1>
 </div>
 
-<% tabs_label = "Default sections" %>
+<% tabs_label = "#{section[1]} defaults" %>
 <%= render "src/views/system/_section_tabs.ecr" %>
 
 <p class="text-body-secondary"><%= h(card.intro) %></p>
