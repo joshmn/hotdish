@@ -53,6 +53,11 @@ describe "Images over HTTP" do
     reply.body.should contain("cloud-init")
     reply.body.should contain("js/images.js")
     reply.body.should contain("href=\"/system/images\"")
+    copy_id = reply.body.match!(/<span id="(image_sha_1_\d+)">#{"ab" * 32}<\/span>/)[1]
+    reply.body.should contain(%(data-copy="##{copy_id}"))
+    golden = Hotdish::VMs::CustomImages.all.find! { |image| image.label == "Golden web" }
+    reply.body.should contain(%(<span id="custom_image_sha_#{golden.id}">#{"a" * 64}</span>))
+    reply.body.should contain(%(data-copy="#custom_image_sha_#{golden.id}"))
     reply.body.each_char.all?(&.ascii?).should be_true
   end
 

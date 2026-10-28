@@ -18,6 +18,19 @@ describe "the ISOs tab on a host" do
     page.should contain(%(src="/assets/js/isos.js"))
   end
 
+  it "shows the whole sha256 with a Copy button" do
+    browser = HostIntakeBrowser.session
+    Hotdish::Hosts.register(SpecSupport::TestHost.new(1_i64, "local"))
+    browser.get("/hosts/1?tab=isos")
+    sha = "cd" * 32
+    Hotdish.db.writer.exec("UPDATE isos SET sha256 = ? WHERE name = 'debian.iso'", sha)
+    iso_id = Hotdish.db.reader.scalar("SELECT id FROM isos WHERE name = 'debian.iso'").as(Int64)
+    page = browser.get("/hosts/1?tab=isos").body
+    page.should contain(%(<span id="iso_sha_#{iso_id}">#{sha}</span>))
+    page.should contain(%(data-copy="#iso_sha_#{iso_id}"))
+    page.should_not contain("text-truncate")
+  end
+
   it "changes the ISO folder from the Settings tab and refuses system folders" do
     browser = HostIntakeBrowser.session
     host = SpecSupport::TestHost.new(1_i64, "local")

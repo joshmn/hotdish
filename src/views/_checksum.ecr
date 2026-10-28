@@ -1,0 +1,4 @@
+<div class="small text-body-secondary d-flex align-items-start gap-2 mt-1">
+  <div class="font-monospace text-break"><%= h(checksum_kind) %> <span id="<%= h(checksum_id) %>"><%= h(checksum_value) %></span></div>
+  <button class="btn btn-sm btn-outline-secondary flex-shrink-0" type="button" data-copy="#<%= h(checksum_id) %>" aria-label="Copy the <%= h(checksum_kind) %> checksum">Copy</button>
+</div>

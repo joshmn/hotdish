@@ -273,6 +273,20 @@
     });
   });
 
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest ? event.target.closest("[data-copy]") : null;
+    if (!button) return;
+    const source = document.querySelector(button.dataset.copy);
+    if (!source || !navigator.clipboard) return;
+    const text = source.matches("input, textarea") ? source.value : source.textContent.trim();
+    if (!button.dataset.copyLabel) button.dataset.copyLabel = button.textContent;
+    navigator.clipboard.writeText(text).then(() => {
+      button.textContent = "Copied";
+      clearTimeout(button.copyTimer);
+      button.copyTimer = setTimeout(() => { button.textContent = button.dataset.copyLabel; }, 1500);
+    });
+  });
+
   window.addEventListener("online", () => {
     if (!socket && !stopped && handlers.size > 0) {
       if (timer) {

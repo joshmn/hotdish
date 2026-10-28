@@ -26,7 +26,13 @@
         <% listing.isos.each do |iso| %>
         <% users = Hotdish::Isos::Repo.users(iso.id) %>
         <tr>
-          <td class="ps-0 font-monospace text-break"><%= h(iso.name) %><% if sha = iso.sha256 %><div class="small text-body-secondary text-truncate" title="<%= h(sha) %>">sha256 <%= h(sha[0, 16]) %></div><% end %></td>
+          <td class="ps-0">
+            <div class="font-monospace text-break"><%= h(iso.name) %></div>
+            <% if sha = iso.sha256 %>
+            <% checksum_kind, checksum_value, checksum_id = "sha256", sha, "iso_sha_#{iso.id}" %>
+            <%= render "src/views/_checksum.ecr" %>
+            <% end %>
+          </td>
           <td class="text-nowrap"><%= iso.size_bytes ? h(bytes(iso.size_bytes)) : "-" %></td>
           <td class="small text-break">
             <% if iso.source == "url" %>Downloaded from <span class="font-monospace"><%= h(iso.source_url) %></span>

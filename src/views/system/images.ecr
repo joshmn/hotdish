@@ -72,7 +72,7 @@
         <tr><th class="ps-0 text-body-secondary">System</th><th class="text-body-secondary">Size</th><th class="text-body-secondary d-none d-md-table-cell">Downloaded</th><th class="text-body-secondary d-none d-lg-table-cell">Source</th><th class="text-body-secondary">VMs</th><th class="pe-0"><span class="visually-hidden">Actions</span></th></tr>
       </thead>
       <tbody>
-        <% listing.rows.each do |row| %>
+        <% listing.rows.each_with_index do |row, row_index| %>
         <% published = row.published.try { |text| HTTP.parse_time(text) } %>
         <tr>
           <td class="ps-0">
@@ -86,7 +86,10 @@
           <td class="d-none d-md-table-cell text-nowrap"><%= row.downloaded_at ? h(timestamp(row.downloaded_at)) : "-" %></td>
           <td class="d-none d-lg-table-cell small">
             <% if published %>Published <%= h(published.to_s("%b %-d, %Y")) %><% elsif row.downloaded? %>Unknown<% else %>-<% end %>
-            <% if sha = row.sha256 %><div class="text-body-secondary font-monospace" title="<%= h(sha) %>">sha256 <%= h(sha[0, 12]) %></div><% end %>
+            <% if sha = row.sha256 %>
+            <% checksum_kind, checksum_value, checksum_id = "sha256", sha, "image_sha_#{server.id}_#{row_index}" %>
+            <%= render "src/views/_checksum.ecr" %>
+            <% end %>
           </td>
           <td>
             <% if row.used_by.empty? %><span class="text-body-secondary">0</span><% else %><span title="<%= h(row.used_by.join(", ")) %>"><%= row.used_by.size %></span><% end %>
@@ -145,7 +148,11 @@
         <tr>
           <td class="ps-0"><%= h(label) %><div class="small text-body-secondary"><span class="font-monospace"><%= h(image.name) %></span>, <%= h(image.arch) %></div><% if choice.try(&.default?) %><span class="badge bg-primary-subtle text-primary-emphasis">Default</span><% end %></td>
           <td class="d-none d-md-table-cell"><%= h(Hotdish::VMs::Systems.like_label(image.behaves_like)) %><div class="small text-body-secondary">User <span class="font-monospace"><%= h(choice.try(&.username) || image.default_username) %></span></div></td>
-          <td class="d-none d-lg-table-cell small font-monospace text-break"><%= h(image.source_url) %><div class="text-body-secondary"><%= h(image.checksum.partition(':')[0]) %> <%= h(image.checksum.partition(':')[2][0, 12]) %></div></td>
+          <td class="d-none d-lg-table-cell small">
+            <div class="font-monospace text-break"><%= h(image.source_url) %></div>
+            <% checksum_kind, checksum_value, checksum_id = image.checksum.partition(':')[0], image.checksum.partition(':')[2], "custom_image_sha_#{image.id}" %>
+            <%= render "src/views/_checksum.ecr" %>
+          </td>
           <td><% if users.empty? %><span class="text-body-secondary">0</span><% else %><span title="<%= h(users.join(", ")) %>"><%= users.size %></span><% end %></td>
           <td>
             <form method="post" action="/system/images/systems/<%= h(URI.encode_path_segment(image.name)) %>/<%= image.enabled? ? "disable" : "enable" %>">

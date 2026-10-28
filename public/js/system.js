@@ -15,18 +15,6 @@
   };
 
   document.addEventListener("click", event => {
-    const copy = event.target.closest("[data-copy]");
-    if (copy) {
-      const source = document.querySelector(copy.dataset.copy);
-      if (source && navigator.clipboard) {
-        navigator.clipboard.writeText(source.value).then(() => {
-          const label = copy.textContent;
-          copy.textContent = "Copied";
-          setTimeout(() => { copy.textContent = label; }, 1500);
-        });
-      }
-      return;
-    }
     const replace = event.target.closest("[data-secret-replace]");
     if (replace) {
       toggleSecret(replace.closest("[data-secret]"), true);
