@@ -97,7 +97,8 @@ describe "ISOs over HTTP" do
     page = browser.get("/vms/inst02").body
     page.should contain("Installed from an ISO")
     page.should contain(%(data-copy="#iso_net_address"))
-    page.should contain("255.255.255.240 (/28)")
+    page.should contain("255.255.255.240")
+    page.should_not contain("(/28)")
     page.should_not contain(%(data-copy="#iso_net6_address"))
     page.should contain(%(action="/vms/inst02/eject-iso"))
     page.should contain("run commands or saved scripts inside it")

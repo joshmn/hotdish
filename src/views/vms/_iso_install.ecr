@@ -12,7 +12,7 @@
     <p class="mb-3"><%= h(vm.name) %> boots from <span class="font-monospace"><%= h(install.iso_name) %></span><% if drivers = install.drivers_iso_name %>, with <span class="font-monospace"><%= h(drivers) %></span> in a second CD drive<% end %>. Run the installer from the <a href="<%= h(vm_path) %>/vnc">VNC console</a>. When it asks about the network, enter these settings. The VM can only send traffic from this address, so anything else won't connect.</p>
     <% if primary = iso_primary %>
     <div class="row g-2 mb-3">
-      <% [{"Address", primary.address, "iso_net_address"}, {"Netmask", "#{Hotdish::VMs::IsoInstalls.netmask(primary.prefix)} (/#{primary.prefix})", "iso_net_netmask"}, {"Gateway", primary.gateway, "iso_net_gateway"}, {"DNS servers", primary.dns.join(", "), "iso_net_dns"}].each do |(label, value, field)| %>
+      <% [{"Address", primary.address, "iso_net_address"}, {"Netmask", Hotdish::VMs::IsoInstalls.netmask(primary.prefix), "iso_net_netmask"}, {"Prefix length", primary.prefix.to_s, "iso_net_prefix"}, {"Gateway", primary.gateway, "iso_net_gateway"}, {"DNS servers", primary.dns.join(", "), "iso_net_dns"}].each do |(label, value, field)| %>
       <div class="col-sm-6">
         <label class="form-label small text-body-secondary mb-1" for="<%= field %>"><%= label %></label>
         <div class="input-group input-group-sm">
