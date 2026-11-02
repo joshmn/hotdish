@@ -41,6 +41,14 @@ describe Hotdish::Backups::Scheduler do
     Hotdish.db.reader.query_one("SELECT kind FROM backups WHERE vm_name = 'web01'", as: String).should eq("scheduled")
   end
 
+  it "waits for the next slot when the vm was created after today's slot" do
+    host = setup
+    BackupSpecSupport.add_vm("web01", created_at: NOW.to_unix - 60)
+    Hotdish::Backups::Scheduler.run_schedules(NOW)
+    BackupSpecSupport.wait_idle
+    host.backups.should be_empty
+  end
+
   it "does nothing without s3 or with the host offline" do
     host = setup
     BackupSpecSupport.add_vm("web01")

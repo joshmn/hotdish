@@ -33,6 +33,7 @@ module Hotdish
           schedule = Store.schedule(vm.id)
           next if schedule.off?
           slot = Due.latest_slot(schedule, now) || next
+          next if slot.to_unix < vm.created_at
           next if Store.running_backup?(vm.id)
           next unless Due.due?(schedule, now, Store.runs_since(vm.id, slot.to_unix))
           begin
