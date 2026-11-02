@@ -59,7 +59,7 @@ module Hotdish
           next unless vm.status == "ready"
           schedule = Policy.override(vm.id).apply(defaults)
           slot = Due.latest_slot(schedule, now)
-          if slot && slot.to_unix >= vm.created_at && Due.due?(schedule, now, Store.runs(vm.id, slot.to_unix))
+          if slot && Due.due?(schedule, now, Store.runs(vm.id, slot.to_unix))
             (grouped[vm.host_id] ||= [] of Task) << Task.new(vm, schedule, slot)
           elsif sweep_due?(vm, schedule, now)
             (grouped[vm.host_id] ||= [] of Task) << Task.new(vm, schedule, nil)
