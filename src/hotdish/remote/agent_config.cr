@@ -55,7 +55,8 @@ module Hotdish
       window_end_hour : Int32,
       heartbeat_seconds : Int32 = Checkins::HEARTBEAT_DEFAULT,
       sample_seconds : Int32 = Checkins::SAMPLE_DEFAULT,
-      synced_at : Int64 = Remote.now do
+      synced_at : Int64 = Remote.now,
+      heavy_per_host : Int32 = Jobs::Slots::DEFAULT do
       include JSON::Serializable
 
       def rule(key : String) : AgentRule?
@@ -87,7 +88,7 @@ module Hotdish
         AgentConfig.new(
           scheduled, scheduled.empty? ? nil : s3(host_id), Settings.string("backup.age_public_key"), selected_channels, selected_smtp, deadman,
           selected, hosts, Settings.int("backup.window_start_hour"), Settings.int("backup.window_end_hour"),
-          heartbeat_seconds: Checkins.heartbeat_seconds, sample_seconds: Checkins.sample_seconds)
+          heartbeat_seconds: Checkins.heartbeat_seconds, sample_seconds: Checkins.sample_seconds, heavy_per_host: Jobs::Slots.limit)
       end
 
       def self.host_s3(host_id : Int64) : {String?, String?, String?}

@@ -12,7 +12,7 @@
       <tr>
         <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/jobs/<%= job.id %>"><%= h(Hotdish::Web::JobText.label(job.kind)) %></a><span class="d-block small text-body-secondary">#<%= job.id %></span></td>
         <td class="d-none d-md-table-cell"><%= render "src/views/jobs/_subject.ecr" %></td>
-        <td><%= state_badge(job.status) %></td>
+        <td><%= state_badge(job.status) %><% if job.waiting? && (line = Hotdish::Web::JobText.line(Hotdish::Jobs::Slots.place(job.id))) %><span class="d-block small text-body-secondary"><%= h(line) %></span><% end %></td>
         <td class="d-none d-lg-table-cell"><%= h(job.actor) %><% if source = job.source_ip %><span class="d-block small text-body-secondary">from <%= h(source) %></span><% end %></td>
         <td class="pe-0 text-body-secondary text-nowrap"><%= h(timestamp(job.started_at || job.created_at)) %></td>
       </tr>

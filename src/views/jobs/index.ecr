@@ -18,7 +18,7 @@
         <% about = job.subject %>
         <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/jobs/<%= job.id %>"><%= h(Hotdish::Web::JobText.label(job.kind)) %></a><span class="d-block small text-body-secondary">#<%= job.id %></span></td>
         <td><%= render "src/views/jobs/_subject.ecr" %></td>
-        <td><% if job.status == "running" %><span class="badge bg-warning-subtle text-warning-emphasis" data-job-status>running</span><% else %><%= state_badge(job.status) %><% end %></td>
+        <td><% if job.status == "running" %><span class="badge bg-warning-subtle text-warning-emphasis" data-job-status>running</span><% elsif job.waiting? %><span class="badge bg-warning-subtle text-warning-emphasis" data-job-status>waiting</span><% if line = Hotdish::Web::JobText.line(places[job.id]?) %><span class="d-block small text-body-secondary" data-job-phase><%= h(line) %></span><% end %><% else %><%= state_badge(job.status) %><% end %></td>
         <td class="d-none d-xl-table-cell">
           <% if !job.finished? %>
           <div class="progress" role="progressbar" aria-label="<%= h(Hotdish::Web::JobText.label(job.kind)) %>" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= percent_done.round.to_i %>" data-job-progress>

@@ -378,9 +378,9 @@ module Hotdish
           target = Hosts.get?(host_id) || raise Error.new("#{target_name} isn't connected to the panel")
           move_id, reserved, reserved6 = reserve(current, source, target, plan.ipv6_only ? address.presence : plan.address, plan.ipv6_only, !plan.old_ipv6.nil?)
           begin
-            params = {"from" => source.name, "to" => target.name, "address" => reserved.address}
-            reserved6.try { |extra| params["ipv6"] = extra.address }
-            job_id = Service.enqueue_claimed("vm.move", source, current.id, current.name, actor, params) do |reporter|
+            params = {"from" => source.name, "to" => target.name, "address" => reserved.address, "address_id" => reserved.id.to_s, "links" => plan.links.join(","), "force_off" => force_off.to_s}
+            reserved6.try { |extra| params["ipv6"] = extra.address; params["ipv6_id"] = extra.id.to_s }
+            job_id = Service.enqueue_claimed("vm.move", source, current.id, current.name, actor, params, [source.id, target.id]) do |reporter|
               Runner.new(move_id, current, source, target, reserved, plan.links, force_off, actor, reporter, reserved6).run
             end
           rescue error
@@ -395,6 +395,37 @@ module Hotdish
           Moving.attach_job(move_id, job_id)
           Repo.publish_state(current.id)
           job_id
+        end
+      end
+
+      def self.install_waiting : Nil
+        Jobs::Slots.register("vm.move") do |job|
+          params = Hash(String, String).from_json(job.params)
+          vm_id = job.vm_id || raise Error.new("job #{job.id} has no VM")
+          address_id = params["address_id"]?.try(&.to_i64?) || raise Error.new("job #{job.id} has no address")
+          ipv6_id = params["ipv6_id"]?.try(&.to_i64?)
+          links = params["links"]?.to_s.split(",").reject(&.empty?)
+          force_off = params["force_off"]? == "true"
+          actor = job.audit_actor
+          ->(reporter : Jobs::DatabaseReporter) { resume_waiting(job, vm_id, address_id, ipv6_id, links, force_off, actor, reporter) }
+        end
+      end
+
+      def self.resume_waiting(job : Jobs::Job, vm_id : Int64, address_id : Int64, ipv6_id : Int64?, links : Array(String), force_off : Bool, actor : Audit::Actor, reporter : Jobs::DatabaseReporter) : Nil
+        vm = Repo.find?(vm_id) || raise Error.new("the VM was deleted before its move started")
+        move = Moving.for_job(job.id)
+        source = Hosts.get?(vm.host_id)
+        target = move.try { |row| Hosts.get?(row.target_host_id) }
+        address = IpPool.find_by_id?(address_id)
+        unless move && move.state == "running" && source && target && address
+          settle_interrupted(vm, job, reporter)
+          raise Error.new("couldn't pick the move back up after the panel restarted. Start it again")
+        end
+        Locks.claim(source.id, vm.name)
+        begin
+          Runner.new(move.id, vm, source, target, address, links, force_off, actor, reporter, ipv6_id.try { |id| IpPool.find_by_id?(id) }).run
+        ensure
+          Locks.release(source.id, vm.name)
         end
       end
 

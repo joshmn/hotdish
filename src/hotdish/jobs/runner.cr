@@ -2,6 +2,7 @@ require "json"
 require "./reporter"
 require "./resume"
 require "./subject"
+require "./slots"
 require "../audit"
 
 module Hotdish
@@ -87,6 +88,10 @@ module Hotdish
       def finished? : Bool
         status.in?("succeeded", "failed", "cancelled")
       end
+
+      def waiting? : Bool
+        status == "waiting"
+      end
     end
 
     class DatabaseReporter < Reporter
@@ -117,6 +122,7 @@ module Hotdish
     @@reporters = {} of Int64 => DatabaseReporter
     @@vm_locks = {} of String => Mutex
     @@running = Atomic(Int32).new(0)
+    @@waiting = Atomic(Int32).new(0)
     @@mutex = Mutex.new
 
     def self.vm_lock(host_id : Int64, vm_name : String) : Mutex
@@ -127,18 +133,31 @@ module Hotdish
       vm_lock(host_id, vm_name).synchronize { yield }
     end
 
-    def self.enqueue(kind : String, *, host_id : Int64, actor : Audit::Actor | String, vm_id : Int64? = nil, vm_name : String? = nil, params = {} of String => String, command_id : String? = nil, subject : Subject? = nil, &block : DatabaseReporter -> Nil) : Int64
+    def self.enqueue(kind : String, *, host_id : Int64, actor : Audit::Actor | String, vm_id : Int64? = nil, vm_name : String? = nil, params = {} of String => String, command_id : String? = nil, subject : Subject? = nil, slots : Array(Int64)? = nil, &block : DatabaseReporter -> Nil) : Int64
       who = actor.is_a?(String) ? Audit::Actor.new(actor) : actor
       about = subject || Subject.derive(host_id, vm_id, vm_name)
-      id = Hotdish.db.writer.exec(<<-SQL, host_id, vm_id, vm_name, kind, params.to_json, command_id, who.name, who.source_ip, who.token_name, about.type, about.id, about.label).last_insert_id
-        INSERT INTO jobs (host_id, vm_id, vm_name, kind, params, command_id, actor, source_ip, token_name, subject_type, subject_id, subject_label)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        SQL
+      heavy = slots && !slots.empty? ? slots : nil
+      id = Hotdish.db.transaction do |conn|
+        row = conn.exec(<<-SQL, host_id, vm_id, vm_name, kind, heavy ? "waiting" : "queued", params.to_json, command_id, who.name, who.source_ip, who.token_name, about.type, about.id, about.label).last_insert_id
+          INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, params, command_id, actor, source_ip, token_name, subject_type, subject_id, subject_label)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          SQL
+        Slots.claim(conn, row, heavy) if heavy
+        row
+      end
+      waiting = heavy ? !Slots.admit(id) : false
       reporter = DatabaseReporter.new(id)
       @@mutex.synchronize { @@reporters[id] = reporter }
       @@running.add(1)
-      spawn(name: "job-#{id}") { execute(reporter, host_id, vm_name, &block) }
+      spawn(name: "job-#{id}") { execute(reporter, host_id, vm_name, started: !heavy.nil?, waiting: waiting, &block) }
       id
+    end
+
+    def self.adopt_waiting(job : Job, &block : DatabaseReporter -> Nil) : Nil
+      reporter = DatabaseReporter.new(job.id)
+      @@mutex.synchronize { @@reporters[job.id] = reporter }
+      @@running.add(1)
+      spawn(name: "job-#{job.id}") { execute(reporter, job.host_id, job.vm_name, started: true, waiting: true, &block) }
     end
 
     def self.resume(job : Job, handler : Resume::Handler, &block : DatabaseReporter -> Nil) : Nil
@@ -238,9 +257,13 @@ module Hotdish
       @@running.get
     end
 
-    def self.wait_for_idle(timeout : Time::Span) : Bool
+    def self.waiting_count : Int32
+      @@waiting.get
+    end
+
+    def self.wait_for_idle(timeout : Time::Span, waiting : Bool = true) : Bool
       deadline = Time.instant + timeout
-      while running_count > 0
+      while running_count - (waiting ? 0 : waiting_count) > 0
         return false if Time.instant > deadline
         sleep 200.milliseconds
       end
@@ -256,12 +279,14 @@ module Hotdish
       Events.publish("job:#{id}", "status", {status: status, error: error})
     end
 
-    private def self.execute(reporter : DatabaseReporter, host_id : Int64, vm_name : String?, resumed : Bool = false, & : DatabaseReporter -> Nil) : Nil
+    private def self.execute(reporter : DatabaseReporter, host_id : Int64, vm_name : String?, resumed : Bool = false, started : Bool = false, waiting : Bool = false, & : DatabaseReporter -> Nil) : Nil
       id = reporter.job_id
-      unless resumed
+      if waiting
+        wait_for_slot(reporter)
+      elsif !resumed && !started
         Hotdish.db.writer.exec("UPDATE jobs SET status = 'running', started_at = unixepoch() WHERE id = ?", id)
-        Events.publish(reporter.topic, "status", {status: "running", error: nil})
       end
+      Events.publish(reporter.topic, "status", {status: "running", error: nil}) unless resumed || reporter.cancelled?
       if vm_name
         with_vm_lock(host_id, vm_name) { yield reporter }
       else
@@ -279,6 +304,25 @@ module Hotdish
     ensure
       @@running.sub(1)
       @@mutex.synchronize { @@reporters.delete(reporter.job_id) }
+    end
+
+    private def self.wait_for_slot(reporter : DatabaseReporter) : Nil
+      id = reporter.job_id
+      @@waiting.add(1)
+      announced = false
+      loop do
+        return if reporter.cancelled?
+        return if !Runtime.stopping? && Slots.admit(id)
+        unless announced
+          announced = true
+          words = Slots.place(id).try(&.words) || "waiting"
+          reporter.log("#{words}. A host runs at most #{Slots.limit} heavy #{Slots.limit == 1 ? "job" : "jobs"} at a time (backups, restores, moves)")
+          Events.publish(reporter.topic, "status", {status: "waiting", error: nil})
+        end
+        sleep Slots.poll
+      end
+    ensure
+      @@waiting.sub(1)
     end
   end
 end

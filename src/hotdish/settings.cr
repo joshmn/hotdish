@@ -77,6 +77,7 @@ module Hotdish
       "agent.connect"                     => "tailscale",
       "agent.heartbeat_seconds"           => "15",
       "agent.sample_seconds"              => "2",
+      "jobs.heavy_per_host"               => "2",
       "panel.public"                      => "false",
       "panel.trusted_proxies"             => "",
       "hardening.auto"                    => "true",

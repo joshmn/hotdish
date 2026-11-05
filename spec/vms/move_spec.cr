@@ -243,6 +243,7 @@ describe Hotdish::VMs::Move do
       job = MoveSpec.job(job_id)
       job.status.should eq("succeeded"), job.log
       job.kind.should eq("vm.move")
+      Hotdish::Jobs::Slots.hosts_for(job_id).should eq([1_i64, 2_i64])
       moved = Hotdish::VMs::Repo.find!(vm.id)
       moved.host_id.should eq(2)
       moved.ip_address.should eq("10.0.1.2")
@@ -265,6 +266,26 @@ describe Hotdish::VMs::Move do
       MoveSpec.audit("vm.moved").map(&.[0]).should eq(["ok"])
       notified.sort.should eq([1_i64, 2_i64])
       job.log.should contain("matches on both hosts")
+    end
+
+    it "waits while the new server is full and puts everything back when cancelled" do
+      source, target = MoveSpec.setup
+      vm = MoveSpec.vm
+      Hotdish::Settings.set("jobs.heavy_per_host", "1")
+      held = SpecSupport.hold_slots(2_i64)
+      job_id = Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor)
+      sleep 30.milliseconds
+      Hotdish::Jobs.find(job_id).not_nil!.status.should eq("waiting")
+      Hotdish::Jobs::Slots.place(job_id).not_nil!.host_id.should eq(2)
+      Hotdish::Jobs.cancel(job_id).should be_true
+      job = MoveSpec.job(job_id)
+      job.status.should eq("cancelled"), job.log
+      Hotdish::VMs::Repo.find!(vm.id).host_id.should eq(1)
+      source.domain("app1").not_nil!.state.should eq(Hotdish::HostTypes::DomainState::Running)
+      target.domain("app1").should be_nil
+      Hotdish.db.reader.query_one("SELECT state FROM ips WHERE address = '10.0.1.2'", as: String).should eq("free")
+      Hotdish::VMs::Moving.active?(vm.id).should be_false
+      SpecSupport.free_slots(held)
     end
 
     it "keeps a stopped vm stopped" do

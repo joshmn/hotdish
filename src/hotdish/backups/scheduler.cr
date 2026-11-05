@@ -52,11 +52,13 @@ module Hotdish
           schedule = Store.schedule(vm.id)
           last = Store.latest_success(vm.id).try { |backup| backup.finished_at || backup.started_at }
           since = Store.schedule_changed_at(vm.id) || vm.created_at.to_i64
-          if Due.overdue?(schedule, now, since, last, (hours * 3600).to_i.seconds)
-            message = last ? "#{vm.name} hasn't had a successful backup since #{Time.unix(last).to_local.to_s("%b %-d, %-I:%M %p")}" : "#{vm.name} has never had a successful backup"
-            Monitoring::Alerts.fire("backup_overdue", subject, message, vm.host_id)
-          else
-            Monitoring::Alerts.resolve("backup_overdue", subject)
+          unless Store.waiting_backup?(vm.id)
+            if Due.overdue?(schedule, now, since, last, (hours * 3600).to_i.seconds)
+              message = last ? "#{vm.name} hasn't had a successful backup since #{Time.unix(last).to_local.to_s("%b %-d, %-I:%M %p")}" : "#{vm.name} has never had a successful backup"
+              Monitoring::Alerts.fire("backup_overdue", subject, message, vm.host_id)
+            else
+              Monitoring::Alerts.resolve("backup_overdue", subject)
+            end
           end
           passed = Store.last_drill(vm.id, ["passed"]).try(&.started_at)
           if Due.drill_overdue?(schedule.drill_interval_days, now, passed, Store.first_success_at(vm.id), drill_grace)
@@ -96,7 +98,7 @@ module Hotdish
           last_run = Store.last_drill(vm.id, ["running", "passed", "failed"]).try(&.started_at)
           last_skip = Store.last_drill(vm.id, ["skipped"]).try(&.started_at)
           next unless Due.drill_due?(schedule.drill_interval_days, now, last_run, last_skip, !Store.latest_success(vm.id).nil?)
-          next if Gate.for(vm.host_id).busy? || Store.running_backup?(vm.id)
+          next if Jobs::Slots.full?(vm.host_id) || Store.running_backup?(vm.id)
           begin
             Service.run_drill(vm)
           rescue ex : Error

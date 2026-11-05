@@ -84,6 +84,7 @@ module Hotdish
       def self.settle_backups(clients : Hash(Int64, S3::Client)) : Nil
         Store.running_backups.each do |backup|
           next if Jobs::Resume.holding?(backup.job_id)
+          next if Jobs::Slots.waiting?(backup.job_id)
           client = clients[backup.host_id]?
           recovered = client && backup.kind != "database" && recover(client, backup)
           Store.fail_backup(backup.id, "failed", "the panel restarted while this backup was running") unless recovered

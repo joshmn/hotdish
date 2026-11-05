@@ -128,17 +128,20 @@ describe Hotdish::Backups::Service do
       BackupSpecSupport.wait_idle
     end
 
-    it "runs one backup at a time per host" do
+    it "runs only as many backups at once per host as the heavy job limit allows" do
       host = setup_env
+      Hotdish::Settings.set("jobs.heavy_per_host", "1")
       host.backup_delay = 150.milliseconds
       first = Hotdish::VMs::Repo.find?(BackupSpecSupport.add_vm("web01")).not_nil!
       second = Hotdish::VMs::Repo.find?(BackupSpecSupport.add_vm("web02")).not_nil!
       Hotdish::Backups::Service.backup_now(first, actor)
-      Hotdish::Backups::Service.backup_now(second, actor)
+      waiting = Hotdish::Backups::Service.backup_now(second, actor)
       sleep 60.milliseconds
       host.backups.size.should eq(1)
+      Hotdish::Jobs.find(waiting).not_nil!.status.should eq("waiting")
       BackupSpecSupport.wait_idle
       host.backups.size.should eq(2)
+      Hotdish::Jobs.find(waiting).not_nil!.status.should eq("succeeded")
     end
 
     it "prunes old backups after a success" do

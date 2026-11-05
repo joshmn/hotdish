@@ -88,6 +88,7 @@ module Hotdish
       VMs::Reconciler.run_on_boot
       Monitoring::Sampler.start
       Backups::Scheduler.start
+      Jobs::Slots.resume_on_boot
       Snapshots::Scheduler.start
       VMs::ImageRefresher.start
       VMs::Drift.start
@@ -120,6 +121,9 @@ module Hotdish
       Jobs::Resume.fallback = ->(job : Jobs::Job) { VMs::Reconciler.reconcile_job(job) }
       VMs::Service.install_resumers
       Backups::Resumers.install
+      VMs::Move.install_waiting
+      VMs::HostImages.install_waiting
+      Isos.install_waiting
       Remote::Controller.install_resumers
     end
 
@@ -153,7 +157,7 @@ module Hotdish
           Log.info { "shutting down" }
           Runtime.stop!
           stop_web if controller?(role)
-          Log.warn { "jobs still running after #{SHUTDOWN_GRACE.total_seconds.to_i}s, closing anyway" } unless Jobs.wait_for_idle(SHUTDOWN_GRACE)
+          Log.warn { "jobs still running after #{SHUTDOWN_GRACE.total_seconds.to_i}s, closing anyway" } unless Jobs.wait_for_idle(SHUTDOWN_GRACE, waiting: false)
           if controller?(role)
             Remote::Controller.stop
             Realtime.shutdown_all("the panel is shutting down")

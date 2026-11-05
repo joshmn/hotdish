@@ -540,10 +540,10 @@ module Hotdish
         end
       end
 
-      def self.enqueue_claimed(kind : String, host : Host, vm_id : Int64, name : String, actor : Audit::Actor, params : Hash(String, String), &block : Jobs::DatabaseReporter -> Nil) : Int64
+      def self.enqueue_claimed(kind : String, host : Host, vm_id : Int64, name : String, actor : Audit::Actor, params : Hash(String, String), slots : Array(Int64)? = nil, &block : Jobs::DatabaseReporter -> Nil) : Int64
         Locks.claim(host.id, name)
         begin
-          Jobs.enqueue(kind, host_id: host.id, actor: actor, vm_id: vm_id, vm_name: name, params: params, subject: Jobs::Subject.vm(vm_id, name)) do |reporter|
+          Jobs.enqueue(kind, host_id: host.id, actor: actor, vm_id: vm_id, vm_name: name, params: params, subject: Jobs::Subject.vm(vm_id, name), slots: slots) do |reporter|
             begin
               block.call(reporter)
             ensure

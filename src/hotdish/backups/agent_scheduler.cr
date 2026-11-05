@@ -3,7 +3,6 @@ require "./backups"
 require "./due"
 require "./schedule"
 require "./naming"
-require "./gate"
 require "./hooks"
 require "./local_pipeline"
 require "./checkpoints"
@@ -57,6 +56,7 @@ module Hotdish
 
       def initialize(@db : Database, @config : Proc(Remote::AgentConfig?), @connected : Proc(Bool), @last_connected : Proc(Int64), @reporters : Reporters)
         @running = false
+        @runs_lock = Mutex.new
       end
 
       def recover : Nil
@@ -79,20 +79,26 @@ module Hotdish
         target = config.s3 || return 0
         return 0 if config.age_recipient.empty?
         unreachable = (now.to_unix - @last_connected.call).seconds
+        due = config.schedules.select { |entry| self.class.due?(self.class.to_schedule(entry), now, unreachable, due_runs(entry.vm_name)) }
+        return 0 if due.empty?
         @running = true
-        started = 0
         begin
-          config.schedules.each do |entry|
-            schedule = self.class.to_schedule(entry)
-            runs = due_runs(entry.vm_name)
-            next unless self.class.due?(schedule, now, unreachable, runs)
-            run_one(entry.vm_name, target, config.age_recipient, now, entry.full_every_days)
-            started += 1
+          slots = Channel(Nil).new(Jobs::Slots.clamp(config.heavy_per_host))
+          done = Channel(Nil).new(due.size)
+          due.each do |entry|
+            slots.send(nil)
+            spawn(name: "agent-backup-#{entry.vm_name}") do
+              run_one(entry.vm_name, target, config.age_recipient, now, entry.full_every_days)
+            ensure
+              slots.receive
+              done.send(nil)
+            end
           end
+          due.size.times { done.receive }
         ensure
           @running = false
         end
-        started
+        due.size
       end
 
       private def run_one(vm_name : String, target : HostTypes::S3Target, recipient : String, now : Time, full_every_days : Int32 = 0) : Nil
@@ -110,11 +116,7 @@ module Hotdish
         ended = -> { started_at + (Time.instant - began).total_seconds.to_i64 }
         add_run(vm_name, StoredRun.new(started_at, nil, "running"))
         reporter.log("can't reach the panel, so the agent is backing up #{vm_name} on its own")
-        gate = Gate.for(0_i64)
-        acquired = false
         begin
-          gate.acquire(reporter)
-          acquired = true
           result = @runner.call(request, reporter)
           add_run(vm_name, StoredRun.new(started_at, ended.call, "succeeded"))
           reporter.finish("succeeded", nil, JSON.parse(result.to_json))
@@ -126,19 +128,11 @@ module Hotdish
           Log.warn { "the scheduled backup of #{vm_name} failed: #{message}" }
           add_run(vm_name, StoredRun.new(started_at, ended.call, "failed"))
           reporter.finish("failed", message)
-        ensure
-          gate.release if acquired
         end
       end
 
       private def due_runs(vm_name : String) : Array(Due::Run)
         load_runs[vm_name]?.try(&.map { |run| Due::Run.new(run.started_at, run.finished_at, run.status) }) || [] of Due::Run
-      end
-
-      private def next_sequence : Int64
-        value = (Remote::Agent::State.get_int(@db, SEQUENCE_KEY) || 0_i64) + 1
-        Remote::Agent::State.set(@db, SEQUENCE_KEY, value.to_s)
-        value
       end
 
       private def load_runs : Hash(String, Array(StoredRun))
@@ -153,13 +147,23 @@ module Hotdish
       end
 
       private def add_run(vm_name : String, run : StoredRun) : Nil
-        runs = load_runs
-        list = (runs[vm_name] ||= [] of StoredRun)
-        list.reject! { |existing| existing.started_at == run.started_at }
-        list << run
-        list.sort_by!(&.started_at)
-        list.shift(list.size - KEEP_RUNS) if list.size > KEEP_RUNS
-        save_runs(runs)
+        @runs_lock.synchronize do
+          runs = load_runs
+          list = (runs[vm_name] ||= [] of StoredRun)
+          list.reject! { |existing| existing.started_at == run.started_at }
+          list << run
+          list.sort_by!(&.started_at)
+          list.shift(list.size - KEEP_RUNS) if list.size > KEEP_RUNS
+          save_runs(runs)
+        end
+      end
+
+      private def next_sequence : Int64
+        @runs_lock.synchronize do
+          value = (Remote::Agent::State.get_int(@db, SEQUENCE_KEY) || 0_i64) + 1
+          Remote::Agent::State.set(@db, SEQUENCE_KEY, value.to_s)
+          value
+        end
       end
     end
   end

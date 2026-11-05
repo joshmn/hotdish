@@ -72,7 +72,7 @@ module Hotdish
       end
 
       def self.active_job(vm_id : Int64) : ActiveJob?
-        Hotdish.db.reader.query_one?("SELECT id, kind FROM jobs WHERE vm_id = ? AND status IN ('queued', 'running') ORDER BY id DESC LIMIT 1", vm_id) do |rs|
+        Hotdish.db.reader.query_one?("SELECT id, kind FROM jobs WHERE vm_id = ? AND status IN ('queued', 'waiting', 'running') ORDER BY id DESC LIMIT 1", vm_id) do |rs|
           ActiveJob.new(rs.read(Int64), rs.read(String))
         end
       end

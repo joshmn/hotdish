@@ -196,7 +196,7 @@ module Hotdish
       Hotdish.db.writer.exec(<<-SQL, host_id)
         UPDATE isos SET status = 'failed', error = 'the download stopped before it finished', updated_at = unixepoch()
         WHERE host_id = ? AND status = 'downloading'
-          AND (job_id IS NULL OR job_id IN (SELECT id FROM jobs WHERE status NOT IN ('queued', 'running')))
+          AND (job_id IS NULL OR job_id IN (SELECT id FROM jobs WHERE status NOT IN ('queued', 'waiting', 'running')))
         SQL
     end
 
@@ -228,18 +228,10 @@ module Hotdish
       request = HostTypes::IsoDownload.new(folder, file_name, link, sha256, sha512)
       details = {"host" => host.name, "url" => link, "folder" => folder, "checksum" => sha256 ? "sha256" : (sha512 ? "sha512" : "none")}
       job_id = begin
-        Jobs.enqueue("iso.download", host_id: host.id, actor: actor, params: {"iso" => file_name, "url" => link}, subject: Jobs::Subject.iso(iso_id, file_name)) do |reporter|
-          begin
-            added = host.download_iso(request, reporter)
-            Repo.set_ready(iso_id, added.size_bytes, added.sha256)
-            Audit.record("iso.downloaded", actor, file_name, details.merge({"sha256" => added.sha256, "size_bytes" => added.size_bytes.to_s}))
-          rescue error
-            Repo.set_failed(iso_id, error.message.to_s)
-            Audit.record("iso.downloaded", actor, file_name, details.merge({"error" => error.message.to_s}), Audit::Result::Failed)
-            raise error
-          ensure
-            Events.publish("isos:#{host.id}", "changed", {id: iso_id})
-          end
+        params = {"iso" => file_name, "url" => link}
+        sha512.try { |value| params["sha512"] = value }
+        Jobs.enqueue("iso.download", host_id: host.id, actor: actor, params: params, subject: Jobs::Subject.iso(iso_id, file_name), slots: [host.id]) do |reporter|
+          run_download(host, iso_id, file_name, request, details, actor, reporter)
         end
       rescue error
         Repo.delete(iso_id)
@@ -248,6 +240,34 @@ module Hotdish
       Hotdish.db.writer.exec("UPDATE isos SET job_id = ? WHERE id = ?", job_id, iso_id)
       Audit.record("iso.download", actor, file_name, details.merge({"job_id" => job_id.to_s}))
       {Repo.find!(iso_id), job_id}
+    end
+
+    def self.run_download(host : Host, iso_id : Int64, file_name : String, request : HostTypes::IsoDownload, details : Hash(String, String), actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+      reporter.check_cancelled!
+      added = host.download_iso(request, reporter)
+      Repo.set_ready(iso_id, added.size_bytes, added.sha256)
+      Audit.record("iso.downloaded", actor, file_name, details.merge({"sha256" => added.sha256, "size_bytes" => added.size_bytes.to_s}))
+    rescue error
+      Repo.set_failed(iso_id, error.message.to_s)
+      Audit.record("iso.downloaded", actor, file_name, details.merge({"error" => error.message.to_s}), Audit::Result::Failed)
+      raise error
+    ensure
+      Events.publish("isos:#{host.id}", "changed", {id: iso_id})
+    end
+
+    def self.install_waiting : Nil
+      Jobs::Slots.register("iso.download") do |job|
+        iso_id = job.subject_id || raise Error.new("job #{job.id} has no ISO")
+        iso = Repo.find?(iso_id) || raise Error.new("the ISO for job #{job.id} is gone")
+        link = iso.source_url || raise Error.new("the ISO for job #{job.id} has no link")
+        host = Hosts.get?(job.host_id) || raise Error.new("the host for job #{job.id} isn't connected")
+        folder = folder_for(host.id)
+        sha512 = Hash(String, String).from_json(job.params)["sha512"]?
+        request = HostTypes::IsoDownload.new(folder, iso.name, link, iso.sha256, sha512)
+        details = {"host" => host.name, "url" => link, "folder" => folder, "checksum" => iso.sha256 ? "sha256" : (sha512 ? "sha512" : "none")}
+        actor = job.audit_actor
+        ->(reporter : Jobs::DatabaseReporter) { run_download(host, iso_id, iso.name, request, details, actor, reporter) }
+      end
     end
 
     def self.add_virtio(host : Host, actor : Audit::Actor) : {Iso, Int64}

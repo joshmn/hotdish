@@ -50,6 +50,7 @@ module Hotdish
             ]),
             servers_card,
             checkins_card,
+            heavy_jobs_card,
             hardening_card,
             panel_card,
             SettingsForm::Card.new("retention", "Retention", "How long the panel keeps its audit log and terminal recordings, and when it closes a terminal nobody is using.", [
@@ -176,6 +177,19 @@ module Hotdish
             ])
         end
 
+        def self.heavy_jobs_card : SettingsForm::Card
+          SettingsForm::Card.new("heavy_jobs", "Heavy jobs",
+            "Backups, restores, restore drills, moves and image and ISO downloads hammer a host's disk and network. This sets how many run at once on each host. The rest wait on the Jobs page and start in order.",
+            [
+              SettingsForm::Field.new(::Hotdish::Jobs::Slots::SETTING, "Heavy jobs at once per host", "int",
+                help: "A move counts on both hosts. Power actions, snapshots, firewall changes and other quick jobs never wait. #{::Hotdish::Jobs::Slots::MIN} to #{::Hotdish::Jobs::Slots::MAX}, #{::Hotdish::Jobs::Slots::DEFAULT} by default.",
+                min: ::Hotdish::Jobs::Slots::MIN.to_f, max: ::Hotdish::Jobs::Slots::MAX.to_f),
+            ],
+            notes: [
+              "A host that can't reach this panel still runs its own scheduled backups, using the last limit it got from here.",
+            ])
+        end
+
         def self.firewall_warning(port : Int32) : String
           manual = "On the panel's machine, run: sudo nft add rule inet hotdish input tcp dport #{port} accept. To keep it after a reboot, add the line tcp dport #{port} accept inside the input chain in /etc/hotdish/hotdish.nft."
           if Remote.panel_role == Role::All
@@ -226,21 +240,22 @@ module Hotdish
 
         SECTIONS = [
           {"vms", "VMs", ["vm", "limits", "backups", "snapshots", "capacity"]},
-          {"servers", "Hosts", ["servers", "checkins", "hardening"]},
+          {"servers", "Hosts", ["servers", "checkins", "heavy_jobs", "hardening"]},
           {"panel", "Panel", ["panel", "retention"]},
         ]
 
         TAB_LABELS = {
-          "vm"        => "New VMs",
-          "limits"    => "Speed limits",
-          "capacity"  => "Capacity",
-          "retention" => "Retention",
-          "backups"   => "Backups",
-          "snapshots" => "Snapshots",
-          "servers"   => "Host connection",
-          "checkins"  => "Check-ins",
-          "hardening" => "Hardening",
-          "panel"     => "Public panel",
+          "vm"         => "New VMs",
+          "limits"     => "Speed limits",
+          "capacity"   => "Capacity",
+          "retention"  => "Retention",
+          "backups"    => "Backups",
+          "snapshots"  => "Snapshots",
+          "servers"    => "Host connection",
+          "checkins"   => "Check-ins",
+          "heavy_jobs" => "Heavy jobs",
+          "hardening"  => "Hardening",
+          "panel"      => "Public panel",
         }
 
         def self.draw : Nil
@@ -326,6 +341,8 @@ module Hotdish
             {Hotdish::Snapshots::Policy.defaults.summary, false}
           when "checkins"
             {"Every #{Checkins.heartbeat_seconds} seconds", false}
+          when "heavy_jobs"
+            {"#{::Hotdish::Jobs::Slots.limit} at once", false}
           when "backups"
             {::Hotdish::Backups::Schedule.default(0_i64).summary.capitalize, false}
           when "hardening"
@@ -409,6 +426,10 @@ module Hotdish
             changes[Checkins::HEARTBEAT_KEY]?.try { |pair| Checkins.changed(Checkins.clamp_heartbeat(pair[0].to_i?)) }
             Remote.checkins_changed.call
             notes << "Connected hosts switch to the new timing now."
+          end
+          if changed.includes?(::Hotdish::Jobs::Slots::SETTING)
+            Remote.checkins_changed.call
+            notes << "Jobs already waiting start as soon as the new limit allows."
           end
           ::Hotdish::Backups::Store.defaults_changed(changed)
           if changed.any? { |key| BackupDefaults::KEYS.includes?(key) }

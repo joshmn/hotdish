@@ -11,6 +11,41 @@ module Hotdish
         restore = ->(job : Jobs::Job, reporter : Jobs::DatabaseReporter, outcome : Jobs::Resume::Outcome) { resume_restore(job, reporter, outcome) }
         Jobs::Resume.register("backup", Jobs::Resume::Handler.new(["backup"], backup, lost: ->(job : Jobs::Job) { Recovery.settle_after_restart(job.id) }))
         Jobs::Resume.register("restore", Jobs::Resume::Handler.new(["restore", "restore_urls", "restore_chain"], restore, lost: ->(job : Jobs::Job) { restore_lost(job) }))
+        install_waiting
+      end
+
+      def self.install_waiting : Nil
+        Jobs::Slots.register("backup") do |job|
+          backup_id = number(job, "backup_id") || raise Error.new("job #{job.id} has no backup id")
+          vm_id = job.vm_id
+          actor = job.audit_actor
+          ->(reporter : Jobs::DatabaseReporter) { Service.run_backup(backup_id, vm_id, actor, reporter) }
+        end
+        Jobs::Slots.register("drill") do |job|
+          drill_id = number(job, "drill_id") || raise Error.new("job #{job.id} has no drill id")
+          name = params_for(job)["drill_vm"]? || raise Error.new("job #{job.id} has no drill name")
+          vm_id = job.vm_id
+          actor = job.audit_actor
+          ->(reporter : Jobs::DatabaseReporter) { Service.run_drill_job(drill_id, vm_id, name, actor, reporter) }
+        end
+        Jobs::Slots.register("restore") do |job|
+          params = params_for(job)
+          backup_id = number(job, "backup_id") || raise Error.new("job #{job.id} has no backup id")
+          name = job.vm_name || raise Error.new("job #{job.id} has no VM name")
+          vm_id = job.vm_id
+          actor = job.audit_actor
+          if params["mode"]? == "new"
+            address = number(job, "address_id").try { |id| VMs::IpPool.find_by_id?(id) }
+            ipv6 = number(job, "ipv6_id").try { |id| VMs::IpPool.find_by_id?(id) }
+            ->(reporter : Jobs::DatabaseReporter) { Service.run_restore_new(vm_id, name, backup_id, address, ipv6, actor, reporter) }
+          else
+            ->(reporter : Jobs::DatabaseReporter) { Service.run_restore_in_place(backup_id, vm_id, name, actor, reporter) }
+          end
+        end
+      end
+
+      private def self.number(job : Jobs::Job, key : String) : Int64?
+        params_for(job)[key]?.try(&.to_i64?)
       end
 
       def self.resume_backup(job : Jobs::Job, reporter : Jobs::Reporter, outcome : Jobs::Resume::Outcome) : Nil

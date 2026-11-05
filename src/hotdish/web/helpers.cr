@@ -97,7 +97,7 @@ module Hotdish
                 "bg-success-subtle text-success-emphasis"
               when "failed", "failing", "crashed", "firing", "offline", "error"
                 "bg-danger-subtle text-danger-emphasis"
-              when "provisioning", "queued", "deleting", "catching_up", "warning", "paused", "in shutdown", "shutting_down", "shutdown"
+              when "provisioning", "queued", "waiting", "deleting", "catching_up", "warning", "paused", "in shutdown", "shutting_down", "shutdown"
                 "bg-warning-subtle text-warning-emphasis"
               when "running_job", "info", "moving", "rescue"
                 "bg-info-subtle text-info-emphasis"

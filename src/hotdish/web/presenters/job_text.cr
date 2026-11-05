@@ -32,6 +32,8 @@ module Hotdish
         "drift.refresh"          => "Checking for drift",
         "host.upgrade"           => "Upgrading host",
         "image.refresh"          => "Refreshing image",
+        "image.download"         => "Downloading image",
+        "iso.download"           => "Downloading ISO",
         "vm.firewall"            => "Updating firewall",
         "firewall.apply"         => "Applying firewall",
         "vm.rescue"              => "Entering rescue mode",
@@ -45,8 +47,12 @@ module Hotdish
         LABELS[kind]? || kind.tr("._", "  ").capitalize
       end
 
+      def self.line(place : Hotdish::Jobs::Slots::Place?) : String?
+        place.try { |found| "#{Hotdish::Jobs::Slots.ordinal(found.position)} in line on #{found.host_name}" }
+      end
+
       def self.cancellable?(job : Hotdish::Jobs::Job) : Bool
-        !job.finished? && CANCELLABLE.includes?(job.kind)
+        !job.finished? && (job.waiting? || CANCELLABLE.includes?(job.kind))
       end
     end
   end

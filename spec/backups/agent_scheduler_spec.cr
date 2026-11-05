@@ -198,6 +198,30 @@ describe Hotdish::Backups::AgentScheduler do
       rig.requests.map(&.vm_name).should eq(["web01", "web02"])
     end
 
+    it "runs at most the panel's heavy job limit at once" do
+      now = at(10)
+      names = %w(web01 web02 web03 web04 web05)
+      rig = Rig.new(agent_config(names.map { |name| daily(name) }).copy_with(heavy_per_host: 2), now.to_unix - 2 * 86_400)
+      busy = 0
+      peak = 0
+      started = [] of String
+      rig.scheduler.runner = ->(request : Hotdish::HostTypes::BackupRequest, _reporter : Hotdish::Jobs::Reporter) do
+        busy += 1
+        peak = {peak, busy}.max
+        started << request.vm_name
+        sleep 20.milliseconds
+        busy -= 1
+        sha = "c" * 64
+        manifest = Hotdish::Backups::Manifest.new(1, "x", request.vm_name, "2026-12-01T03:04:05Z", nil, nil, nil, "disk.qcow2.zst.age", 500_i64, sha, 4096_i64, 2048_i64, "zstd", "age", request.age_recipient, request.manifest_extra)
+        Hotdish::HostTypes::BackupResult.new(request.object_prefix, 500_i64, sha, 900_i64, manifest.to_text)
+      end
+      rig.scheduler.tick(now).should eq(5)
+      peak.should eq(2)
+      started.sort.should eq(names)
+      rig.events.map(&.status).should eq(["succeeded"] * 5)
+      rig.scheduler.tick(now + 1.minute).should eq(0)
+    end
+
     it "reports a failure and waits before retrying" do
       now = at(10)
       rig = Rig.new(agent_config([daily]), now.to_unix - 2 * 86_400)
@@ -288,5 +312,16 @@ describe Hotdish::Remote::ConfigBuilder do
     config.s3.not_nil!.bucket.should eq("bkt")
     config.s3.not_nil!.prefix.should eq("hotdish")
     Hotdish::Remote::AgentConfig.from_json(config.to_json).schedules.should eq(config.schedules)
+  end
+
+  it "sends the heavy job limit so a server that loses the panel keeps to it" do
+    BackupSpecSupport.reset
+    rack = Hotdish.db.writer.exec("INSERT INTO hosts (name, kind) VALUES ('rack', 'remote')").last_insert_id
+    Hotdish::Remote::ConfigBuilder.build(rack).heavy_per_host.should eq(2)
+    Hotdish::Settings.set("jobs.heavy_per_host", "3")
+    config = Hotdish::Remote::ConfigBuilder.build(rack)
+    config.heavy_per_host.should eq(3)
+    Hotdish::Remote::AgentConfig.from_json(config.to_json).heavy_per_host.should eq(3)
+    Hotdish::Remote::AgentConfig.from_json(%({"schedules":[],"age_recipient":"","channels":[],"rules":[],"hosts":[],"window_start_hour":1,"window_end_hour":6})).heavy_per_host.should eq(2)
   end
 end

@@ -12,6 +12,9 @@
     <% else %>
     <span class="badge <%= job.status == "succeeded" ? "bg-success-subtle text-success-emphasis" : (job.status == "failed" ? "bg-danger-subtle text-danger-emphasis" : (job.finished? ? "bg-body-secondary text-body-secondary" : "bg-warning-subtle text-warning-emphasis")) %>" data-job-status><%= h(job.status.tr("_", " ")) %></span>
     <% end %>
+    <% if line = Hotdish::Web::JobText.line(place) %>
+    <span class="text-body-secondary small"><%= h(line) %></span>
+    <% end %>
     <% if Hotdish::Web::JobText.cancellable?(job) %>
     <form class="ms-auto" method="post" action="/jobs/<%= job.id %>/cancel">
       <%= csrf_field(env) %>

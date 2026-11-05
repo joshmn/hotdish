@@ -399,7 +399,6 @@ module BackupSpecSupport
     Hotdish::Monitoring::Alerts.reset
     Hotdish::Tailscale.key = nil
     Hotdish::Hosts.clear
-    Hotdish::Backups::Gate.reset
     Hotdish::Keys.identity_path = __FILE__
   end
 

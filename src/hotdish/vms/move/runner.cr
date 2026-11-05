@@ -61,6 +61,7 @@ module Hotdish
         end
 
         private def before_switch : Nil
+          @reporter.check_cancelled!
           @reporter.phase("checking #{@target.name}")
           @target.move_info
           raise Error.new("#{@target.name} already has a VM named #{name}") if @target.domain(name)

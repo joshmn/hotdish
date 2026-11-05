@@ -310,6 +310,10 @@ module Hotdish
         ) { |rs| Address.from_rs(rs) }
       end
 
+      def self.find_by_id?(id : Int64) : Address?
+        Hotdish.db.reader.query_one?("#{ADDRESS_SELECT} WHERE i.id = ?", id) { |rs| Address.from_rs(rs) }
+      end
+
       def self.reserved_for(vm_id : Int64) : Address?
         Hotdish.db.reader.query_one?(
           "#{ADDRESS_SELECT} WHERE i.vm_id = ? AND i.state = 'reserved' ORDER BY i.id LIMIT 1", vm_id

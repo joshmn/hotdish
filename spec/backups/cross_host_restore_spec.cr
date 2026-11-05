@@ -223,18 +223,17 @@ describe "restoring a backup as a new vm on another host" do
     end
   end
 
-  it "sets up the vlan on the target host and holds the target host's gate" do
+  it "sets up the vlan on the target host and waits for a slot on the target host" do
     local, rack = CrossHostSupport.setup
     Hotdish.db.writer.exec("UPDATE hosts SET bridge = 'br9' WHERE id = ?", rack.id)
     backup_id = CrossHostSupport.backup(BackupSpecSupport.add_vm("web01"))
-    gate = Hotdish::Backups::Gate.for(rack.id)
-    gate.acquire(Hotdish::Jobs::MemoryReporter.new)
+    held = SpecSupport.hold_slots(rack.id)
     job_id = Hotdish::Backups::Service.restore(backup_id, "new", nil, "web01-copy", CrossHostSupport.actor, rack.id)
     copy_id = Hotdish::VMs::Repo.find_by_name?("web01-copy").not_nil!.id
     subnet_id = Hotdish.db.writer.exec("INSERT INTO subnets (host_id, cidr, gateway, dns, vlan) VALUES (?, '10.9.0.0/29', '10.9.0.1', '[]', 120)", rack.id).last_insert_id
     Hotdish.db.writer.exec("INSERT INTO ips (subnet_id, address, position, state, vm_id, is_primary) VALUES (?, '10.9.0.2', 1, 'reserved', ?, 1)", subnet_id, copy_id)
     rack.restores.should be_empty
-    gate.release
+    SpecSupport.free_slots(held)
     BackupSpecSupport.wait_idle
     local.vlans.should be_empty
     rack.vlans.should eq([{"br9", 120}])

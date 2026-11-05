@@ -48,6 +48,18 @@ module SpecSupport
     Hotdish.secret_box = Hotdish::SecretBox.new(Random::Secure.random_bytes(32))
   end
 
+  def self.hold_slots(host_id : Int64, count : Int32 = Hotdish::Jobs::Slots.limit) : Array(Int64)
+    Array.new(count) do
+      id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, status, actor, started_at) VALUES (?, 'spec.hold', 'running', 'spec', unixepoch())", host_id).last_insert_id
+      Hotdish.db.writer.exec("INSERT INTO job_slots (job_id, host_id) VALUES (?, ?)", id, host_id)
+      id
+    end
+  end
+
+  def self.free_slots(ids : Array(Int64)) : Nil
+    ids.each { |id| Hotdish.db.writer.exec("UPDATE jobs SET status = 'succeeded', finished_at = unixepoch() WHERE id = ?", id) }
+  end
+
   def self.fixture(name : String) : String
     File.read(File.join(__DIR__, "fixtures", name))
   end
@@ -60,6 +72,7 @@ Spec.before_each do
   SpecSupport.fresh_secret_box
   Hotdish::Shell.runner = SpecSupport::FakeRunner.new
   Hotdish::Checkins.reset!
+  Hotdish::Jobs::Slots.poll = 10.milliseconds
 end
 
 Spec.after_each do

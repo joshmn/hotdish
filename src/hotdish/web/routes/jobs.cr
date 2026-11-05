@@ -33,7 +33,10 @@ module Hotdish
           end
 
           get "/api/v1/jobs/:id" do |env|
-            Api.call(env) { {job: find!(env)}.to_json }
+            Api.call(env) do
+              job = find!(env)
+              {job: job, place: place_json(job.waiting? ? Hotdish::Jobs::Slots.place(job.id) : nil)}.to_json
+            end
           end
 
           post "/api/v1/jobs/:id/cancel" do |env|
@@ -58,13 +61,22 @@ module Hotdish
           Pages.not_found(env, "jobs", "No such job", "There's no job with that id.", "/jobs", "Back to jobs")
         end
 
-        def self.summary(job : Hotdish::Jobs::Job) : NamedTuple
+        def self.summary(job : Hotdish::Jobs::Job, place : Hotdish::Jobs::Slots::Place? = nil) : NamedTuple
           {
             id: job.id, host_id: job.host_id, vm_id: job.vm_id, vm_name: job.vm_name, kind: job.kind, status: job.status,
             phase: job.phase, percent: job.percent, error: job.error, actor: job.actor,
             source_ip: job.source_ip, token_name: job.token_name, subject: job.subject,
             created_at: job.created_at, started_at: job.started_at, finished_at: job.finished_at,
+            place: place_json(place),
           }
+        end
+
+        def self.place_json(place : Hotdish::Jobs::Slots::Place?) : NamedTuple(position: Int32, host_id: Int64, host_name: String)?
+          place.try { |found| {position: found.position, host_id: found.host_id, host_name: found.host_name} }
+        end
+
+        def self.places_for(jobs : Array(Hotdish::Jobs::Job)) : Hash(Int64, Hotdish::Jobs::Slots::Place)
+          Hotdish::Jobs::Slots.places(jobs.select(&.waiting?).map(&.id))
         end
 
         def self.api_index(env : HTTP::Server::Context) : String
@@ -78,7 +90,8 @@ module Hotdish
             status: query["status"]?.presence,
             subject_type: query["subject_type"]?.presence,
             subject_id: parsed_id)
-          {jobs: jobs.map { |job| summary(job) }}.to_json
+          places = places_for(jobs)
+          {jobs: jobs.map { |job| summary(job, places[job.id]?) }}.to_json
         end
 
         def self.index(env : HTTP::Server::Context) : String
@@ -86,6 +99,7 @@ module Hotdish
           nav = "jobs"
           jobs = Hotdish::Jobs.recent(100)
           subject_paths = JobSubjects.paths_for(jobs)
+          places = places_for(jobs)
           render "src/views/jobs/index.ecr", "src/views/layout.ecr"
         end
 
@@ -95,6 +109,7 @@ module Hotdish
           title = "Job #{job.id}"
           nav = "jobs"
           subject_paths = JobSubjects.paths_for([job])
+          place = job.waiting? ? Hotdish::Jobs::Slots.place(job.id) : nil
           env.set "scripts", "js/vms.js"
           render "src/views/jobs/show.ecr", "src/views/layout.ecr"
         end

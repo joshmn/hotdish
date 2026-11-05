@@ -115,13 +115,13 @@ module Hotdish
       def self.reading_ids(vm_id : Int64) : Array(Int64)
         Hotdish.db.reader.query_all(<<-SQL, vm_id, as: Int64)
           SELECT b.id FROM backups b WHERE b.vm_id = ? AND (
-            EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'restore' AND j.status IN ('queued', 'running') AND json_extract(j.params, '$.backup_id') = CAST(b.id AS TEXT))
+            EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'restore' AND j.status IN ('queued', 'waiting', 'running') AND json_extract(j.params, '$.backup_id') = CAST(b.id AS TEXT))
             OR EXISTS (SELECT 1 FROM drills d WHERE d.backup_id = b.id AND d.status = 'running'))
           SQL
       end
 
       def self.deleting?(backup_id : Int64) : Bool
-        Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE kind = 'backup_delete' AND status IN ('queued', 'running') AND json_extract(params, '$.backup_id') = ?", backup_id.to_s, as: Int64) > 0
+        Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE kind = 'backup_delete' AND status IN ('queued', 'waiting', 'running') AND json_extract(params, '$.backup_id') = ?", backup_id.to_s, as: Int64) > 0
       end
 
       def self.plan_parent(backup_id : Int64, parent_prefix : String?) : Nil
@@ -222,6 +222,10 @@ module Hotdish
         end
       end
 
+      def self.drill(id : Int64) : Drill?
+        Hotdish.db.reader.query_one?("SELECT #{Drill::COLUMNS} FROM drills WHERE id = ?", id) { |rs| Drill.from_rs(rs) }
+      end
+
       def self.drill_for_job(job_id : Int64) : Drill?
         Hotdish.db.reader.query_one?("SELECT #{Drill::COLUMNS} FROM drills WHERE job_id = ? LIMIT 1", job_id) { |rs| Drill.from_rs(rs) }
       end
@@ -243,7 +247,17 @@ module Hotdish
       end
 
       def self.interrupted_drills : Nil
-        Hotdish.db.writer.exec("UPDATE drills SET status = 'failed', error = 'interrupted by a panel restart', finished_at = unixepoch() WHERE status = 'running'")
+        Hotdish.db.writer.exec(<<-SQL)
+          UPDATE drills SET status = 'failed', error = 'the panel restarted while this drill was running', finished_at = unixepoch()
+          WHERE status = 'running' AND (job_id IS NULL OR job_id NOT IN (SELECT id FROM jobs WHERE status = 'waiting'))
+          SQL
+      end
+
+      def self.waiting_backup?(vm_id : Int64) : Bool
+        Hotdish.db.reader.query_one(<<-SQL, vm_id, as: Int64) > 0
+          SELECT COUNT(*) FROM backups b JOIN jobs j ON j.id = b.job_id
+          WHERE b.vm_id = ? AND b.status = 'running' AND j.status = 'waiting'
+          SQL
       end
 
       def self.schedule(vm_id : Int64) : Schedule

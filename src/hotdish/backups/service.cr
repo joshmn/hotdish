@@ -5,7 +5,6 @@ require "./store"
 require "./s3_targets"
 require "./due"
 require "./retention"
-require "./gate"
 require "./disk"
 require "./qemu_img"
 require "./netplan"
@@ -33,14 +32,12 @@ module Hotdish
           record_refusal(vm, kind, ex.message || "refused") if kind == "scheduled"
           raise ex
         end
-        backup_id, prefix = Store.begin_backup(vm.host_id, vm.id, vm.name, kind, target.prefix, Time.utc) || raise Error.new("#{vm.name} already has a backup running")
+        backup_id, prefix = Store.begin_backup(vm.host_id, vm.id, vm.name, kind, target.prefix, Time.utc) || raise Error.new("#{vm.name} already has a backup running or waiting to start")
         begin
-          plan = chain_plan(vm, host)
-          Store.plan_parent(backup_id, plan.try(&.parent).try(&.object_prefix))
-          request = HostTypes::BackupRequest.new(vm.name, prefix, target, Keys.age_recipient, manifest_extra(vm), plan)
           Audit.record("backup.start", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup_id.to_s, "kind" => kind, "prefix" => prefix})
-          job_id = Jobs.enqueue("backup", host_id: vm.host_id, actor: actor, vm_id: vm.id, vm_name: vm.name, params: {"backup_id" => backup_id.to_s, "kind" => kind}, subject: backup_subject(backup_id, vm.name)) do |reporter|
-            run_backup(backup_id, vm, host, request, actor, reporter)
+          vm_id = vm.id
+          job_id = Jobs.enqueue("backup", host_id: vm.host_id, actor: actor, vm_id: vm.id, vm_name: vm.name, params: {"backup_id" => backup_id.to_s, "kind" => kind}, subject: backup_subject(backup_id, vm.name), slots: [vm.host_id]) do |reporter|
+            run_backup(backup_id, vm_id, actor, reporter)
           end
           Store.attach_job(backup_id, job_id)
           job_id
@@ -89,16 +86,24 @@ module Hotdish
           return nil
         end
         name = Naming.drill_name(vm.name, Time.utc)
-        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::Drill, vm.name, name, backup.object_prefix, target, Keys.age_identity, nil, vcpus, ram_mb, osinfo(vm.image_id), Settings.string("host.virt_type"), *expected(backup))
-        request = request.copy_with(chain: chain_for(backup, host))
-        request = with_data_disks(request, backup, host)
+        drill_request(vm, backup, host, name)
         drill_id = Store.insert_drill(vm.id, backup.id)
         Audit.record("backup.drill", actor, target: "vm:#{vm.name}", details: {"drill_id" => drill_id.to_s, "backup_id" => backup.id.to_s})
-        job_id = Jobs.enqueue("drill", host_id: vm.host_id, actor: actor, vm_id: vm.id, params: {"drill_id" => drill_id.to_s, "vm" => vm.name, "drill_vm" => name}, subject: Jobs::Subject.backup(backup.id, backup.vm_name, backup.started_at)) do |reporter|
-          run_drill_job(drill_id, vm, host, request, actor, reporter)
+        vm_id = vm.id
+        job_id = Jobs.enqueue("drill", host_id: vm.host_id, actor: actor, vm_id: vm.id, params: {"drill_id" => drill_id.to_s, "vm" => vm.name, "drill_vm" => name}, subject: Jobs::Subject.backup(backup.id, backup.vm_name, backup.started_at), slots: [vm.host_id]) do |reporter|
+          run_drill_job(drill_id, vm_id, name, actor, reporter)
         end
         Store.attach_drill_job(drill_id, job_id)
         job_id
+      end
+
+      def self.drill_request(vm : VMs::VM, backup : Backup, host : Host, name : String) : HostTypes::RestoreRequest
+        target = S3Targets.for_host(backup.host_id)
+        vcpus = {vm.vcpus.to_i, 2}.min
+        ram_mb = {vm.ram_mb.to_i64, 2048_i64}.min
+        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::Drill, vm.name, name, backup.object_prefix, target, Keys.age_identity, nil, vcpus, ram_mb, osinfo(vm.image_id), Settings.string("host.virt_type"), *expected(backup))
+        request = request.copy_with(chain: chain_for(backup, host))
+        with_data_disks(request, backup, host)
       end
 
       CANCELLABLE = {"backup", "restore", "drill", "db_backup"}
@@ -379,19 +384,19 @@ module Hotdish
         Hotdish.db.reader.query_one?("SELECT osinfo FROM images WHERE id = ?", image_id, as: String) || "generic"
       end
 
-      private def self.run_backup(backup_id : Int64, vm : VMs::VM, host : Host, request : HostTypes::BackupRequest, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
-        gate = Gate.for(vm.host_id)
-        acquired = false
-        begin
-          settle_backup(backup_id, vm.name, vm.host_id, actor) do
-            gate.acquire(reporter)
-            acquired = true
-            host.backup(request, reporter)
-          end
-        ensure
-          gate.release if acquired
+      def self.run_backup(backup_id : Int64, vm_id : Int64?, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+        backup = Store.backup(backup_id) || raise NotFound.new("there's no backup #{backup_id}")
+        settle_backup(backup_id, backup.vm_name, backup.host_id, actor) do
+          reporter.check_cancelled!
+          vm = vm_id.try { |id| VMs::Repo.find?(id) } || raise Error.new("#{backup.vm_name} was deleted before its backup started")
+          host = online_host(vm.host_id)
+          target = S3Targets.for_host(vm.host_id)
+          plan = chain_plan(vm, host)
+          Store.plan_parent(backup_id, plan.try(&.parent).try(&.object_prefix))
+          request = HostTypes::BackupRequest.new(vm.name, backup.object_prefix, target, Keys.age_recipient, manifest_extra(vm), plan)
+          host.backup(request, reporter)
         end
-        after_backup(backup_id, vm.id, vm.name, actor, reporter)
+        after_backup(backup_id, vm_id || backup.vm_id || 0_i64, backup.vm_name, actor, reporter)
       end
 
       def self.settle_backup(backup_id : Int64, vm_name : String, host_id : Int64, actor : Audit::Actor, & : -> HostTypes::BackupResult) : Nil
@@ -424,13 +429,18 @@ module Hotdish
         Log.error(exception: ex) { "the backup finished but the #{what} step failed" }
       end
 
-      private def self.run_drill_job(drill_id : Int64, vm : VMs::VM, host : Host, request : HostTypes::RestoreRequest, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
-        gate = Gate.for(vm.host_id)
-        acquired = false
+      def self.run_drill_job(drill_id : Int64, vm_id : Int64?, name : String, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+        drill = Store.drill(drill_id) || raise NotFound.new("there's no drill #{drill_id}")
+        vm = vm_id.try { |id| VMs::Repo.find?(id) }
+        unless vm
+          Store.finish_drill(drill_id, "failed", "the VM was deleted before the drill started")
+          raise Error.new("the VM was deleted before the drill started")
+        end
         begin
-          gate.acquire(reporter)
-          acquired = true
-          host.restore(request, reporter)
+          reporter.check_cancelled!
+          backup = drill.backup_id.try { |id| Store.backup(id) } || raise NotFound.new("the backup this drill was testing no longer exists")
+          host = online_host(vm.host_id)
+          host.restore(drill_request(vm, backup, host, name), reporter)
           Store.finish_drill(drill_id, "passed", nil)
           Audit.record("backup.drill_result", actor, target: "vm:#{vm.name}", details: {"drill_id" => drill_id.to_s, "result" => "passed"})
           Monitoring::Alerts.resolve("drill_failed", "vm:#{vm.name}")
@@ -444,8 +454,6 @@ module Hotdish
           Audit.record("backup.drill_result", actor, target: "vm:#{vm.name}", details: {"drill_id" => drill_id.to_s, "error" => message}, result: Audit::Result::Failed)
           Monitoring::Alerts.fire("drill_failed", "vm:#{vm.name}", "restore drill of #{vm.name} failed: #{message}", vm.host_id)
           raise ex
-        ensure
-          gate.release if acquired
         end
       end
 
@@ -454,6 +462,19 @@ module Hotdish
         raise ProtectedError.new("#{vm.name} is protected, turn protection off before restoring over it") if vm.protected
         raise Error.new("#{vm.name} is in rescue mode, leave rescue mode first, then restore over it") if in_rescue?(vm.id)
         host = online_host(vm.host_id)
+        in_place_request(vm, backup, host)
+        Chain.reset(vm.id, "restored in place")
+        Audit.record("backup.restore", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup.id.to_s, "mode" => "in_place"})
+        vm_id = vm.id
+        vm_name = vm.name
+        backup_id = backup.id
+        Jobs.enqueue("restore", host_id: vm.host_id, actor: actor, vm_id: vm.id, vm_name: vm.name, params: {"backup_id" => backup.id.to_s, "mode" => "in_place"}, subject: Jobs::Subject.backup(backup.id, backup.vm_name, backup.started_at), slots: [vm.host_id]) do |reporter|
+          run_restore_in_place(backup_id, vm_id, vm_name, actor, reporter)
+        end
+      end
+
+      def self.in_place_request(vm : VMs::VM, backup : Backup, host : Host) : HostTypes::RestoreRequest
+        target = S3Targets.for_host(backup.host_id)
         request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::InPlace, vm.name, vm.name, backup.object_prefix, target, Keys.age_identity, nil, vm.vcpus.to_i, vm.ram_mb.to_i64, osinfo(vm.image_id), Settings.string("host.virt_type"), *expected(backup), wait_for_agent: expects_agent?(vm.id, vm.image_id))
         have = Hotdish.db.reader.query_all("SELECT name FROM vm_disks WHERE vm_id = ?", vm.id, as: String)
         missing = manifest_disks(backup).map(&.name).reject { |disk| have.includes?(disk) }
@@ -461,25 +482,23 @@ module Hotdish
           raise Error.new("this backup has #{missing.size == 1 ? "a disk" : "disks"} called #{missing.join(", ")} that #{vm.name} no longer has, so it can't be restored in place, restore it as a new VM instead")
         end
         request = request.copy_with(chain: chain_for(backup, host))
-        request = with_data_disks(request, backup, host)
-        Chain.reset(vm.id, "restored in place")
-        Audit.record("backup.restore", actor, target: "vm:#{vm.name}", details: {"backup_id" => backup.id.to_s, "mode" => "in_place"})
-        Jobs.enqueue("restore", host_id: vm.host_id, actor: actor, vm_id: vm.id, vm_name: vm.name, params: {"backup_id" => backup.id.to_s, "mode" => "in_place"}, subject: Jobs::Subject.backup(backup.id, backup.vm_name, backup.started_at)) do |reporter|
-          gate = Gate.for(vm.host_id)
-          acquired = false
-          begin
-            settle_restore_in_place(vm.id, vm.name, backup.id, actor) do
-              gate.acquire(reporter)
-              acquired = true
-              host.restore(request, reporter)
-              record_restored_disks(vm.id, backup)
-              Hotdish.db.writer.exec("UPDATE vm_iso_installs SET ejected_at = unixepoch() WHERE vm_id = ? AND ejected_at IS NULL", vm.id)
-            end
-            VMs::Limits.reapply(host, vm.id, reporter)
-          ensure
-            gate.release if acquired
-          end
+        with_data_disks(request, backup, host)
+      end
+
+      def self.run_restore_in_place(backup_id : Int64, vm_id : Int64?, vm_name : String, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+        id = vm_id || raise Error.new("#{vm_name} was deleted before the restore started")
+        used = nil.as(Host?)
+        settle_restore_in_place(id, vm_name, backup_id, actor) do
+          reporter.check_cancelled!
+          vm = VMs::Repo.find?(id) || raise Error.new("#{vm_name} was deleted before the restore started")
+          backup = Store.backup(backup_id) || raise NotFound.new("there's no backup #{backup_id}")
+          host = online_host(vm.host_id)
+          used = host
+          host.restore(in_place_request(vm, backup, host), reporter)
+          record_restored_disks(vm.id, backup)
+          Hotdish.db.writer.exec("UPDATE vm_iso_installs SET ejected_at = unixepoch() WHERE vm_id = ? AND ejected_at IS NULL", vm.id)
         end
+        used.try { |host| VMs::Limits.reapply(host, id, reporter) }
       end
 
       def self.settle_restore_in_place(vm_id : Int64, vm_name : String, backup_id : Int64, actor : Audit::Actor, &) : Nil
@@ -567,11 +586,6 @@ module Hotdish
           mac = provider_mac.downcase
           Hotdish.db.writer.exec("UPDATE vms SET mac = ? WHERE id = ?", mac, vm_id)
         end
-        bridge = Hotdish.db.reader.query_one?("SELECT bridge FROM hosts WHERE id = ?", host_id, as: String?).try(&.presence) || Settings.string("host.bridge")
-        network = VMs::Networking.network_spec(bridge, mac, address, ipv6)
-        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, name, backup.object_prefix, cross ? nil : target, Keys.age_identity, network, vcpus, ram_mb, restore_osinfo(source, manifest, image_id), Settings.string("host.virt_type"), *expected(backup), guest_network: guest_network, wait_for_agent: expects_agent?(source.try(&.id), image_id))
-        request = request.copy_with(chain: pieces)
-        request = request.copy_with(data_disks: data_disks) unless data_disks.empty?
         if (from = source) && ISO_IMAGE_NAMES.includes?(Hotdish.db.reader.query_one?("SELECT name FROM images WHERE id = ?", image_id, as: String) || "")
           Hotdish.db.writer.exec(<<-SQL, vm_id, from.id)
             INSERT OR IGNORE INTO vm_iso_installs (vm_id, iso_id, iso_name, drivers_iso_id, drivers_iso_name, firmware, windows, tpm, osinfo, agent_seen_at, ejected_at)
@@ -581,10 +595,26 @@ module Hotdish
         hosts = {"source_host" => source_host, "target_host" => host.name}
         Audit.record("backup.restore", actor, target: "vm:#{name}", details: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name, "ip" => address.address, "ipv6" => ipv6.try(&.address) || ""}.merge(hosts))
         address_id = address.id
-        links_from = cross ? target : nil
-        Jobs.enqueue("restore", host_id: host_id, actor: actor, vm_id: vm_id, vm_name: name, params: {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name}.merge(hosts), subject: Jobs::Subject.backup(backup.id, backup.vm_name, backup.started_at)) do |reporter|
-          run_restore_new(vm_id, name, address_id, host, request, backup, actor, reporter, links_from)
+        ipv6_id = ipv6.try(&.id)
+        params = {"backup_id" => backup.id.to_s, "mode" => "new", "source" => backup.vm_name, "address_id" => address_id.to_s}.merge(hosts)
+        ipv6_id.try { |id| params["ipv6_id"] = id.to_s }
+        backup_id = backup.id
+        Jobs.enqueue("restore", host_id: host_id, actor: actor, vm_id: vm_id, vm_name: name, params: params, subject: Jobs::Subject.backup(backup.id, backup.vm_name, backup.started_at), slots: [host_id]) do |reporter|
+          run_restore_new(vm_id, name, backup_id, address, ipv6, actor, reporter)
         end
+      end
+
+      def self.new_request(vm : VMs::VM, backup : Backup, host : Host, address : VMs::IpPool::Address, ipv6 : VMs::IpPool::Address?) : HostTypes::RestoreRequest
+        source = backup.vm_id.try { |id| VMs::Repo.find?(id) }
+        manifest = backup.manifest.try { |text| Manifest.parse(text) } || raise Error.new("backup #{backup.id} has no manifest")
+        cross = host.id != backup.host_id
+        target = S3Targets.for_host(backup.host_id)
+        bridge = Hotdish.db.reader.query_one?("SELECT bridge FROM hosts WHERE id = ?", host.id, as: String?).try(&.presence) || Settings.string("host.bridge")
+        network = VMs::Networking.network_spec(bridge, vm.mac, address, ipv6)
+        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, vm.name, backup.object_prefix, cross ? nil : target, Keys.age_identity, network, vm.vcpus.to_i, vm.ram_mb.to_i64, restore_osinfo(source, manifest, vm.image_id), Settings.string("host.virt_type"), *expected(backup), guest_network: guest_network_for(vm.image_id), wait_for_agent: expects_agent?(source.try(&.id), vm.image_id))
+        request = request.copy_with(chain: chain_for(backup, host))
+        data_disks = data_disks_for(backup, host)
+        data_disks.empty? ? request : request.copy_with(data_disks: data_disks)
       end
 
       def self.with_urls(request : HostTypes::RestoreRequest, source : HostTypes::S3Target, size_bytes : Int64, reporter : Jobs::Reporter) : HostTypes::RestoreRequest
@@ -648,26 +678,26 @@ module Hotdish
         request.copy_with(network: network.copy_with(bridge: bridge))
       end
 
-      private def self.run_restore_new(vm_id : Int64, name : String, address_id : Int64, host : Host, request : HostTypes::RestoreRequest, backup : Backup, actor : Audit::Actor, reporter : Jobs::Reporter, links_from : HostTypes::S3Target? = nil) : Nil
-        gate = Gate.for(host.id)
-        acquired = false
-        begin
-          settle_restore_new(vm_id, name, address_id, host, backup.id, actor, reporter) do
-            gate.acquire(reporter)
-            acquired = true
-            ready = on_vlan(host, request, vm_id, reporter)
-            ready.network.try { |network| VMs::Networking.prepare_ipv6(host, network, reporter) }
-            ready = with_urls(ready, links_from, ready.expected_size_bytes, reporter) if links_from
-            redacting(ready) { host.restore(ready, reporter) }
-            ready.network.try do |network|
-              if network.uses_ipv6?
-                reporter.phase("locking the vm to its ipv6 address")
-                host.set_ip_filter(ready.target_vm_name, network.mac, network.addresses)
-              end
+      def self.run_restore_new(vm_id : Int64?, name : String, backup_id : Int64, main : VMs::IpPool::Address?, ipv6 : VMs::IpPool::Address?, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+        id = vm_id || raise Error.new("#{name} was deleted before the restore started")
+        vm = VMs::Repo.find?(id) || raise Error.new("#{name} was deleted before the restore started")
+        host = Hosts.get?(vm.host_id) || raise Unavailable.new("the host isn't connected")
+        settle_restore_new(id, name, main.try(&.id), host, backup_id, actor, reporter) do
+          reporter.check_cancelled!
+          raise Unavailable.new("host #{host.name} is offline") unless host.online?
+          backup = Store.backup(backup_id) || raise NotFound.new("there's no backup #{backup_id}")
+          address = main || raise Error.new("the address reserved for #{name} is gone, start the restore again")
+          links_from = host.id != backup.host_id ? S3Targets.for_host(backup.host_id) : nil
+          ready = on_vlan(host, new_request(vm, backup, host, address, ipv6), id, reporter)
+          ready.network.try { |network| VMs::Networking.prepare_ipv6(host, network, reporter) }
+          ready = with_urls(ready, links_from, ready.expected_size_bytes, reporter) if links_from
+          redacting(ready) { host.restore(ready, reporter) }
+          ready.network.try do |network|
+            if network.uses_ipv6?
+              reporter.phase("locking the vm to its ipv6 address")
+              host.set_ip_filter(ready.target_vm_name, network.mac, network.addresses)
             end
           end
-        ensure
-          gate.release if acquired
         end
       end
 
