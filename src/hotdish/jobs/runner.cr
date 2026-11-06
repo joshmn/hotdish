@@ -3,6 +3,7 @@ require "./reporter"
 require "./resume"
 require "./subject"
 require "./slots"
+require "./filter"
 require "../audit"
 
 module Hotdish
@@ -227,9 +228,14 @@ module Hotdish
       Hotdish.db.reader.query_all("SELECT #{Job::COLUMNS} FROM jobs WHERE vm_id = ? OR (subject_type = 'vm' AND subject_id = ?) ORDER BY id DESC LIMIT ?", vm_id, vm_id, limit) { |rs| Job.from_rs(rs) }
     end
 
-    def self.list(limit : Int32 = 50, *, vm_name : String? = nil, status : String? = nil, subject_type : String? = nil, subject_id : Int64? = nil, host_id : Int64? = nil) : Array(Job)
+    def self.list(limit : Int32 = 50, *, vm_name : String? = nil, status : String? = nil, subject_type : String? = nil, subject_id : Int64? = nil, host_id : Int64? = nil, filter : Filter? = nil) : Array(Job)
       clauses = [] of String
       args = [] of DB::Any
+      if filter
+        sql, values = filter.where
+        clauses << sql unless sql.empty?
+        args.concat(values)
+      end
       {"vm_name" => vm_name, "status" => status, "subject_type" => subject_type}.each do |column, value|
         next unless value
         clauses << "#{column} = ?"

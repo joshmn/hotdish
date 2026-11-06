@@ -15,6 +15,12 @@ module Hotdish
         Log      = ::Log.for("web.jobs")
         MAX_LIST = 200
 
+        record Filters, status : String, kind : String, host : String, hosts : Array({Int64, String}) do
+          def any? : Bool
+            status != "all" || kind != "all" || !host.empty?
+          end
+        end
+
         def self.draw : Nil
           get "/jobs" do |env|
             index(env)
@@ -85,11 +91,17 @@ module Hotdish
           subject_id = query["subject_id"]?.presence
           parsed_id = subject_id.try(&.to_i64?)
           raise Hotdish::VMs::ValidationError.new("subject_id must be a number") if subject_id && parsed_id.nil?
+          host_id = query["host"]?.presence.try { |value| host_id_for(value) || raise Hotdish::VMs::ValidationError.new("there's no host called #{value}") }
+          filter = begin
+            Hotdish::Jobs::Filter.build(query["status"]?, query["kind"]?, host_id)
+          rescue error : Hotdish::Jobs::FilterError
+            raise Hotdish::VMs::ValidationError.new(error.message.to_s)
+          end
           jobs = Hotdish::Jobs.list(limit,
             vm_name: query["vm"]?.presence,
-            status: query["status"]?.presence,
             subject_type: query["subject_type"]?.presence,
-            subject_id: parsed_id)
+            subject_id: parsed_id,
+            filter: filter)
           places = places_for(jobs)
           {jobs: jobs.map { |job| summary(job, places[job.id]?) }}.to_json
         end
@@ -97,10 +109,31 @@ module Hotdish
         def self.index(env : HTTP::Server::Context) : String
           title = "Jobs"
           nav = "jobs"
-          jobs = Hotdish::Jobs.recent(100)
+          filters = filters_for(env.params.query)
+          jobs = Hotdish::Jobs.list(MAX_LIST, filter: filter_for(filters))
           subject_paths = JobSubjects.paths_for(jobs)
           places = places_for(jobs)
           render "src/views/jobs/index.ecr", "src/views/layout.ecr"
+        end
+
+        def self.filters_for(query : URI::Params) : Filters
+          status = query["status"]?.to_s.strip.downcase
+          status = "all" unless Hotdish::Jobs::Filter::STATUS_CHOICES.any? { |(key, _)| key == status }
+          kind = query["kind"]?.to_s.strip.downcase
+          kind = "all" unless Hotdish::Jobs::Filter.kind_choices.any? { |(key, _)| key == kind }
+          hosts = Hotdish.db.reader.query_all("SELECT id, name FROM hosts ORDER BY name", as: {Int64, String})
+          host = query["host"]?.to_s.strip
+          host = "" unless hosts.any? { |(id, _)| id.to_s == host }
+          Filters.new(status, kind, host, hosts)
+        end
+
+        def self.filter_for(filters : Filters) : Hotdish::Jobs::Filter
+          Hotdish::Jobs::Filter.build(filters.status, filters.kind, filters.host.to_i64?)
+        end
+
+        def self.host_id_for(value : String) : Int64?
+          text = value.strip
+          Hotdish.db.reader.query_one?("SELECT id FROM hosts WHERE name = ? OR CAST(id AS TEXT) = ? ORDER BY name = ? DESC LIMIT 1", text, text, text, as: Int64)
         end
 
         def self.show(env : HTTP::Server::Context) : String

@@ -2,6 +2,38 @@
   <h1 class="mb-0">Jobs</h1>
 </div>
 
+<form class="row g-2 align-items-end mb-4" method="get" action="/jobs">
+  <div class="col-sm-6 col-lg">
+    <label class="form-label" for="jobs_status">Status</label>
+    <select class="form-select" id="jobs_status" name="status">
+      <% Hotdish::Jobs::Filter::STATUS_CHOICES.each do |(key, label)| %>
+      <option value="<%= h(key) %>"<%= key == filters.status ? " selected" : "" %>><%= h(label) %></option>
+      <% end %>
+    </select>
+  </div>
+  <div class="col-sm-6 col-lg">
+    <label class="form-label" for="jobs_kind">Kind</label>
+    <select class="form-select" id="jobs_kind" name="kind">
+      <% Hotdish::Jobs::Filter.kind_choices.each do |(key, label)| %>
+      <option value="<%= h(key) %>"<%= key == filters.kind ? " selected" : "" %>><%= h(label) %></option>
+      <% end %>
+    </select>
+  </div>
+  <div class="col-sm-6 col-lg">
+    <label class="form-label" for="jobs_host">Server</label>
+    <select class="form-select" id="jobs_host" name="host">
+      <option value=""<%= filters.host.empty? ? " selected" : "" %>>All</option>
+      <% filters.hosts.each do |(host_id, host_name)| %>
+      <option value="<%= host_id %>"<%= host_id.to_s == filters.host ? " selected" : "" %>><%= h(host_name) %></option>
+      <% end %>
+    </select>
+  </div>
+  <div class="col-12 col-lg-auto d-flex gap-2">
+    <button class="btn btn-primary" type="submit">Filter</button>
+    <a class="btn btn-outline-secondary" href="/jobs">Clear</a>
+  </div>
+</form>
+
 <div class="table-responsive">
   <table class="table table-hover align-middle">
     <thead class="small">
@@ -9,7 +41,7 @@
     </thead>
     <tbody>
       <% if jobs.empty? %>
-      <tr><td class="ps-0 text-body-secondary" colspan="8">No jobs yet.</td></tr>
+      <tr><td class="ps-0 text-body-secondary" colspan="8"><%= filters.any? ? "Nothing matches those filters." : "No jobs yet." %></td></tr>
       <% end %>
       <% jobs.each do |job| %>
       <% percent_done = (job.percent || (job.status == "succeeded" ? 100.0 : 0.0)).clamp(0.0, 100.0) %>
@@ -48,3 +80,6 @@
     </tbody>
   </table>
 </div>
+<% if jobs.size >= Hotdish::Web::Routes::Jobs::MAX_LIST %>
+<p class="form-text">Showing the newest <%= Hotdish::Web::Routes::Jobs::MAX_LIST %> jobs<%= filters.any? ? " that match" : "" %>.</p>
+<% end %>
