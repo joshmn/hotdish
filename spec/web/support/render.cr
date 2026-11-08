@@ -79,6 +79,7 @@ module WebSpec
     subject_paths = Hotdish::Web::JobSubjects.paths_for(jobs)
     places = Hotdish::Web::Routes::Jobs.places_for(jobs)
     filters = Hotdish::Web::Routes::Jobs::Filters.new("all", "all", "", [] of {Int64, String})
+    jobs_tab = "recent"
     io = IO::Memory.new
     ECR.embed "src/views/jobs/index.ecr", io
     io.to_s

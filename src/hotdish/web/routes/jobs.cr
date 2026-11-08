@@ -5,6 +5,7 @@ require "../presenters/vm_presenter"
 require "../presenters/api"
 require "../presenters/pages"
 require "../presenters/job_subjects"
+require "../presenters/upcoming"
 
 module Hotdish
   module Web
@@ -24,6 +25,10 @@ module Hotdish
         def self.draw : Nil
           get "/jobs" do |env|
             index(env)
+          end
+
+          get "/jobs/upcoming" do |env|
+            upcoming(env)
           end
 
           get "/jobs/:id" do |env|
@@ -113,7 +118,17 @@ module Hotdish
           jobs = Hotdish::Jobs.list(MAX_LIST, filter: filter_for(filters))
           subject_paths = JobSubjects.paths_for(jobs)
           places = places_for(jobs)
+          jobs_tab = "recent"
           render "src/views/jobs/index.ecr", "src/views/layout.ecr"
+        end
+
+        def self.upcoming(env : HTTP::Server::Context) : String
+          title = "Upcoming jobs"
+          nav = "jobs"
+          now = Time.local
+          upcoming = Upcoming.items(now)
+          jobs_tab = "upcoming"
+          render "src/views/jobs/upcoming.ecr", "src/views/layout.ecr"
         end
 
         def self.filters_for(query : URI::Params) : Filters
