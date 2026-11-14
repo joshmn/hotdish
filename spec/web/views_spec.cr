@@ -414,16 +414,42 @@ describe "vm page" do
 
   it "renders the settings tab with resize, keys and a disabled delete while protected" do
     pg = page(WebSpec.vm, "settings")
-    pg.ssh_keys = [WebSpec.key]
     html = WebSpec.render_vm_show(pg)
     html.should contain(%(action="/vms/web01/resize"))
     html.should contain(%(name="restart" value="true">Save and restart))
     html.should contain(%(name="restart" value="false">Save))
     html.should_not contain(%(action="/vms/web01/ip"))
+    html.should_not contain(%(action="/vms/web01/ssh-keys/1/push"))
+    html.should_not contain(%(type="button" disabled>Delete VM))
+  end
+
+  it "splits the settings tab into sections with their own links" do
+    html = WebSpec.render_vm_show(page(WebSpec.vm, "settings"))
+    html.should contain(%(<a class="nav-link active" href="/vms/web01?tab=settings" aria-current="page">Resources</a>))
+    html.should contain(%(href="/vms/web01?tab=settings&amp;section=access">Access</a>))
+    html.should contain(%(href="/vms/web01?tab=settings&amp;section=setup">VM setup</a>))
+    html.should contain(%(href="/vms/web01?tab=settings&amp;section=manage">Manage</a>))
+  end
+
+  it "renders the keys and password on the access section" do
+    pg = page(WebSpec.vm, "settings")
+    pg.section = "access"
+    pg.ssh_keys = [WebSpec.key]
+    html = WebSpec.render_vm_show(pg)
+    html.should contain(%(<a class="nav-link active" href="/vms/web01?tab=settings&amp;section=access" aria-current="page">Access</a>))
     html.should contain(%(action="/vms/web01/ssh-keys/1/push"))
     html.should contain(%(action="/vms/web01/ssh-keys/1/revoke"))
+    html.should contain(%(action="/vms/web01/password"))
+    html.should_not contain(%(action="/vms/web01/resize"))
+  end
+
+  it "renders a disabled delete on the manage section while protected" do
+    pg = page(WebSpec.vm, "settings")
+    pg.section = "manage"
+    html = WebSpec.render_vm_show(pg)
     html.should contain(%(type="button" disabled>Delete VM))
     html.should_not contain(%(action="/vms/web01/delete"))
+    html.should_not contain(%(action="/vms/web01/resize"))
   end
 
   it "has a network tab" do
@@ -496,7 +522,9 @@ describe "vm page" do
   end
 
   it "renders the delete modal when unprotected" do
-    html = WebSpec.render_vm_show(page(WebSpec.vm(locked: false), "settings"))
+    pg = page(WebSpec.vm(locked: false), "settings")
+    pg.section = "manage"
+    html = WebSpec.render_vm_show(pg)
     html.should contain(%(action="/vms/web01/delete"))
     html.should contain(%(data-confirm-name="web01"))
     html.should contain(%(name="confirm_name"))
@@ -518,8 +546,9 @@ describe "vm page" do
   end
 
   it "puts a csrf field in every post form" do
-    ["overview", "run", "settings", "backups"].each do |tab|
+    [{"overview", "resources"}, {"run", "resources"}, {"backups", "resources"}, {"settings", "resources"}, {"settings", "access"}, {"settings", "setup"}, {"settings", "manage"}].each do |(tab, section)|
       pg = page(WebSpec.vm(locked: false), tab)
+      pg.section = section
       pg.ssh_keys = [WebSpec.key]
       html = WebSpec.render_vm_show(pg)
       html.scan(/<form [^>]*method="post"/).size.should eq(html.scan(/name="_csrf"/).size)

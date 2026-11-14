@@ -82,7 +82,7 @@ module Hotdish
         end
 
         def self.settings(vm : Hotdish::VMs::VM) : String
-          VMPresenter.path(vm.name, "?tab=settings#disks")
+          VMPresenter.settings_path(vm.name, "resources", "disks")
         end
 
         def self.json(disk : Hotdish::VMs::Disks::Disk) : NamedTuple(name: String, size_gb: Int64, target: String, device: String, by_id: String, formatted: Bool, mount_point: String?, waiting_for_start: Bool, created_at: Int64)

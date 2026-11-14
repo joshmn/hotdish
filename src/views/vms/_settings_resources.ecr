@@ -1,0 +1,55 @@
+<% vm = page.vm %>
+<section>
+  <h2 class="h4 mb-3">Size</h2>
+  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/resize">
+    <%= csrf_field(env) %>
+    <input type="hidden" name="tab" value="settings">
+    <input type="hidden" name="section" value="resources">
+    <div class="row g-3 mb-3">
+      <div class="col-sm-4">
+        <label class="form-label" for="resize_vcpus">vCPUs</label>
+        <input class="form-control" id="resize_vcpus" name="vcpus" type="number" min="1" step="1" value="<%= vm.vcpus %>" required>
+      </div>
+      <div class="col-sm-4">
+        <label class="form-label" for="resize_ram">RAM</label>
+        <input class="form-control" id="resize_ram" name="ram" type="text" autocomplete="off" value="<%= h(Hotdish::Web::Params.mb_label(vm.ram_mb)) %>" required>
+      </div>
+      <div class="col-sm-4">
+        <label class="form-label" for="resize_disk">Disk</label>
+        <input class="form-control" id="resize_disk" name="disk" type="text" autocomplete="off" value="<%= h(Hotdish::Web::Params.gb_label(vm.disk_gb)) %>" required>
+      </div>
+    </div>
+    <div class="form-text mb-3">vCPU and RAM changes apply the next time the VM starts. Disks can only get bigger<% if Hotdish::VMs::GuestOs.iso?(vm) %>. A VM installed from an ISO doesn't grow its partition and filesystem on its own, so grow them from inside the VM afterwards<% else %>, and the VM starts using the extra space after its next restart<% end %>.</div>
+    <div class="d-flex flex-wrap gap-2">
+      <button class="btn btn-primary" type="submit" name="restart" value="false">Save</button>
+      <button class="btn btn-outline-secondary" type="submit" name="restart" value="true">Save and restart</button>
+    </div>
+  </form>
+</section>
+
+<section class="border-top border-dark pt-3 mt-5" id="speed-limits">
+  <h2 class="h4 mb-3">Speed limits</h2>
+  <p class="text-body-secondary">Caps on how hard this VM can use the server's disk and network, so it can't slow down the other VMs. Leave a box at 0 for no limit. Changes apply right away, without a restart.</p>
+  <% limits = Hotdish::VMs::Limits.to_hash(Hotdish::VMs::Limits.for(vm.id)) %>
+  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/limits">
+    <%= csrf_field(env) %>
+    <input type="hidden" name="tab" value="settings">
+    <input type="hidden" name="section" value="resources">
+    <div class="row g-3 mb-3">
+      <% Hotdish::VMs::Limits::FIELDS.each do |field| %>
+      <div class="col-sm-6">
+        <label class="form-label" for="limit_<%= h(field.key) %>"><%= h(field.label) %></label>
+        <div class="input-group">
+          <input class="form-control" id="limit_<%= h(field.key) %>" name="<%= h(field.key) %>" type="number" min="0" max="<%= field.max %>" step="1" value="<%= limits[field.key] %>">
+          <span class="input-group-text"><%= h(field.unit) %></span>
+        </div>
+        <div class="form-text"><%= h(field.help) %></div>
+      </div>
+      <% end %>
+    </div>
+    <div class="form-text mb-3">MB/s is megabytes per second, Mbit/s is megabits per second. 8 Mbit/s is 1 MB/s.</div>
+    <button class="btn btn-primary" type="submit">Save limits</button>
+  </form>
+</section>
+
+<%= render "src/views/vms/_disks.ecr" %>

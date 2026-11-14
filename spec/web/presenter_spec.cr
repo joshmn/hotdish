@@ -159,6 +159,9 @@ describe Hotdish::Web::VMPresenter do
     page.ssh_keys.should eq([] of Hotdish::SSHKeys::Key)
     page.sparks.should be_empty
     page.host_name.should eq("local")
+    page.section.should eq("resources")
+    Hotdish::Web::VMPresenter.page(vm, "settings", "1h", section: "bogus").section.should eq("resources")
+    Hotdish::Web::VMPresenter.page(vm, "settings", "1h", section: "access").section.should eq("access")
     Hotdish::Web::VMPresenter.page(vm, "bogus", "9y").tab.should eq("overview")
     Hotdish::Web::VMPresenter.page(vm, "overview", "9y").sparks.size.should eq(4)
   end

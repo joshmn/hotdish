@@ -1,0 +1,55 @@
+<% vm = page.vm %>
+<section>
+  <h2 class="h4 mb-3">Move to another server</h2>
+  <p class="text-body-secondary">Copies the VM to another server and starts it there. It's off while its disk is copied, and it gets a new public IP address from the new server. Its Tailscale address, firewall, backups and history stay the same.</p>
+  <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/move">Move VM</a>
+</section>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Reinstall</h2>
+  <p class="text-body-secondary">Wipes the main disk and installs the VM again from an image. Everything on that disk and all its snapshots are gone. The name, IP addresses, private networks and backups stay, and so do extra disks unless you choose to delete them.</p>
+  <% if vm.protected? %>
+  <button class="btn btn-outline-danger" type="button" disabled>Reinstall</button>
+  <div class="form-text">Turn protection off on the Overview tab first.</div>
+  <% else %>
+  <button class="btn btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_reinstall_vm">Reinstall</button>
+  <% end %>
+</section>
+
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4 mb-3">Delete</h2>
+  <p class="text-body-secondary">Deletes the VM and its disk, and frees up its IP address. Backups in S3 are kept. The VM stays in your Tailscale device list unless a Tailscale OAuth client is set under Integrations.</p>
+  <% if vm.protected? %>
+  <button class="btn btn-danger" type="button" disabled>Delete VM</button>
+  <div class="form-text">Turn protection off on the Overview tab first.</div>
+  <% else %>
+  <button class="btn btn-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_delete_vm">Delete VM</button>
+  <% end %>
+</section>
+
+<% unless vm.protected? %>
+<%= render "src/views/vms/_reinstall_modal.ecr" %>
+<% end %>
+
+<% unless vm.protected? %>
+<div class="modal fade" id="modal_delete_vm" tabindex="-1" aria-labelledby="modal_delete_vm_title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/delete" data-confirm-name="<%= h(vm.name) %>">
+      <%= csrf_field(env) %>
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal_delete_vm_title">Delete <%= h(vm.name) %></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>Removes <%= h(vm.name) %> and all its disks from the host and frees its IP address. Backups in S3 stay.</p>
+        <label class="form-label" for="delete_confirm">Type <span class="fw-medium"><%= h(vm.name) %></span> to confirm</label>
+        <input class="form-control" id="delete_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-danger" disabled>Delete VM</button>
+      </div>
+    </form>
+  </div>
+</div>
+<% end %>

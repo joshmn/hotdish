@@ -24,6 +24,9 @@ module Hotdish
         {"overview", "Overview"}, {"charts", "Monitoring"}, {"console", "Console"}, {"run", "Run command"},
         {"backups", "Backups"}, {"snapshots", "Snapshots"}, {"network", "Network"}, {"settings", "Settings"}, {"history", "History"},
       ]
+      SETTINGS_SECTIONS = [
+        {"resources", "Resources"}, {"access", "Access"}, {"setup", "VM setup"}, {"manage", "Manage"},
+      ]
       MOVED   = {"bandwidth" => {"charts", "bandwidth"}}
       RANGES  = Hotdish::Monitoring::Period.keys
       PERIODS = Hotdish::Monitoring::Period.labels.merge({Hotdish::Monitoring::Period::CUSTOM => "Custom range"})
@@ -44,6 +47,20 @@ module Hotdish
 
       def self.tab_keys : Array(String)
         TABS.map(&.[0])
+      end
+
+      def self.section_keys : Array(String)
+        SETTINGS_SECTIONS.map(&.[0])
+      end
+
+      def self.settings_section(section : String?) : String
+        section && section_keys.includes?(section) ? section : SETTINGS_SECTIONS.first[0]
+      end
+
+      def self.settings_path(name : String, section : String? = nil, anchor : String? = nil) : String
+        section = settings_section(section)
+        query = section == SETTINGS_SECTIONS.first[0] ? "?tab=settings" : "?tab=settings&section=#{section}"
+        path(name, anchor ? "#{query}##{anchor}" : query)
       end
 
       def self.moved_path(name : String, tab : String, month : String? = nil) : String?
@@ -352,10 +369,11 @@ module Hotdish
         page.firewall_status, page.firewall_error = Hotdish::Firewalls::Service.status(vm.id)
       end
 
-      def self.page(vm : Hotdish::VMs::VM, tab : String, range : String, month : String? = nil, from : String? = nil, to : String? = nil) : VmPage
+      def self.page(vm : Hotdish::VMs::VM, tab : String, range : String, month : String? = nil, from : String? = nil, to : String? = nil, section : String? = nil) : VmPage
         tab = "overview" unless tab_keys.includes?(tab)
         range, range_from, range_to, range_error = resolve_period(range, from, to)
         page = VmPage.new(vm, tab, range)
+        page.section = settings_section(section)
         page.range_from = range_from
         page.range_to = range_to
         page.range_error = range_error
@@ -395,11 +413,17 @@ module Hotdish
           load_network(page, vm)
           load_firewalls(page, vm)
         when "settings"
-          page.ssh_keys = Hotdish::SSHKeys.all
-          page.images = Hotdish::VMs::Images.enabled
-          page.saved_scripts = Hotdish::VMs::Scripts.all.reject(&.builtin?)
-          page.script_ids = Hotdish::VMs::Scripts.for_vm(vm.id).map(&.id)
-          load_features(page, vm)
+          case page.section
+          when "access"
+            page.ssh_keys = Hotdish::SSHKeys.all
+          when "setup"
+            load_features(page, vm)
+          when "manage"
+            page.ssh_keys = Hotdish::SSHKeys.all
+            page.images = Hotdish::VMs::Images.enabled
+            page.saved_scripts = Hotdish::VMs::Scripts.all.reject(&.builtin?)
+            page.script_ids = Hotdish::VMs::Scripts.for_vm(vm.id).map(&.id)
+          end
         when "run"
           page.saved_scripts = Hotdish::VMs::Scripts.all
         when "history"

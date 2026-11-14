@@ -38,6 +38,7 @@ end
 describe "vm move views" do
   it "links to the move page from the settings tab" do
     page = Hotdish::Web::VmPage.new(WebSpec.vm(locked: false), "settings")
+    page.section = "manage"
     page.host_name = "local"
     page.state = "running"
     html = WebSpec.render_vm_show(page)

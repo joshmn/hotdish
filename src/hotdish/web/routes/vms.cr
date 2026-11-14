@@ -417,6 +417,7 @@ module Hotdish
 
         def self.back_path(env : HTTP::Server::Context, vm : Hotdish::VMs::VM) : String
           tab = env.params.body["tab"]?
+          return VMPresenter.settings_path(vm.name, env.params.body["section"]?) if tab == "settings"
           tab && tab != "overview" && VMPresenter.tab_keys.includes?(tab) ? VMPresenter.path(vm.name, "?tab=#{tab}") : VMPresenter.path(vm.name)
         end
 
@@ -493,7 +494,7 @@ module Hotdish
           name = env.params.url["name"]
           vm = Hotdish::VMs::Repo.find_by_name?(name)
           return vm_not_found(env, name) unless vm
-          page = VMPresenter.page(vm, forced_tab || env.params.query["tab"]? || "overview", env.params.query["range"]? || "", env.params.query["month"]?, env.params.query["from"]?, env.params.query["to"]?)
+          page = VMPresenter.page(vm, forced_tab || env.params.query["tab"]? || "overview", env.params.query["range"]? || "", env.params.query["month"]?, env.params.query["from"]?, env.params.query["to"]?, env.params.query["section"]?)
           page.error = error
           page.agent_dead = agent_dead
           title = vm.name
@@ -636,14 +637,14 @@ module Hotdish
             if generated = choice.generated
               next password_page(env, vm, generated, false, Hotdish::VMs::Passwords.state(vm.id).ssh)
             end
-            redirect_with(env, VMPresenter.path(vm.name, "?tab=settings#password"), "success", "Changed the password on #{vm.name}.")
+            redirect_with(env, VMPresenter.settings_path(vm.name, "access", "password"), "success", "Changed the password on #{vm.name}.")
           end
         end
 
         def self.remove_password(env : HTTP::Server::Context) : String
           with_vm(env) do |vm|
             Hotdish::VMs::Service.remove_password(vm, actor(env))
-            redirect_with(env, VMPresenter.path(vm.name, "?tab=settings#password"), "success", "Removed the password on #{vm.name}. SSH keys are the only way in now.")
+            redirect_with(env, VMPresenter.settings_path(vm.name, "access", "password"), "success", "Removed the password on #{vm.name}. SSH keys are the only way in now.")
           end
         end
 
@@ -700,7 +701,7 @@ module Hotdish
             limits = Params.limits(Params.from_form(env.params.body), Hotdish::VMs::Service.limits(vm))
             Hotdish::VMs::Service.set_limits(vm, limits, actor(env))
             message = limits.none? ? "#{vm.name} has no speed limits now." : "Saved. Speed limits are in effect on #{vm.name}."
-            redirect_with(env, VMPresenter.path(vm.name, "?tab=settings#speed-limits"), "success", message)
+            redirect_with(env, VMPresenter.settings_path(vm.name, "resources", "speed-limits"), "success", message)
           end
         end
 
@@ -714,7 +715,7 @@ module Hotdish
                       else
                         "Saved. #{vm.name} picks up the new features when it starts."
                       end
-            redirect_with(env, VMPresenter.path(vm.name, "?tab=settings#vm-setup"), "success", message)
+            redirect_with(env, VMPresenter.settings_path(vm.name, "setup", "vm-setup"), "success", message)
           end
         end
 

@@ -14,6 +14,7 @@ module Hotdish
     class VmPage
       property vm : Hotdish::VMs::VM
       property tab : String
+      property section : String = "resources"
       property range : String
       property range_from : Int64? = nil
       property range_to : Int64? = nil

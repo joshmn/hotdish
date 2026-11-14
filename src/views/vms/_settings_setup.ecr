@@ -1,0 +1,34 @@
+<% vm = page.vm %>
+<section id="vm-setup">
+  <h2 class="h4 mb-3">VM setup</h2>
+  <p class="text-body-secondary">New VMs get all of these. A VM made with an older Hot Dish can get them here.</p>
+  <% if features = page.features %>
+  <ul class="list-group list-group-flush mb-3">
+    <% Hotdish::Web::VMPresenter.feature_rows(features).each do |label, help, on| %>
+    <li class="list-group-item px-0 d-flex gap-3 align-items-start">
+      <div class="flex-grow-1">
+        <div class="fw-medium"><%= h(label) %></div>
+        <div class="small text-body-secondary"><%= h(help) %></div>
+      </div>
+      <span class="badge <%= on ? "text-bg-success" : "text-bg-secondary" %>"><%= on ? "On" : "Off" %></span>
+    </li>
+    <% end %>
+  </ul>
+  <% if features.pending_restart %>
+  <div class="alert alert-info">Saved, and waiting for <%= h(vm.name) %> to be fully stopped and started. A reboot isn't enough. Use Stop and then Start on the Overview tab when it suits you.</div>
+  <% end %>
+  <% unless features.complete? %>
+  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/features">
+    <%= csrf_field(env) %>
+    <input type="hidden" name="tab" value="settings">
+    <input type="hidden" name="section" value="setup">
+    <button class="btn btn-outline-secondary" type="submit">Turn on</button>
+  </form>
+  <div class="form-text">Hot Dish saves this to the VM's setup and doesn't restart it. It takes effect the next time the VM is fully stopped and started. A reboot isn't enough.</div>
+  <% end %>
+  <% elsif error = page.features_error %>
+  <p class="text-body-secondary mb-0"><%= h(error) %></p>
+  <% else %>
+  <p class="text-body-secondary mb-0">Shows up once the VM is ready.</p>
+  <% end %>
+</section>

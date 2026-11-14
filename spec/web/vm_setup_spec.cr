@@ -15,6 +15,7 @@ end
 
 private def setup_page(features : Hotdish::HostTypes::VmFeatures?, error : String? = nil) : Hotdish::Web::VmPage
   page = Hotdish::Web::VmPage.new(WebSpec.vm(locked: false), "settings")
+  page.section = "setup"
   page.host_name = "local"
   page.image_name = "ubuntu-24.04"
   page.state = "running"
@@ -51,7 +52,7 @@ describe "vm setup on the settings tab" do
     WebHttp.vm("web01")
     reply = WebBrowser.session.post("/vms/web01/features", {"tab" => "settings"})
     reply.status.should eq(302)
-    reply.location.not_nil!.should contain("/vms/web01?tab=settings")
+    reply.location.should eq("/vms/web01?tab=settings&section=setup#vm-setup")
     host.discard.should be_true
     api = WebBrowser.token.post_json("/api/v1/vms/web01/features", "{}")
     api.status.should eq(200)
