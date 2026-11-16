@@ -10,6 +10,33 @@
 
   const wsUrl = (path) => `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}`;
 
+  const CAPTURE_LIMIT = 25 * 1024 * 1024;
+  const CAPTURE_SCROLLBACK = 200000;
+
+  const downloadText = (filename, text) => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+
+  const bufferText = (buffer) => {
+    const lines = [];
+    for (let index = 0; index < buffer.length; index += 1) {
+      const line = buffer.getLine(index);
+      if (!line) continue;
+      const next = buffer.getLine(index + 1);
+      const text = line.translateToString(!(next && next.isWrapped));
+      if (line.isWrapped && lines.length > 0) lines[lines.length - 1] += text;
+      else lines.push(text);
+    }
+    while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();
+    return lines.map((line) => line.replace(/\s+$/, "")).join("\n") + (lines.length > 0 ? "\n" : "");
+  };
+
   const startTerminal = (root) => {
     const name = root.dataset.vmName;
     const socketPath = root.dataset.socketPath || "";
@@ -18,6 +45,7 @@
     const screen = root.querySelector("[data-terminal-screen]");
     const status = root.querySelector("[data-terminal-status]");
     const reconnect = root.querySelector("[data-terminal-reconnect]");
+    const captureButton = root.querySelector("[data-terminal-capture]");
     const radios = Array.from(root.querySelectorAll('input[name="mode"]'));
     const encoder = new TextEncoder();
     const term = new Terminal({ cursorBlink: true, fontSize: 14, fontFamily: FONT, scrollback: 5000, theme: THEME });
@@ -25,6 +53,8 @@
     term.loadAddon(fit);
     term.open(screen);
 
+    let capture = null;
+    let captured = 0;
     let socket = null;
     let mode = root.dataset.mode || "ssh";
     let closing = false;
@@ -51,6 +81,52 @@
       radios.forEach((radio) => {
         radio.checked = radio.value === value;
       });
+    };
+
+    const captureLabel = () => {
+      if (!captureButton) return;
+      if (!capture) {
+        captureButton.textContent = "Capture output";
+        captureButton.className = "btn btn-sm btn-outline-secondary";
+        return;
+      }
+      const kilobytes = Math.max(1, Math.round(captured / 1024));
+      captureButton.textContent = `Stop and download (${kilobytes} KB)`;
+      captureButton.className = "btn btn-sm btn-outline-danger";
+    };
+
+    const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
+
+    const startCapture = () => {
+      capture = new Terminal({ cols: term.cols, rows: term.rows, scrollback: CAPTURE_SCROLLBACK, allowProposedApi: true });
+      captured = 0;
+      captureLabel();
+    };
+
+    const stopCapture = (note) => {
+      if (!capture) return;
+      const finished = capture;
+      capture = null;
+      captureLabel();
+      finished.write("", () => {
+        const text = bufferText(finished.buffer.normal);
+        finished.dispose();
+        if (text === "") {
+          setStatus("Nothing was captured, so there's nothing to download");
+          return;
+        }
+        const label = (root.dataset.captureName || name || "terminal").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+        downloadText(`${label}-terminal-${stamp()}.txt`, text);
+        if (note) setStatus(note);
+      });
+    };
+
+    const feedCapture = (bytes) => {
+      if (!capture) return;
+      captured += bytes.length;
+      capture.write(bytes);
+      captureLabel();
+      if (captured >= CAPTURE_LIMIT) stopCapture("Capture hit the 25 MB limit, stopped and downloaded");
     };
 
     const sendResize = () => {
@@ -113,7 +189,11 @@
       ws.addEventListener("message", (event) => {
         if (socket !== ws) return;
         if (typeof event.data === "string") handleControl(event.data);
-        else term.write(new Uint8Array(event.data));
+        else {
+          const bytes = new Uint8Array(event.data);
+          term.write(bytes);
+          feedCapture(bytes);
+        }
       });
       ws.addEventListener("close", (event) => {
         if (socket !== ws) return;
@@ -141,6 +221,22 @@
     });
 
     term.onResize(sendResize);
+    term.onResize(({ cols, rows }) => {
+      if (capture) capture.resize(cols, rows);
+    });
+
+    if (captureButton) {
+      captureButton.addEventListener("click", () => {
+        if (capture) stopCapture();
+        else startCapture();
+        term.focus();
+      });
+      window.addEventListener("beforeunload", (event) => {
+        if (!capture) return;
+        event.preventDefault();
+        event.returnValue = "";
+      });
+    }
 
     new ResizeObserver(refit).observe(screen);
     window.addEventListener("resize", refit);

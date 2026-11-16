@@ -5,7 +5,7 @@
     <li class="breadcrumb-item active" aria-current="page">Terminal</li>
   </ol>
 </nav>
-<div data-terminal data-vm-name="<%= h(name) %>" data-mode="<%= h(mode) %>">
+<div data-terminal data-vm-name="<%= h(name) %>" data-capture-name="<%= h(name) %>" data-mode="<%= h(mode) %>">
   <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
     <h1 class="mb-0">Terminal</h1>
     <div class="btn-group ms-auto" role="group" aria-label="Mode">
@@ -19,6 +19,7 @@
     <span class="badge bg-warning-subtle text-warning-emphasis" role="status" data-terminal-status>Connecting</span>
     <span class="text-body-tertiary">Closes after <%= Hotdish::Settings.int("terminal.idle_minutes") %> minutes idle</span>
     <span class="text-body-tertiary">Recording</span>
+    <button class="btn btn-sm btn-outline-secondary" type="button" data-terminal-capture>Capture output</button>
     <button class="btn btn-sm btn-outline-secondary d-none" type="button" data-terminal-reconnect>Reconnect</button>
     <a class="btn btn-sm btn-outline-secondary ms-auto" href="/vms/<%= h(name) %>">End session</a>
   </div>

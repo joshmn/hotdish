@@ -5,7 +5,7 @@
     <li class="breadcrumb-item active" aria-current="page">Terminal</li>
   </ol>
 </nav>
-<div data-terminal data-socket-path="<%= h(socket) %>" data-mode="root">
+<div data-terminal data-socket-path="<%= h(socket) %>" data-capture-name="<%= h(target.name) %>" data-mode="root">
   <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
     <h1 class="mb-0">Terminal</h1>
     <span class="badge bg-danger-subtle text-danger-emphasis">Root shell</span>
@@ -14,6 +14,7 @@
     <span class="badge bg-warning-subtle text-warning-emphasis" role="status" data-terminal-status>Connecting</span>
     <span class="text-body-tertiary">Closes after <%= idle_minutes %> minutes idle</span>
     <span class="text-body-tertiary">Recording</span>
+    <button class="btn btn-sm btn-outline-secondary" type="button" data-terminal-capture>Capture output</button>
     <a class="btn btn-sm btn-outline-secondary d-none" href="/hosts/<%= target.id %>/terminal" data-terminal-again>Open a new session</a>
     <a class="btn btn-sm btn-outline-secondary ms-auto" href="/hosts/<%= target.id %>">End session</a>
   </div>

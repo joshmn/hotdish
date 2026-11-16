@@ -4,6 +4,7 @@ require "../../src/hotdish/web/routes/terminal"
 
 Hotdish::Web::Routes::HostTerminal.draw
 Hotdish::Web::Routes::Terminal.draw_recordings
+Hotdish::Web::Routes::Terminal.draw_pages
 
 class ShellWebHost < VMSpec::StubHost
   def open_root_shell(cols : Int32, rows : Int32) : Hotdish::Realtime::Backend
@@ -34,6 +35,13 @@ describe "host terminal over HTTP" do
     reply.body.should contain("Open terminal")
   end
 
+  it "offers capture output on a VM's terminal page" do
+    WebHttp.vm("web01")
+    body = WebBrowser.session.get("/vms/web01/terminal").body
+    body.should contain(%(data-terminal-capture>Capture output</button>))
+    body.should contain(%(data-capture-name="web01"))
+  end
+
   it "needs the csrf token and the exact name before it hands out a ticket" do
     browser = WebBrowser.session
     browser.post("/hosts/1/terminal", {"confirm_name" => "local"}, with_csrf: false).status.should eq(403)
@@ -43,6 +51,8 @@ describe "host terminal over HTTP" do
     reply.status.should eq(200)
     reply.body.should contain(%(data-socket-path="/ws/hosts/1/terminal?ticket=))
     reply.body.should contain("js/terminal.js")
+    reply.body.should contain(%(data-terminal-capture>Capture output</button>))
+    reply.body.should contain(%(data-capture-name="local"))
     Hotdish::Realtime::HostShell::Tickets.size.should eq(1)
   end
 
