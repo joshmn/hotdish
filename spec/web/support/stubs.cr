@@ -36,6 +36,11 @@ module Hotdish
     class_property host_stats : HostTypes::HostStats? = nil
     class_property vm_stats = {} of String => HostTypes::DomainStats
     class_property points = {} of String => Array({Int64, Float64})
+    class_property temperature_names = [] of String
+
+    def self.temperature_metrics(host_id : Int64) : Array(String)
+      temperature_names
+    end
 
     def self.latest_host(host_id : Int64) : HostTypes::HostStats?
       host_stats

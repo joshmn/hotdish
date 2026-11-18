@@ -1,4 +1,5 @@
 require "./support/all"
+require "../../src/hotdish/web/routes/hosts"
 
 private def insert_vm(name : String = "web01", status : String = "ready") : Hotdish::VMs::VM
   Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, mac, image_id, vcpus, ram_mb, disk_gb, status) VALUES (1, ?, ?, 1, 2, 4096, 40, ?)", name, "52:54:00:#{Random::Secure.hex(3).scan(/../).map(&.[0]).join(":")}", status)
@@ -9,6 +10,19 @@ describe Hotdish::Web::VMPresenter do
   before_each do
     Hotdish::Monitoring.vm_stats.clear
     Hotdish::Monitoring.points.clear
+  end
+
+  it "adds a temperature chart with a line per sensor once a host has reported any" do
+    Hotdish::Monitoring.temperature_names = [] of String
+    Hotdish::Web::HostPresenter.charts(1_i64, "1h").map(&.title).should_not contain("Temperature")
+    Hotdish::Monitoring.temperature_names = ["temp:coretemp Package id 0", "temp:nvme Composite"]
+    chart = Hotdish::Web::HostPresenter.charts(1_i64, "1h").find!(&.title.==("Temperature"))
+    chart.unit.should eq("celsius")
+    series = JSON.parse(chart.series_json).as_a
+    series.map(&.["label"].as_s).should eq(["coretemp Package id 0", "nvme Composite"])
+    series[0]["metric"].as_s.should eq("temp:coretemp Package id 0")
+    series[0]["url"].as_s.should contain("metric=temp%3Acoretemp+Package+id+0")
+    Hotdish::Monitoring.temperature_names = [] of String
   end
 
   it "uses the domain state for a ready VM and the status otherwise" do

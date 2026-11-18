@@ -59,7 +59,20 @@
 
   function hostPage() {
     if (!window.HotdishCharts || typeof window.uPlot === "undefined") return;
-    window.HotdishCharts.panel(page, { topic: "host:" + page.getAttribute("data-host-id"), read: LIVE });
+    var read = function (metric) {
+      if (metric.indexOf("temp:") !== 0) return LIVE[metric];
+      return function (stats) {
+        var counts = {};
+        var sensors = stats.temperatures || [];
+        for (var i = 0; i < sensors.length; i++) {
+          var base = "temp:" + sensors[i].label;
+          counts[base] = (counts[base] || 0) + 1;
+          if ((counts[base] === 1 ? base : base + " " + counts[base]) === metric) return sensors[i].celsius;
+        }
+        return null;
+      };
+    };
+    window.HotdishCharts.panel(page, { topic: "host:" + page.getAttribute("data-host-id"), read: read });
   }
 
   if (kind === "alerts") alertsPage();

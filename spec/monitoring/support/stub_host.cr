@@ -149,6 +149,7 @@ module MonitoringSpec
     raid : Array(Hotdish::HostTypes::RaidArray) = [] of Hotdish::HostTypes::RaidArray,
     libvirtd_up : Bool = true,
     load1 : Float64 = 0.5,
+    temperatures : Array(Hotdish::HostTypes::Temperature) = [] of Hotdish::HostTypes::Temperature,
   ) : Hotdish::HostTypes::HostStats
     Hotdish::HostTypes::HostStats.new(
       ts: Time.utc.to_unix,
@@ -167,7 +168,7 @@ module MonitoringSpec
         Hotdish::HostTypes::NetRate.new("eth0", 5000_i64, 3000_i64),
         Hotdish::HostTypes::NetRate.new("lo", 900_i64, 900_i64),
       ],
-      temperatures: [] of Hotdish::HostTypes::Temperature,
+      temperatures: temperatures,
       raid: raid,
       libvirtd_up: libvirtd_up
     )

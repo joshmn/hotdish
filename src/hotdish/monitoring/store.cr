@@ -3,8 +3,9 @@ require "./ring_buffer"
 module Hotdish
   module Monitoring
     class Store
-      HOST_METRICS = %w(cpu mem load1 disk_read disk_write net_rx net_tx)
-      VM_METRICS   = %w(cpu mem disk_read disk_write net_rx net_tx)
+      HOST_METRICS       = %w(cpu mem load1 disk_read disk_write net_rx net_tx)
+      VM_METRICS         = %w(cpu mem disk_read disk_write net_rx net_tx)
+      TEMPERATURE_PREFIX = "temp:"
 
       record Key, host_id : Int64, subject : String, metric : String
       record LatestHost, stats : HostTypes::HostStats, received_at : Int64
@@ -35,6 +36,9 @@ module Hotdish
           "net_rx"     => rx.to_f,
           "net_tx"     => tx.to_f,
         }
+        Store.temperature_names(stats.temperatures).each_with_index do |name, index|
+          values[name] = stats.temperatures[index].celsius
+        end
         @mutex.synchronize do
           @hosts[host_id] = LatestHost.new(stats, now)
           values.each { |metric, value| ring_for(host_id, "host", metric).push(now, value) if value.finite? }
@@ -80,6 +84,29 @@ module Hotdish
 
       def ring(host_id : Int64, subject : String, metric : String) : RingBuffer?
         @mutex.synchronize { @rings[Key.new(host_id, subject, metric)]? }
+      end
+
+      def self.temperature_metric?(metric : String) : Bool
+        metric.starts_with?(TEMPERATURE_PREFIX) && metric.bytesize <= 120 && metric.each_char.all? { |char| char.ascii? && !char.control? }
+      end
+
+      def self.host_metric?(metric : String) : Bool
+        HOST_METRICS.includes?(metric) || temperature_metric?(metric)
+      end
+
+      def self.temperature_names(sensors : Array(HostTypes::Temperature)) : Array(String)
+        seen = Hash(String, Int32).new(0)
+        sensors.map do |sensor|
+          base = "#{TEMPERATURE_PREFIX}#{sensor.label}"
+          seen[base] += 1
+          seen[base] == 1 ? base : "#{base} #{seen[base]}"
+        end
+      end
+
+      def temperature_metrics(host_id : Int64) : Array(String)
+        @mutex.synchronize do
+          @rings.keys.select { |key| key.host_id == host_id && key.subject == "host" && Store.temperature_metric?(key.metric) }.map(&.metric)
+        end
       end
 
       def keys : Array(Key)

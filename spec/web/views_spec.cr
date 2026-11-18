@@ -452,6 +452,13 @@ describe "vm page" do
     html.should_not contain(%(action="/vms/web01/resize"))
   end
 
+  it "puts an export button on every chart" do
+    pg = page(WebSpec.vm, "charts")
+    pg.charts = [Hotdish::Web::ChartSpec.new("CPU usage", "percent", "[]"), Hotdish::Web::ChartSpec.new("Memory usage", "percent", "[]")]
+    html = WebSpec.render_vm_show(pg)
+    html.scan(%(data-chart-export>Export CSV</button>)).size.should eq(2)
+  end
+
   it "has a network tab" do
     html = WebSpec.render_vm_show(page(WebSpec.vm, "overview"))
     html.should contain(%(href="/vms/web01?tab=network"))

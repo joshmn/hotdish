@@ -92,6 +92,16 @@ describe Hotdish::Web::Routes::Monitoring do
       JSON.parse(call_route("GET", "/api/v1/metrics?host_id=1&metric=cpu&range=5d").body)["error"].as_s.should eq "range must be 5m, 15m, 30m, 1h, 3h, 6h, 12h, 24h, 3d, 7d, 14d, 30d or 90d"
     end
 
+    it "serves temperature sensors as host metrics only" do
+      Hotdish::Monitoring.store.record_host(1_i64, MonitoringSpec.host_stats(temperatures: [Hotdish::HostTypes::Temperature.new("coretemp Package id 0", 51.5)]), clock.now)
+      response = call_route("GET", "/api/v1/metrics?host_id=1&metric=#{URI.encode_www_form("temp:coretemp Package id 0")}&range=5m")
+      response.status.should eq 200
+      JSON.parse(response.body)["points"].as_a.map(&.[1].as_f).should eq([51.5])
+      call_route("GET", "/api/v1/metrics?host_id=1&metric=temp%3Anope&range=5m").status.should eq 200
+      call_route("GET", "/api/v1/metrics?host_id=1&metric=tempx&range=5m").status.should eq 400
+      call_route("GET", "/api/v1/metrics?subject=vm:web01&host_id=1&metric=temp%3Acpu&range=5m").status.should eq 400
+    end
+
     it "uses the vm's host and answers 404 for an unknown vm" do
       MonitoringSpec.insert_vm("web01")
       call_route("GET", "/api/v1/metrics?subject=vm:web01&metric=cpu&range=1h").status.should eq 200

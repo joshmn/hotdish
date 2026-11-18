@@ -29,6 +29,10 @@ module Hotdish
       nil
     end
 
+    def self.temperature_metrics(host_id : Int64) : Array(String)
+      [] of String
+    end
+
     module Alerts
       record Call, op : String, rule_key : String, subject : String, message : String, host_id : Int64?
 

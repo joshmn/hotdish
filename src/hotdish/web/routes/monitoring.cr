@@ -150,11 +150,11 @@ module Hotdish
                        "range must be #{Hotdish::Monitoring::Period.range_list}"
                      end
             host_id = query["host_id"]?.try(&.to_i64?)
-            valid_metrics = subject == "host" ? Hotdish::Monitoring::Store::HOST_METRICS : Hotdish::Monitoring::Store::VM_METRICS
             if subject != "host" && !subject.matches?(SUBJECT_FORMAT)
               next json_error(env, 400, "subject must be host or vm:<name>")
             end
-            next json_error(env, 400, "unknown metric") unless valid_metrics.includes?(metric)
+            known = subject == "host" ? Hotdish::Monitoring::Store.host_metric?(metric) : Hotdish::Monitoring::Store::VM_METRICS.includes?(metric)
+            next json_error(env, 400, "unknown metric") unless known
             next json_error(env, 400, period) if period.is_a?(String)
             if subject != "host"
               vm_host = Hotdish.db.reader.query_one?("SELECT host_id FROM vms WHERE name = ?", subject.lchop("vm:"), as: Int64)

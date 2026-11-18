@@ -241,10 +241,20 @@ module Hotdish
       end
 
       def self.charts(host_id : Int64, range : String, from : Int64? = nil, to : Int64? = nil) : Array(ChartSpec)
-        CHARTS.map do |(title, unit, metric)|
-          query = HTTP::Params.encode({"host_id" => host_id.to_s, "subject" => "host", "metric" => metric}.merge(VMPresenter.period_params(range, from, to)))
-          ChartSpec.new(title, unit, [{url: "/api/v1/metrics?#{query}", label: title, metric: metric}].to_json)
+        specs = CHARTS.map do |(title, unit, metric)|
+          ChartSpec.new(title, unit, [series_entry(host_id, metric, title, range, from, to)].to_json)
         end
+        sensors = Hotdish::Monitoring.temperature_metrics(host_id)
+        unless sensors.empty?
+          entries = sensors.map { |metric| series_entry(host_id, metric, metric.partition(":")[2], range, from, to) }
+          specs << ChartSpec.new("Temperature", "celsius", entries.to_json)
+        end
+        specs
+      end
+
+      def self.series_entry(host_id : Int64, metric : String, label : String, range : String, from : Int64?, to : Int64?) : NamedTuple(url: String, label: String, metric: String)
+        query = HTTP::Params.encode({"host_id" => host_id.to_s, "subject" => "host", "metric" => metric}.merge(VMPresenter.period_params(range, from, to)))
+        {url: "/api/v1/metrics?#{query}", label: label, metric: metric}
       end
 
       def self.health(host_id : Int64) : Array(HostVmHealth)

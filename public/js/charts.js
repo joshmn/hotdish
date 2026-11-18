@@ -133,6 +133,11 @@
       tick: function (value) { return formatBytes(value); },
       scale: function (max) { return niceScale(max, 1024, 1024); }
     },
+    celsius: {
+      format: function (value) { return round(value, 1) + " C"; },
+      tick: function (value) { return round(value, 0) + " C"; },
+      scale: function (max) { return niceScale(max, 10, 100); }
+    },
     number: {
       format: function (value) { return String(round(value, 2)); },
       tick: function (value) { return String(round(value, 2)); },
@@ -466,8 +471,31 @@
       return update();
     }
 
+    function csvCell(value) {
+      var text = String(value);
+      if (/^[=+@-]/.test(text)) text = "'" + text;
+      return /[",\n\r]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+    }
+
+    function exportCsv() {
+      if (!state.data || state.data[0].length === 0) return null;
+      var unitName = options.unit || "number";
+      var header = ["time_utc", "unix"].concat(series.map(function (entry) { return (entry.label || "value") + " (" + unitName + ")"; }));
+      var rows = [header.map(csvCell).join(",")];
+      state.data[0].forEach(function (ts, row) {
+        var values = series.map(function (entry, index) {
+          var value = state.data[index + 1][row];
+          return typeof value === "number" && isFinite(value) ? String(value) : "";
+        });
+        if (values.every(function (value) { return value === ""; })) return;
+        rows.push([new Date(ts * 1000).toISOString(), String(ts)].concat(values).join(","));
+      });
+      return rows.join("\r\n") + "\r\n";
+    }
+
     var handle = {
       update: update,
+      exportCsv: exportCsv,
       append: append,
       redraw: draw,
       destroy: destroy,
@@ -636,12 +664,31 @@
         onReset: resetZoom
       });
       handles.push(handle);
+      var exportButton = el.closest("section") ? el.closest("section").querySelector("[data-chart-export]") : null;
+      if (exportButton) {
+        exportButton.addEventListener("click", function () {
+          var csv = handle.exportCsv();
+          if (csv === null) return;
+          var heading = el.closest("section").querySelector("h2");
+          var subject = root.getAttribute("data-vm") || (root.getAttribute("data-host-id") ? "host-" + root.getAttribute("data-host-id") : "");
+          var stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
+          var parts = [subject, heading ? heading.textContent : "chart", stamp].filter(Boolean);
+          var name = parts.join("-").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + ".csv";
+          var link = document.createElement("a");
+          link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+          link.download = name;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+        });
+      }
       if (options.topic) {
         live(handle, options.topic, function (stats) {
           if (!handle.live()) return null;
           if (options.accept && !options.accept(stats)) return null;
           return series.map(function (entry) {
-            var read = options.read[entry.metric];
+            var read = typeof options.read === "function" ? options.read(entry.metric) : options.read[entry.metric];
             return read ? read(stats) : null;
           });
         });
