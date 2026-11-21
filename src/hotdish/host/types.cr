@@ -70,7 +70,7 @@ module Hotdish
       include JSON::Serializable
     end
 
-    record Temperature, label : String, celsius : Float64 do
+    record Temperature, label : String, celsius : Float64, chip : String = "" do
       include JSON::Serializable
     end
 

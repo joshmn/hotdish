@@ -12,16 +12,28 @@ describe Hotdish::Web::VMPresenter do
     Hotdish::Monitoring.points.clear
   end
 
-  it "adds a temperature chart with a line per sensor once a host has reported any" do
+  it "charts the hottest sensor per chip, with every sensor of a busy chip in its own detail chart" do
     Hotdish::Monitoring.temperature_names = [] of String
-    Hotdish::Web::HostPresenter.charts(1_i64, "1h").map(&.title).should_not contain("Temperature")
-    Hotdish::Monitoring.temperature_names = ["temp:coretemp Package id 0", "temp:nvme Composite"]
-    chart = Hotdish::Web::HostPresenter.charts(1_i64, "1h").find!(&.title.==("Temperature"))
-    chart.unit.should eq("celsius")
-    series = JSON.parse(chart.series_json).as_a
-    series.map(&.["label"].as_s).should eq(["coretemp Package id 0", "nvme Composite"])
-    series[0]["metric"].as_s.should eq("temp:coretemp Package id 0")
-    series[0]["url"].as_s.should contain("metric=temp%3Acoretemp+Package+id+0")
+    Hotdish::Web::HostPresenter.charts(1_i64, "1h").map(&.title).reject(&.starts_with?("Temperature")).size.should eq(7)
+    Hotdish::Web::HostPresenter.charts(1_i64, "1h").any?(&.detail).should be_false
+    Hotdish::Monitoring.temperature_names = [
+      "temphot:coretemp 1", "temphot:coretemp 2", "temphot:nvme 1",
+      "temp:coretemp 1 Package id 0", "temp:coretemp 1 Core 0", "temp:coretemp 1 Core 1",
+      "temp:coretemp 2 Package id 1", "temp:coretemp 2 Core 0",
+      "temp:nvme 1 Composite",
+    ]
+    charts = Hotdish::Web::HostPresenter.charts(1_i64, "1h")
+    headline = charts.find!(&.title.starts_with?("Temperature"))
+    headline.detail.should be_false
+    headline.unit.should eq("celsius")
+    series = JSON.parse(headline.series_json).as_a
+    series.map(&.["label"].as_s).should eq(["coretemp 1", "coretemp 2", "nvme 1"])
+    series[0]["metric"].as_s.should eq("temphot:coretemp 1")
+    series[0]["url"].as_s.should contain("metric=temphot%3Acoretemp+1")
+    details = charts.select(&.detail)
+    details.map(&.title).should eq(["coretemp 1, every sensor", "coretemp 2, every sensor"])
+    JSON.parse(details[0].series_json).as_a.map(&.["label"].as_s).should eq(["Package id 0", "Core 0", "Core 1"])
+    JSON.parse(details[1].series_json).as_a.map(&.["label"].as_s).should eq(["Package id 1", "Core 0"])
     Hotdish::Monitoring.temperature_names = [] of String
   end
 

@@ -244,10 +244,25 @@ module Hotdish
         specs = CHARTS.map do |(title, unit, metric)|
           ChartSpec.new(title, unit, [series_entry(host_id, metric, title, range, from, to)].to_json)
         end
-        sensors = Hotdish::Monitoring.temperature_metrics(host_id)
-        unless sensors.empty?
-          entries = sensors.map { |metric| series_entry(host_id, metric, metric.partition(":")[2], range, from, to) }
-          specs << ChartSpec.new("Temperature", "celsius", entries.to_json)
+        specs.concat(temperature_charts(host_id, range, from, to))
+        specs
+      end
+
+      def self.temperature_charts(host_id : Int64, range : String, from : Int64?, to : Int64?) : Array(ChartSpec)
+        metrics = Hotdish::Monitoring.temperature_metrics(host_id)
+        hottest = metrics.select(&.starts_with?("temphot:"))
+        sensors = metrics.select(&.starts_with?("temp:"))
+        specs = [] of ChartSpec
+        return specs if hottest.empty? && sensors.empty?
+        headline = hottest.empty? ? sensors : hottest
+        entries = headline.map { |metric| series_entry(host_id, metric, metric.partition(":")[2], range, from, to) }
+        specs << ChartSpec.new(hottest.empty? ? "Temperature" : "Temperature, hottest sensor on each chip", "celsius", entries.to_json)
+        return specs if hottest.empty?
+        chips = hottest.map(&.partition(":")[2]).sort_by { |chip| -chip.size }
+        sensors.group_by { |metric| chips.find { |chip| metric.partition(":")[2].starts_with?("#{chip} ") } || metric.partition(":")[2].partition(" ")[0] }.to_a.sort_by(&.[0]).each do |chip, group|
+          next if group.size < 2
+          lines = group.map { |metric| series_entry(host_id, metric, metric.partition(":")[2].lchop("#{chip} "), range, from, to) }
+          specs << ChartSpec.new("#{chip}, every sensor", "celsius", lines.to_json, true)
         end
         specs
       end

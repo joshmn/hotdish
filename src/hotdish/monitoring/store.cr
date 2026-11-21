@@ -6,6 +6,7 @@ module Hotdish
       HOST_METRICS       = %w(cpu mem load1 disk_read disk_write net_rx net_tx)
       VM_METRICS         = %w(cpu mem disk_read disk_write net_rx net_tx)
       TEMPERATURE_PREFIX = "temp:"
+      HOTTEST_PREFIX     = "temphot:"
 
       record Key, host_id : Int64, subject : String, metric : String
       record LatestHost, stats : HostTypes::HostStats, received_at : Int64
@@ -38,6 +39,9 @@ module Hotdish
         }
         Store.temperature_names(stats.temperatures).each_with_index do |name, index|
           values[name] = stats.temperatures[index].celsius
+        end
+        stats.temperatures.group_by { |sensor| Store.chip_of(sensor) }.each do |chip, sensors|
+          values["#{HOTTEST_PREFIX}#{chip}"] = sensors.max_of(&.celsius)
         end
         @mutex.synchronize do
           @hosts[host_id] = LatestHost.new(stats, now)
@@ -86,8 +90,12 @@ module Hotdish
         @mutex.synchronize { @rings[Key.new(host_id, subject, metric)]? }
       end
 
+      def self.chip_of(sensor : HostTypes::Temperature) : String
+        sensor.chip.presence || sensor.label.partition(' ')[0]
+      end
+
       def self.temperature_metric?(metric : String) : Bool
-        metric.starts_with?(TEMPERATURE_PREFIX) && metric.bytesize <= 120 && metric.each_char.all? { |char| char.ascii? && !char.control? }
+        (metric.starts_with?(TEMPERATURE_PREFIX) || metric.starts_with?(HOTTEST_PREFIX)) && metric.bytesize <= 120 && metric.each_char.all? { |char| char.ascii? && !char.control? }
       end
 
       def self.host_metric?(metric : String) : Bool

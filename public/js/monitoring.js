@@ -60,6 +60,17 @@
   function hostPage() {
     if (!window.HotdishCharts || typeof window.uPlot === "undefined") return;
     var read = function (metric) {
+      if (metric.indexOf("temphot:") === 0) {
+        var chip = metric.slice(8);
+        return function (stats) {
+          var hottest = null;
+          (stats.temperatures || []).forEach(function (sensor) {
+            var name = sensor.chip || sensor.label.split(" ")[0];
+            if (name === chip && (hottest === null || sensor.celsius > hottest)) hottest = sensor.celsius;
+          });
+          return hottest;
+        };
+      }
       if (metric.indexOf("temp:") !== 0) return LIVE[metric];
       return function (stats) {
         var counts = {};

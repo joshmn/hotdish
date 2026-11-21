@@ -75,7 +75,9 @@
         cssVar("--bs-primary", "#0d6efd"),
         cssVar("--bs-info-text-emphasis", "#055160"),
         cssVar("--bs-warning-text-emphasis", "#664d03"),
-        cssVar("--bs-success-text-emphasis", "#0a3622")
+        cssVar("--bs-success-text-emphasis", "#0a3622"),
+        cssVar("--bs-danger-text-emphasis", "#58151c"),
+        cssVar("--bs-secondary-text-emphasis", "#2b2f32")
       ]
     };
   }
@@ -136,7 +138,13 @@
     celsius: {
       format: function (value) { return round(value, 1) + " C"; },
       tick: function (value) { return round(value, 0) + " C"; },
-      scale: function (max) { return niceScale(max, 10, 100); }
+      scale: function (max, min) {
+        if (!(max > 0)) return { bottom: 0, top: 100, step: 25 };
+        var bottom = Math.max(0, Math.floor(((min === undefined ? 0 : min) - 2) / 10) * 10);
+        var span = Math.max(max + 2 - bottom, 10);
+        var step = span <= 20 ? 5 : span <= 50 ? 10 : 20;
+        return { bottom: bottom, top: bottom + Math.ceil(span / step) * step, step: step };
+      }
     },
     number: {
       format: function (value) { return String(round(value, 2)); },
@@ -300,6 +308,18 @@
       });
     }
 
+    function seriesMin() {
+      var min;
+      if (!state.data) return min;
+      for (var s = 1; s < state.data.length; s++) {
+        var column = state.data[s];
+        for (var i = 0; i < column.length; i++) {
+          if (typeof column[i] === "number" && (min === undefined || column[i] < min)) min = column[i];
+        }
+      }
+      return min;
+    }
+
     function seriesMax() {
       var max = 0;
       if (!state.data) return max;
@@ -355,8 +375,8 @@
           },
           y: {
             range: function () {
-              state.scale = unit.scale(seriesMax());
-              return [0, state.scale.top];
+              state.scale = unit.scale(seriesMax(), seriesMin());
+              return [state.scale.bottom || 0, state.scale.top];
             }
           }
         },
@@ -370,7 +390,7 @@
             grid: { stroke: colors.grid, width: 1, dash: [4, 4] },
             splits: function () {
               var out = [];
-              for (var value = 0; value <= state.scale.top + 1e-9; value += state.scale.step) out.push(value);
+              for (var value = state.scale.bottom || 0; value <= state.scale.top + 1e-9; value += state.scale.step) out.push(value);
               return out;
             },
             values: function (u, ticks) { return ticks.map(unit.tick); },
@@ -655,7 +675,7 @@
         series: series,
         unit: el.getAttribute("data-unit"),
         legend: el.parentElement.querySelector("[data-chart-legend]"),
-        fill: true,
+        fill: el.getAttribute("data-unit") !== "celsius",
         height: options.height || 180,
         windowSeconds: view.windowSeconds,
         spanSeconds: view.spanSeconds,

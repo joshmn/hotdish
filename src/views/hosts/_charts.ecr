@@ -1,15 +1,17 @@
 <% period_action = "/hosts/#{row.id}" %>
 <%= render "src/views/monitoring/_period.ecr" %>
 <div data-monitoring="host" data-host-id="<%= row.id %>" data-range="<%= h(page.range) %>"<% if (chart_from = page.range_from) && (chart_to = page.range_to) %> data-from="<%= chart_from %>" data-to="<%= chart_to %>"<% end %>>
-  <% page.charts.each do |chart| %>
-  <section class="mb-5">
-    <div class="d-flex align-items-baseline justify-content-between gap-3 border-bottom pb-2 mb-3">
-      <h2 class="h6 mb-0"><%= h(chart.title) %></h2>
-      <div class="d-flex flex-wrap column-gap-3 text-body-secondary" data-chart-legend></div>
-      <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" data-chart-export>Export CSV</button>
-    </div>
-    <div class="chart" data-chart data-unit="<%= h(chart.unit) %>" data-series="<%= h(chart.series_json) %>"></div>
-  </section>
+  <% page.charts.reject(&.detail).each do |chart| %>
+  <%= render "src/views/hosts/_chart.ecr" %>
+  <% end %>
+  <% details = page.charts.select(&.detail) %>
+  <% unless details.empty? %>
+  <details class="mb-5">
+    <summary class="mb-3 fw-medium">Every temperature sensor</summary>
+    <% details.each do |chart| %>
+    <%= render "src/views/hosts/_chart.ecr" %>
+    <% end %>
+  </details>
   <% end %>
 </div>
 <%= render "src/views/hosts/_bandwidth.ecr" %>

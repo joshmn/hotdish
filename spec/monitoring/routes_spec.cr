@@ -98,6 +98,7 @@ describe Hotdish::Web::Routes::Monitoring do
       response.status.should eq 200
       JSON.parse(response.body)["points"].as_a.map(&.[1].as_f).should eq([51.5])
       call_route("GET", "/api/v1/metrics?host_id=1&metric=temp%3Anope&range=5m").status.should eq 200
+      call_route("GET", "/api/v1/metrics?host_id=1&metric=temphot%3Acoretemp&range=5m").status.should eq 200
       call_route("GET", "/api/v1/metrics?host_id=1&metric=tempx&range=5m").status.should eq 400
       call_route("GET", "/api/v1/metrics?subject=vm:web01&host_id=1&metric=temp%3Acpu&range=5m").status.should eq 400
     end

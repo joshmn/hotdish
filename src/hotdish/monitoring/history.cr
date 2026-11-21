@@ -47,7 +47,7 @@ module Hotdish
     def self.temperature_metrics(host_id : Int64) : Array(String)
       stored = Hotdish.db.reader.query_all(
         "SELECT DISTINCT metric FROM metrics_1h WHERE host_id = ? AND subject = 'host' AND metric >= ? AND metric < ?",
-        host_id, Store::TEMPERATURE_PREFIX, "temp;", as: String
+        host_id, "temp", "temq", as: String
       )
       (store.temperature_metrics(host_id) + stored).select { |metric| Store.temperature_metric?(metric) }.uniq.sort
     end

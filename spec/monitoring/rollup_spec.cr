@@ -29,12 +29,13 @@ describe Hotdish::Monitoring::Rollup do
       Hotdish::HostTypes::Temperature.new("nvme Composite", 44.0),
     ])
     Hotdish::Monitoring::Sampler.sample(host, minute)
-    store.temperature_metrics(1_i64).sort.should eq(["temp:coretemp Package id 0", "temp:nvme Composite", "temp:nvme Composite 2"])
+    store.temperature_metrics(1_i64).sort.should eq(["temp:coretemp Package id 0", "temp:nvme Composite", "temp:nvme Composite 2", "temphot:coretemp", "temphot:nvme"])
+    store.window(1_i64, "host", "temphot:nvme", minute).map(&.[1]).should eq([44.0])
     store.window(1_i64, "host", "temp:nvme Composite 2", minute).map(&.[1]).should eq([44.0])
     Hotdish::Monitoring::Rollup.write_minute(store, minute)
     Hotdish::Monitoring::Rollup.write_hour(minute // 3600 * 3600)
     store.clear
-    Hotdish::Monitoring.temperature_metrics(1_i64).should eq(["temp:coretemp Package id 0", "temp:nvme Composite", "temp:nvme Composite 2"])
+    Hotdish::Monitoring.temperature_metrics(1_i64).should eq(["temp:coretemp Package id 0", "temp:nvme Composite", "temp:nvme Composite 2", "temphot:coretemp", "temphot:nvme"])
     Hotdish::Monitoring.temperature_metrics(2_i64).should be_empty
   end
 

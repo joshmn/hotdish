@@ -348,6 +348,19 @@ describe Hotdish::LocalHost::Parsers do
       readings.map(&.celsius).should eq([45.0, 43.5])
     end
 
+    it "numbers chips that show up more than once, like the CPUs of a two socket server" do
+      root = SpecSupport.tmpdir
+      [{"hwmon0", "coretemp", "Package id 0", "50000"}, {"hwmon1", "nvme", "Composite", "41000"}, {"hwmon2", "coretemp", "Package id 1", "47000"}].each do |(directory, chip, label, value)|
+        Dir.mkdir_p(File.join(root, directory))
+        File.write(File.join(root, directory, "name"), "#{chip}\n")
+        File.write(File.join(root, directory, "temp1_input"), "#{value}\n")
+        File.write(File.join(root, directory, "temp1_label"), "#{label}\n")
+      end
+      readings = Hotdish::LocalHost::Parsers::Hwmon.read(root)
+      readings.map(&.label).should eq(["coretemp 1 Package id 0", "nvme Composite", "coretemp 2 Package id 1"])
+      readings.map(&.chip).should eq(["coretemp 1", "nvme", "coretemp 2"])
+    end
+
     it "returns nothing when the directory is missing" do
       Hotdish::LocalHost::Parsers::Hwmon.read("/nonexistent/hwmon").should be_empty
     end
