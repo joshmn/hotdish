@@ -43,12 +43,13 @@ printf '%s\n' "${dirs[@]}" | xargs -P "$jobs" -I{} bash -c 'run_one "$@"' _ {} |
 spec_status=0
 grep -q '^FAIL' "$out/summary" && spec_status=1
 
-docs_status=0
-if crystal run script/docs.cr -- "$out/site" >"$out/docs.log" 2>&1; then
-  echo "ok   docs $(tail -1 "$out/docs.log")"
+css_status=0
+if css_out=$(python3 script/css-budget 2>&1); then
+  echo "ok   css $(printf '%s\n' "$css_out" | head -1)"
 else
-  echo "FAIL docs, log at $out/docs.log"
-  docs_status=1
+  echo "FAIL css:"
+  printf '%s\n' "$css_out" | head -20
+  css_status=1
 fi
 
 ascii_status=0
@@ -61,7 +62,7 @@ if [ -n "$non_ascii" ]; then
 fi
 
 echo "took $(( $(date +%s) - started ))s"
-if [ $spec_status -ne 0 ] || [ $ascii_status -ne 0 ]; then
+if [ $spec_status -ne 0 ] || [ $css_status -ne 0 ] || [ $ascii_status -ne 0 ]; then
   echo "not green"
   exit 1
 fi

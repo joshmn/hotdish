@@ -55,7 +55,7 @@ describe "vm move views" do
     html.should contain("Moving to rack. Power controls are back once the move finishes.")
     html.should contain(%(data-vm-status="moving"))
     html.should_not contain(%(action="/vms/web01/stop"))
-    html.should contain("text-info-emphasis")
+    html.should contain("bg-primary")
   end
 end
 

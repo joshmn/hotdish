@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+import re, sys, pathlib
+
+here = pathlib.Path(__file__).resolve().parent.parent / "public"
+bootstrap = (here / "vendor/bootstrap.min.css").read_text()
+known = set(re.findall(r"\.([a-zA-Z_][\w-]*)", re.sub(r"\{[^}]*\}", "{}", bootstrap)))
+
+def strip(text):
+    return re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+
+def selectors(text):
+    text = strip(text)
+    out = []
+    depth = 0
+    buf = ""
+    for ch in text:
+        if ch == "{":
+            head = buf.strip()
+            buf = ""
+            if depth == 0 and not head.startswith("@"):
+                out.append(head)
+            elif depth == 1 and head and not head.startswith("@"):
+                out.append(head)
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            buf = ""
+        elif ch == ";" and depth > 0:
+            buf = ""
+        else:
+            if depth == 0 or depth == 1:
+                buf += ch
+    return out
+
+limit = 50
+custom = selectors((here / "app.css").read_text())
+overrides = selectors((here / "theme.css").read_text())
+
+problems = []
+for sel in overrides:
+    for name in re.findall(r"\.([a-zA-Z_][\w-]*)", re.sub(r'"[^"]*"|\'[^\']*\'', "", sel)):
+        if name not in known:
+            problems.append(f"theme.css touches .{name}, which isn't a Bootstrap class (in `{sel}`)")
+
+print(f"custom rules in app.css: {len(custom)} of {limit}")
+print(f"bootstrap override rules in theme.css: {len(overrides)}")
+for sel in custom:
+    print(f"  custom: {sel}")
+for line in problems:
+    print(line)
+if len(custom) > limit or problems:
+    sys.exit(1)

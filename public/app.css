@@ -1,0 +1,17 @@
+.dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; flex: none; }
+
+.chart { position: relative; min-width: 0; min-height: 12rem; overflow: hidden; }
+
+.chart__swatch { display: inline-block; width: 1rem; height: 0.25rem; border-radius: 0.125rem; flex: none; }
+
+.chart .u-select { background: rgba(var(--bs-body-color-rgb), 0.08); }
+
+.chart__empty { padding: 2rem 0; }
+
+.spark { position: relative; height: 2.5rem; min-width: 0; overflow: hidden; }
+
+.firewall-rules { min-width: 40rem; }
+
+.tabs-scroll { scrollbar-width: none; }
+
+.term { min-height: 24rem; font-family: var(--bs-font-monospace); font-size: 0.875rem; line-height: 1.4; }

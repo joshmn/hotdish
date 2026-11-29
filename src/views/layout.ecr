@@ -8,35 +8,69 @@
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="/assets/vendor/bootstrap.min.css">
 <link rel="stylesheet" href="/assets/theme.css">
+<link rel="stylesheet" href="/assets/app.css">
 <% (env.get?("styles").as?(String) || "").split.each do |style| %>
 <link rel="stylesheet" href="/assets/<%= h(style) %>">
 <% end %>
 <script src="/assets/theme.js"></script>
 </head>
 <body>
-<nav class="navbar bg-body border-bottom d-lg-none">
+<nav class="navbar border-bottom d-lg-none">
   <div class="container-fluid">
     <a class="navbar-brand fw-semibold" href="/">Hot Dish</a>
     <button class="btn btn-sm btn-outline-secondary ms-auto me-2" type="button" data-palette-open>Search</button>
-    <button class="navbar-toggler" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-controls="sidebar" aria-label="Toggle navigation"><span class="navbar-toggler-icon"></span></button>
+    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-controls="sidebar">Menu</button>
   </div>
 </nav>
 <div class="container-fluid">
   <div class="row">
-    <div class="col-lg-3 col-xl-2 border-end px-0">
+    <div class="col-lg-2 border-end px-0">
       <div class="offcanvas-lg offcanvas-start sticky-lg-top vh-100 overflow-auto" tabindex="-1" id="sidebar" aria-label="Navigation">
         <div class="offcanvas-header">
           <span class="offcanvas-title fw-semibold">Hot Dish</span>
           <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#sidebar" aria-label="Close"></button>
         </div>
         <div class="offcanvas-body flex-column p-3">
-          <div class="dropdown mb-3">
-            <button class="btn btn-light w-100 text-start dropdown-toggle d-flex align-items-center justify-content-between" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-              <span><span class="d-block fw-semibold">Hot Dish</span><span class="d-block small text-body-secondary"><%= h(current_user(env).try(&.username) || "") %></span></span>
-            </button>
-            <ul class="dropdown-menu w-100">
-              <li><a class="dropdown-item" href="/account">Account and 2FA</a></li>
+          <a class="fs-5 fw-semibold text-decoration-none mb-4 d-none d-lg-block px-3" href="/">Hot Dish</a>
+          <ul class="nav nav-pills flex-column gap-1">
+            <%= nav_link("Dashboard", "/", nav, "dashboard") %>
+            <%= nav_link("VMs", "/vms", nav, "vms") %>
+            <%= nav_link("Hosts", "/hosts", nav, "hosts") %>
+            <%= nav_link("Network", "/system/network", nav, "network") %>
+            <%= nav_link("Library", "/system/images", nav, "library") %>
+            <%= nav_link("Backups", "/backups", nav, "backups") %>
+            <%= nav_link("Monitoring", "/monitoring", nav, "monitoring") %>
+            <%= nav_link("Activity", "/jobs", nav, "activity") %>
+          </ul>
+          <ul class="nav nav-pills flex-column gap-1 mt-auto pt-4">
+            <%= nav_link("Settings", "/system/integrations", nav, "settings") %>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <main class="col-lg-10 px-4 px-lg-5 pb-5">
+      <header class="d-flex align-items-center gap-3 py-3 mb-4 border-bottom">
+        <button class="btn btn-outline-secondary text-start d-none d-md-flex justify-content-between align-items-center gap-5 col-lg-3" type="button" data-palette-open>
+          <span class="text-body-secondary">Search VMs, hosts and jobs</span><kbd data-palette-shortcut>Ctrl K</kbd>
+        </button>
+        <div class="ms-auto d-flex align-items-center gap-4">
+          <% if firing = Web.firing_alerts_badge %>
+          <a class="d-inline-flex align-items-center gap-2 py-1 text-decoration-none" href="/monitoring"><span class="dot bg-danger"></span><%= h(firing) %> <%= firing == "1" ? "alert" : "alerts" %> firing</a>
+          <% end %>
+          <% if (running = Web.running_jobs_count) > 0 %>
+          <a class="d-none d-sm-inline-flex align-items-center gap-2 py-1 text-decoration-none" href="/jobs"><span class="dot bg-warning"></span><%= running %> <%= running == 1 ? "job" : "jobs" %> running</a>
+          <% end %>
+          <div class="dropdown">
+            <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><%= h(current_user(env).try(&.username) || "Account") %></button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><h6 class="dropdown-header">Theme</h6></li>
+              <li class="px-3 py-1">
+                <div class="form-check"><input class="form-check-input" type="radio" name="theme" id="theme_light" value="light"><label class="form-check-label" for="theme_light">Light</label></div>
+                <div class="form-check"><input class="form-check-input" type="radio" name="theme" id="theme_dark" value="dark"><label class="form-check-label" for="theme_dark">Dark</label></div>
+                <div class="form-check"><input class="form-check-input" type="radio" name="theme" id="theme_auto" value="auto"><label class="form-check-label" for="theme_auto">Match system</label></div>
+              </li>
               <li><hr class="dropdown-divider"></li>
+              <li><a class="dropdown-item" href="/account">Account and 2FA</a></li>
               <li>
                 <form method="post" action="/logout">
                   <%= csrf_field(env) %>
@@ -45,41 +79,12 @@
               </li>
             </ul>
           </div>
-          <button class="btn btn-outline-secondary w-100 d-none d-lg-flex align-items-center justify-content-between mb-3" type="button" data-palette-open><span>Search</span><kbd data-palette-shortcut>Ctrl K</kbd></button>
-          <ul class="nav nav-pills flex-column">
-            <%= nav_link("Dashboard", "/", nav, "dashboard") %>
-            <%= nav_link("VMs", "/vms", nav, "vms") %>
-          </ul>
-          <h2 class="small fw-normal text-body-tertiary px-3 mt-4 mb-1">Operate</h2>
-          <ul class="nav nav-pills flex-column">
-            <%= nav_link("Backups", "/backups", nav, "backups") %>
-            <%= nav_link("Monitoring", "/monitoring", nav, "monitoring", Web.firing_alerts_badge) %>
-            <%= nav_link("Startup scripts", "/scripts", nav, "scripts") %>
-            <%= nav_link("Jobs", "/jobs", nav, "jobs") %>
-          </ul>
-          <h2 class="small fw-normal text-body-tertiary px-3 mt-4 mb-1">System</h2>
-          <ul class="nav nav-pills flex-column">
-            <%= nav_link("Hosts", "/hosts", nav, "hosts") %>
-            <%= nav_link("Network", "/system/network", nav, "network") %>
-            <%= nav_link("Images", "/system/images", nav, "images") %>
-            <%= nav_link("Private networks", "/network/private", nav, "private_networks") %>
-            <%= nav_link("Firewalls", "/network/firewalls", nav, "firewalls") %>
-            <%= nav_link("SSH keys", "/system/ssh-keys", nav, "ssh-keys") %>
-            <%= nav_link("Integrations", "/system/integrations", nav, "integrations") %>
-            <%= nav_link("Defaults", "/system/defaults", nav, "defaults") %>
-            <%= nav_link("Drift", "/system/drift", nav, "drift") %>
-            <%= nav_link("Audit log", "/audit", nav, "audit") %>
-            <%= nav_link("Logs", "/system/logs", nav, "logs") %>
-            <%= nav_link("API tokens", "/system/tokens", nav, "tokens") %>
-          </ul>
         </div>
-      </div>
-    </div>
-    <main class="col-lg-9 col-xl-10 px-4 px-lg-5 py-4 py-lg-5">
+      </header>
       <% unless Web.age_key_confirmed? || env.request.path == "/backups/key" %>
-      <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2" role="alert">
-        <span>Your backup key hasn't been saved yet. Without it, backups can't be restored.</span>
-        <a class="btn btn-sm btn-outline-secondary ms-auto" href="/backups/key">Save the key</a>
+      <div class="alert alert-warning d-flex flex-wrap align-items-center gap-3" role="alert">
+        <span class="flex-grow-1">You haven't saved your backup key. Without it, you can't restore any backup.</span>
+        <a class="btn btn-sm btn-outline-secondary" href="/backups/key">Save the key</a>
       </div>
       <% end %>
       <% flashes(env).each do |(kind, message)| %>

@@ -91,29 +91,97 @@ module Hotdish
         minutes.zero? ? "#{total // 3600}h" : "#{total // 3600}h #{minutes}m"
       end
 
-      def state_badge(state : String) : String
-        css = case state
-              when "running", "ready", "succeeded", "ok", "passed", "online", "resolved"
-                "bg-success-subtle text-success-emphasis"
-              when "failed", "failing", "crashed", "firing", "offline", "error"
-                "bg-danger-subtle text-danger-emphasis"
-              when "provisioning", "queued", "waiting", "deleting", "catching_up", "warning", "paused", "in shutdown", "shutting_down", "shutdown"
-                "bg-warning-subtle text-warning-emphasis"
-              when "running_job", "info", "moving", "rescue"
-                "bg-info-subtle text-info-emphasis"
-              else
-                "bg-body-secondary text-body-secondary"
-              end
-        %(<span class="badge #{css}">#{h(state.tr("_", " "))}</span>)
+      def state_dot(state : String) : String
+        kind = case state
+               when "running", "ready", "succeeded", "ok", "passed", "online", "resolved"
+                 "success"
+               when "failed", "failing", "crashed", "firing", "offline", "error"
+                 "danger"
+               when "provisioning", "queued", "waiting", "deleting", "catching_up", "warning", "paused", "in shutdown", "shutting_down", "shutdown"
+                 "warning"
+               when "running_job", "info", "moving", "rescue"
+                 "primary"
+               else
+                 "secondary"
+               end
+        label = state.tr("_", " ")
+        %(<span class="d-inline-flex align-items-center gap-2"><span class="dot bg-#{kind}"></span>#{h(label[0..0].upcase + label[1..])}</span>)
       end
 
-      def nav_link(label : String, path : String, active : String, key : String, badge : String? = nil) : String
-        is_active = active == key
-        extra = badge ? %(<span class="text-body-tertiary">#{h(badge)}</span>) : ""
-        css = badge ? "nav-link d-flex justify-content-between" : "nav-link"
-        css += " active" if is_active
+      def state_badge(state : String) : String
+        state_dot(state)
+      end
+
+      def status_dot(kind : String, text : String) : String
+        %(<span class="d-inline-flex align-items-center gap-2"><span class="dot bg-#{h(kind)}"></span>#{h(text)}</span>)
+      end
+
+      def label_badge(text : String, kind : String = "secondary") : String
+        css = case kind
+              when "warning" then "bg-warning-subtle text-warning-emphasis border border-warning-subtle"
+              when "danger"  then "bg-danger-subtle text-danger-emphasis border border-danger-subtle"
+              when "success" then "bg-success-subtle text-success-emphasis border border-success-subtle"
+              when "primary" then "bg-primary-subtle text-primary-emphasis border border-primary-subtle"
+              else                "bg-body-secondary text-body-secondary border"
+              end
+        %(<span class="badge #{css}">#{h(text)}</span>)
+      end
+
+      def page_head(title : String, actions : String = "") : String
+        %(<div class="d-flex flex-wrap align-items-center gap-2 mb-4"><h1 class="mb-0">#{h(title)}</h1>#{actions}</div>)
+      end
+
+      NAV_GROUPS = {
+        "network"          => "network",
+        "private_networks" => "network",
+        "firewalls"        => "network",
+        "images"           => "library",
+        "scripts"          => "library",
+        "ssh-keys"         => "library",
+        "jobs"             => "activity",
+        "audit"            => "activity",
+        "logs"             => "activity",
+        "integrations"     => "settings",
+        "defaults"         => "settings",
+        "drift"            => "settings",
+        "tokens"           => "settings",
+        "updates"          => "settings",
+        "account"          => "settings",
+      }
+
+      def nav_group(nav : String) : String
+        NAV_GROUPS.fetch(nav, nav)
+      end
+
+      SECTION_TABS = {
+        "network"    => {"Network sections", [{"ips", "IP addresses", "/system/network"}, {"private", "Private networks", "/network/private"}, {"firewalls", "Firewalls", "/network/firewalls"}]},
+        "library"    => {"Library sections", [{"images", "Images", "/system/images"}, {"scripts", "Startup scripts", "/scripts"}, {"keys", "SSH keys", "/system/ssh-keys"}]},
+        "monitoring" => {"Monitoring sections", [{"alerts", "Alerts", "/monitoring"}, {"checks", "Checks", "/monitoring/checks"}, {"rules", "Rules", "/monitoring/rules"}, {"channels", "Channels", "/monitoring/channels"}]},
+        "activity"   => {"Activity sections", [{"jobs", "Jobs", "/jobs"}, {"upcoming", "Upcoming", "/jobs/upcoming"}, {"audit", "Audit log", "/audit"}, {"logs", "Logs", "/system/logs"}]},
+      }
+
+      def section_tabs(set : String, current : String) : String
+        label, items = SECTION_TABS[set]
+        links = items.map { |(key, text, path)| tab_link(text, path, key == current) }.join("\n  ")
+        %(<ul class="nav nav-underline border-bottom mb-4 flex-nowrap overflow-x-auto text-nowrap tabs-scroll" data-tabs-scroll aria-label="#{h(label)}">\n  #{links}\n</ul>)
+      end
+
+      SETTINGS_NAV = [{"integrations", "Integrations", "/system/integrations"}, {"defaults", "Defaults", "/system/defaults"}, {"tokens", "API tokens", "/system/tokens"}, {"drift", "Drift", "/system/drift"}, {"updates", "Updates", "/system/updates"}, {"account", "Account and 2FA", "/account"}]
+
+      def side_nav(items : Array({String, String, String}), current : String, label : String = "Sections") : String
+        links = items.map { |(key, text, path)| tab_link(text, path, key == current) }.join("\n  ")
+        %(<ul class="nav nav-pills flex-column gap-1" aria-label="#{h(label)}">\n  #{links}\n</ul>)
+      end
+
+      def settings_nav(current : String) : String
+        side_nav(SETTINGS_NAV, current, "Settings sections")
+      end
+
+      def nav_link(label : String, path : String, active : String, key : String) : String
+        is_active = nav_group(active) == key
+        css = is_active ? "nav-link active" : "nav-link"
         current = is_active ? %( aria-current="page") : ""
-        %(<li class="nav-item"><a class="#{css}" href="#{h(path)}"#{current}>#{h(label)}#{extra}</a></li>)
+        %(<li class="nav-item"><a class="#{css}" href="#{h(path)}"#{current}>#{h(label)}</a></li>)
       end
 
       def tab_link(label : String, path : String, active : Bool) : String
@@ -201,6 +269,10 @@ module Hotdish
     def self.firing_alerts_badge : String?
       count = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM alerts WHERE status = 'firing'", as: Int64)
       count > 0 ? count.to_s : nil
+    end
+
+    def self.running_jobs_count : Int64
+      Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE status IN ('queued', 'waiting', 'running')", as: Int64)
     end
 
     def self.age_key_confirmed? : Bool

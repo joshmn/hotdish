@@ -15,14 +15,15 @@ module Hotdish
       PREFIX = "/assets/"
 
       CONTENT_TYPES = {
-        ".css"  => "text/css; charset=utf-8",
-        ".js"   => "text/javascript; charset=utf-8",
-        ".mjs"  => "text/javascript; charset=utf-8",
-        ".svg"  => "image/svg+xml",
-        ".png"  => "image/png",
-        ".ico"  => "image/x-icon",
-        ".wasm" => "application/wasm",
-        ".map"  => "application/json",
+        ".css"   => "text/css; charset=utf-8",
+        ".js"    => "text/javascript; charset=utf-8",
+        ".mjs"   => "text/javascript; charset=utf-8",
+        ".svg"   => "image/svg+xml",
+        ".png"   => "image/png",
+        ".ico"   => "image/x-icon",
+        ".wasm"  => "application/wasm",
+        ".map"   => "application/json",
+        ".woff2" => "font/woff2",
       }
 
       def call(context : HTTP::Server::Context) : Nil
