@@ -1,4 +1,3 @@
-require "./kemal_support"
 require "kemal"
 require "./assets"
 require "./helpers"
@@ -67,7 +66,7 @@ module Hotdish
       end
 
       def self.run : Nil
-        Kemal.run(args: [] of String)
+        Kemal.run(args: [] of String, trap_signal: false)
       end
 
       def self.stop : Nil

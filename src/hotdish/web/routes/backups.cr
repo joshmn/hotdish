@@ -1,4 +1,3 @@
-require "../kemal_support"
 require "json"
 require "uri"
 require "../helpers"

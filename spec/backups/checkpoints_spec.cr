@@ -243,13 +243,13 @@ describe Hotdish::Backups::Checkpoints do
     it "falls back to a full backup for every reason the checkpoint can't be trusted", tags: "pipeline" do
       pending!("zstd and qemu-img are needed") unless CheckpointSpec::CHAIN_TOOLS
       cases = {
-        "no record"  => ->(libvirt : CheckpointSpec::Libvirt) { Hotdish::Backups::Checkpoints.forget("web01"); "no record of the last backup's checkpoint" },
-        "list"       => ->(libvirt : CheckpointSpec::Libvirt) { libvirt.checkpoints << "hotdish-20261201T050000Z-9"; "checkpoints don't match" },
-        "bitmap"     => ->(libvirt : CheckpointSpec::Libvirt) { libvirt.size_ok = false; "change tracking" },
-        "resize"     => ->(libvirt : CheckpointSpec::Libvirt) { state = Hotdish::Backups::Checkpoints.load("web01").not_nil!; Hotdish::Backups::Checkpoints.save(state.copy_with(virtual_size: 1_i64)); "disk size changed" },
-        "disk moved" => ->(libvirt : CheckpointSpec::Libvirt) { state = Hotdish::Backups::Checkpoints.load("web01").not_nil!; Hotdish::Backups::Checkpoints.save(state.copy_with(disk_path: "/elsewhere.qcow2")); "disk file changed" },
-        "snapshots"  => ->(libvirt : CheckpointSpec::Libvirt) { libvirt.xml = CheckpointSpec::VM_XML.sub("<backingStore/>", "<backingStore type='file'><format type='qcow2'/><source file='/var/lib/hotdish/host/disks/web01.qcow2.base'/></backingStore>"); "has snapshots" },
-        "off"        => ->(libvirt : CheckpointSpec::Libvirt) do
+        "no record"      => ->(libvirt : CheckpointSpec::Libvirt) { Hotdish::Backups::Checkpoints.forget("web01"); "no record of the last backup's checkpoint" },
+        "list"           => ->(libvirt : CheckpointSpec::Libvirt) { libvirt.checkpoints << "hotdish-20261201T050000Z-9"; "checkpoints don't match" },
+        "bitmap"         => ->(libvirt : CheckpointSpec::Libvirt) { libvirt.size_ok = false; "change tracking" },
+        "resize"         => ->(libvirt : CheckpointSpec::Libvirt) { state = Hotdish::Backups::Checkpoints.load("web01").not_nil!; Hotdish::Backups::Checkpoints.save(state.copy_with(virtual_size: 1_i64)); "disk size changed" },
+        "disk moved"     => ->(libvirt : CheckpointSpec::Libvirt) { state = Hotdish::Backups::Checkpoints.load("web01").not_nil!; Hotdish::Backups::Checkpoints.save(state.copy_with(disk_path: "/elsewhere.qcow2")); "disk file changed" },
+        "snapshots"      => ->(libvirt : CheckpointSpec::Libvirt) { libvirt.xml = CheckpointSpec::VM_XML.sub("<backingStore/>", "<backingStore type='file'><format type='qcow2'/><source file='/var/lib/hotdish/host/disks/web01.qcow2.base'/></backingStore>"); "has snapshots" },
+        "off"            => ->(libvirt : CheckpointSpec::Libvirt) do
           disk = Hotdish::Paths.disk("web01")
           BackupSpecSupport.write_into_qcow2(disk)
           libvirt.xml = CheckpointSpec::VM_XML.gsub("/var/lib/hotdish/host/disks/web01.qcow2", disk)

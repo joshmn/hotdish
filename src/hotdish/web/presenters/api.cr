@@ -1,4 +1,3 @@
-require "../kemal_support"
 require "kemal"
 require "json"
 require "../../vms/errors"

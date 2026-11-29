@@ -17,18 +17,8 @@ module Hotdish
 
       def self.url(target : HostTypes::S3Target, key : String, ttl : Time::Span) : String
         resolved = Endpoint.resolve(target)
-        uri = resolved.uri
-        host = uri.host.not_nil!
-        host = "[#{host}]" if host.includes?(':') && !host.starts_with?('[')
-        if (port = uri.port) && port != (uri.scheme == "https" ? 443 : 80)
-          host += ":#{port}"
-        end
-        path = resolved.virtual_host ? "/#{key.lstrip('/')}" : "/#{target.bucket}/#{key.lstrip('/')}"
-        request = HTTP::Request.new("GET", path, HTTP::Headers{"Host" => host}, "UNSIGNED-PAYLOAD")
-        request.query_params.add("X-Amz-Expires", ttl.total_seconds.to_i.to_s)
-        signer = Awscr::Signer::Signers::V4.new("s3", target.region, target.access_key, target.secret_key)
-        signer.presign(request)
-        "#{uri.scheme}://#{host}#{request.resource}"
+        presigner = Awscr::S3::Presigner.new(target.access_key, target.secret_key, Endpoint.base(target), target.region)
+        presigner.presigned_url(target.bucket, key, method: :get, expires: ttl.total_seconds.to_i, force_path_style: !resolved.virtual_host)
       end
 
       def self.restore_urls(target : HostTypes::S3Target, prefix : String, names : Enumerable(String), ttl : Time::Span, now : Time = Time.utc) : HostTypes::RestoreUrls

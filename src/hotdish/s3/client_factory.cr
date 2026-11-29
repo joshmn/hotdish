@@ -3,7 +3,7 @@ require "./endpoint"
 
 module Hotdish
   module S3
-    class ClientFactory
+    class ClientFactory < Awscr::S3::HttpClientFactory
       def initialize(@bucket : String, @virtual_host : Bool, @read_timeout : Time::Span = 5.minutes)
       end
 

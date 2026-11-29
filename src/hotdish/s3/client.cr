@@ -5,7 +5,6 @@ require "awscr-s3"
 require "openssl"
 require "./endpoint"
 require "./client_factory"
-require "./transport"
 require "./upload"
 
 module Hotdish
@@ -28,8 +27,8 @@ module Hotdish
         @resolved = resolved || Endpoint.resolve(@target)
         factory = ClientFactory.new(@target.bucket, @resolved.virtual_host, read_timeout)
         signer = Awscr::S3::SignerFactory.get(@target.region, @target.access_key, @target.secret_key, :v4)
-        @raw = Http.new(signer, @resolved.uri, factory, max_retries: 3)
-        @client = Adapter.new(
+        @raw = Awscr::S3::Http.new(signer, @resolved.uri, factory, max_retries: 3)
+        @client = Awscr::S3::Client.new(
           @target.region,
           @target.access_key,
           @target.secret_key,
@@ -262,7 +261,11 @@ module Hotdish
       end
 
       private def memory(chunk : Bytes) : IO::Memory
-        IO::Memory.new(chunk, writeable: false)
+        {% if compare_versions(Crystal::VERSION, "1.21.0") >= 0 %}
+          IO::Memory.new(chunk, writable: false)
+        {% else %}
+          IO::Memory.new(chunk, writeable: false)
+        {% end %}
       end
 
       private def verify_etag(etag : String, expected : String, what : String) : Nil

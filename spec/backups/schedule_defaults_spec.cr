@@ -127,7 +127,7 @@ describe "backup schedule defaults" do
     Hotdish::Backups::Store.schedule_changed_at(vm_id).should eq(1)
     Hotdish::Backups::Store.schedule_changed_at(other).not_nil!.should be > 1
     Hotdish::Backups::Store.vms_using_defaults.should eq(2)
-    back = Hotdish::Backups::Service.use_defaults(vm_id, ChainSupport.actor)
+    back =Hotdish::Backups::Service.use_defaults(vm_id, ChainSupport.actor)
     back.all_defaults?.should be_true
     {back.frequency, back.keep_daily, back.drill_interval_days}.should eq({"off", 2, 14})
   end

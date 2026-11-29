@@ -1,4 +1,3 @@
-require "./sqlite_support"
 require "db"
 require "sqlite3"
 
@@ -32,17 +31,6 @@ module Hotdish
       params = "journal_mode=wal&busy_timeout=5000&foreign_keys=true&synchronous=normal"
       @writer = DB.open("sqlite3://#{path}?#{params}&max_pool_size=1&initial_pool_size=1")
       @reader = DB.open("sqlite3://#{path}?#{params}&max_pool_size=8&initial_pool_size=1")
-      configure_pool(@writer)
-      configure_pool(@reader)
-    end
-
-    private def configure_pool(pool : DB::Database) : Nil
-      pool.setup_connection do |connection|
-        connection.exec "PRAGMA journal_mode=wal"
-        connection.exec "PRAGMA busy_timeout=5000"
-        connection.exec "PRAGMA foreign_keys=ON"
-        connection.exec "PRAGMA synchronous=NORMAL"
-      end
     end
 
     def migrate!(migrations : Array(Migration)) : Nil

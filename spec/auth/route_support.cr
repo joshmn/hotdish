@@ -1,4 +1,3 @@
-require "../../src/hotdish/web/kemal_support"
 require "../spec_helper"
 require "kemal"
 require "../../src/hotdish/auth/**"

@@ -1,4 +1,3 @@
-require "../../src/hotdish/web/kemal_support"
 require "../spec_helper"
 require "kemal"
 require "../../src/hotdish/web/routes/backups"
@@ -188,7 +187,7 @@ describe "backup key routes" do
 
   it "no longer answers GET for the identity" do
     RouteSupport.setup
-    expect_raises(Kemal::Exceptions::RouteNotFound) { RouteSupport.call("GET", "/backups/key/identity") }
+    expect_raises(Kemal::Exceptions::MethodNotAllowed) { RouteSupport.call("GET", "/backups/key/identity") }
   end
 
   it "closes the download once the key is confirmed" do
