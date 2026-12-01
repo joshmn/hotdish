@@ -170,7 +170,7 @@ describe Hotdish::Web::Routes::Monitoring do
     it "keeps the host offline threshold at 3 times the check-in time" do
       Hotdish::Settings.set("agent.heartbeat_seconds", "20")
       page = call_route("GET", "/monitoring/rules").body
-      page.should contain "At least 60, 3 times how often servers check in."
+      page.should contain "The lowest you can set is 60, 3 times how often hosts check in."
       response = call_route("POST", "/monitoring/rules", "threshold_host_offline=59")
       response.status.should eq 200
       response.body.should contain "has to be at least 60 seconds, 3 times how often hosts check in (every 20 seconds)"
@@ -185,6 +185,30 @@ describe Hotdish::Web::Routes::Monitoring do
       ["/monitoring", "/monitoring/rules", "/monitoring/channels", "/monitoring/checks"].each do |path|
         call_route("GET", path).status.should eq 200
       end
+    end
+
+    it "shows firing alerts, history, checks and channels with their actions" do
+      vm_id = MonitoringSpec.insert_vm("web01")
+      Hotdish::Monitoring::Alerts.fire("vm_stopped", "vm:web01", "web01 is down")
+      Hotdish::Monitoring::Alerts.fire("vm_stopped", "vm:web02", "web02 is down")
+      Hotdish::Monitoring::Alerts.resolve("vm_stopped", "vm:web02")
+      check = Hotdish::Monitoring::Checks.create(vm_id, "http", "http://10.0.0.5/up", 200, 60, MonitoringSpec.actor)
+      channel = Hotdish::Monitoring::AlertChannels.create("ops", "slack", "https://hooks.example.com/x", MonitoringSpec.actor)
+      alerts = call_route("GET", "/monitoring").body
+      alerts.should contain("web01 is down")
+      alerts.should contain(%(action="/monitoring/alerts/#{Hotdish::Monitoring::Alerts.firing[0].id}/ack"))
+      alerts.should contain("web02 is down")
+      checks = call_route("GET", "/monitoring/checks").body
+      checks.should contain("http://10.0.0.5/up")
+      checks.should contain(%(href="/monitoring/checks/#{check.id}/edit"))
+      checks.should contain(%(action="/monitoring/checks/#{check.id}/toggle"))
+      checks.should contain(%(name="kind" id="check_kind_http" value="http"))
+      edit = call_route("GET", "/monitoring/checks/#{check.id}/edit").body
+      edit.should contain(%(action="/monitoring/checks/#{check.id}/update"))
+      edit.should contain(%(formaction="/monitoring/checks/#{check.id}/delete"))
+      channels = call_route("GET", "/monitoring/channels").body
+      channels.should contain("hooks.example.com")
+      channels.should contain(%(action="/monitoring/channels/#{channel.id}/test"))
     end
 
     it "sends the old host tab to the host page charts" do

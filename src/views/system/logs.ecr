@@ -1,34 +1,30 @@
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">Logs</h1>
-</div>
+<%= page_head("Activity") %>
+<%= section_tabs("activity", "logs") %>
 <p class="text-body-secondary">The last <%= LINES %> lines of the hotdish journal on the selected host (journalctl -u hotdish).</p>
 
-<% if hosts.size > 1 %>
-<form class="row g-2 align-items-end mb-3" method="get" action="/system/logs">
-  <div class="col-sm-6 col-lg-3">
-    <label class="form-label" for="logs_host">Host</label>
+<form class="row g-2 mb-3" method="get" action="/system/logs">
+  <% if hosts.size > 1 %>
+  <div class="col-6 col-md-3">
+    <label class="visually-hidden" for="logs_host">Host</label>
     <select class="form-select" id="logs_host" name="host_id">
       <% hosts.each do |host| %>
       <option value="<%= host.id %>"<%= selected(current_host.try(&.id) == host.id) %>><%= h(host.name) %></option>
       <% end %>
     </select>
   </div>
-  <div class="col-sm-6 col-lg-3">
+  <% end %>
+  <div class="col-auto">
     <button class="btn btn-outline-secondary" type="submit">Refresh</button>
   </div>
 </form>
-<% else %>
-<form class="mb-3" method="get" action="/system/logs">
-  <button class="btn btn-outline-secondary" type="submit">Refresh</button>
-</form>
-<% end %>
 
 <% if current_host.nil? %>
-<p class="text-body-secondary">No hosts are connected.</p>
+<div class="border-top border-bottom py-5 text-center">
+  <h2 class="h5">No hosts connected</h2>
+  <p class="text-body-secondary mb-0">Add a host and its journal shows up here.</p>
+</div>
 <% elsif message = error %>
 <div class="alert alert-danger" role="alert"><%= h(message) %></div>
 <% elsif text = journal %>
-<div class="ratio ratio-16x9 border rounded">
-  <pre class="m-0 p-3 small font-monospace overflow-auto bg-body-tertiary rounded" tabindex="0" aria-label="hotdish journal"><%= h(text) %></pre>
-</div>
+<div class="term bg-black text-light rounded p-3 overflow-auto" data-bs-theme="dark"><pre class="mb-0 text-reset" tabindex="0" aria-label="hotdish journal"><%= h(text) %></pre></div>
 <% end %>

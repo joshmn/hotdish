@@ -1,20 +1,20 @@
-<% active_tab = "checks" %>
-<%= render "src/views/monitoring/_tabs.ecr" %>
-<nav aria-label="breadcrumb" class="mt-3">
-  <ol class="breadcrumb mb-2">
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="/monitoring">Monitoring</a></li>
     <li class="breadcrumb-item"><a href="/monitoring/checks">Checks</a></li>
     <li class="breadcrumb-item active" aria-current="page"><%= h(check.vm_name) %></li>
   </ol>
 </nav>
-<h2 class="h4 mb-3">Edit check</h2>
+<%= page_head("Edit check") %>
 <% if error %>
 <div class="alert alert-danger" role="alert"><%= h(error) %></div>
 <% end %>
-<form method="post" action="/monitoring/checks/<%= check.id %>/update">
+<form class="col-lg-8 col-xl-6" method="post" action="/monitoring/checks/<%= check.id %>/update">
   <%= csrf_field(env) %>
   <%= render "src/views/monitoring/_check_form.ecr" %>
-  <div class="d-flex gap-2 mt-3">
-    <button class="btn btn-primary" type="submit">Save</button>
+  <div class="d-flex gap-2 mt-4">
+    <button class="btn btn-primary" type="submit">Save check</button>
     <a class="btn btn-outline-secondary" href="/monitoring/checks">Cancel</a>
+    <button class="btn btn-outline-danger ms-auto" type="submit" formaction="/monitoring/checks/<%= check.id %>/delete" formnovalidate>Delete</button>
   </div>
 </form>

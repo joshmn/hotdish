@@ -1,4 +1,9 @@
 require "./support/http"
+require "../../src/hotdish/web/routes/audit"
+require "../../src/hotdish/web/routes/logs"
+
+Hotdish::Web::Routes::Audit.draw
+Hotdish::Web::Routes::Logs.draw
 
 private def waiting_job(kind : String, host_id : Int64 = 1_i64) : Int64
   id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, status, actor) VALUES (?, ?, 'waiting', 'josh')", host_id, kind).last_insert_id
@@ -82,5 +87,22 @@ describe "the jobs page" do
     api.get("/api/v1/jobs?status=bogus").status.should eq(422)
     api.get("/api/v1/jobs?kind=bogus").status.should eq(422)
     api.get("/api/v1/jobs?host=nowhere").status.should eq(422)
+  end
+  it "shows progress, a cancel button and the log on a running job" do
+    id = job_row("vm.move", "running")
+    Hotdish.db.writer.exec("UPDATE jobs SET percent = 62.0, phase = 'Copying the disk', log = 'copy disk0' WHERE id = ?", id)
+    browser = WebBrowser.session
+    show = browser.get("/jobs/#{id}").body
+    show.should contain(%(role="progressbar"))
+    show.should contain("Copying the disk")
+    show.should contain(%(action="/jobs/#{id}/cancel"))
+    show.should contain("copy disk0")
+    index = browser.get("/jobs").body
+    index.should contain(%(aria-valuenow="62"))
+    browser.get("/jobs/upcoming").status.should eq(200)
+    audit = browser.get("/audit").body
+    audit.should contain(%(href="/audit.csv?))
+    audit.should contain(%(action="/audit/verify"))
+    browser.get("/system/logs").status.should eq(200)
   end
 end

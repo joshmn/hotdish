@@ -1,68 +1,66 @@
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">Backup key</h1>
-  <% if confirmed %>
-  <span class="badge bg-success-subtle text-success-emphasis">Stored</span>
-  <% else %>
-  <span class="badge bg-warning-subtle text-warning-emphasis">Not confirmed</span>
-  <% end %>
-</div>
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="/backups">Backups</a></li>
+    <li class="breadcrumb-item active" aria-current="page">Backup key</li>
+  </ol>
+</nav>
+<%= page_head("Backup key", confirmed ? label_badge("Saved", "success") : label_badge("Not confirmed", "warning")) %>
 
 <% if recipient.nil? %>
-<div class="alert alert-warning" role="alert">
-  The backup key is missing on the panel, so backups can't be made or restored. If you saved it, put it back from your recovery kit. Otherwise restart Hot Dish to make a new one. Backups made with the old key can only be read with the old key.
+<div class="alert alert-warning col-lg-7" role="alert">
+  <strong>The backup key is missing on the panel, so backups can't be made or restored.</strong> If you saved it, put it back from your recovery kit. If you didn't, restart Hot Dish to make a new one. A new key can't read backups made with the old one.
 </div>
 <% else %>
-<div class="alert alert-danger" role="alert">
-  Every backup is encrypted to this key. If you lose the private key, every backup you have is unreadable, and nobody can recover it for you. Keep a copy somewhere other than this server.
-</div>
+<div class="col-lg-7">
+  <p class="text-body-secondary">Every backup is encrypted to this key before it leaves the host. If you lose the private key, every backup you have is unreadable and nobody can recover it. Keep a copy somewhere other than this panel.</p>
+  <% unless confirmed %>
+  <div class="alert alert-warning" role="alert"><strong>You haven't confirmed you saved the private key.</strong> Download it, store it somewhere safe, then confirm below.</div>
+  <% end %>
 
-<div class="row">
-  <div class="col-lg-8 col-xl-7">
-    <dl class="row">
-      <dt class="col-sm-4 fw-normal text-body-secondary">Public key</dt>
-      <dd class="col-sm-8 font-monospace small text-break"><%= h(recipient) %></dd>
-    </dl>
-
-    <section class="border-top border-dark pt-3 mt-4">
-      <h2 class="h4">Private key</h2>
-      <% if confirmed %>
-      <p class="text-body-secondary mb-0">You confirmed you saved this key, so it can't be downloaded again. The recovery kit below still has it.</p>
-      <% else %>
-      <p class="text-body-secondary">Download it and store it in a password manager or somewhere offline. After you confirm below, you can't download it again.</p>
-      <form method="post" action="/backups/key/identity">
-        <%= csrf_field(env) %>
-        <button class="btn btn-primary" type="submit">Download private key</button>
-      </form>
-      <% end %>
-    </section>
-
-    <% unless confirmed %>
-    <section class="border-top border-dark pt-3 mt-5">
-      <h2 class="h4">Confirm</h2>
-      <form method="post" action="/backups/key/confirm">
-        <%= csrf_field(env) %>
-        <div class="form-check mb-3">
-          <input class="form-check-input" type="checkbox" id="key_stored" name="stored">
-          <label class="form-check-label" for="key_stored">I've stored it somewhere safe</label>
-        </div>
-        <button class="btn btn-outline-secondary" type="submit">Confirm</button>
-      </form>
-    </section>
-    <% end %>
-
-    <section class="border-top border-dark pt-3 mt-5">
-      <h2 class="h4">Recovery kit</h2>
-      <p class="text-body-secondary">One file with the backup key, the secrets key, the SSH keypair and the panel's certificate, sealed with a passphrase. It's what you need to rebuild the panel from S3 if this server is gone, and because it has the certificate, your servers reconnect to the rebuilt panel without being added again. Anyone with the kit and its passphrase can pose as this panel to your servers, so keep it like a password. It's never stored in S3.</p>
-      <form method="post" action="/backups/key/kit">
-        <%= csrf_field(env) %>
-        <div class="mb-3">
-          <label class="form-label" for="kit_passphrase">Passphrase</label>
-          <input class="form-control" id="kit_passphrase" name="passphrase" type="password" minlength="12" autocomplete="new-password" required>
-          <div class="form-text">At least 12 characters. If you lose it, the kit can't be opened.</div>
-        </div>
-        <button class="btn btn-outline-secondary" type="submit">Download recovery kit</button>
-      </form>
-    </section>
+  <div class="mb-4">
+    <label class="form-label" for="backup_public_key">Public key</label>
+    <input class="form-control font-monospace" id="backup_public_key" value="<%= h(recipient) %>" readonly>
   </div>
+
+  <section class="mb-5">
+    <h2 class="h5 mb-3">Private key</h2>
+    <% if confirmed %>
+    <p class="text-body-secondary mb-0">You confirmed you saved this key, so it can't be downloaded again. The recovery kit below still has it.</p>
+    <% else %>
+    <p class="text-body-secondary">Download it and store it in a password manager or somewhere offline. After you confirm below, you can't download it again.</p>
+    <form method="post" action="/backups/key/identity">
+      <%= csrf_field(env) %>
+      <button class="btn btn-outline-secondary" type="submit">Download private key</button>
+    </form>
+    <% end %>
+  </section>
+
+  <% unless confirmed %>
+  <section class="mb-5">
+    <h2 class="h5 mb-3">Confirm you saved it</h2>
+    <form method="post" action="/backups/key/confirm">
+      <%= csrf_field(env) %>
+      <div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" id="key_stored" name="stored">
+        <label class="form-check-label" for="key_stored">I saved the private key somewhere that isn't this panel</label>
+      </div>
+      <button class="btn btn-primary" type="submit">Confirm it's saved</button>
+    </form>
+  </section>
+  <% end %>
+
+  <section>
+    <h2 class="h5 mb-3">Recovery kit</h2>
+    <p class="text-body-secondary">One file holding the backup key, the secrets key, the SSH keypair and the panel's certificate, sealed with a passphrase. You need it to rebuild the panel from S3 if the panel's machine is lost. Because it includes the certificate, your hosts reconnect to the rebuilt panel without being added again. Anyone with the kit and its passphrase can pose as this panel to your hosts, so treat it like a password. It's never stored in S3.</p>
+    <form method="post" action="/backups/key/kit">
+      <%= csrf_field(env) %>
+      <div class="mb-3">
+        <label class="form-label" for="kit_passphrase">Passphrase</label>
+        <input class="form-control" id="kit_passphrase" name="passphrase" type="password" minlength="12" autocomplete="new-password" required>
+        <div class="form-text">At least 12 characters. If you lose it, the kit can't be opened.</div>
+      </div>
+      <button class="btn btn-outline-secondary" type="submit">Download recovery kit</button>
+    </form>
+  </section>
 </div>
 <% end %>

@@ -1,35 +1,34 @@
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">Jobs</h1>
+<%= page_head("Activity") %>
+<%= section_tabs("activity", "upcoming") %>
+<p class="text-body-secondary">Backups, restore drills and automatic snapshots planned for the next 24 hours, across every VM. Times are the panel's local time, <%= h(Hotdish::Web::Upcoming.zone_label(now)) %>. Each host still runs only <%= Hotdish::Jobs::Slots.limit %> heavy <%= Hotdish::Jobs::Slots.limit == 1 ? "job" : "jobs" %> at once, so a backup or drill can wait its turn and start later than shown.</p>
+<% if upcoming.empty? %>
+<div class="border-top border-bottom py-5 text-center">
+  <h2 class="h5">Nothing coming up</h2>
+  <p class="text-body-secondary mb-0">No backups, drills, snapshots or restarts are scheduled in the next 24 hours.</p>
 </div>
-
-<%= render "src/views/jobs/_tabs.ecr" %>
-
-<p class="text-body-secondary">Backups, restore drills and automatic snapshots planned for the next 24 hours, across every VM. Times are the panel's local time, <%= h(Hotdish::Web::Upcoming.zone_label(now)) %>. Each server still runs only <%= Hotdish::Jobs::Slots.limit %> heavy <%= Hotdish::Jobs::Slots.limit == 1 ? "job" : "jobs" %> at once, so a backup or drill can wait its turn and start later than shown.</p>
-
+<% else %>
+<% grouped = Hotdish::Web::Upcoming.grouped?(upcoming) %>
+<% hour = nil %>
 <div class="table-responsive">
   <table class="table table-hover align-middle">
-    <thead class="small">
-      <tr><th class="ps-0 text-body-secondary">When</th><th class="text-body-secondary">What</th><th class="text-body-secondary">VM</th><th class="text-body-secondary d-none d-md-table-cell">Server</th><th class="pe-0 text-body-secondary d-none d-lg-table-cell">Note</th></tr>
+    <thead>
+      <tr><th>When</th><th>What</th><th>VM</th><th class="d-none d-md-table-cell">Host</th><th class="d-none d-lg-table-cell">Note</th></tr>
     </thead>
     <tbody>
-      <% if upcoming.empty? %>
-      <tr><td class="ps-0 text-body-secondary" colspan="5">Nothing is scheduled in the next 24 hours.</td></tr>
-      <% end %>
-      <% grouped = Hotdish::Web::Upcoming.grouped?(upcoming) %>
-      <% hour = nil %>
       <% upcoming.each do |item| %>
       <% if grouped && (label = Hotdish::Web::Upcoming.hour_label(item.at, now)) != hour %>
       <% hour = label %>
-      <tr><th class="ps-0 pe-0 pt-4 small text-body-secondary" colspan="5" scope="rowgroup"><%= h(label) %></th></tr>
+      <tr><th class="pt-4 small text-body-secondary" colspan="5" scope="rowgroup"><%= h(label) %></th></tr>
       <% end %>
       <tr>
-        <td class="ps-0 text-nowrap"><%= h(Hotdish::Web::Upcoming.time_label(item.at, now)) %></td>
+        <td class="fw-medium text-nowrap"><%= h(Hotdish::Web::Upcoming.time_label(item.at, now)) %></td>
         <td><%= h(item.label) %></td>
-        <td><a class="link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/vms/<%= h(item.vm_name) %>"><%= h(item.vm_name) %></a></td>
+        <td><a href="/vms/<%= h(item.vm_name) %>"><%= h(item.vm_name) %></a></td>
         <td class="d-none d-md-table-cell"><%= h(item.host_name) %></td>
-        <td class="pe-0 d-none d-lg-table-cell text-body-secondary small"><%= h(item.note || "") %></td>
+        <td class="d-none d-lg-table-cell text-body-secondary small"><%= h(item.note || "") %></td>
       </tr>
       <% end %>
     </tbody>
   </table>
 </div>
+<% end %>

@@ -1,64 +1,65 @@
-<% active_tab = "checks" %>
-<%= render "src/views/monitoring/_tabs.ecr" %>
+<% show_form = !error.nil? || !form.empty? %>
+<%= page_head("Monitoring", %(<button class="btn btn-primary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#add_check" aria-expanded="#{show_form}" aria-controls="add_check">New check</button>)) %>
+<%= section_tabs("monitoring", "checks") %>
 <% if error %>
-<div class="alert alert-danger mt-3" role="alert"><%= h(error) %></div>
+<div class="alert alert-danger" role="alert"><%= h(error) %></div>
 <% end %>
-<section class="pt-3">
-  <% if checks.empty? %>
-  <p class="text-body-secondary">No uptime checks yet.</p>
-  <% else %>
-  <div class="table-responsive">
-    <table class="table table-hover align-middle">
-      <thead class="small">
-        <tr><th class="ps-0 text-body-secondary">VM</th><th class="text-body-secondary">Check</th><th class="text-body-secondary">Last result</th><th class="text-body-secondary d-none d-lg-table-cell">Last run</th><th class="pe-0"></th></tr>
-      </thead>
-      <tbody>
-        <% checks.each do |item| %>
-        <tr>
-          <td class="ps-0 fw-medium"><%= h(item.vm_name) %></td>
-          <td>
-            <span class="d-block font-monospace small"><%= h(item.target) %></span>
-            <span class="d-block small text-body-secondary"><%= h(item.kind.upcase) %> every <%= h(duration(item.interval_seconds)) %><%= item.expected_status ? ", expects #{item.expected_status}" : "" %></span>
-          </td>
-          <td>
-            <% if !item.enabled %>
-            <%= state_badge("off") %>
-            <% elsif item.state == "failing" %>
-            <%= state_badge("failing") %>
-            <span class="d-block small text-body-secondary"><%= h(item.last_error) %></span>
-            <% elsif item.state == "ok" %>
-            <%= state_badge("ok") %>
-            <% else %>
-            <%= state_badge("pending") %>
-            <% end %>
-          </td>
-          <td class="d-none d-lg-table-cell text-body-secondary text-nowrap"><%= h(time_ago(item.last_checked_at)) %></td>
-          <td class="pe-0 text-end">
-            <div class="d-inline-flex gap-1">
-              <a class="btn btn-sm btn-outline-secondary" href="/monitoring/checks/<%= item.id %>/edit">Edit</a>
-              <form method="post" action="/monitoring/checks/<%= item.id %>/toggle">
-                <%= csrf_field(env) %>
-                <button class="btn btn-sm btn-outline-secondary" type="submit"><%= item.enabled ? "Pause" : "Resume" %></button>
-              </form>
-              <form method="post" action="/monitoring/checks/<%= item.id %>/delete">
-                <%= csrf_field(env) %>
-                <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
-              </form>
-            </div>
-          </td>
-        </tr>
-        <% end %>
-      </tbody>
-    </table>
-  </div>
-  <% end %>
-</section>
-
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Add a check</h2>
-  <form method="post" action="/monitoring/checks">
+<p class="text-body-secondary">A check hits a URL or a port on a VM on a schedule. When it keeps failing, its rule fires and your channels get a message.</p>
+<div class="collapse mb-4<%= show_form ? " show" : "" %>" id="add_check">
+  <form class="border-bottom pb-4 col-lg-8 col-xl-6" method="post" action="/monitoring/checks">
     <%= csrf_field(env) %>
+    <h2 class="h5 mb-3">Add a check</h2>
     <%= render "src/views/monitoring/_check_form.ecr" %>
     <button class="btn btn-primary mt-3" type="submit">Add check</button>
   </form>
-</section>
+</div>
+<% if checks.empty? %>
+<div class="border-top border-bottom py-5 text-center">
+  <h2 class="h5">No uptime checks yet</h2>
+  <p class="text-body-secondary mb-0">Add one and Hot Dish will poll a URL or a port on a VM for you.</p>
+</div>
+<% else %>
+<div class="table-responsive">
+  <table class="table table-hover align-middle">
+    <thead>
+      <tr><th>VM</th><th>Type</th><th>Target</th><th class="d-none d-md-table-cell">Every</th><th>Status</th><th class="d-none d-lg-table-cell">Last run</th><th><span class="visually-hidden">Actions</span></th></tr>
+    </thead>
+    <tbody>
+      <% checks.each do |item| %>
+      <tr>
+        <td class="fw-medium"><a href="/vms/<%= h(URI.encode_path_segment(item.vm_name)) %>"><%= h(item.vm_name) %></a></td>
+        <td><%= h(item.kind.upcase) %><% if item.expected_status %><span class="d-block small text-body-secondary">expects <%= item.expected_status %></span><% end %></td>
+        <td class="font-monospace text-break"><%= h(item.target) %></td>
+        <td class="d-none d-md-table-cell text-nowrap"><%= h(duration(item.interval_seconds)) %></td>
+        <td>
+          <% if !item.enabled %>
+          <%= state_dot("paused") %>
+          <% elsif item.state == "failing" %>
+          <%= state_dot("failing") %>
+          <span class="d-block small text-body-secondary"><%= h(item.last_error) %></span>
+          <% elsif item.state == "ok" %>
+          <%= state_dot("ok") %>
+          <% else %>
+          <%= state_dot("pending") %>
+          <% end %>
+        </td>
+        <td class="d-none d-lg-table-cell text-body-secondary text-nowrap"><%= h(time_ago(item.last_checked_at)) %></td>
+        <td class="text-end">
+          <div class="d-inline-flex gap-1">
+            <a class="btn btn-sm btn-outline-secondary" href="/monitoring/checks/<%= item.id %>/edit">Edit</a>
+            <form method="post" action="/monitoring/checks/<%= item.id %>/toggle">
+              <%= csrf_field(env) %>
+              <button class="btn btn-sm btn-outline-secondary" type="submit"><%= item.enabled ? "Pause" : "Resume" %></button>
+            </form>
+            <form method="post" action="/monitoring/checks/<%= item.id %>/delete">
+              <%= csrf_field(env) %>
+              <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
+<% end %>

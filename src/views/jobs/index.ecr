@@ -1,74 +1,74 @@
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">Jobs</h1>
-</div>
-
-<%= render "src/views/jobs/_tabs.ecr" %>
-<form class="row g-2 align-items-end mb-4" method="get" action="/jobs">
-  <div class="col-sm-6 col-lg">
-    <label class="form-label" for="jobs_status">Status</label>
+<%= page_head("Activity") %>
+<%= section_tabs("activity", "jobs") %>
+<form class="row g-2 mb-3" method="get" action="/jobs">
+  <div class="col-6 col-md-2">
+    <label class="visually-hidden" for="jobs_status">Status</label>
     <select class="form-select" id="jobs_status" name="status">
       <% Hotdish::Jobs::Filter::STATUS_CHOICES.each do |(key, label)| %>
-      <option value="<%= h(key) %>"<%= key == filters.status ? " selected" : "" %>><%= h(label) %></option>
+      <option value="<%= h(key) %>"<%= key == filters.status ? " selected" : "" %>><%= h(key == "all" ? "Any status" : label) %></option>
       <% end %>
     </select>
   </div>
-  <div class="col-sm-6 col-lg">
-    <label class="form-label" for="jobs_kind">Kind</label>
+  <div class="col-6 col-md-2">
+    <label class="visually-hidden" for="jobs_kind">Kind</label>
     <select class="form-select" id="jobs_kind" name="kind">
       <% Hotdish::Jobs::Filter.kind_choices.each do |(key, label)| %>
-      <option value="<%= h(key) %>"<%= key == filters.kind ? " selected" : "" %>><%= h(label) %></option>
+      <option value="<%= h(key) %>"<%= key == filters.kind ? " selected" : "" %>><%= h(key == "all" ? "Any kind" : label) %></option>
       <% end %>
     </select>
   </div>
-  <div class="col-sm-6 col-lg">
-    <label class="form-label" for="jobs_host">Server</label>
+  <div class="col-6 col-md-2">
+    <label class="visually-hidden" for="jobs_host">Host</label>
     <select class="form-select" id="jobs_host" name="host">
-      <option value=""<%= filters.host.empty? ? " selected" : "" %>>All</option>
+      <option value=""<%= filters.host.empty? ? " selected" : "" %>>Any host</option>
       <% filters.hosts.each do |(host_id, host_name)| %>
       <option value="<%= host_id %>"<%= host_id.to_s == filters.host ? " selected" : "" %>><%= h(host_name) %></option>
       <% end %>
     </select>
   </div>
-  <div class="col-12 col-lg-auto d-flex gap-2">
-    <button class="btn btn-primary" type="submit">Filter</button>
-    <a class="btn btn-outline-secondary" href="/jobs">Clear</a>
+  <div class="col-auto d-flex gap-2">
+    <button class="btn btn-outline-secondary" type="submit">Filter</button>
+    <% if filters.any? %>
+    <a class="btn btn-link" href="/jobs">Clear</a>
+    <% end %>
   </div>
 </form>
 
+<% if jobs.empty? %>
+<div class="border-top border-bottom py-5 text-center">
+  <h2 class="h5"><%= filters.any? ? "Nothing matches those filters." : "No jobs yet." %></h2>
+  <p class="text-body-secondary mb-0"><%= filters.any? ? "Change the status, kind or host." : "Backups, VM setup and anything else Hot Dish does in the background shows up here." %></p>
+</div>
+<% else %>
 <div class="table-responsive">
   <table class="table table-hover align-middle">
-    <thead class="small">
-      <tr><th class="ps-0 text-body-secondary">Job</th><th class="text-body-secondary">What</th><th class="text-body-secondary">Status</th><th class="text-body-secondary d-none d-xl-table-cell w-25">Progress</th><th class="text-body-secondary d-none d-lg-table-cell">Started by</th><th class="text-body-secondary d-none d-md-table-cell">Started</th><th class="text-body-secondary text-end d-none d-lg-table-cell">Duration</th><th class="pe-0"></th></tr>
+    <thead>
+      <tr><th>Job</th><th>Target</th><th>Status</th><th class="d-none d-lg-table-cell">By</th><th class="d-none d-md-table-cell">Started</th><th class="text-end d-none d-lg-table-cell">Duration</th><th><span class="visually-hidden">Actions</span></th></tr>
     </thead>
     <tbody>
-      <% if jobs.empty? %>
-      <tr><td class="ps-0 text-body-secondary" colspan="8"><%= filters.any? ? "Nothing matches those filters." : "No jobs yet." %></td></tr>
-      <% end %>
       <% jobs.each do |job| %>
       <% percent_done = (job.percent || (job.status == "succeeded" ? 100.0 : 0.0)).clamp(0.0, 100.0) %>
       <% began = job.started_at || job.created_at %>
+      <% about = job.subject %>
       <tr<% unless job.finished? %> data-job-id="<%= job.id %>"<% end %>>
-        <% about = job.subject %>
-        <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/jobs/<%= job.id %>"><%= h(Hotdish::Web::JobText.label(job.kind)) %></a><span class="d-block small text-body-secondary">#<%= job.id %></span></td>
+        <td class="fw-medium"><a href="/jobs/<%= job.id %>"><%= h(Hotdish::Web::JobText.label(job.kind)) %></a><span class="d-block small text-body-secondary">#<%= job.id %></span></td>
         <td><%= render "src/views/jobs/_subject.ecr" %></td>
-        <td><% if job.status == "running" %><span class="badge bg-warning-subtle text-warning-emphasis" data-job-status>running</span><% elsif job.waiting? %><span class="badge bg-warning-subtle text-warning-emphasis" data-job-status>waiting</span><% if line = Hotdish::Web::JobText.line(places[job.id]?) %><span class="d-block small text-body-secondary" data-job-phase><%= h(line) %></span><% end %><% else %><%= state_badge(job.status) %><% end %></td>
-        <td class="d-none d-xl-table-cell">
-          <% if !job.finished? %>
-          <div class="progress" role="progressbar" aria-label="<%= h(Hotdish::Web::JobText.label(job.kind)) %>" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= percent_done.round.to_i %>" data-job-progress>
+        <td>
+          <span data-job-status><%= job.status == "running" ? status_dot("warning", "Running") : state_dot(job.status) %></span>
+          <% if job.waiting? && (line = Hotdish::Web::JobText.line(places[job.id]?)) %>
+          <span class="d-block small text-body-secondary" data-job-phase><%= h(line) %></span>
+          <% elsif !job.finished? %>
+          <div class="progress mt-2" role="progressbar" aria-label="<%= h(Hotdish::Web::JobText.label(job.kind)) %> progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= percent_done.round.to_i %>" data-job-progress>
             <div class="progress-bar" style="width: <%= percent_done.round(1) %>%"></div>
           </div>
-          <% elsif job.status == "failed" %>
-          <span class="text-body-tertiary">Stopped at <%= h(percent(percent_done)) %></span>
-          <% elsif job.status == "succeeded" %>
-          <span class="text-body-tertiary">100%</span>
-          <% else %>
-          <span class="text-body-tertiary">-</span>
+          <% elsif job.status == "failed" && percent_done > 0 %>
+          <span class="d-block small text-body-secondary">Stopped at <%= h(percent(percent_done)) %></span>
           <% end %>
         </td>
         <td class="d-none d-lg-table-cell"><%= h(job.actor) %><% if source = job.source_ip %><span class="d-block small text-body-secondary">from <%= h(source) %></span><% end %></td>
-        <td class="d-none d-md-table-cell text-body-secondary text-nowrap"><%= h(timestamp(began)) %></td>
-        <td class="text-end d-none d-lg-table-cell text-body-secondary"><%= h(duration(job.finished_at ? job.finished_at.not_nil! - began : (job.started_at ? Time.utc.to_unix - began : nil))) %></td>
-        <td class="pe-0 text-end">
+        <td class="d-none d-md-table-cell text-nowrap"><%= h(timestamp(began)) %></td>
+        <td class="text-end d-none d-lg-table-cell"><%= h(duration(job.finished_at ? job.finished_at.not_nil! - began : (job.started_at ? Time.utc.to_unix - began : nil))) %></td>
+        <td class="text-end">
           <% if Hotdish::Web::JobText.cancellable?(job) %>
           <form method="post" action="/jobs/<%= job.id %>/cancel">
             <%= csrf_field(env) %>
@@ -81,6 +81,7 @@
     </tbody>
   </table>
 </div>
+<% end %>
 <% if jobs.size >= Hotdish::Web::Routes::Jobs::MAX_LIST %>
 <p class="form-text">Showing the newest <%= Hotdish::Web::Routes::Jobs::MAX_LIST %> jobs<%= filters.any? ? " that match" : "" %>.</p>
 <% end %>

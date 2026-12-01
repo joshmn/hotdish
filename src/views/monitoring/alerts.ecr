@@ -1,82 +1,73 @@
-<% active_tab = "alerts" %>
-<%= render "src/views/monitoring/_tabs.ecr" %>
-<section class="pt-3" data-monitoring="alerts">
-  <h2 class="h4 mb-3">Firing</h2>
-  <% if firing.empty? %>
-  <p class="text-body-secondary">Nothing is firing.</p>
-  <% else %>
-  <div class="table-responsive">
-    <table class="table table-hover align-middle">
-      <thead class="small">
-        <tr><th class="ps-0 text-body-secondary">Alert</th><th class="text-body-secondary d-none d-md-table-cell">Subject</th><th class="text-body-secondary d-none d-lg-table-cell">Since</th><th class="text-body-secondary">Status</th><th class="pe-0"></th></tr>
-      </thead>
-      <tbody>
-        <% firing.each do |alert| %>
-        <tr>
-          <td class="ps-0">
-            <span class="fw-medium"><%= h(rule_names[alert.rule_key]? || alert.rule_key) %></span>
-            <span class="d-block small text-body-secondary"><%= h(alert.message) %></span>
-          </td>
-          <td class="d-none d-md-table-cell font-monospace small"><%= h(alert.subject) %></td>
-          <td class="d-none d-lg-table-cell text-body-secondary text-nowrap"><%= h(timestamp(alert.started_at)) %></td>
-          <td>
-            <%= state_badge("firing") %>
-            <% if alert.acknowledged? %>
-            <span class="d-block small text-body-secondary">Acknowledged by <%= h(alert.acknowledged_by) %></span>
-            <% end %>
-          </td>
-          <td class="pe-0 text-end">
-            <% unless alert.acknowledged? %>
-            <form class="d-inline" method="post" action="/monitoring/alerts/<%= alert.id %>/ack">
-              <%= csrf_field(env) %>
-              <button class="btn btn-sm btn-outline-secondary" type="submit">Acknowledge</button>
-            </form>
-            <% end %>
-          </td>
-        </tr>
+<%= page_head("Monitoring") %>
+<%= section_tabs("monitoring", "alerts") %>
+<div data-monitoring="alerts">
+  <section class="mb-5">
+    <h2 class="h5 mb-3">Firing now <span class="text-body-secondary fw-normal"><%= firing.size %></span></h2>
+    <% if firing.empty? %>
+    <div class="border-top border-bottom py-5 text-center">
+      <h3 class="h5">Nothing is firing</h3>
+      <p class="text-body-secondary mb-0">When a rule fires, the alert shows up here and your channels get a message.</p>
+    </div>
+    <% else %>
+    <ul class="list-group list-group-flush border-top">
+      <% firing.each do |alert| %>
+      <li class="list-group-item px-0 d-flex flex-wrap align-items-center gap-3">
+        <span class="dot bg-danger"></span>
+        <div class="flex-grow-1">
+          <div class="fw-medium"><%= h(rule_names[alert.rule_key]? || alert.rule_key) %></div>
+          <div class="text-body-secondary"><%= h(alert.message) %></div>
+          <div class="small text-body-secondary"><span class="font-monospace"><%= h(alert.subject) %></span>, since <%= h(timestamp(alert.started_at)) %><% if alert.acknowledged? %>. Acknowledged by <%= h(alert.acknowledged_by) %>.<% end %></div>
+        </div>
+        <% unless alert.acknowledged? %>
+        <form method="post" action="/monitoring/alerts/<%= alert.id %>/ack">
+          <%= csrf_field(env) %>
+          <button class="btn btn-sm btn-outline-secondary" type="submit">Acknowledge</button>
+        </form>
         <% end %>
-      </tbody>
-    </table>
-  </div>
-  <% end %>
-</section>
-
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">History</h2>
-  <% if history.empty? %>
-  <p class="text-body-secondary mb-0">Nothing has fired and cleared yet.</p>
-  <% else %>
-  <div class="table-responsive">
-    <table class="table table-hover align-middle">
-      <thead class="small">
-        <tr><th class="ps-0 text-body-secondary">Alert</th><th class="text-body-secondary d-none d-md-table-cell">Subject</th><th class="text-body-secondary d-none d-lg-table-cell">Started</th><th class="text-body-secondary">Resolved</th><th class="pe-0 text-body-secondary text-end d-none d-md-table-cell">Lasted</th></tr>
-      </thead>
-      <tbody>
-        <% history.each do |alert| %>
-        <tr>
-          <td class="ps-0">
-            <span class="fw-medium"><%= h(rule_names[alert.rule_key]? || alert.rule_key) %></span>
-            <span class="d-block small text-body-secondary"><%= h(alert.message) %></span>
-          </td>
-          <td class="d-none d-md-table-cell font-monospace small"><%= h(alert.subject) %></td>
-          <td class="d-none d-lg-table-cell text-body-secondary text-nowrap"><%= h(timestamp(alert.started_at)) %></td>
-          <td class="text-body-secondary text-nowrap"><%= h(timestamp(alert.resolved_at)) %></td>
-          <td class="pe-0 text-end text-body-secondary d-none d-md-table-cell"><%= h(duration(alert.resolved_at.try { |resolved| resolved - alert.started_at })) %></td>
-        </tr>
-        <% end %>
-      </tbody>
-    </table>
-  </div>
-  <% if pages > 1 %>
-  <nav aria-label="Alert history pages">
-    <ul class="pagination pagination-sm mb-0">
-      <li class="page-item<%= page <= 1 ? " disabled" : "" %>"><a class="page-link" href="/monitoring?page=<%= page - 1 %>">Previous</a></li>
-      <% (1..pages).each do |number| %>
-      <li class="page-item<%= number == page ? " active" : "" %>"><a class="page-link" href="/monitoring?page=<%= number %>"<%= number == page ? %( aria-current="page") : "" %>><%= number %></a></li>
+      </li>
       <% end %>
-      <li class="page-item<%= page >= pages ? " disabled" : "" %>"><a class="page-link" href="/monitoring?page=<%= page + 1 %>">Next</a></li>
     </ul>
-  </nav>
-  <% end %>
-  <% end %>
-</section>
+    <% end %>
+  </section>
+
+  <section>
+    <h2 class="h5 mb-3">History</h2>
+    <% if history.empty? %>
+    <p class="text-body-secondary mb-0">Nothing has fired and cleared yet.</p>
+    <% else %>
+    <div class="table-responsive">
+      <table class="table table-hover align-middle">
+        <thead>
+          <tr><th>Alert</th><th class="d-none d-md-table-cell">Subject</th><th>Status</th><th class="d-none d-lg-table-cell">Started</th><th>Resolved</th><th class="text-end d-none d-md-table-cell">Lasted</th></tr>
+        </thead>
+        <tbody>
+          <% history.each do |alert| %>
+          <tr>
+            <td>
+              <span class="fw-medium"><%= h(rule_names[alert.rule_key]? || alert.rule_key) %></span>
+              <span class="d-block small text-body-secondary"><%= h(alert.message) %></span>
+            </td>
+            <td class="d-none d-md-table-cell font-monospace small"><%= h(alert.subject) %></td>
+            <td><%= state_dot("resolved") %></td>
+            <td class="d-none d-lg-table-cell text-nowrap"><%= h(timestamp(alert.started_at)) %></td>
+            <td class="text-nowrap"><%= h(timestamp(alert.resolved_at)) %></td>
+            <td class="text-end d-none d-md-table-cell"><%= h(duration(alert.resolved_at.try { |resolved| resolved - alert.started_at })) %></td>
+          </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+    <% if pages > 1 %>
+    <nav aria-label="Alert history pages">
+      <ul class="pagination pagination-sm mb-0">
+        <li class="page-item<%= page <= 1 ? " disabled" : "" %>"><a class="page-link" href="/monitoring?page=<%= page - 1 %>">Previous</a></li>
+        <% (1..pages).each do |number| %>
+        <li class="page-item<%= number == page ? " active" : "" %>"><a class="page-link" href="/monitoring?page=<%= number %>"<%= number == page ? %( aria-current="page") : "" %>><%= number %></a></li>
+        <% end %>
+        <li class="page-item<%= page >= pages ? " disabled" : "" %>"><a class="page-link" href="/monitoring?page=<%= page + 1 %>">Next</a></li>
+      </ul>
+    </nav>
+    <% end %>
+    <% end %>
+  </section>
+</div>

@@ -48,7 +48,7 @@ module Hotdish
         when Hotdish::Jobs::Subject::PRIVATE_NETWORK then "Private network"
         when Hotdish::Jobs::Subject::FIREWALL        then "Firewall"
         when Hotdish::Jobs::Subject::IMAGE           then "Image"
-        when Hotdish::Jobs::Subject::HOST_INSTALL    then "Server install"
+        when Hotdish::Jobs::Subject::HOST_INSTALL    then "Host install"
         when Hotdish::Jobs::Subject::ISO             then "ISO"
         else                                              type.tr("_", " ").capitalize
         end

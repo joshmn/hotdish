@@ -1,15 +1,7 @@
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">Audit log</h1>
-  <div class="ms-auto d-flex flex-wrap gap-2">
-    <a class="btn btn-outline-secondary" href="/audit.csv?<%= h(filter.to_query) %>">Export CSV</a>
-    <form method="post" action="/audit/verify">
-      <%= csrf_field(env) %>
-      <button class="btn btn-outline-secondary" type="submit">Verify chain</button>
-    </form>
-  </div>
-</div>
-
-<form class="row g-2 align-items-end mb-4" method="get" action="/audit">
+<% actions = %(<div class="ms-auto d-flex flex-wrap gap-2"><form method="post" action="/audit/verify">#{csrf_field(env)}<button class="btn btn-outline-secondary" type="submit">Verify chain</button></form><a class="btn btn-outline-secondary" href="/audit.csv?#{h(filter.to_query)}">Export CSV</a></div>) %>
+<%= page_head("Activity", actions) %>
+<%= section_tabs("activity", "audit") %>
+<form class="row g-2 align-items-end mb-3" method="get" action="/audit">
   <div class="col-sm-6 col-lg">
     <label class="form-label" for="audit_actor">Actor</label>
     <input class="form-control" id="audit_actor" name="actor" type="text" value="<%= h(filter.actor) %>">
@@ -35,8 +27,8 @@
     <input class="form-control" id="audit_to" name="to" type="date" value="<%= h(filter.to) %>">
   </div>
   <div class="col-12 col-lg-auto d-flex gap-2">
-    <button class="btn btn-primary" type="submit">Filter</button>
-    <a class="btn btn-outline-secondary" href="/audit">Clear</a>
+    <button class="btn btn-outline-secondary" type="submit">Filter</button>
+    <a class="btn btn-link" href="/audit">Clear</a>
   </div>
   <div class="col-12">
     <p class="form-text mb-0" id="audit_ip_help">Matches the IP exactly. End it with * for a prefix match, like 100.64.*</p>
@@ -49,29 +41,33 @@
 
 <div class="table-responsive">
   <table class="table table-hover align-middle">
-    <thead class="small">
-      <tr><th class="ps-0 text-body-secondary">When</th><th class="text-body-secondary">Actor</th><th class="text-body-secondary">Action</th><th class="text-body-secondary d-none d-md-table-cell">Target</th><th class="text-body-secondary">Result</th><th class="pe-0 text-body-secondary d-none d-lg-table-cell">Details</th></tr>
+    <thead>
+      <tr><th>When</th><th>Who</th><th>Action</th><th class="d-none d-md-table-cell">Target</th><th class="d-none d-md-table-cell">Source IP</th><th>Result</th><th class="d-none d-lg-table-cell">Details</th></tr>
     </thead>
     <tbody>
       <% if rows.empty? %>
-      <tr><td class="ps-0 text-body-secondary" colspan="6">Nothing matches.</td></tr>
+      <tr><td class="text-body-secondary" colspan="7">No entries match.</td></tr>
       <% end %>
       <% rows.each do |entry| %>
       <tr>
-        <td class="ps-0 text-nowrap"><%= h(timestamp(entry.ts)) %></td>
-        <td>
+        <td class="text-nowrap"><%= h(timestamp(entry.ts)) %></td>
+        <td class="fw-medium">
           <%= h(entry.actor) %>
           <% if token_name = entry.token_name %>
-          <span class="badge bg-body-secondary text-body-secondary">token: <%= h(token_name) %></span>
-          <% end %>
-          <% if source = entry.source_ip %>
-          <div class="small"><a class="link-secondary link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/audit?<%= h(filter.to_query({"ip" => source})) %>" title="Filter the log to <%= h(source) %>">from <%= h(source) %></a></div>
+          <%= label_badge("token: #{token_name}") %>
           <% end %>
         </td>
         <td class="font-monospace small"><%= h(entry.action) %></td>
         <td class="d-none d-md-table-cell"><%= h(entry.target || "-") %></td>
-        <td><%= state_badge(entry.result) %></td>
-        <td class="pe-0 d-none d-lg-table-cell">
+        <td class="d-none d-md-table-cell font-monospace">
+          <% if source = entry.source_ip %>
+          <a href="/audit?<%= h(filter.to_query({"ip" => source})) %>" title="Filter the log to <%= h(source) %>"><%= h(source) %></a>
+          <% else %>
+          <span class="text-body-secondary">-</span>
+          <% end %>
+        </td>
+        <td><%= state_dot(entry.result) %></td>
+        <td class="d-none d-lg-table-cell">
           <% unless entry.details == "{}" %>
           <details>
             <summary class="small text-body-secondary text-nowrap">Show details</summary>
@@ -108,4 +104,4 @@
   </ul>
 </nav>
 <% end %>
-<p class="form-text mt-2"><%= total %> <%= total == 1 ? "entry matches" : "entries match" %> match.</p>
+<p class="form-text mt-3"><%= total %> <%= total == 1 ? "entry matches" : "entries match" %>.</p>

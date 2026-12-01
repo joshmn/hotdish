@@ -1,73 +1,70 @@
 <nav aria-label="breadcrumb">
-  <ol class="breadcrumb mb-2">
-    <li class="breadcrumb-item"><a href="/jobs">Jobs</a></li>
-    <li class="breadcrumb-item active" aria-current="page">#<%= job.id %></li>
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="/jobs">Activity</a></li>
+    <li class="breadcrumb-item active" aria-current="page">Job <%= job.id %></li>
   </ol>
 </nav>
+<% cancel_form = Hotdish::Web::JobText.cancellable?(job) ? %(<form class="ms-auto" method="post" action="/jobs/#{job.id}/cancel">#{csrf_field(env)}<button class="btn btn-outline-danger" type="submit">Cancel</button></form>) : "" %>
 <div data-job-id="<%= job.id %>"<%= job.finished? ? "" : " data-reload-on-finish" %>>
-  <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
-    <h1 class="mb-0"><%= h(Hotdish::Web::JobText.label(job.kind)) %><% if name = job.vm_name %> <%= h(name) %><% end %></h1>
-    <% if job.status == "running" %>
-    <span class="badge bg-warning-subtle text-warning-emphasis" data-job-status>running</span>
-    <% else %>
-    <span class="badge <%= job.status == "succeeded" ? "bg-success-subtle text-success-emphasis" : (job.status == "failed" ? "bg-danger-subtle text-danger-emphasis" : (job.finished? ? "bg-body-secondary text-body-secondary" : "bg-warning-subtle text-warning-emphasis")) %>" data-job-status><%= h(job.status.tr("_", " ")) %></span>
-    <% end %>
-    <% if line = Hotdish::Web::JobText.line(place) %>
-    <span class="text-body-secondary small"><%= h(line) %></span>
-    <% end %>
-    <% if Hotdish::Web::JobText.cancellable?(job) %>
-    <form class="ms-auto" method="post" action="/jobs/<%= job.id %>/cancel">
-      <%= csrf_field(env) %>
-      <button class="btn btn-outline-secondary" type="submit">Cancel</button>
-    </form>
-    <% end %>
-  </div>
+  <%= page_head(Hotdish::Web::JobText.label(job.kind) + (job.vm_name ? " #{job.vm_name}" : ""), cancel_form) %>
 
   <% if error = job.error %>
   <div class="alert alert-danger" role="alert"><%= h(error) %></div>
   <% end %>
 
+  <% about = job.subject %>
+  <dl class="row row-cols-2 row-cols-md-4 g-3 mb-4">
+    <div class="col">
+      <dt>Status</dt>
+      <dd><span data-job-status><%= job.status == "running" ? status_dot("warning", "Running") : state_dot(job.status) %></span><% if line = Hotdish::Web::JobText.line(place) %><span class="d-block small text-body-secondary"><%= h(line) %></span><% end %></dd>
+    </div>
+    <div class="col">
+      <dt>Target</dt>
+      <dd><%= render "src/views/jobs/_subject.ecr" %></dd>
+    </div>
+    <div class="col">
+      <dt>Started</dt>
+      <dd><%= h(timestamp(job.started_at || job.created_at)) %></dd>
+    </div>
+    <div class="col">
+      <dt>Started by</dt>
+      <dd><%= h(job.actor) %><% if token = job.token_name %> <%= label_badge("token: #{token}") %><% end %></dd>
+    </div>
+    <% if source = job.source_ip %>
+    <div class="col">
+      <dt>From</dt>
+      <dd class="font-monospace"><a href="/audit?ip=<%= h(URI.encode_www_form(source)) %>"><%= h(source) %></a></dd>
+    </div>
+    <% end %>
+    <% if finished = job.finished_at %>
+    <div class="col">
+      <dt>Finished</dt>
+      <dd><%= h(timestamp(finished)) %></dd>
+    </div>
+    <div class="col">
+      <dt>Duration</dt>
+      <dd><%= h(duration(finished - (job.started_at || job.created_at))) %></dd>
+    </div>
+    <% end %>
+    <% if job.finished? && (total = job.bytes_total) %>
+    <div class="col">
+      <dt>Transferred</dt>
+      <dd><%= h(bytes(job.bytes_done)) %> of <%= h(bytes(total)) %></dd>
+    </div>
+    <% end %>
+  </dl>
+
   <% unless job.finished? %>
   <% percent_done = (job.percent || 0.0).clamp(0.0, 100.0) %>
-  <div class="d-flex justify-content-between small mb-1">
-    <span data-job-phase><%= h(job.phase) %></span>
-  </div>
-  <div class="progress mb-2" role="progressbar" aria-label="Job progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= percent_done.round.to_i %>" data-job-progress>
+  <div class="progress mb-1" role="progressbar" aria-label="Job progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= percent_done.round.to_i %>" data-job-progress>
     <div class="progress-bar" style="width: <%= percent_done.round(1) %>%"></div>
   </div>
-  <% if total = job.bytes_total %>
-  <p class="form-text mb-4"><%= h(bytes(job.bytes_done)) %> of <%= h(bytes(total)) %><% if rate = job.rate %> at <%= h(bytes(rate)) %>/s<% end %><% if eta = job.eta_seconds %>. About <%= h(duration(eta)) %> left<% end %>.</p>
-  <% else %>
-  <div class="mb-4"></div>
-  <% end %>
+  <p class="text-body-secondary mb-4"><span data-job-phase><%= h(job.phase) %></span><% if total = job.bytes_total %>. <%= h(bytes(job.bytes_done)) %> of <%= h(bytes(total)) %><% if rate = job.rate %> at <%= h(bytes(rate)) %>/s<% end %><% if eta = job.eta_seconds %>. About <%= h(duration(eta)) %> left<% end %>.<% end %></p>
   <% end %>
 
-  <div class="row">
-    <div class="col-lg-8 col-xl-6">
-      <dl class="row mb-0">
-        <% about = job.subject %>
-        <dt class="col-sm-4 fw-normal text-body-secondary">What</dt><dd class="col-sm-8"><%= render "src/views/jobs/_subject.ecr" %></dd>
-        <dt class="col-sm-4 fw-normal text-body-secondary">Started by</dt><dd class="col-sm-8"><%= h(job.actor) %><% if token = job.token_name %> <span class="badge bg-body-secondary text-body-secondary">token: <%= h(token) %></span><% end %></dd>
-        <% if source = job.source_ip %>
-        <dt class="col-sm-4 fw-normal text-body-secondary">From</dt><dd class="col-sm-8"><a class="link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/audit?ip=<%= h(URI.encode_www_form(source)) %>"><%= h(source) %></a></dd>
-        <% end %>
-        <dt class="col-sm-4 fw-normal text-body-secondary">Started</dt><dd class="col-sm-8"><%= h(timestamp(job.started_at || job.created_at)) %></dd>
-        <% if finished = job.finished_at %>
-        <dt class="col-sm-4 fw-normal text-body-secondary">Finished</dt><dd class="col-sm-8"><%= h(timestamp(finished)) %></dd>
-        <dt class="col-sm-4 fw-normal text-body-secondary">Duration</dt><dd class="col-sm-8"><%= h(duration(finished - (job.started_at || job.created_at))) %></dd>
-        <% end %>
-        <% if job.finished? && (total = job.bytes_total) %>
-        <dt class="col-sm-4 fw-normal text-body-secondary">Transferred</dt><dd class="col-sm-8"><%= h(bytes(job.bytes_done)) %> of <%= h(bytes(total)) %></dd>
-        <% end %>
-        <dt class="col-sm-4 fw-normal text-body-secondary">Parameters</dt><dd class="col-sm-8 font-monospace small text-break"><%= h(job.params) %></dd>
-      </dl>
-    </div>
-  </div>
+  <h2 class="h5 mb-3">Parameters</h2>
+  <p class="font-monospace small text-break mb-4"><%= h(job.params) %></p>
 
-  <section class="border-top border-dark pt-3 mt-5">
-    <h2 class="h4 mb-3">Log</h2>
-    <div class="ratio ratio-21x9 border rounded">
-      <pre class="m-0 p-3 small font-monospace overflow-auto bg-body-tertiary rounded" data-job-log tabindex="0" aria-label="Job output"><%= h(job.log) %></pre>
-    </div>
-  </section>
+  <h2 class="h5 mb-3">Output</h2>
+  <div class="term bg-black text-light rounded p-3 overflow-auto" data-bs-theme="dark"><pre class="mb-0 text-reset" data-job-log tabindex="0" aria-label="Job output"><%= h(job.log) %></pre></div>
 </div>

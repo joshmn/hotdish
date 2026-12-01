@@ -7,20 +7,15 @@
     <li class="breadcrumb-item active" aria-current="page">Schedule</li>
   </ol>
 </nav>
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <div>
-    <h1 class="mb-1">Backup schedule</h1>
-    <p class="text-body-secondary mb-0">When <%= h(vm.name) %> is backed up, how many backups are kept, and how often a restore is tested. Each part either uses the defaults from System, then Defaults, then Backups, or its own settings.</p>
-  </div>
-  <a class="btn btn-outline-secondary ms-auto" href="<%= h(vm_tab) %>">View backups</a>
-</div>
+<%= page_head("Backup schedule", %(<a class="btn btn-outline-secondary ms-auto" href="#{h(vm_tab)}">View backups</a>)) %>
+<p class="text-body-secondary col-lg-8">When <%= h(vm.name) %> gets backed up, how many backups are kept, and how often a restore is tested. Each part uses the defaults (Settings, then Defaults, then Backups) or its own settings.</p>
 
 <%= render "src/views/backups/_readiness.ecr" %>
 
 <% defaults = ::Hotdish::Backups::Schedule.default(vm.id) %>
 <% unless schedule.all_defaults? %>
 <div class="d-flex flex-wrap align-items-center gap-2 border rounded p-3 mb-4">
-  <span>Some of <%= h(vm.name) %>'s backup settings are its own. Going back to the defaults uses System, then Defaults, then Backups for all of them. The restore drill setting stays as it is.</span>
+  <span>Some of <%= h(vm.name) %>'s backup settings are its own. Going back to the defaults switches all of them to the ones under Settings, then Defaults, then Backups. The restore drill setting isn't touched.</span>
   <form class="ms-auto" method="post" action="<%= h(schedule_path) %>/schedule/defaults">
     <%= csrf_field(env) %>
     <button class="btn btn-sm btn-outline-secondary" type="submit">Go back to defaults</button>
@@ -119,7 +114,7 @@
   </fieldset>
 
   <fieldset class="border-top pt-3 mb-4">
-    <legend class="h5">Restore drills</legend>
+    <legend class="h5 mb-2">Restore drills</legend>
     <div class="row g-3">
       <div class="col-md-3">
         <label class="form-label" for="schedule_drill">Restore drill every (days)</label>
@@ -132,9 +127,9 @@
   <button class="btn btn-primary" type="submit">Save schedule</button>
 </form>
 
-<section class="border-top border-dark pt-3 mt-5">
+<section class="mt-5">
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-    <h2 class="h4 mb-0">Restore drills</h2>
+    <h2 class="h5 mb-0">Restore drills</h2>
     <form class="ms-auto" method="post" action="<%= h(schedule_path) %>/drill">
       <%= csrf_field(env) %>
       <button class="btn btn-sm btn-outline-secondary" type="submit"<%= has_backup && readiness.ready? ? "" : " disabled" %>>Run a drill now</button>
@@ -143,33 +138,33 @@
   <p class="text-body-secondary">A drill restores the latest backup, plus any earlier backups it builds on, into a throwaway VM on an isolated network. It checks that the VM boots and answers, then deletes it.<% unless has_backup %> There's no backup to test yet.<% end %></p>
   <div class="table-responsive">
     <table class="table table-hover align-middle">
-      <thead class="small">
+      <thead>
         <tr>
-          <th class="ps-0 text-body-secondary">Started</th>
-          <th class="text-body-secondary">Result</th>
-          <th class="text-body-secondary d-none d-md-table-cell">Duration</th>
-          <th class="pe-0 text-body-secondary">Detail</th>
+          <th>Started</th>
+          <th>Result</th>
+          <th class="d-none d-md-table-cell">Duration</th>
+          <th>Detail</th>
         </tr>
       </thead>
       <tbody>
         <% drills.each do |drill| %>
         <tr>
-          <td class="ps-0 text-nowrap"><span title="<%= h(timestamp(drill.started_at)) %>"><%= h(time_ago(drill.started_at)) %></span></td>
-          <td><%= state_badge(drill.status) %></td>
+          <td class="fw-medium text-nowrap"><span title="<%= h(timestamp(drill.started_at)) %>"><%= h(time_ago(drill.started_at)) %></span></td>
+          <td><%= state_dot(drill.status) %></td>
           <td class="d-none d-md-table-cell text-body-secondary"><%= h(duration(drill.duration_ms.try { |ms| ms // 1000 })) %></td>
-          <td class="pe-0 text-body-secondary"><%= h(drill.error || "") %></td>
+          <td class="text-body-secondary"><%= h(drill.error || "") %></td>
         </tr>
         <% end %>
         <% if drills.empty? %>
-        <tr><td class="ps-0 text-body-secondary" colspan="4">No drills yet.</td></tr>
+        <tr><td class="text-body-secondary" colspan="4">No restore drills yet.</td></tr>
         <% end %>
       </tbody>
     </table>
   </div>
 </section>
 
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Jobs</h2>
+<section class="mt-5">
+  <h2 class="h5 mb-3">Jobs</h2>
   <%= render "src/views/jobs/_recent.ecr" %>
   <p class="form-text">The last 20 jobs for <%= h(vm.name) %>'s backups: backups, restores, drills and deletes.</p>
 </section>

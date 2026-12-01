@@ -1,14 +1,17 @@
 <% if !readiness.s3 && readiness.s3_unreadable && (host_id = readiness.host_id) %>
-<div class="alert alert-warning" role="alert" data-backups-missing="s3">
-  The S3 keys saved for this server can't be read, so backups can't run. Enter them again on the <a class="alert-link" href="/hosts/<%= h(host_id) %>?tab=settings#s3">server's Settings tab</a>.
+<div class="alert alert-warning d-flex flex-wrap align-items-center gap-3" role="alert" data-backups-missing="s3">
+  <div class="flex-grow-1"><strong>Backups can't run: this host's saved S3 keys can't be read.</strong> Enter them again on the host's Settings tab.</div>
+  <a class="btn btn-sm btn-outline-secondary" href="/hosts/<%= h(host_id) %>?tab=settings#s3">Host settings</a>
 </div>
 <% elsif !readiness.s3 %>
-<div class="alert alert-warning" role="alert" data-backups-missing="s3">
-  S3 isn't set up, so there's nowhere to keep backups. Add your bucket and keys under <a class="alert-link" href="/system/integrations/s3">Integrations, S3 backups</a>.
+<div class="alert alert-warning d-flex flex-wrap align-items-center gap-3" role="alert" data-backups-missing="s3">
+  <div class="flex-grow-1"><strong>Backups can't run: S3 isn't set up.</strong> Add a bucket and keys under Integrations.</div>
+  <a class="btn btn-sm btn-outline-secondary" href="/system/integrations/s3">Set up S3</a>
 </div>
 <% end %>
 <% if !readiness.key %>
-<div class="alert alert-warning" role="alert" data-backups-missing="key">
-  The backup key is missing, so backups can't be made or restored. Put back the key you saved, or restart Hot Dish to make a new one. See the <a class="alert-link" href="/backups/key">Backup key</a> page.
+<div class="alert alert-warning d-flex flex-wrap align-items-center gap-3" role="alert" data-backups-missing="key">
+  <div class="flex-grow-1"><strong>Backups can't run: the backup key is missing.</strong> Put back the key you saved. Restarting Hot Dish makes a new one, but a new key can't read backups made with the old one.</div>
+  <a class="btn btn-sm btn-outline-secondary" href="/backups/key">Backup key</a>
 </div>
 <% end %>
