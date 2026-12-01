@@ -31,12 +31,10 @@ module Hotdish
       RANGES  = Hotdish::Monitoring::Period.keys
       PERIODS = Hotdish::Monitoring::Period.labels.merge({Hotdish::Monitoring::Period::CUSTOM => "Custom range"})
       CHARTS  = [
-        {"CPU usage", "percent", "cpu"},
-        {"Memory usage", "percent", "mem"},
-        {"Network received", "bytes_per_second", "net_rx"},
-        {"Network sent", "bytes_per_second", "net_tx"},
-        {"Disk read", "bytes_per_second", "disk_read"},
-        {"Disk write", "bytes_per_second", "disk_write"},
+        {"CPU usage", "percent", [{"CPU", "cpu"}]},
+        {"Memory usage", "percent", [{"Memory", "mem"}]},
+        {"Network", "bytes_per_second", [{"In", "net_rx"}, {"Out", "net_tx"}]},
+        {"Disk", "bytes_per_second", [{"Read", "disk_read"}, {"Write", "disk_write"}]},
       ]
       ADDRESS_LIMIT  = 512
       OUTPUT_SNIPPET = 500
@@ -266,8 +264,9 @@ module Hotdish
       end
 
       def self.charts(vm : Hotdish::VMs::VM, range : String, from : Int64? = nil, to : Int64? = nil) : Array(ChartSpec)
-        CHARTS.map do |(title, unit, metric)|
-          ChartSpec.new(title, unit, [{url: chart_url(vm, metric, range, from, to), label: title, metric: metric}].to_json)
+        CHARTS.map do |(title, unit, lines)|
+          entries = lines.map { |(label, metric)| {url: chart_url(vm, metric, range, from, to), label: label, metric: metric} }
+          ChartSpec.new(title, unit, entries.to_json)
         end
       end
 

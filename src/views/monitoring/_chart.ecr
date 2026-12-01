@@ -1,0 +1,10 @@
+<% chart_name, _, chart_note = chart.title.partition(", ") %>
+<div class="d-flex flex-wrap align-items-baseline gap-3 border-bottom pb-2 mb-3">
+  <h2 class="h6 mb-0"><%= h(chart_name) %></h2>
+  <% unless chart_note.empty? %>
+  <span class="text-body-secondary small"><%= h(chart_note) %></span>
+  <% end %>
+  <span class="text-body-secondary small d-none" data-chart-stats></span>
+  <div class="ms-auto d-flex flex-wrap gap-3" data-chart-legend></div>
+</div>
+<div class="chart" data-chart data-chart-title="<%= h(chart.title) %>"<%= chart.detail ? " data-chart-detail" : "" %><%= chart.unit == "celsius" ? %( data-height="230") : "" %> data-unit="<%= h(chart.unit) %>" data-series="<%= h(chart.series_json) %>"></div>

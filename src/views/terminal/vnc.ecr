@@ -1,24 +1,32 @@
 <nav aria-label="breadcrumb">
-  <ol class="breadcrumb mb-2">
+  <ol class="breadcrumb">
     <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
     <li class="breadcrumb-item"><a href="/vms/<%= h(name) %>"><%= h(name) %></a></li>
-    <li class="breadcrumb-item active" aria-current="page">VNC console</li>
+    <li class="breadcrumb-item active" aria-current="page">Console</li>
   </ol>
 </nav>
+<%= page_head("#{name} console") %>
+<% console_name = name %>
+<% console_current = "vnc" %>
+<% console_serial = false %>
+<%= render "src/views/vms/_console_nav.ecr" %>
 <div data-vnc data-vm-name="<%= h(name) %>">
-  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-    <h1 class="mb-0">VNC console</h1>
-    <span class="badge bg-body-secondary text-body-secondary" role="status" data-vnc-status>Connecting</span>
-    <div class="ms-auto d-flex flex-wrap align-items-center gap-3">
-      <div class="form-check form-switch mb-0">
-        <input class="form-check-input" type="checkbox" role="switch" id="vnc_scale" data-vnc-scale checked>
-        <label class="form-check-label" for="vnc_scale">Scale to fit</label>
+  <div class="d-flex flex-column bg-body" data-vnc-shell>
+    <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+      <span role="status" data-vnc-status><%= status_dot("warning", "Connecting") %></span>
+      <span class="text-body-secondary d-none d-xl-inline">Works before the OS boots, so you can get to the installer or BIOS.</span>
+      <div class="ms-auto d-flex flex-wrap align-items-center gap-2">
+        <div class="form-check form-switch mb-0 me-2">
+          <input class="form-check-input" type="checkbox" role="switch" id="vnc_scale" data-vnc-scale checked>
+          <label class="form-check-label" for="vnc_scale">Scale to fit</label>
+        </div>
+        <button class="btn btn-sm btn-outline-secondary" type="button" data-vnc-cad disabled>Send Ctrl+Alt+Del</button>
+        <button class="btn btn-sm btn-outline-secondary d-none" type="button" data-vnc-reconnect>Reconnect</button>
+        <button class="btn btn-sm btn-outline-secondary" type="button" data-vnc-fullscreen>Full screen</button>
+        <a class="btn btn-sm btn-outline-secondary" href="/vms/<%= h(name) %>">Disconnect</a>
       </div>
-      <button class="btn btn-outline-secondary btn-sm" type="button" data-vnc-cad disabled>Ctrl+Alt+Del</button>
-      <button class="btn btn-outline-secondary btn-sm d-none" type="button" data-vnc-reconnect>Reconnect</button>
-      <a class="btn btn-outline-secondary btn-sm" href="/vms/<%= h(name) %>">Disconnect</a>
     </div>
+    <div class="term bg-black rounded overflow-hidden flex-grow-1" data-bs-theme="dark" data-vnc-screen></div>
   </div>
-  <div class="border rounded bg-body overflow-hidden" data-bs-theme="dark" data-vnc-screen></div>
-  <p class="form-text mt-2">This is the VM's screen, sent through Hot Dish. The VM's VNC port only listens on the server itself (127.0.0.1), so it isn't open to the internet.</p>
+  <p class="form-text mt-2">This is the VM's screen, relayed by Hot Dish. The VNC port only listens on 127.0.0.1 on the host, so nothing outside the host can reach it directly. Full screen hides the browser too (Esc leaves it).</p>
 </div>

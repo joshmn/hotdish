@@ -14,7 +14,7 @@ describe Hotdish::Web::VMPresenter do
 
   it "charts the hottest sensor per chip, with every sensor of a busy chip in its own detail chart" do
     Hotdish::Monitoring.temperature_names = [] of String
-    Hotdish::Web::HostPresenter.charts(1_i64, "1h").map(&.title).reject(&.starts_with?("Temperature")).size.should eq(7)
+    Hotdish::Web::HostPresenter.charts(1_i64, "1h").map(&.title).reject(&.starts_with?("Temperature")).size.should eq(5)
     Hotdish::Web::HostPresenter.charts(1_i64, "1h").any?(&.detail).should be_false
     Hotdish::Monitoring.temperature_names = [
       "temphot:coretemp 1", "temphot:coretemp 2", "temphot:nvme 1",
@@ -118,9 +118,10 @@ describe Hotdish::Web::VMPresenter do
   it "builds chart series urls for the metrics API" do
     vm = insert_vm("web01")
     charts = Hotdish::Web::VMPresenter.charts(vm, "24h")
-    charts.map(&.title).should eq(["CPU usage", "Memory usage", "Network received", "Network sent", "Disk read", "Disk write"])
-    parsed = JSON.parse(charts[4].series_json).as_a
-    parsed.map { |entry| entry["metric"].as_s }.should eq(["disk_read"])
+    charts.map(&.title).should eq(["CPU usage", "Memory usage", "Network", "Disk"])
+    parsed = JSON.parse(charts[3].series_json).as_a
+    parsed.map { |entry| entry["metric"].as_s }.should eq(["disk_read", "disk_write"])
+    parsed.map { |entry| entry["label"].as_s }.should eq(["Read", "Write"])
     parsed.first["url"].as_s.should contain("/api/v1/metrics?")
     parsed.first["url"].as_s.should contain("subject=vm%3Aweb01")
     parsed.first["url"].as_s.should contain("range=24h")

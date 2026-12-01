@@ -1,25 +1,27 @@
 <nav aria-label="breadcrumb">
-  <ol class="breadcrumb mb-2">
+  <ol class="breadcrumb">
     <li class="breadcrumb-item"><a href="/hosts">Hosts</a></li>
     <li class="breadcrumb-item"><a href="/hosts/<%= target.id %>"><%= h(target.name) %></a></li>
-    <li class="breadcrumb-item active" aria-current="page">Terminal</li>
+    <li class="breadcrumb-item active" aria-current="page">Root terminal</li>
   </ol>
 </nav>
+<%= page_head("Root terminal on #{target.name}", label_badge("Root shell", "danger")) %>
 <div data-terminal data-socket-path="<%= h(socket) %>" data-capture-name="<%= h(target.name) %>" data-mode="root">
-  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-    <h1 class="mb-0">Terminal</h1>
-    <span class="badge bg-danger-subtle text-danger-emphasis">Root shell</span>
+  <div class="d-flex flex-column bg-body" data-term-shell>
+    <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+      <span role="status" data-terminal-status><%= status_dot("warning", "Connecting") %></span>
+      <span class="text-body-secondary d-none d-xl-inline">Closes after <%= idle_minutes %> minutes idle. Recorded for <%= Hotdish::Settings.int("terminal.recording_retention_days") %> days.</span>
+      <div class="ms-auto d-flex flex-wrap align-items-center gap-2">
+        <%= render "src/views/terminal/_capture.ecr" %>
+        <a class="btn btn-sm btn-outline-secondary d-none" href="/hosts/<%= target.id %>/terminal" data-terminal-again>Open a new session</a>
+        <% popout_href = "/hosts/#{target.id}/terminal" %>
+        <%= render "src/views/terminal/_size.ecr" %>
+        <a class="btn btn-sm btn-outline-secondary" href="/hosts/<%= target.id %>">End session</a>
+      </div>
+    </div>
+    <div class="term position-relative flex-grow-1 bg-black rounded" data-bs-theme="dark" data-term-frame>
+      <div class="position-absolute top-0 bottom-0 start-0 end-0 p-3" data-terminal-screen></div>
+    </div>
   </div>
-  <div class="d-flex flex-wrap align-items-center gap-2 small text-body-secondary mb-3">
-    <span class="badge bg-warning-subtle text-warning-emphasis" role="status" data-terminal-status>Connecting</span>
-    <span class="text-body-tertiary">Closes after <%= idle_minutes %> minutes idle</span>
-    <span class="text-body-tertiary">Recording</span>
-    <button class="btn btn-sm btn-outline-secondary" type="button" data-terminal-capture>Capture output</button>
-    <a class="btn btn-sm btn-outline-secondary d-none" href="/hosts/<%= target.id %>/terminal" data-terminal-again>Open a new session</a>
-    <a class="btn btn-sm btn-outline-secondary ms-auto" href="/hosts/<%= target.id %>">End session</a>
-  </div>
-  <div class="ratio ratio-4x3 border rounded bg-body" data-bs-theme="dark">
-    <div class="p-2" data-terminal-screen></div>
-  </div>
-  <p class="form-text mt-2">Type exit or press End session when you're done.</p>
+  <p class="form-text mt-2">Type exit or press End session to finish. Pop out goes back to the confirm page, because every terminal needs its own confirmation. Capture saves the screen as plain text starting when you press it, and you lose it if you close the page first. Expand fills the browser window and keeps the controls. Full screen hides the browser too (Esc leaves it).</p>
 </div>

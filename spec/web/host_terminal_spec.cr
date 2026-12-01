@@ -40,6 +40,10 @@ describe "host terminal over HTTP" do
     body = WebBrowser.session.get("/vms/web01/terminal").body
     body.should contain(%(data-terminal-capture>Capture output</button>))
     body.should contain(%(data-capture-name="web01"))
+    body.should contain("data-term-shell")
+    body.should contain("data-term-expand")
+    body.should contain("data-term-fullscreen")
+    body.should contain(%(href="/vms/web01/terminal?mode=ssh" target="_blank" rel="noopener" data-term-popout>Pop out</a>))
   end
 
   it "needs the csrf token and the exact name before it hands out a ticket" do
@@ -53,6 +57,8 @@ describe "host terminal over HTTP" do
     reply.body.should contain("js/terminal.js")
     reply.body.should contain(%(data-terminal-capture>Capture output</button>))
     reply.body.should contain(%(data-capture-name="local"))
+    reply.body.should contain("data-term-shell")
+    reply.body.should contain(%(href="/hosts/1/terminal" target="_blank" rel="noopener" data-term-popout>Pop out</a>))
     Hotdish::Realtime::HostShell::Tickets.size.should eq(1)
   end
 

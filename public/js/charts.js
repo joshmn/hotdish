@@ -71,14 +71,9 @@
       muted: cssVar("--bs-secondary-color", "#6c757d"),
       grid: cssVar("--bs-border-color", "#dee2e6"),
       font: "12px " + (body.fontFamily || "system-ui, sans-serif"),
-      series: [
-        cssVar("--bs-primary", "#0d6efd"),
-        cssVar("--bs-info-text-emphasis", "#055160"),
-        cssVar("--bs-warning-text-emphasis", "#664d03"),
-        cssVar("--bs-success-text-emphasis", "#0a3622"),
-        cssVar("--bs-danger-text-emphasis", "#58151c"),
-        cssVar("--bs-secondary-text-emphasis", "#2b2f32")
-      ]
+      series: [1, 2, 3, 4, 5, 6].map(function (index) {
+        return cssVar("--app-series-" + index, cssVar("--bs-body-color", "#212529"));
+      })
     };
   }
 
@@ -121,8 +116,10 @@
       format: function (value) { return round(value, 1) + "%"; },
       tick: function (value) { return round(value, 1) + "%"; },
       scale: function (max) {
-        if (!(max > 100)) return { top: 100, step: 25 };
-        return niceScale(max, 10, 100);
+        if (max > 100) return niceScale(max, 10, 100);
+        var target = Math.max(5, Math.ceil(max * 1.4 / 5) * 5);
+        if (target >= 100) return { top: 100, step: 25 };
+        return niceScale(target, 10, 100);
       }
     },
     bytes_per_second: {
@@ -254,7 +251,6 @@
     var unit = unitFor(options.unit);
     var height = options.height || DEFAULT_HEIGHT;
     var legend = options.legend || null;
-    var fill = !!options.fill;
     var state = { data: null, plot: null, windowSeconds: options.windowSeconds || null, spanSeconds: options.spanSeconds || null, fixed: options.fixed || null, step: 60, scale: unit.scale(0), cursor: null };
 
     function destroy() {
@@ -275,7 +271,7 @@
         var colors = theme().series;
         series.forEach(function (entry, index) {
           var item = document.createElement("span");
-          item.className = "chart__legend-item d-inline-flex align-items-center gap-1";
+          item.className = "d-inline-flex align-items-center gap-2";
           if (series.length > 1) {
             var swatch = document.createElement("span");
             swatch.className = "chart__swatch";
@@ -283,15 +279,33 @@
             item.appendChild(swatch);
             var label = document.createElement("span");
             label.textContent = entry.label || "";
+            label.className = "text-body-secondary";
             item.appendChild(label);
           }
           var value = document.createElement("span");
-          value.className = "chart__value fw-medium text-body";
+          value.className = "fw-medium text-body";
+          value.setAttribute("data-chart-value", "");
           item.appendChild(value);
           legend.appendChild(item);
         });
       }
-      return Array.prototype.map.call(legend.children, function (item) { return item.querySelector(".chart__value"); });
+      return Array.prototype.map.call(legend.children, function (item) { return item.querySelector("[data-chart-value]"); });
+    }
+
+    function paintStats() {
+      var stats = options.stats || null;
+      if (!stats) return;
+      var column = state.data && series.length === 1 ? state.data[1] : null;
+      var values = column ? column.filter(function (value) { return typeof value === "number"; }) : [];
+      if (!values.length) {
+        stats.textContent = "";
+        stats.classList.add("d-none");
+        return;
+      }
+      var total = values.reduce(function (sum, value) { return sum + value; }, 0);
+      var peak = values.reduce(function (top, value) { return Math.max(top, value); }, 0);
+      stats.textContent = "average " + unit.format(total / values.length) + ", peak " + unit.format(peak);
+      stats.classList.remove("d-none");
     }
 
     function paintLegend() {
@@ -387,7 +401,7 @@
             values: timeLabels
           }),
           Object.assign({}, axis, {
-            grid: { stroke: colors.grid, width: 1, dash: [4, 4] },
+            grid: { stroke: colors.grid, width: 1 },
             splits: function () {
               var out = [];
               for (var value = state.scale.bottom || 0; value <= state.scale.top + 1e-9; value += state.scale.step) out.push(value);
@@ -405,7 +419,6 @@
           return {
             label: entry.label || "",
             stroke: color,
-            fill: fill ? withAlpha(color, 0.12) : undefined,
             width: 1.5,
             spanGaps: false,
             points: { show: false }
@@ -418,6 +431,7 @@
       destroy();
       el.textContent = "";
       paintLegend();
+      paintStats();
       if (!state.data || state.data[0].length === 0) {
         message(el, "No data in this range.");
         return;
@@ -471,6 +485,7 @@
       if (state.plot) {
         state.plot.setData(state.data);
         paintLegend();
+        paintStats();
       } else {
         draw();
       }
@@ -513,13 +528,26 @@
       return rows.join("\r\n") + "\r\n";
     }
 
+    function table() {
+      if (!state.data || state.data[0].length === 0) return null;
+      return {
+        title: options.title || "",
+        unit: options.unit || "number",
+        labels: series.map(function (entry) { return entry.label || "value"; }),
+        xs: state.data[0],
+        columns: state.data.slice(1)
+      };
+    }
+
     var handle = {
       update: update,
       exportCsv: exportCsv,
+      table: table,
       append: append,
       redraw: draw,
       destroy: destroy,
       setPeriod: setPeriod,
+      title: options.title || "",
       live: function () { return !!state.windowSeconds; },
       fixed: function () { return !!state.fixed; },
       el: el
@@ -573,18 +601,71 @@
     return null;
   }
 
+  function stampNow() {
+    return new Date().toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
+  }
+
+  function fileSlug(parts) {
+    return parts.filter(Boolean).join("-").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  }
+
+  function downloadCsv(name, csv) {
+    var link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    link.download = name + ".csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+  }
+
+  function combinedCsv(tables) {
+    var header = ["time_utc", "unix"];
+    var lookups = [];
+    var seen = {};
+    tables.forEach(function (table) {
+      table.labels.forEach(function (label, index) {
+        header.push(table.title + (table.labels.length > 1 ? " - " + label : "") + " (" + table.unit + ")");
+        var lookup = {};
+        table.xs.forEach(function (ts, row) { lookup[ts] = table.columns[index][row]; });
+        lookups.push(lookup);
+      });
+      table.xs.forEach(function (ts) { seen[ts] = true; });
+    });
+    var rows = [header.map(csvText).join(",")];
+    Object.keys(seen).map(Number).sort(function (a, b) { return a - b; }).forEach(function (ts) {
+      var values = lookups.map(function (lookup) {
+        var value = lookup[ts];
+        return typeof value === "number" && isFinite(value) ? String(value) : "";
+      });
+      if (values.every(function (value) { return value === ""; })) return;
+      rows.push([new Date(ts * 1000).toISOString(), String(ts)].concat(values.map(csvText)).join(","));
+    });
+    return rows.join("\r\n") + "\r\n";
+  }
+
+  function csvText(value) {
+    var text = String(value);
+    if (/^[=+@-]/.test(text)) text = "'" + text;
+    return /[",\n\r]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+  }
+
   function panel(root, options) {
     var period = readPeriod(root);
     var zoomBase = null;
+    var pendingCustom = false;
     var handles = [];
     var form = document.querySelector("[data-chart-period-form]");
-    var select = form ? form.querySelector("[data-chart-period]") : null;
+    var rangeButtons = form ? Array.prototype.slice.call(form.querySelectorAll("[data-chart-range]")) : [];
+    var moreButton = form ? form.querySelector("[data-chart-more]") : null;
+    var applyButton = form ? form.querySelector("[data-chart-apply]") : null;
     var fromInput = form ? form.querySelector("[data-chart-from]") : null;
     var toInput = form ? form.querySelector("[data-chart-to]") : null;
-    var customParts = form ? form.querySelectorAll("[data-chart-custom]") : [];
+    var customPart = form ? form.querySelector("[data-chart-custom]") : null;
     var resetWrap = form ? form.querySelector("[data-chart-reset-wrap]") : null;
     var resetButton = form ? form.querySelector("[data-chart-reset]") : null;
     var errorEl = document.querySelector("[data-chart-period-error]");
+    var subject = root.getAttribute("data-vm") || (root.getAttribute("data-host-id") ? "host-" + root.getAttribute("data-host-id") : "");
 
     function showError(text) {
       if (!errorEl) return;
@@ -597,7 +678,7 @@
     }
 
     function showCustom(visible) {
-      Array.prototype.forEach.call(customParts, function (part) { part.classList.toggle("d-none", !visible); });
+      if (customPart) customPart.classList.toggle("d-none", !visible);
       if (!visible || !fromInput || !toInput) return;
       var low = toLocalInput(earliest());
       var high = toLocalInput(nowSeconds() + 60);
@@ -616,9 +697,31 @@
       toInput.value = toLocalInput(Math.min(to, now));
     }
 
+    function markRange(current) {
+      var moreItem = null;
+      rangeButtons.forEach(function (button) {
+        var on = button.getAttribute("data-chart-range") === current;
+        button.classList.toggle("active", on);
+        if (button.hasAttribute("aria-pressed")) button.setAttribute("aria-pressed", String(on));
+        if (button.classList.contains("dropdown-item")) {
+          if (on) {
+            button.setAttribute("aria-current", "true");
+            moreItem = button;
+          } else {
+            button.removeAttribute("aria-current");
+          }
+        }
+      });
+      if (moreButton) {
+        moreButton.classList.toggle("active", !!moreItem);
+        moreButton.textContent = moreItem ? moreItem.textContent : "More";
+      }
+    }
+
     function syncControls() {
-      if (select) select.value = period.range;
-      showCustom(period.range === "custom");
+      var custom = period.range === "custom" || pendingCustom;
+      markRange(pendingCustom ? "custom" : period.range);
+      showCustom(custom);
       if (period.range === "custom") fillInputs(period);
       if (resetWrap) resetWrap.classList.toggle("d-none", !zoomBase);
     }
@@ -631,6 +734,7 @@
 
     function apply(next) {
       period = next;
+      pendingCustom = false;
       root.setAttribute("data-range", next.range);
       if (next.range === "custom") {
         root.setAttribute("data-from", String(next.from));
@@ -663,6 +767,20 @@
       apply(base);
     }
 
+    function applyCustom() {
+      var now = nowSeconds();
+      var from = fromLocalInput(fromInput ? fromInput.value : "");
+      var to = fromLocalInput(toInput ? toInput.value : "");
+      if (from !== null && from < now - MAX_SPAN && from >= now - MAX_SPAN - 3600) from = earliest();
+      var problem = checkCustom(from, to);
+      if (problem) {
+        showError(problem);
+        return;
+      }
+      zoomBase = null;
+      apply({ range: "custom", from: from, to: Math.min(to, now) });
+    }
+
     var view = periodView(period);
     root.querySelectorAll("[data-chart]").forEach(function (el) {
       var series = [];
@@ -673,10 +791,11 @@
       }
       var handle = timeseries(el, {
         series: series,
+        title: el.getAttribute("data-chart-title") || "",
         unit: el.getAttribute("data-unit"),
         legend: el.parentElement.querySelector("[data-chart-legend]"),
-        fill: el.getAttribute("data-unit") !== "celsius",
-        height: options.height || 180,
+        stats: el.parentElement.querySelector("[data-chart-stats]"),
+        height: Number(el.getAttribute("data-height")) || options.height || 190,
         windowSeconds: view.windowSeconds,
         spanSeconds: view.spanSeconds,
         fixed: view.fixed,
@@ -684,25 +803,6 @@
         onReset: resetZoom
       });
       handles.push(handle);
-      var exportButton = el.closest("section") ? el.closest("section").querySelector("[data-chart-export]") : null;
-      if (exportButton) {
-        exportButton.addEventListener("click", function () {
-          var csv = handle.exportCsv();
-          if (csv === null) return;
-          var heading = el.closest("section").querySelector("h2");
-          var subject = root.getAttribute("data-vm") || (root.getAttribute("data-host-id") ? "host-" + root.getAttribute("data-host-id") : "");
-          var stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
-          var parts = [subject, heading ? heading.textContent : "chart", stamp].filter(Boolean);
-          var name = parts.join("-").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + ".csv";
-          var link = document.createElement("a");
-          link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-          link.download = name;
-          document.body.appendChild(link);
-          link.click();
-          link.remove();
-          setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
-        });
-      }
       if (options.topic) {
         live(handle, options.topic, function (stats) {
           if (!handle.live()) return null;
@@ -715,6 +815,32 @@
       }
     });
 
+    function exportTables(list, name) {
+      var tables = list.map(function (handle) { return handle.table(); }).filter(Boolean);
+      if (!tables.length) return;
+      downloadCsv(fileSlug([subject, name, stampNow()]), combinedCsv(tables));
+    }
+
+    if (form) {
+      Array.prototype.forEach.call(form.querySelectorAll("[data-chart-export]"), function (item) {
+        item.addEventListener("click", function () {
+          var title = item.getAttribute("data-chart-export");
+          var handle = handles.filter(function (candidate) { return candidate.title === title; })[0];
+          if (!handle) return;
+          var csv = handle.exportCsv();
+          if (csv !== null) downloadCsv(fileSlug([subject, title, stampNow()]), csv);
+        });
+      });
+      Array.prototype.forEach.call(form.querySelectorAll("[data-chart-export-all]"), function (item) {
+        item.addEventListener("click", function () { exportTables(handles, "all charts"); });
+      });
+      Array.prototype.forEach.call(form.querySelectorAll("[data-chart-export-detail]"), function (item) {
+        item.addEventListener("click", function () {
+          exportTables(handles.filter(function (handle) { return handle.el.hasAttribute("data-chart-detail"); }), "temperature sensors");
+        });
+      });
+    }
+
     setInterval(function () {
       handles.forEach(function (handle) { if (!handle.live() && !handle.fixed()) handle.update(); });
     }, REFRESH_MS);
@@ -723,36 +849,27 @@
       window.Hotdish.onReconnect(function () { handles.forEach(function (handle) { handle.update(); }); });
     }
 
-    if (form && select) {
+    if (form && rangeButtons.length) {
       syncControls();
-      select.addEventListener("change", function () {
-        if (select.value === "custom") {
-          showCustom(true);
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        var submitter = event.submitter || null;
+        var typing = document.activeElement && customPart && customPart.contains(document.activeElement);
+        if (submitter === applyButton || typing) {
+          applyCustom();
+          return;
+        }
+        var key = submitter ? submitter.getAttribute("data-chart-range") : null;
+        if (!key) return;
+        if (key === "custom") {
+          pendingCustom = true;
+          syncControls();
           fillInputs(period);
           if (fromInput) fromInput.focus();
           return;
         }
         zoomBase = null;
-        apply({ range: select.value });
-      });
-      form.addEventListener("submit", function (event) {
-        event.preventDefault();
-        if (select.value !== "custom") {
-          zoomBase = null;
-          apply({ range: select.value });
-          return;
-        }
-        var now = nowSeconds();
-        var from = fromLocalInput(fromInput ? fromInput.value : "");
-        var to = fromLocalInput(toInput ? toInput.value : "");
-        if (from !== null && from < now - MAX_SPAN && from >= now - MAX_SPAN - 3600) from = earliest();
-        var problem = checkCustom(from, to);
-        if (problem) {
-          showError(problem);
-          return;
-        }
-        zoomBase = null;
-        apply({ range: "custom", from: from, to: Math.min(to, now) });
+        apply({ range: key });
       });
     }
     if (resetButton) resetButton.addEventListener("click", resetZoom);
@@ -849,7 +966,7 @@
             values: function (u, ticks) { return ticks.map(function (tick) { return String(tick); }); }
           }),
           Object.assign({}, axis, {
-            grid: { stroke: colors.grid, width: 1, dash: [4, 4] },
+            grid: { stroke: colors.grid, width: 1 },
             splits: function () {
               var out = [];
               for (var value = 0; value <= state.scale.top + 1e-9; value += state.scale.step) out.push(value);

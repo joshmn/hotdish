@@ -9,15 +9,27 @@ if (root) {
   const scale = root.querySelector("[data-vnc-scale]");
   const cad = root.querySelector("[data-vnc-cad]");
   const reconnect = root.querySelector("[data-vnc-reconnect]");
+  const shell = root.querySelector("[data-vnc-shell]");
+  const fullButton = root.querySelector("[data-vnc-fullscreen]");
   let rfb = null;
 
-  const setStatus = (text) => {
-    status.textContent = text;
+  const setStatus = (text, kind) => {
+    const wrap = document.createElement("span");
+    wrap.className = "d-inline-flex align-items-center gap-2";
+    const dot = document.createElement("span");
+    dot.className = `dot bg-${kind || "danger"}`;
+    wrap.appendChild(dot);
+    wrap.appendChild(document.createTextNode(text));
+    status.replaceChildren(wrap);
   };
 
   const sizeScreen = () => {
-    const top = screen.getBoundingClientRect().top;
-    screen.style.height = `${Math.max(240, window.innerHeight - top - 24)}px`;
+    if (document.fullscreenElement === shell) {
+      screen.style.height = "";
+      return;
+    }
+    const top = screen.getBoundingClientRect().top + window.scrollY;
+    screen.style.height = `${Math.max(384, window.innerHeight - top - 96)}px`;
   };
 
   const preflight = async () => {
@@ -39,11 +51,11 @@ if (root) {
     screen.replaceChildren();
     reconnect.classList.add("d-none");
     cad.disabled = true;
-    setStatus("Connecting");
+    setStatus("Connecting", "warning");
     sizeScreen();
     const problem = await preflight();
     if (problem) {
-      setStatus(problem);
+      setStatus(problem, "danger");
       reconnect.classList.remove("d-none");
       return;
     }
@@ -55,7 +67,7 @@ if (root) {
     current.focusOnClick = true;
     current.addEventListener("connect", () => {
       if (rfb !== current) return;
-      setStatus("Connected");
+      setStatus("Connected", "success");
       cad.disabled = false;
       current.focus();
     });
@@ -63,15 +75,16 @@ if (root) {
       if (rfb !== current) return;
       rfb = null;
       cad.disabled = true;
-      setStatus(event.detail && event.detail.clean ? "Disconnected" : "Connection lost");
+      if (event.detail && event.detail.clean) setStatus("Disconnected", "secondary");
+      else setStatus("Connection lost", "danger");
       reconnect.classList.remove("d-none");
     });
     current.addEventListener("credentialsrequired", () => {
-      setStatus("The console is asking for a password, and Hot Dish can't send one");
+      setStatus("The console is asking for a password, and Hot Dish can't send one", "warning");
     });
     current.addEventListener("securityfailure", (event) => {
       const reason = event.detail && event.detail.reason ? `: ${event.detail.reason}` : "";
-      setStatus(`The console refused the connection${reason}`);
+      setStatus(`The console refused the connection${reason}`, "danger");
     });
   };
 
@@ -88,6 +101,24 @@ if (root) {
 
   reconnect.addEventListener("click", connect);
   window.addEventListener("resize", sizeScreen);
+
+  if (shell && fullButton) {
+    fullButton.addEventListener("click", () => {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else if (shell.requestFullscreen) shell.requestFullscreen().catch(() => {});
+    });
+    document.addEventListener("fullscreenchange", () => {
+      const on = document.fullscreenElement === shell;
+      shell.classList.toggle("p-3", on);
+      fullButton.textContent = on ? "Exit full screen" : "Full screen";
+      if (navigator.keyboard) {
+        if (on && navigator.keyboard.lock) Promise.resolve(navigator.keyboard.lock(["Escape"])).catch(() => {});
+        else if (!on && navigator.keyboard.unlock) navigator.keyboard.unlock();
+      }
+      sizeScreen();
+      if (on && rfb) rfb.focus();
+    });
+  }
 
   window.addEventListener("beforeunload", () => {
     if (rfb) rfb.disconnect();

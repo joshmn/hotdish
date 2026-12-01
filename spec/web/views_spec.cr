@@ -206,20 +206,18 @@ describe "vm page" do
     html = WebSpec.render_vm_show(pg)
     html.should contain("data-vm-charts")
     html.should contain(%(data-range="24h"))
-    html.should contain(%(<option value="24h" selected>Last 24 hours</option>))
-    html.should contain(%(<option value="5m">Last 5 minutes</option>))
+    html.should contain(%(name="range" value="24h" aria-pressed="true" data-chart-range="24h"))
+    html.should contain(%(name="range" value="6h" aria-pressed="false" data-chart-range="6h"))
     html.should contain("&quot;metric&quot;:&quot;cpu&quot;")
-    html.should contain(%(<option value="90d">Last 90 days</option>))
-    html.should contain(%(<option value="15m">Last 15 minutes</option>))
-    html.should contain(%(<option value="custom">Custom range</option>))
+    html.should contain(%(name="range" value="90d" data-chart-range="90d">Last 90 days</button>))
+    html.should contain(%(name="range" value="5m" data-chart-range="5m">Last 5 minutes</button>))
+    html.should contain(%(name="range" value="custom" aria-pressed="false" data-chart-range="custom">Custom</button>))
     html.should contain(%(action="/vms/web01"))
     html.should contain("data-chart-period-form")
     html.should contain(%(type="datetime-local" id="chart_from"))
     html.should contain(%(type="datetime-local" id="chart_to"))
     html.should contain(">Apply</button>")
     html.should contain(">Reset zoom</button>")
-    html.should contain(%(<noscript><button class="btn btn-outline-secondary" type="submit">Show</button></noscript>))
-    html.should contain("col-12 col-md-auto")
     html.should contain("Drag across a chart to zoom in, double-click to zoom out.")
     html.should_not contain("data-from=")
     html.should_not contain(%(name="from"))
@@ -232,7 +230,7 @@ describe "vm page" do
     pg.range_from = 1_800_000_000_i64
     pg.range_to = 1_800_003_600_i64
     html = WebSpec.render_vm_show(pg)
-    html.should contain(%(<option value="custom" selected>Custom range</option>))
+    html.should contain(%(name="range" value="custom" aria-pressed="true" data-chart-range="custom"))
     html.should contain(%(data-range="custom" data-from="1800000000" data-to="1800003600"))
     html.should contain(%(<input type="hidden" name="from" value="1800000000">))
     html.should contain(%(<input type="hidden" name="to" value="1800003600">))
@@ -240,7 +238,7 @@ describe "vm page" do
     errored.range_error = "History only goes back 90 days."
     error_html = WebSpec.render_vm_show(errored)
     error_html.should contain(%(<p class="small text-danger mb-2" role="alert" data-chart-period-error>History only goes back 90 days.</p>))
-    error_html.should contain(%(<option value="1h" selected>Last hour</option>))
+    error_html.should contain(%(name="range" value="1h" aria-pressed="true" data-chart-range="1h"))
   end
 
   it "renders bandwidth below the charts on the monitoring tab" do
@@ -452,11 +450,13 @@ describe "vm page" do
     html.should_not contain(%(action="/vms/web01/resize"))
   end
 
-  it "puts an export button on every chart" do
+  it "puts one export menu on the page with an entry for every chart" do
     pg = page(WebSpec.vm, "charts")
     pg.charts = [Hotdish::Web::ChartSpec.new("CPU usage", "percent", "[]"), Hotdish::Web::ChartSpec.new("Memory usage", "percent", "[]")]
     html = WebSpec.render_vm_show(pg)
-    html.scan(%(data-chart-export>Export CSV</button>)).size.should eq(2)
+    html.scan("data-chart-export-all>").size.should eq(1)
+    html.should contain(%(data-chart-export="CPU usage">CPU usage as CSV</button>))
+    html.should contain(%(data-chart-export="Memory usage">Memory usage as CSV</button>))
   end
 
   it "has a network tab" do

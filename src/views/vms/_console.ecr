@@ -1,18 +1,15 @@
 <% vm = page.vm %>
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <p class="text-body-secondary mb-0">Everything the VM prints to its serial console, saved to <span class="font-monospace small"><%= h(Hotdish::Paths.console_log(vm.name)) %></span>.</p>
-  <% if vm.status == "ready" || vm.rescue? %>
-  <div class="ms-auto d-flex flex-wrap gap-2">
-    <a class="btn btn-sm btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/terminal<%= vm.rescue? ? "?mode=serial" : "" %>">Terminal</a>
-    <a class="btn btn-sm btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/vnc">VNC console</a>
-  </div>
-  <% else %>
-  <p class="ms-auto small text-body-secondary mb-0">Terminal opens once <%= h(vm.name) %> is ready. Until then, watch it start up below.</p>
-  <% end %>
-</div>
-<% if vm.status == "ready" %>
-<p class="small text-body-secondary">Signing in on the VNC console or the serial terminal needs a password for the VM's user. Set one on the <a href="<%= h(Hotdish::Web::VMPresenter.settings_path(vm.name, "access", "password")) %>">Settings</a> tab.</p>
+<% console_name = vm.name %>
+<% console_current = "log" %>
+<% console_serial = vm.rescue? %>
+<%= render "src/views/vms/_console_nav.ecr" %>
+<p class="text-body-secondary mb-2">Output from the VM's serial console, saved to <span class="font-monospace"><%= h(Hotdish::Paths.console_log(vm.name)) %></span>. Read-only.</p>
+<% unless vm.status == "ready" || vm.rescue? %>
+<p class="text-body-secondary">Terminal and VNC open once <%= h(vm.name) %> is ready. Until then, you can watch it boot below.</p>
 <% end %>
-<div class="ratio ratio-21x9 border rounded">
-  <pre class="m-0 p-3 small font-monospace overflow-auto bg-body-tertiary rounded" data-console="<%= h(vm.name) %>" tabindex="0" aria-label="Console log"><%= h(page.console_text) %></pre>
+<% if vm.status == "ready" %>
+<p class="form-text mb-3">Signing in on the VNC console or the serial terminal takes a password for the VM's user. Set one on the <a href="<%= h(Hotdish::Web::VMPresenter.settings_path(vm.name, "access", "password")) %>">Settings</a> tab.</p>
+<% end %>
+<div class="ratio ratio-16x9">
+  <pre class="bg-black text-light rounded p-3 m-0 small font-monospace overflow-auto" data-bs-theme="dark" data-console="<%= h(vm.name) %>" tabindex="0" aria-label="Console log"><%= h(page.console_text) %></pre>
 </div>

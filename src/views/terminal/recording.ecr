@@ -1,43 +1,36 @@
 <nav aria-label="breadcrumb">
-  <ol class="breadcrumb mb-2">
+  <ol class="breadcrumb">
     <li class="breadcrumb-item"><a href="/audit">Audit log</a></li>
     <li class="breadcrumb-item active" aria-current="page">Terminal recording</li>
   </ol>
 </nav>
-<div class="d-flex flex-wrap align-items-center gap-2 mb-4">
-  <h1 class="mb-0">Terminal recording</h1>
-  <a class="btn btn-outline-secondary ms-auto" href="/recordings/<%= h(row.id) %>.cast">Download .cast</a>
-</div>
-<div class="row mb-4">
-  <div class="col-lg-8 col-xl-6">
-    <dl class="row mb-0">
-      <% if row.host? %>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Host</dt><dd class="col-sm-8"><% if host_id = row.host_id %><a href="/hosts/<%= host_id %>"><%= h(row.vm_name) %></a><% else %><%= h(row.vm_name) %><% end %></dd>
-      <% else %>
-      <dt class="col-sm-4 fw-normal text-body-secondary">VM</dt><dd class="col-sm-8"><a href="/vms/<%= h(row.vm_name) %>"><%= h(row.vm_name) %></a></dd>
-      <% end %>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Actor</dt><dd class="col-sm-8"><%= h(row.actor) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Mode</dt><dd class="col-sm-8"><%= row.host? ? "Root shell" : (row.mode == "ssh" ? "SSH" : "Serial") %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Started</dt><dd class="col-sm-8"><%= h(timestamp(row.started_at)) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Length</dt><dd class="col-sm-8"><%= h(length) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Kept until</dt><dd class="col-sm-8"><%= h(timestamp(row.started_at + Hotdish::Settings.int("terminal.recording_retention_days").to_i64 * 86400)) %></dd>
-    </dl>
-  </div>
-</div>
+<%= page_head("Terminal recording", %(<a class="btn btn-outline-secondary ms-auto" href="/recordings/#{h(row.id)}.cast">Download .cast</a>)) %>
+<dl class="row row-cols-2 row-cols-md-3 row-cols-xl-6 g-3 mb-4">
+  <% if row.host? %>
+  <div class="col"><dt>Host</dt><dd><% if host_id = row.host_id %><a href="/hosts/<%= host_id %>"><%= h(row.vm_name) %></a><% else %><%= h(row.vm_name) %><% end %></dd></div>
+  <% else %>
+  <div class="col"><dt>VM</dt><dd><a href="/vms/<%= h(row.vm_name) %>"><%= h(row.vm_name) %></a></dd></div>
+  <% end %>
+  <div class="col"><dt>Actor</dt><dd><%= h(row.actor) %></dd></div>
+  <div class="col"><dt>Mode</dt><dd><%= row.host? ? "Root shell" : (row.mode == "ssh" ? "SSH" : "Serial") %></dd></div>
+  <div class="col"><dt>Started</dt><dd><%= h(timestamp(row.started_at)) %></dd></div>
+  <div class="col"><dt>Length</dt><dd><%= h(length) %></dd></div>
+  <div class="col"><dt>Kept until</dt><dd><%= h(timestamp(row.started_at + Hotdish::Settings.int("terminal.recording_retention_days").to_i64 * 86400)) %></dd></div>
+</dl>
 <div data-player data-cast-url="/recordings/<%= h(row.id) %>.cast" data-max-bytes="<%= h(limit) %>">
-  <div class="ratio ratio-4x3 border rounded bg-body mb-3" data-bs-theme="dark">
-    <div class="p-2" data-player-screen></div>
+  <div class="term bg-black rounded p-3 overflow-auto mb-3" data-bs-theme="dark">
+    <div data-player-screen></div>
   </div>
   <div class="d-flex flex-wrap align-items-center gap-2">
-    <button class="btn btn-primary" type="button" data-player-toggle disabled>Play</button>
+    <button class="btn btn-sm btn-primary" type="button" data-player-toggle disabled>Play</button>
     <label class="visually-hidden" for="rec_speed">Speed</label>
-    <select class="form-select w-auto" id="rec_speed" data-player-speed>
+    <select class="form-select form-select-sm w-auto" id="rec_speed" data-player-speed>
       <option value="1">1x</option>
       <option value="2">2x</option>
       <option value="4">4x</option>
     </select>
     <label class="visually-hidden" for="rec_seek">Position</label>
     <input class="form-range flex-grow-1 w-auto" id="rec_seek" type="range" min="0" max="100" step="any" value="0" data-player-seek disabled>
-    <span class="small text-body-secondary font-monospace" role="status" data-player-time>Loading</span>
+    <span class="text-body-secondary font-monospace" role="status" data-player-time>Loading the recording</span>
   </div>
 </div>

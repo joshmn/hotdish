@@ -46,6 +46,13 @@
     const status = root.querySelector("[data-terminal-status]");
     const reconnect = root.querySelector("[data-terminal-reconnect]");
     const captureButton = root.querySelector("[data-terminal-capture]");
+    const capturing = root.querySelector("[data-terminal-capturing]");
+    const capturingText = root.querySelector("[data-terminal-capturing-text]");
+    const shell = root.querySelector("[data-term-shell]");
+    const frame = root.querySelector("[data-term-frame]");
+    const expandButton = root.querySelector("[data-term-expand]");
+    const fullButton = root.querySelector("[data-term-fullscreen]");
+    const popout = root.querySelector("[data-term-popout]");
     const radios = Array.from(root.querySelectorAll('input[name="mode"]'));
     const encoder = new TextEncoder();
     const term = new Terminal({ cursorBlink: true, fontSize: 14, fontFamily: FONT, scrollback: 5000, theme: THEME });
@@ -60,39 +67,45 @@
     let closing = false;
     let lastError = "";
 
-    const BADGE = {
-      success: "bg-success-subtle text-success-emphasis",
-      warning: "bg-warning-subtle text-warning-emphasis",
-      danger: "bg-danger-subtle text-danger-emphasis",
-      neutral: "bg-body-secondary text-body-secondary"
-    };
-
     const setStatus = (text) => {
       let kind = "danger";
       if (/^Connected/.test(text)) kind = "success";
       else if (/^(Connecting|Switched)/.test(text)) kind = "warning";
-      else if (/^Session closed/.test(text)) kind = "neutral";
-      status.textContent = text;
-      status.className = `badge ${BADGE[kind]}`;
+      else if (/^Session closed/.test(text)) kind = "secondary";
+      const wrap = document.createElement("span");
+      wrap.className = "d-inline-flex align-items-center gap-2";
+      const dot = document.createElement("span");
+      dot.className = `dot bg-${kind}`;
+      wrap.appendChild(dot);
+      wrap.appendChild(document.createTextNode(text));
+      status.replaceChildren(wrap);
     };
+
+    const via = () => (mode === "root" ? "" : ` over ${mode}`);
 
     const setMode = (value) => {
       mode = value;
       radios.forEach((radio) => {
         radio.checked = radio.value === value;
       });
+      if (popout && root.dataset.vmName) {
+        const url = new URL(popout.getAttribute("href"), location.href);
+        url.searchParams.set("mode", value);
+        popout.setAttribute("href", `${url.pathname}${url.search}`);
+      }
     };
 
     const captureLabel = () => {
       if (!captureButton) return;
       if (!capture) {
         captureButton.textContent = "Capture output";
-        captureButton.className = "btn btn-sm btn-outline-secondary";
+        if (capturing) capturing.classList.add("d-none");
         return;
       }
       const kilobytes = Math.max(1, Math.round(captured / 1024));
-      captureButton.textContent = `Stop and download (${kilobytes} KB)`;
-      captureButton.className = "btn btn-sm btn-outline-danger";
+      captureButton.textContent = "Stop and download";
+      if (capturingText) capturingText.textContent = `Capturing, ${kilobytes} KB`;
+      if (capturing) capturing.classList.remove("d-none");
     };
 
     const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
@@ -143,6 +156,27 @@
       }
     };
 
+    const expanded = () => !!expandButton && expandButton.getAttribute("aria-pressed") === "true";
+    const fullscreen = () => !!shell && document.fullscreenElement === shell;
+
+    const sizeFrame = () => {
+      if (!frame) return;
+      if (expanded() || fullscreen()) {
+        frame.style.height = "";
+        return;
+      }
+      const top = frame.getBoundingClientRect().top + window.scrollY;
+      frame.style.height = `${Math.max(384, window.innerHeight - top - 96)}px`;
+    };
+
+    const relayout = () => {
+      sizeFrame();
+      requestAnimationFrame(() => {
+        refit();
+        sendResize();
+      });
+    };
+
     const handleControl = (raw) => {
       let message;
       try {
@@ -175,14 +209,14 @@
       if (reconnect) reconnect.classList.add("d-none");
       lastError = "";
       refit();
-      setStatus(`Connecting (${mode})`);
+      setStatus(`Connecting${via()}`);
       const ws = new WebSocket(socketUrl());
       ws.binaryType = "arraybuffer";
       socket = ws;
       closing = false;
       ws.addEventListener("open", () => {
         if (socket !== ws) return;
-        setStatus(`Connected (${mode})`);
+        setStatus(`Connected${via()}`);
         term.focus();
         sendResize();
       });
@@ -239,7 +273,44 @@
     }
 
     new ResizeObserver(refit).observe(screen);
-    window.addEventListener("resize", refit);
+    window.addEventListener("resize", relayout);
+
+    const GROW = ["fixed-top", "vh-100", "p-3"];
+
+    if (shell && expandButton) {
+      expandButton.addEventListener("click", () => {
+        const on = !expanded();
+        GROW.forEach((name) => shell.classList.toggle(name, on));
+        expandButton.setAttribute("aria-pressed", String(on));
+        expandButton.classList.toggle("active", on);
+        expandButton.textContent = on ? "Shrink" : "Expand";
+        relayout();
+        term.focus();
+      });
+    }
+
+    if (shell && fullButton) {
+      fullButton.addEventListener("click", () => {
+        if (document.fullscreenElement) {
+          document.exitFullscreen();
+        } else if (shell.requestFullscreen) {
+          shell.requestFullscreen().catch(() => {});
+        }
+      });
+      document.addEventListener("fullscreenchange", () => {
+        const on = fullscreen();
+        shell.classList.toggle("p-3", on || expanded());
+        fullButton.textContent = on ? "Exit full screen" : "Full screen";
+        if (navigator.keyboard) {
+          if (on && navigator.keyboard.lock) Promise.resolve(navigator.keyboard.lock(["Escape"])).catch(() => {});
+          else if (!on && navigator.keyboard.unlock) navigator.keyboard.unlock();
+        }
+        relayout();
+        if (on) term.focus();
+      });
+    }
+
+    sizeFrame();
 
     radios.forEach((radio) => {
       radio.addEventListener("change", () => {

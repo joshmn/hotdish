@@ -1,30 +1,37 @@
 <nav aria-label="breadcrumb">
-  <ol class="breadcrumb mb-2">
+  <ol class="breadcrumb">
     <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
     <li class="breadcrumb-item"><a href="/vms/<%= h(name) %>"><%= h(name) %></a></li>
-    <li class="breadcrumb-item active" aria-current="page">Terminal</li>
+    <li class="breadcrumb-item active" aria-current="page">Console</li>
   </ol>
 </nav>
+<%= page_head("#{name} console") %>
+<% console_name = name %>
+<% console_current = "terminal" %>
+<% console_serial = false %>
+<%= render "src/views/vms/_console_nav.ecr" %>
 <div data-terminal data-vm-name="<%= h(name) %>" data-capture-name="<%= h(name) %>" data-mode="<%= h(mode) %>">
-  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-    <h1 class="mb-0">Terminal</h1>
-    <div class="btn-group ms-auto" role="group" aria-label="Mode">
-      <input class="btn-check" type="radio" name="mode" id="mode_ssh" value="ssh" autocomplete="off"<%= checked(mode == "ssh") %>>
-      <label class="btn btn-outline-secondary" for="mode_ssh">SSH</label>
-      <input class="btn-check" type="radio" name="mode" id="mode_serial" value="serial" autocomplete="off"<%= checked(mode == "serial") %>>
-      <label class="btn btn-outline-secondary" for="mode_serial">Serial</label>
+  <div class="d-flex flex-column bg-body" data-term-shell>
+    <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+      <div class="btn-group" role="group" aria-label="Mode">
+        <input class="btn-check" type="radio" name="mode" id="mode_ssh" value="ssh" autocomplete="off"<%= checked(mode == "ssh") %>>
+        <label class="btn btn-sm btn-outline-secondary" for="mode_ssh">SSH</label>
+        <input class="btn-check" type="radio" name="mode" id="mode_serial" value="serial" autocomplete="off"<%= checked(mode == "serial") %>>
+        <label class="btn btn-sm btn-outline-secondary" for="mode_serial">Serial</label>
+      </div>
+      <span role="status" data-terminal-status><%= status_dot("warning", "Connecting") %></span>
+      <span class="text-body-secondary d-none d-xl-inline">Closes after <%= Hotdish::Settings.int("terminal.idle_minutes") %> minutes idle. Recorded for <%= Hotdish::Settings.int("terminal.recording_retention_days") %> days.</span>
+      <div class="ms-auto d-flex flex-wrap align-items-center gap-2">
+        <%= render "src/views/terminal/_capture.ecr" %>
+        <button class="btn btn-sm btn-outline-secondary d-none" type="button" data-terminal-reconnect>Reconnect</button>
+        <% popout_href = "#{Hotdish::Web::VMPresenter.path(name)}/terminal?mode=#{mode}" %>
+        <%= render "src/views/terminal/_size.ecr" %>
+        <a class="btn btn-sm btn-outline-secondary" href="/vms/<%= h(name) %>">End session</a>
+      </div>
+    </div>
+    <div class="term position-relative flex-grow-1 bg-black rounded" data-bs-theme="dark" data-term-frame>
+      <div class="position-absolute top-0 bottom-0 start-0 end-0 p-3" data-terminal-screen></div>
     </div>
   </div>
-  <div class="d-flex flex-wrap align-items-center gap-2 small text-body-secondary mb-3">
-    <span class="badge bg-warning-subtle text-warning-emphasis" role="status" data-terminal-status>Connecting</span>
-    <span class="text-body-tertiary">Closes after <%= Hotdish::Settings.int("terminal.idle_minutes") %> minutes idle</span>
-    <span class="text-body-tertiary">Recording</span>
-    <button class="btn btn-sm btn-outline-secondary" type="button" data-terminal-capture>Capture output</button>
-    <button class="btn btn-sm btn-outline-secondary d-none" type="button" data-terminal-reconnect>Reconnect</button>
-    <a class="btn btn-sm btn-outline-secondary ms-auto" href="/vms/<%= h(name) %>">End session</a>
-  </div>
-  <div class="ratio ratio-4x3 border rounded bg-body" data-bs-theme="dark">
-    <div class="p-2" data-terminal-screen></div>
-  </div>
-  <p class="form-text mt-2">Serial connects straight to the VM's console, so it works even when the VM's network is broken. Hot Dish switches to it on its own if SSH can't connect.</p>
+  <p class="form-text mt-2">Serial connects straight to the VM's console, so it works even when the VM's network is down. Hot Dish switches to it by itself if SSH can't connect. Capture saves the screen as plain text starting when you press it, and you lose it if you close the page first. Expand fills the browser window and keeps the controls. Full screen hides the browser too (Esc leaves it).</p>
 </div>

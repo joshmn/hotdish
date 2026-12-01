@@ -119,13 +119,11 @@ module Hotdish
       LIVE_TABS         = ["storage", "security", "updates"]
       MOVED             = {"hardware" => {"overview", "hardware"}, "bandwidth" => {"charts", "bandwidth"}}
       CHARTS            = [
-        {"CPU usage", "percent", "cpu"},
-        {"Memory usage", "percent", "mem"},
-        {"Network received", "bytes_per_second", "net_rx"},
-        {"Network sent", "bytes_per_second", "net_tx"},
-        {"Disk read", "bytes_per_second", "disk_read"},
-        {"Disk write", "bytes_per_second", "disk_write"},
-        {"Load, 1 minute", "number", "load1"},
+        {"CPU usage", "percent", [{"CPU", "cpu"}]},
+        {"Memory usage", "percent", [{"Memory", "mem"}]},
+        {"Network", "bytes_per_second", [{"In", "net_rx"}, {"Out", "net_tx"}]},
+        {"Disk", "bytes_per_second", [{"Read", "disk_read"}, {"Write", "disk_write"}]},
+        {"Load, 1 minute", "number", [{"Load", "load1"}]},
       ]
 
       def self.path(id : Int64, tab : String = "overview") : String
@@ -293,8 +291,9 @@ module Hotdish
       end
 
       def self.charts(host_id : Int64, range : String, from : Int64? = nil, to : Int64? = nil) : Array(ChartSpec)
-        specs = CHARTS.map do |(title, unit, metric)|
-          ChartSpec.new(title, unit, [series_entry(host_id, metric, title, range, from, to)].to_json)
+        specs = CHARTS.map do |(title, unit, lines)|
+          entries = lines.map { |(label, metric)| series_entry(host_id, metric, label, range, from, to) }
+          ChartSpec.new(title, unit, entries.to_json)
         end
         specs.concat(temperature_charts(host_id, range, from, to))
         specs
