@@ -54,6 +54,7 @@ module Hotdish
       property form : HostIpForm = HostIpForm.defaults
       property fresh : Bool = false
       property checked_at : Int64? = nil
+      property updates_checked_at : Int64? = nil
 
       def initialize(@row : Routes::Hosts::Row, @tab : String = "overview", @range : String = "1h")
       end
@@ -63,7 +64,15 @@ module Hotdish
       end
 
       def live_tab? : Bool
-        HostPresenter::LIVE_TABS.includes?(tab)
+        HostPresenter::LIVE_TABS.includes?(tab) || tab == "maintenance"
+      end
+
+      def checked_for(key : String) : Int64?
+        key == "updates" ? updates_checked_at : checked_at
+      end
+
+      def group : String
+        HostPresenter.group(tab)
       end
 
       def checking? : Bool
@@ -97,14 +106,19 @@ module Hotdish
       end
     end
 
+    record ChipTemps, name : String, sensors : Array({String, Float64}), hottest : Float64
+
+    record HostAttention, title : String, detail : String, action : String, label : String, path : String
+
     module HostPresenter
       TABS = [
-        {"overview", "Overview"}, {"charts", "Monitoring"}, {"storage", "Storage"},
-        {"security", "Security"}, {"updates", "Updates"}, {"ips", "IP addresses"}, {"isos", "ISOs"}, {"agent", "Agent"}, {"jobs", "Jobs"}, {"settings", "Settings"},
+        {"overview", "Overview"}, {"charts", "Monitoring"}, {"maintenance", "Maintenance"}, {"ips", "Network"}, {"settings", "Settings"},
       ]
-      LIVE_TABS = ["storage", "security", "updates"]
-      MOVED     = {"hardware" => {"overview", "hardware"}, "bandwidth" => {"charts", "bandwidth"}}
-      CHARTS    = [
+      SETTINGS_SECTIONS = [{"settings", "General"}, {"storage", "Storage"}, {"isos", "ISOs"}]
+      ALIASES           = {"security" => "maintenance", "updates" => "maintenance", "agent" => "maintenance", "jobs" => "maintenance"}
+      LIVE_TABS         = ["storage", "security", "updates"]
+      MOVED             = {"hardware" => {"overview", "hardware"}, "bandwidth" => {"charts", "bandwidth"}}
+      CHARTS            = [
         {"CPU usage", "percent", "cpu"},
         {"Memory usage", "percent", "mem"},
         {"Network received", "bytes_per_second", "net_rx"},
@@ -122,6 +136,39 @@ module Hotdish
         TABS.map(&.[0])
       end
 
+      def self.page_keys : Array(String)
+        tab_keys + SETTINGS_SECTIONS.map(&.[0]) + ALIASES.keys
+      end
+
+      def self.group(tab : String) : String
+        SETTINGS_SECTIONS.any? { |(key, _)| key == tab } ? "settings" : ALIASES.fetch(tab, tab)
+      end
+
+      def self.settings_items(id : Int64) : Array({String, String, String})
+        SETTINGS_SECTIONS.map { |(key, label)| {key, label, path(id, key)} }
+      end
+
+      def self.temperature_chips(sensors : Array(HostTypes::Temperature)) : Array(ChipTemps)
+        sensors.group_by { |sensor| sensor.chip.presence || sensor.label.partition(' ')[0] }.map do |chip, group|
+          rows = group.map { |sensor| {sensor.label.starts_with?("#{chip} ") ? sensor.label.lchop("#{chip} ") : sensor.label, sensor.celsius} }
+          ChipTemps.new(chip, rows, group.max_of(&.celsius))
+        end
+      end
+
+      def self.attention(row : Routes::Hosts::Row) : Array(HostAttention)
+        items = [] of HostAttention
+        if row.needs_hardening
+          items << HostAttention.new("Not hardened", "Harden locks down SSH and adds a firewall. Have another way in first, like IPMI or a rescue console, in case it locks you out.", "link", "Harden", "#{path(row.id, "maintenance")}#security")
+        end
+        if row.too_old?
+          items << HostAttention.new("Agent #{row.agent_version || "unknown"} is too old to connect", "Upgrading restarts the agent, not your VMs.", row.connected ? "upgrade" : "none", "Upgrade agent", "/hosts/#{row.id}/upgrade")
+        elsif row.behind_panel?
+          detail = row.choices_blocked ? "Upgrading restarts the agent, not your VMs. Your hardening choices apply once the agent is current." : "Upgrading restarts the agent, not your VMs."
+          items << HostAttention.new("Agent #{row.agent_version || "unknown"} is older than the panel", detail, row.connected ? "upgrade" : "none", "Upgrade agent", "/hosts/#{row.id}/upgrade")
+        end
+        items
+      end
+
       def self.fresh_path(id : Int64, tab : String) : String
         "/hosts/#{id}/tab/#{tab}/fresh"
       end
@@ -134,7 +181,8 @@ module Hotdish
       end
 
       def self.page(row : Routes::Hosts::Row, tab : String, range : String, month : String? = nil, from : String? = nil, to : String? = nil, fresh : Bool = false) : HostPage
-        tab = "overview" unless tab_keys.includes?(tab)
+        tab = "overview" unless page_keys.includes?(tab)
+        tab = ALIASES.fetch(tab, tab) unless fresh && LIVE_TABS.includes?(tab)
         range, range_from, range_to, range_error = VMPresenter.resolve_period(range, from, to)
         page = HostPage.new(row, tab, range)
         page.fresh = fresh
@@ -158,6 +206,13 @@ module Hotdish
           page.bandwidth = BandwidthPresenter.view(row.id, nil, month)
         when "storage"
           load_smart(page, live)
+        when "maintenance"
+          load_hardening(page, live)
+          load_tailscale_ssh(page, live)
+          page.checked_at = page.hardening_checked_at
+          load_updates(page, live, machines)
+          page.jobs = Hotdish::Jobs.for_subject(Hotdish::Jobs::Subject::HOST, row.id, 50)
+          page.job_paths = JobSubjects.paths_for(page.jobs)
         when "security"
           load_hardening(page, live)
           load_tailscale_ssh(page, live)
@@ -167,9 +222,6 @@ module Hotdish
         when "ips"
           page.blocks = Hotdish::VMs::IpPool.subnets(row.id).map { |subnet| SubnetBlock.new(subnet, Hotdish::VMs::IpPool.addresses(subnet.id)) }
           page.vm_names = machines.to_h { |machine| {machine.id, machine.name} }
-        when "jobs"
-          page.jobs = Hotdish::Jobs.for_subject(Hotdish::Jobs::Subject::HOST, row.id, 50)
-          page.job_paths = JobSubjects.paths_for(page.jobs)
         end
         page
       end
@@ -228,13 +280,13 @@ module Hotdish
         page.restarting = machines.select { |machine| machine.desired_state == "running" && machine.status == "ready" }.map(&.name).sort!
         page.upgrading = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE host_id = ? AND kind = 'host.upgrade' AND status IN ('queued', 'running')", id, as: Int64) > 0
         if cached = Hotdish::HostCache.updates(id)
-          page.updates, page.checked_at = cached
+          page.updates, page.updates_checked_at = cached
         end
         return unless page.fresh
         begin
           raise Hotdish::Host::AgentUnavailable.new("this host isn't connected, so the updates can't be read") unless live
           page.updates = Hotdish::HostCache.refresh_updates(id, live)
-          page.checked_at = Time.utc.to_unix
+          page.updates_checked_at = Time.utc.to_unix
         rescue error : Hotdish::Host::Error
           page.updates_error = VMPresenter.sentence(error.message || "Couldn't read the updates.")
         end

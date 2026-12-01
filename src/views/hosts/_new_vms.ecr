@@ -1,5 +1,5 @@
-<section id="new-vms">
-  <h2 class="h4">New VMs</h2>
+<section class="mb-5" id="new-vms">
+  <h2 class="h5 mb-3">New VMs</h2>
   <form method="post" action="/hosts/<%= row.id %>/new-vms">
     <%= csrf_field(env) %>
     <input type="hidden" name="on" value="<%= row.accepts_new_vms ? "0" : "1" %>">

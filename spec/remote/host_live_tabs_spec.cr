@@ -93,16 +93,17 @@ describe "host tabs that read from the host" do
     empty = tab_page(id, "updates")
     host.update_reads.should eq(0)
     empty.should contain("Not checked yet.")
-    empty.should contain(%(<button class="btn btn-primary" type="submit" disabled>Run full upgrade</button>))
+    empty.should contain(%(<button class="btn btn-outline-secondary" type="submit" disabled>Run full upgrade</button>))
     empty.should contain(%(id="modal_reboot"))
+    empty.should contain(%(data-host-live-url="/hosts/#{id}/tab/updates/fresh"))
     fresh_reply = fresh(id, "updates")
     fresh_reply.body.should contain("3 updates pending, 1 security fix.")
     fresh_reply.body.should contain("Reboot required")
-    fresh_reply.body.should contain(%(<button class="btn btn-primary" type="submit">Run full upgrade</button>))
+    fresh_reply.body.should contain(%(<button class="btn btn-outline-secondary" type="submit">Run full upgrade</button>))
     fresh_reply.body.should_not contain(%(id="modal_reboot"))
     cached = tab_page(id, "updates")
     cached.should contain("3 updates pending, 1 security fix.")
-    cached.should contain(%(<button class="btn btn-primary" type="submit" disabled>Run full upgrade</button>))
+    cached.should contain(%(<button class="btn btn-outline-secondary" type="submit" disabled>Run full upgrade</button>))
     host.update_reads.should eq(1)
   ensure
     Hotdish::Hosts.unregister(id) if id
@@ -115,7 +116,7 @@ describe "host tabs that read from the host" do
     fresh(id, "security").body.should contain(%(<button class="btn btn-sm btn-outline-secondary" type="submit">Turn off</button>))
     Hotdish::HostCache.tailscale_ssh(id).should eq("on")
     cached = tab_page(id, "security")
-    cached.should contain(%(<span class="badge text-bg-success">On</span>))
+    cached.should contain(%(<span class="dot bg-success"></span>On</span>))
     cached.should contain(%(<button class="btn btn-sm btn-outline-secondary" type="submit" disabled>Turn off</button>))
   ensure
     Hotdish::Hosts.unregister(id) if id
@@ -190,10 +191,10 @@ describe "moved host settings and old tab urls" do
     listed.headers["Location"].should eq("/hosts")
   end
 
-  it "links the No new VMs badges to the Settings tab" do
+  it "shows the No new VMs badge on the hosts list and the host page" do
     Hotdish.db.writer.exec("UPDATE hosts SET accepts_new_vms = 0 WHERE id = 1")
     browser = HostIntakeBrowser.session
     browser.get("/hosts").body.should contain(%(href="/hosts/1?tab=settings">No new VMs</a>))
-    browser.get("/hosts/1").body.should contain(%(href="/hosts/1?tab=settings">No new VMs</a>))
+    browser.get("/hosts/1").body.should contain(%(>No new VMs</span>))
   end
 end

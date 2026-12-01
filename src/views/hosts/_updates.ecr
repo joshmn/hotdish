@@ -1,22 +1,22 @@
 <% if message = page.updates_error %>
-<div class="alert alert-warning" role="alert"><%= h(message) %><% if checked = page.checked_at %> Below is the last check, from <%= h(time_ago(checked)) %>.<% end %></div>
+<div class="alert alert-warning" role="alert"><%= h(message) %><% if checked = page.updates_checked_at %> The results below are from the last check, <%= h(time_ago(checked)) %>.<% end %></div>
 <% end %>
 <% if page.updates.nil? && page.updates_error.nil? %>
 <p class="text-body-secondary">Not checked yet.</p>
 <% end %>
 <% if updates = page.updates %>
-<p>
+<p class="text-body-secondary">
   <% if updates.count == 0 %>
-  <span class="text-body-secondary">Everything is up to date.</span>
+  Everything is up to date.
   <% else %>
   <%= updates.count %> <%= updates.count == 1 ? "update" : "updates" %> pending<% if updates.security_count > 0 %>, <%= updates.security_count %> <%= updates.security_count == 1 ? "security fix" : "security fixes" %><% else %>, no security fixes<% end %>.
   <% end %>
-  <% if updates.reboot_required %><span class="badge bg-warning-subtle text-warning-emphasis">Reboot required</span><% end %>
+  <% if updates.reboot_required %><%= label_badge("Reboot required", "warning") %><% end %>
 </p>
 <% unless updates.packages.empty? %>
 <details class="mb-3">
-  <summary class="small text-body-secondary">Show packages</summary>
-  <ul class="small font-monospace mt-2 mb-0">
+  <summary class="text-body-secondary">Show packages</summary>
+  <ul class="font-monospace mt-2 mb-0">
     <% updates.packages.each do |package| %>
     <li><%= h(package) %></li>
     <% end %>
@@ -25,14 +25,11 @@
 <% end %>
 <% end %>
 <p class="text-body-secondary">Security fixes also install by themselves through unattended-upgrades, if Automatic security updates is on in the hardening choices. Upgrades and reboots go in the audit log.</p>
-<div class="d-flex flex-wrap gap-2">
-  <% if page.upgrading %>
-  <button class="btn btn-primary" type="button" disabled>Upgrade running</button>
-  <% else %>
-  <form method="post" action="/system/updates/<%= row.id %>/upgrade">
-    <%= csrf_field(env) %>
-    <button class="btn btn-primary" type="submit"<%= page.checking? ? " disabled" : "" %>>Run full upgrade</button>
-  </form>
-  <% end %>
-  <button class="btn btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_reboot">Reboot host</button>
-</div>
+<% if page.upgrading %>
+<button class="btn btn-outline-secondary" type="button" disabled>Upgrade running</button>
+<% else %>
+<form method="post" action="/system/updates/<%= row.id %>/upgrade">
+  <%= csrf_field(env) %>
+  <button class="btn btn-outline-secondary" type="submit"<%= page.checking? ? " disabled" : "" %>>Run full upgrade</button>
+</form>
+<% end %>

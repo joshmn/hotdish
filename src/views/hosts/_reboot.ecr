@@ -1,3 +1,12 @@
+<section id="reboot">
+  <h2 class="h5 mb-1">Reboot</h2>
+  <% if page.restarting.empty? %>
+  <p class="text-body-secondary">No VMs are running here. The panel loses contact with this host until it has booted again.</p>
+  <% else %>
+  <p class="text-body-secondary"><%= page.restarting.size %> <%= page.restarting.size == 1 ? "VM is" : "VMs are" %> running here. <%= page.restarting.size == 1 ? "It shuts down cleanly and starts" : "They shut down cleanly and start" %> again when the host is back, as long as the Shut VMs down cleanly on reboot hardening choice is on. Move any that can't take the downtime first.</p>
+  <% end %>
+  <button class="btn btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_reboot">Reboot host</button>
+</section>
 <div class="modal fade" id="modal_reboot" tabindex="-1" aria-labelledby="modal_reboot_title" aria-hidden="true" data-confirm-modal>
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/system/updates/<%= row.id %>/reboot">
@@ -18,7 +27,7 @@
         </ul>
         <% end %>
         <p class="text-body-secondary">The panel loses contact with this host until it has booted again.</p>
-        <label class="form-label" for="reboot_confirm">Type <span class="fw-medium"><%= h(row.name) %></span> to confirm</label>
+        <label class="form-label" for="reboot_confirm">Type <span class="fw-semibold"><%= h(row.name) %></span> to confirm</label>
         <input class="form-control" id="reboot_confirm" name="confirm" type="text" autocomplete="off" spellcheck="false" data-confirm-input data-confirm-value="<%= h(row.name) %>" data-confirm-submit="#reboot_submit">
       </div>
       <div class="modal-footer">

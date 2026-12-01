@@ -34,6 +34,21 @@
       .catch(() => failed(box));
   };
 
+  document.addEventListener("change", (event) => {
+    const input = event.target.closest ? event.target.closest("[data-ack-input]") : null;
+    if (!input) return;
+    const submit = document.querySelector(input.dataset.ackSubmit);
+    if (submit) submit.disabled = !input.checked;
+  });
+
+  document.addEventListener("hidden.bs.modal", (event) => {
+    const input = event.target.querySelector("[data-ack-input]");
+    if (!input) return;
+    input.checked = false;
+    const submit = document.querySelector(input.dataset.ackSubmit);
+    if (submit) submit.disabled = true;
+  });
+
   const start = () => document.querySelectorAll("[data-host-live-url]").forEach(load);
 
   if (document.readyState === "loading") {

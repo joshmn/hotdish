@@ -1,21 +1,13 @@
 <%= render "src/views/hosts/_new_vms.ecr" %>
 
-<%= render "src/views/hosts/_iso_folder.ecr" %>
-
-<section class="border-top border-dark pt-3 mt-5" id="hardening">
-  <h2 class="h4">Hardening</h2>
-  <p class="text-body-secondary">Pick what Harden changes on this server, like where SSH listens and what the firewall lets in. The choices are on the Security tab, under the checks.</p>
-  <a class="btn btn-outline-secondary" href="<%= Hotdish::Web::HostPresenter.path(row.id, "security") %>#hardening-choices">Hardening choices</a>
-</section>
-
 <% if row.local? %>
-<section class="border-top border-dark pt-3 mt-5" id="s3">
-  <h2 class="h4">S3 credentials</h2>
+<section class="border-top pt-4 mb-5" id="s3">
+  <h2 class="h5 mb-1">S3 credentials</h2>
   <p class="text-body-secondary mb-0">This host uses the panel's own S3 settings for backups. Change them under <a href="/system/integrations/s3">Integrations, S3 backups</a>.</p>
 </section>
 <% else %>
-<section class="border-top border-dark pt-3 mt-5" id="s3">
-  <h2 class="h4">S3 credentials</h2>
+<section class="border-top pt-4 mb-5" id="s3">
+  <h2 class="h5 mb-1">S3 credentials</h2>
   <p class="text-body-secondary">Hosts run their own backups and talk to S3 directly, so each one holds a key. Give every host a key limited to its own prefix.</p>
   <% if row.s3_custom %>
   <p class="text-body-secondary">This host has a key of its own<% unless row.s3_prefix.empty? %>, limited to <span class="font-monospace"><%= h(row.s3_prefix) %>/</span><% end %>.</p>
@@ -27,7 +19,7 @@
   <p class="text-body-secondary">S3 isn't set up yet. Set it up under <a href="/system/integrations/s3">Integrations, S3 backups</a> first.</p>
   <% end %>
   <div class="row">
-    <div class="col-lg-8 col-xl-6">
+    <div class="col-12">
       <form method="post" action="/hosts/<%= row.id %>/s3" autocomplete="off">
         <%= csrf_field(env) %>
         <input type="hidden" name="back" value="host">
@@ -65,12 +57,18 @@
   </div>
 </section>
 
-<section class="border-top border-dark pt-3 mt-5" id="remove">
-  <h2 class="h4">Remove host</h2>
+<section class="border-top pt-4" id="remove">
+  <h2 class="h5 mb-1">Remove from Hot Dish</h2>
   <p class="text-body-secondary">The agent loses access right away. Job history and metrics for this host are deleted. Nothing on the host itself is touched.</p>
-  <button class="btn btn-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_remove_host">Remove host</button>
+  <% if row.vm_count > 0 %>
+  <button class="btn btn-outline-danger" type="button" disabled>Remove host</button>
+  <p class="form-text mt-2"><%= row.vm_count %> <%= row.vm_count == 1 ? "VM is" : "VMs are" %> still on this host. Move or delete <%= row.vm_count == 1 ? "it" : "them" %> first.</p>
+  <% else %>
+  <button class="btn btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_remove_host">Remove host</button>
+  <% end %>
 </section>
 
+<% if row.vm_count == 0 %>
 <div class="modal fade" id="modal_remove_host" tabindex="-1" aria-labelledby="modal_remove_host_title" aria-hidden="true" data-confirm-modal>
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/hosts/<%= row.id %>/remove">
@@ -80,12 +78,8 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <% if row.vm_count > 0 %>
-        <p>This host still has <%= row.vm_count %> <%= row.vm_count == 1 ? "VM" : "VMs" %>. Delete or move them first.</p>
-        <% else %>
         <p>The agent loses access right away. Job history and metrics for this host are deleted. Nothing on the host itself is touched.</p>
-        <% end %>
-        <label class="form-label" for="remove_host_confirm">Type <span class="fw-medium"><%= h(row.name) %></span> to confirm</label>
+        <label class="form-label" for="remove_host_confirm">Type <span class="fw-semibold"><%= h(row.name) %></span> to confirm</label>
         <input class="form-control" id="remove_host_confirm" name="confirm" type="text" autocomplete="off" spellcheck="false" data-confirm-input data-confirm-value="<%= h(row.name) %>" data-confirm-submit="#remove_host_submit">
       </div>
       <div class="modal-footer">
@@ -95,4 +89,5 @@
     </form>
   </div>
 </div>
+<% end %>
 <% end %>

@@ -1,46 +1,38 @@
 <% if row.local? %>
-<div class="row">
-  <div class="col-lg-8 col-xl-6">
-    <dl class="row mb-0">
-      <dt class="col-sm-4 fw-normal text-body-secondary">Connection</dt><dd class="col-sm-8">Runs inside the panel</dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Version</dt><dd class="col-sm-8"><%= h(Hotdish::VERSION) %>, upgrades with the panel</dd>
-    </dl>
-  </div>
-</div>
-<p class="text-body-secondary mt-3 mb-0">There is no separate agent on this host, so there is no certificate or connection to manage.</p>
+<p class="text-body-secondary">This host runs inside the panel, so there's no separate agent, certificate or connection to manage.</p>
+<dl class="row mb-0">
+  <dt class="col-sm-4 col-lg-3">Connection</dt><dd class="col-sm-8 col-lg-9">Runs inside the panel</dd>
+  <dt class="col-sm-4 col-lg-3">Version</dt><dd class="col-sm-8 col-lg-9"><%= h(Hotdish::VERSION) %>, upgraded along with the panel</dd>
+</dl>
 <% else %>
-<div class="row">
-  <div class="col-lg-8 col-xl-6">
-    <dl class="row mb-0">
-      <dt class="col-sm-4 fw-normal text-body-secondary">Connection</dt><dd class="col-sm-8"><%= state_badge(row.status) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">How it connects</dt><dd class="col-sm-8">Encrypted WebSocket, with its own client certificate (mTLS)</dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Last heard from</dt><dd class="col-sm-8"><%= row.connected ? "Connected now" : h(time_ago(row.last_seen_at)) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Catching up</dt><dd class="col-sm-8"><%= row.behind_events > 0 ? "#{row.behind_events} #{row.behind_events == 1 ? "event" : "events"} behind" : "Caught up" %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Version</dt>
-      <dd class="col-sm-8">
-        <%= h(row.agent_version || "-") %> <span class="text-body-secondary">(panel is <%= h(Hotdish::VERSION) %>)</span>
-        <% if row.too_old? %><span class="badge bg-warning-subtle text-warning-emphasis">Too old to connect, needs <%= h(min_version) %></span><% elsif row.behind_panel? %><span class="badge bg-warning-subtle text-warning-emphasis">Older than the panel</span><% end %>
-      </dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Certificate</dt><dd class="col-sm-8">
-        <% if expires = row.cert_not_after %>
-        Expires <%= h(Time.unix(expires).to_s("%Y-%m-%d")) %> <span class="text-body-secondary">(<%= h(Time.unix(expires) < Time.utc ? "expired" : "in #{((expires - Time.utc.to_unix) // 86400)} days") %>)</span>
-        <% else %>
-        Not reported yet
-        <% end %>
-        <div class="form-text">The agent renews its own certificate once 80% of its lifetime has passed.</div>
-      </dd>
-    </dl>
-  </div>
-</div>
-<div class="d-flex flex-wrap gap-2 mt-3">
-  <% if row.connected %>
-  <form method="post" action="/hosts/<%= row.id %>/upgrade">
-    <%= csrf_field(env) %>
-    <input type="hidden" name="back" value="host">
-    <button class="btn btn-primary" type="submit">Upgrade agent</button>
-  </form>
-  <% else %>
-  <button class="btn btn-outline-secondary" type="button" disabled>Upgrade agent</button>
-  <% end %>
-</div>
+<p class="text-body-secondary"><%= h(row.agent_version || "An unknown version") %> is running, and the panel is <%= h(Hotdish::VERSION) %>. Upgrading restarts the agent. Your VMs keep running.</p>
+<dl class="row mb-3">
+  <dt class="col-sm-4 col-lg-3">Connection</dt><dd class="col-sm-8 col-lg-9"><%= state_badge(row.status) %></dd>
+  <dt class="col-sm-4 col-lg-3">Connects over</dt><dd class="col-sm-8 col-lg-9">Encrypted WebSocket, authenticated with a client certificate (mTLS)</dd>
+  <dt class="col-sm-4 col-lg-3">Last seen</dt><dd class="col-sm-8 col-lg-9"><%= row.connected ? "Connected now" : h(time_ago(row.last_seen_at)) %></dd>
+  <dt class="col-sm-4 col-lg-3">Backlog</dt><dd class="col-sm-8 col-lg-9"><%= row.behind_events > 0 ? "#{row.behind_events} #{row.behind_events == 1 ? "event" : "events"} behind" : "Caught up" %></dd>
+  <dt class="col-sm-4 col-lg-3">Version</dt>
+  <dd class="col-sm-8 col-lg-9">
+    <%= h(row.agent_version || "-") %> <span class="text-body-secondary fw-normal">(panel is <%= h(Hotdish::VERSION) %>)</span>
+    <% if row.too_old? %><%= label_badge("Too old to connect (needs #{min_version})", "warning") %><% elsif row.behind_panel? %><%= label_badge("Behind the panel", "warning") %><% end %>
+  </dd>
+  <dt class="col-sm-4 col-lg-3">Certificate</dt>
+  <dd class="col-sm-8 col-lg-9">
+    <% if expires = row.cert_not_after %>
+    Expires <%= h(Time.unix(expires).to_s("%Y-%m-%d")) %> <span class="text-body-secondary fw-normal">(<%= h(Time.unix(expires) < Time.utc ? "expired" : "in #{((expires - Time.utc.to_unix) // 86400)} days") %>)</span>
+    <% else %>
+    Not reported yet
+    <% end %>
+    <div class="form-text fw-normal">The agent renews its certificate by itself once 80% of its lifetime is used up.</div>
+  </dd>
+</dl>
+<% if row.connected %>
+<form method="post" action="/hosts/<%= row.id %>/upgrade">
+  <%= csrf_field(env) %>
+  <input type="hidden" name="back" value="host">
+  <button class="btn btn-outline-secondary" type="submit">Upgrade agent</button>
+</form>
+<% else %>
+<button class="btn btn-outline-secondary" type="button" disabled>Upgrade agent</button>
+<% end %>
 <% end %>

@@ -9,113 +9,115 @@
 <% end %>
 
 <% if row.choices_blocked && summary.try(&.current) %>
-<div class="alert alert-warning" role="alert">Update this server to apply your hardening choices. Its agent is older than the panel and only knows the standard hardening, so Hot Dish doesn't harden it with your choices. Open the Agent tab and press Upgrade agent.</div>
+<div class="alert alert-warning" role="alert">Update this host to apply your hardening choices. Its agent is older than the panel and only knows the standard hardening, so Hot Dish won't harden it with your choices until it's updated. Press Upgrade agent in the Agent section below.</div>
 <% end %>
 
+<% can_run = connected && running.nil? %>
+<% can_harden = false %>
 <% if summary %>
 <% if !summary.current %>
-<div class="card mb-4">
-  <div class="card-body">
-    <h2 class="h5 mb-1">Update this server first</h2>
-    <p class="text-body-secondary mb-0">Its agent is older than the panel, so it can't run the newer checks or Harden. Open the Agent tab and press Upgrade agent, then come back here. Hot Dish hardens it once by itself after the update.</p>
-  </div>
+<div class="alert alert-warning" role="alert">
+  <div class="fw-medium">Update the agent first</div>
+  Its agent is older than the panel, so it can't run the newer checks or Harden. Press Upgrade agent in the Agent section below, then come back here. If automatic hardening is on under Defaults and this host has never been hardened, Hot Dish hardens it once by itself after the update.
 </div>
 <% else %>
-<div class="card mb-4">
-  <div class="card-body d-flex flex-wrap align-items-center gap-3">
-    <div class="me-auto">
-      <h2 class="h5 mb-1"><%= h(summary.headline) %></h2>
-      <% if summary.locked_down? && page.choices_changed %>
-      <p class="text-body-secondary mb-0">Your choices changed since this server was hardened. Apply puts them on, with the same automatic undo if the panel can't reach it afterwards.</p>
-      <% elsif summary.locked_down? %>
-      <p class="text-body-secondary mb-0">It matches your choices: <%= h(page.choices.summary) %>.</p>
-      <% elsif summary.fixes.empty? %>
-      <p class="text-body-secondary mb-0">Everything Harden can do is already done. The rest is listed below, with the steps.</p>
-      <% else %>
-      <p class="text-body-secondary mb-0">Harden makes all of these changes in one go. If the panel can't reach the server afterwards, everything undoes itself within about two and a half minutes. Your VMs keep running.</p>
-      <% if page.tailscale_ssh == "off" && page.choices.ssh_keys_only && page.choices.ssh_listen != "closed" %>
-      <p class="small text-warning-emphasis mt-2 mb-0">Turn on Tailscale SSH below first, unless you already log in to this server with an SSH key. Harden turns off SSH passwords.</p>
-      <% end %>
-      <% end %>
-    </div>
-    <% if (!summary.fixes.empty? || page.choices_changed) && connected && running.nil? %>
-    <form method="post" action="/hosts/<%= row.id %>/harden">
-      <%= csrf_field(env) %>
-      <button class="btn btn-primary" type="submit"<%= page.checking? ? " disabled" : "" %>><%= page.harden_error ? "Try again" : (summary.fixes.empty? ? "Apply" : "Harden now") %></button>
-    </form>
-    <% end %>
-  </div>
+<% can_harden = can_run && (!summary.fixes.empty? || page.choices_changed) %>
+<div class="mb-4">
+  <p class="fw-medium mb-1"><%= h(summary.headline) %></p>
+  <% if summary.locked_down? && page.choices_changed %>
+  <p class="text-body-secondary mb-0">Your choices changed since this host was hardened. Apply puts them on, and they undo themselves if the panel can't reach the host afterwards.</p>
+  <% elsif summary.locked_down? %>
+  <p class="text-body-secondary mb-0">It matches your choices: <%= h(page.choices.summary) %>.</p>
+  <% elsif summary.fixes.empty? %>
+  <p class="text-body-secondary mb-0">Everything Harden can do is already done. The rest is listed below, with the steps.</p>
+  <% else %>
+  <p class="text-body-secondary mb-0">Harden makes all of these changes at once. If the panel can't reach the host afterwards, they undo themselves within about two and a half minutes. Your VMs keep running.</p>
+  <% if page.tailscale_ssh == "off" && page.choices.ssh_keys_only && page.choices.ssh_listen != "closed" %>
+  <p class="text-warning-emphasis mt-2 mb-0">Turn on Tailscale SSH below first unless you already log in to this host with an SSH key. Harden turns off SSH passwords.</p>
+  <% end %>
+  <% end %>
   <% if (failure = page.harden_error) && !summary.fixes.empty? %>
-  <div class="card-footer small text-body-secondary">The last try didn't finish: <%= h(failure) %></div>
+  <p class="text-body-secondary mt-2 mb-0">The last try didn't finish: <%= h(failure) %></p>
   <% end %>
 </div>
 <% end %>
 
-<% unless summary.fixes.empty? %>
-<h2 class="h6 mb-2">Harden fixes these</h2>
-<ul class="list-group mb-4">
-  <% summary.fixes.each do |item| %>
-  <li class="list-group-item">
-    <div class="fw-medium"><%= h(item.title) %></div>
-    <div class="small"><%= h(item.why) %></div>
-    <div class="small text-body-tertiary text-break mt-1"><%= h(item.detail) %></div>
-  </li>
+<% unless summary.fixes.empty? && summary.needs_you.empty? %>
+<div class="row g-4 mb-4">
+  <% unless summary.fixes.empty? %>
+  <div class="col-md">
+    <h3 class="h6">Harden will change these</h3>
+    <ul class="list-group list-group-flush border-top">
+      <% summary.fixes.each do |item| %>
+      <li class="list-group-item px-0">
+        <div class="fw-medium"><%= h(item.title) %></div>
+        <div class="text-body-secondary"><%= h(item.why) %></div>
+        <div class="small text-body-tertiary text-break mt-1"><%= h(item.detail) %></div>
+      </li>
+      <% end %>
+    </ul>
+  </div>
   <% end %>
-</ul>
-<% end %>
-
-<% unless summary.needs_you.empty? %>
-<h2 class="h6 mb-2">Needs you</h2>
-<ul class="list-group mb-4">
-  <% summary.needs_you.each do |item| %>
-  <li class="list-group-item">
-    <div class="fw-medium"><%= h(item.title) %></div>
-    <div class="small"><%= h(item.why) %></div>
-    <% if todo = item.todo %>
-    <div class="small mt-1"><span class="fw-medium">What to do:</span> <%= h(todo) %></div>
-    <% end %>
-    <div class="small text-body-tertiary text-break mt-1"><%= h(item.detail) %></div>
-  </li>
+  <% unless summary.needs_you.empty? %>
+  <div class="col-md">
+    <h3 class="h6">Do these first</h3>
+    <ul class="list-group list-group-flush border-top">
+      <% summary.needs_you.each do |item| %>
+      <li class="list-group-item px-0">
+        <div class="fw-medium"><%= h(item.title) %></div>
+        <div class="text-body-secondary"><%= h(item.why) %></div>
+        <% if todo = item.todo %>
+        <div class="mt-1"><span class="fw-medium">What to do:</span> <%= h(todo) %></div>
+        <% end %>
+        <div class="small text-body-tertiary text-break mt-1"><%= h(item.detail) %></div>
+      </li>
+      <% end %>
+    </ul>
+  </div>
   <% end %>
-</ul>
+</div>
 <% end %>
 
 <% unless summary.good_to_know.empty? %>
-<h2 class="h6 mb-2">Good to know</h2>
-<ul class="list-group mb-4">
-  <% summary.good_to_know.each do |item| %>
-  <li class="list-group-item">
-    <div class="fw-medium"><%= h(item.title) %></div>
-    <div class="small"><%= h(item.why) %></div>
-    <% if todo = item.todo %>
-    <div class="small mt-1"><%= h(todo) %></div>
+<div class="mb-4">
+  <h3 class="h6">Worth knowing</h3>
+  <ul class="list-group list-group-flush border-top">
+    <% summary.good_to_know.each do |item| %>
+    <li class="list-group-item px-0">
+      <div class="fw-medium"><%= h(item.title) %></div>
+      <div class="text-body-secondary"><%= h(item.why) %></div>
+      <% if todo = item.todo %>
+      <div class="mt-1"><%= h(todo) %></div>
+      <% end %>
+      <div class="small text-body-tertiary text-break mt-1"><%= h(item.detail) %></div>
+    </li>
     <% end %>
-    <div class="small text-body-tertiary text-break mt-1"><%= h(item.detail) %></div>
-  </li>
-  <% end %>
-</ul>
+  </ul>
+</div>
 <% end %>
 
 <% unless summary.turned_off.empty? %>
-<h2 class="h6 mb-2">Good to know: turned off by you</h2>
-<ul class="list-group mb-4">
-  <% summary.turned_off.each do |item| %>
-  <li class="list-group-item">
-    <div class="fw-medium"><%= h(item.title) %></div>
-    <div class="small"><%= h(item.why) %></div>
-  </li>
-  <% end %>
-</ul>
+<div class="mb-4">
+  <h3 class="h6">Turned off by you</h3>
+  <ul class="list-group list-group-flush border-top">
+    <% summary.turned_off.each do |item| %>
+    <li class="list-group-item px-0">
+      <div class="fw-medium"><%= h(item.title) %></div>
+      <div class="text-body-secondary"><%= h(item.why) %></div>
+    </li>
+    <% end %>
+  </ul>
+</div>
 <% end %>
 
 <% unless summary.fine.empty? %>
 <details class="mb-4">
   <summary class="text-body-secondary"><%= summary.fine.size %> <%= summary.fine.size == 1 ? "check" : "checks" %> already <%= summary.fine.size == 1 ? "passes" : "pass" %></summary>
-  <ul class="list-group list-group-flush mt-2">
+  <ul class="list-group list-group-flush border-top mt-2">
     <% summary.fine.each do |item| %>
     <li class="list-group-item px-0">
       <div class="fw-medium"><%= h(item.title) %></div>
-      <div class="small text-body-secondary"><%= h(item.why) %></div>
+      <div class="text-body-secondary"><%= h(item.why) %></div>
     </li>
     <% end %>
   </ul>
@@ -125,32 +127,71 @@
 <p class="text-body-secondary"><%= page.checking? ? "Not checked yet." : "No checks have run." %></p>
 <% end %>
 
-<div class="card mb-4">
-  <div class="card-body d-flex flex-wrap align-items-center gap-3">
-    <div class="me-auto">
-      <div class="fw-medium">Tailscale SSH</div>
-      <div class="small text-body-secondary">Lets you <span class="font-monospace">ssh root@<%= h(row.connected_from || row.name) %></span> from your tailnet without a password. Your Tailscale account does the login.</div>
-    </div>
-    <% if page.tailscale_ssh.nil? && page.tailscale_ssh_error.nil? && page.checking? %>
-    <span class="small text-body-secondary">Not checked yet</span>
-    <% end %>
-    <% if message = page.tailscale_ssh_error %>
-    <span class="small text-body-secondary"><%= h(message) %></span>
-    <% elsif state = page.tailscale_ssh %>
-    <% if state == "on" %>
-    <span class="badge text-bg-success">On</span>
-    <% elsif state == "off" %>
-    <span class="badge text-bg-secondary">Off</span>
-    <% else %>
-    <span class="badge text-bg-warning">Tailscale isn't running</span>
-    <% end %>
-    <% if state.in?("on", "off") %>
-    <form method="post" action="/hosts/<%= row.id %>/tailscale-ssh">
+<% needs_ack = can_harden && summary && !summary.fixes.empty? %>
+<div class="d-flex flex-wrap gap-2 mb-4">
+  <% if needs_ack %>
+  <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#modal_harden"<%= page.checking? ? " disabled" : "" %>><%= page.harden_error ? "Try again" : "Harden this host" %></button>
+  <% elsif can_harden %>
+  <form method="post" action="/hosts/<%= row.id %>/harden">
+    <%= csrf_field(env) %>
+    <button class="btn btn-primary" type="submit"<%= page.checking? ? " disabled" : "" %>><%= page.harden_error ? "Try again" : "Apply" %></button>
+  </form>
+  <% end %>
+  <% if connected %>
+  <button class="btn btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_undo_hardening">Undo hardening</button>
+  <% end %>
+</div>
+
+<div class="border-top pt-3 d-flex flex-wrap align-items-center gap-3">
+  <div class="me-auto">
+    <div class="fw-medium">Tailscale SSH</div>
+    <div class="text-body-secondary">Lets you run <span class="font-monospace">ssh root@<%= h(row.connected_from || row.name) %></span> from your tailnet without a password. Tailscale handles the login.</div>
+  </div>
+  <% if page.tailscale_ssh.nil? && page.tailscale_ssh_error.nil? && page.checking? %>
+  <span class="text-body-secondary">Not checked yet</span>
+  <% end %>
+  <% if message = page.tailscale_ssh_error %>
+  <span class="text-body-secondary"><%= h(message) %></span>
+  <% elsif state = page.tailscale_ssh %>
+  <% if state == "on" %>
+  <%= status_dot("success", "On") %>
+  <% elsif state == "off" %>
+  <%= status_dot("secondary", "Off") %>
+  <% else %>
+  <%= status_dot("warning", "Tailscale isn't running") %>
+  <% end %>
+  <% if state.in?("on", "off") %>
+  <form method="post" action="/hosts/<%= row.id %>/tailscale-ssh">
+    <%= csrf_field(env) %>
+    <input type="hidden" name="on" value="<%= state == "on" ? "0" : "1" %>">
+    <button class="btn btn-sm <%= state == "on" ? "btn-outline-secondary" : "btn-primary" %>" type="submit"<%= page.checking? ? " disabled" : "" %>><%= state == "on" ? "Turn off" : "Turn on" %></button>
+  </form>
+  <% end %>
+  <% end %>
+</div>
+
+<% if needs_ack %>
+<div class="modal fade" id="modal_harden" tabindex="-1" aria-labelledby="modal_harden_title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="/hosts/<%= row.id %>/harden">
       <%= csrf_field(env) %>
-      <input type="hidden" name="on" value="<%= state == "on" ? "0" : "1" %>">
-      <button class="btn btn-sm <%= state == "on" ? "btn-outline-secondary" : "btn-primary" %>" type="submit"<%= page.checking? ? " disabled" : "" %>><%= state == "on" ? "Turn off" : "Turn on" %></button>
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal_harden_title">Harden <%= h(row.name) %></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>This changes how you can reach <%= h(row.name) %>. If the panel can't reach it afterwards, the changes undo themselves within about two and a half minutes. If you lose SSH, you need IPMI or your provider's rescue console to get back in.</p>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="harden_ack" data-ack-input data-ack-submit="#harden_submit">
+          <label class="form-check-label" for="harden_ack">I can reach this host without SSH</label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-primary" id="harden_submit" type="submit" disabled>Harden</button>
+      </div>
     </form>
-    <% end %>
-    <% end %>
   </div>
 </div>
+<% end %>
+<%= render "src/views/hosts/_undo_hardening.ecr" %>

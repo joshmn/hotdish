@@ -1,53 +1,61 @@
 <% stats = page.stats %>
-<h2 class="h4 mb-3">Disks</h2>
-<% if stats.nil? || stats.disks.empty? %>
-<p class="text-body-secondary">No disks reported yet.</p>
-<% else %>
-<div class="table-responsive">
-  <table class="table table-hover align-middle">
-    <thead class="small">
-      <tr><th class="ps-0 text-body-secondary">Mount</th><th class="text-body-secondary d-none d-md-table-cell">Device</th><th class="text-body-secondary">Used</th><th class="pe-0 text-body-secondary text-end">Total</th></tr>
-    </thead>
-    <tbody>
-      <% stats.disks.each do |disk| %>
-      <tr>
-        <td class="ps-0 font-monospace small"><%= h(disk.mount) %></td>
-        <td class="d-none d-md-table-cell font-monospace small text-body-secondary"><%= h(disk.device) %></td>
-        <td><%= h(bytes(disk.used_bytes)) %> <% if disk.percent >= 85 %><span class="badge bg-danger-subtle text-danger-emphasis"><%= h(percent(disk.percent)) %></span><% else %><span class="text-body-secondary">(<%= h(percent(disk.percent)) %>)</span><% end %></td>
-        <td class="pe-0 text-end"><%= h(bytes(disk.total_bytes)) %></td>
-      </tr>
-      <% end %>
-    </tbody>
-  </table>
-</div>
-<% end %>
-<% if stats %>
-<p class="text-body-secondary small">Reading <%= h(rate(stats.disk_read_bps)) %>, writing <%= h(rate(stats.disk_write_bps)) %> right now.</p>
-<% end %>
+<section class="mb-5">
+  <h2 class="h5 mb-3">Disks</h2>
+  <% if stats.nil? || stats.disks.empty? %>
+  <p class="text-body-secondary">No disks reported yet.</p>
+  <% else %>
+  <div class="table-responsive">
+    <table class="table align-middle mb-0">
+      <thead>
+        <tr><th>Mount</th><th class="d-none d-md-table-cell">Device</th><th class="col-4">Used</th><th class="text-end">Total</th></tr>
+      </thead>
+      <tbody>
+        <% stats.disks.each do |disk| %>
+        <tr>
+          <td class="fw-medium font-monospace"><%= h(disk.mount) %></td>
+          <td class="d-none d-md-table-cell font-monospace text-body-secondary"><%= h(disk.device) %></td>
+          <td>
+            <div class="d-flex align-items-center gap-2">
+              <div class="progress flex-grow-1" role="progressbar" aria-label="Used on <%= h(disk.mount) %>" aria-valuenow="<%= disk.percent.round %>" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar<%= disk.percent >= 85 ? " bg-danger" : "" %>" style="width: <%= disk.percent.clamp(0.0, 100.0) %>%"></div></div>
+              <span><%= h(percent(disk.percent)) %></span>
+            </div>
+            <div class="text-body-secondary"><%= h(bytes(disk.used_bytes)) %> used</div>
+          </td>
+          <td class="text-end"><%= h(bytes(disk.total_bytes)) %></td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% end %>
+  <% if stats %>
+  <p class="text-body-secondary mt-2 mb-0">Reading <%= h(rate(stats.disk_read_bps)) %>, writing <%= h(rate(stats.disk_write_bps)) %> right now.</p>
+  <% end %>
+</section>
 
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Drives</h2>
+<section class="border-top pt-4 mb-5">
+  <h2 class="h5 mb-3">Drives</h2>
   <% if message = page.smart_error %>
   <div class="alert alert-warning" role="alert"><%= h(message) %><% if checked = page.checked_at %> The results below are from the last check, <%= h(time_ago(checked)) %>.<% end %></div>
   <% end %>
   <% if page.smart.empty? %>
   <% if page.checked_at.nil? && page.smart_error.nil? %>
-  <p class="text-body-secondary">Not checked yet.</p>
+  <p class="text-body-secondary mb-0">Not checked yet.</p>
   <% elsif page.checked_at %>
-  <p class="text-body-secondary">No drives reported.</p>
+  <p class="text-body-secondary mb-0">No drives reported.</p>
   <% end %>
   <% else %>
   <div class="table-responsive">
-    <table class="table table-hover align-middle">
-      <thead class="small">
-        <tr><th class="ps-0 text-body-secondary">Drive</th><th class="text-body-secondary d-none d-md-table-cell">Summary</th><th class="pe-0 text-body-secondary text-end">SMART</th></tr>
+    <table class="table align-middle mb-0">
+      <thead>
+        <tr><th>Drive</th><th class="d-none d-md-table-cell">Summary</th><th>SMART</th></tr>
       </thead>
       <tbody>
         <% page.smart.each do |drive| %>
         <tr>
-          <td class="ps-0 font-monospace small"><%= h(drive.device) %></td>
-          <td class="d-none d-md-table-cell text-body-secondary"><%= h(drive.summary) %></td>
-          <td class="pe-0 text-end"><%= state_badge(drive.healthy ? "passed" : "failed") %></td>
+          <td class="fw-medium font-monospace"><%= h(drive.device) %></td>
+          <td class="d-none d-md-table-cell"><%= h(drive.summary) %></td>
+          <td><%= state_badge(drive.healthy ? "passed" : "failed") %></td>
         </tr>
         <% end %>
       </tbody>
@@ -56,21 +64,21 @@
   <% end %>
 </section>
 
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">RAID</h2>
+<section class="border-top pt-4">
+  <h2 class="h5 mb-3">RAID</h2>
   <% if stats.nil? || stats.raid.empty? %>
   <p class="text-body-secondary mb-0">This host has no RAID arrays.</p>
   <% else %>
   <div class="table-responsive">
-    <table class="table table-hover align-middle">
-      <thead class="small">
-        <tr><th class="ps-0 text-body-secondary">Array</th><th class="pe-0 text-body-secondary text-end">State</th></tr>
+    <table class="table align-middle mb-0">
+      <thead>
+        <tr><th>Array</th><th>State</th></tr>
       </thead>
       <tbody>
         <% stats.raid.each do |array| %>
         <tr>
-          <td class="ps-0 font-monospace small"><%= h(array.name) %></td>
-          <td class="pe-0 text-end"><span class="text-body-secondary"><%= h(array.state) %></span> <%= state_badge(array.degraded ? "failed" : "ok") %></td>
+          <td class="fw-medium font-monospace"><%= h(array.name) %></td>
+          <td><%= status_dot(array.degraded ? "danger" : "success", array.degraded ? "Degraded" : array.state.capitalize) %></td>
         </tr>
         <% end %>
       </tbody>

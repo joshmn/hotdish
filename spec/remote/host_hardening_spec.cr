@@ -336,7 +336,9 @@ describe "not hardened badge and security tab" do
     html.should contain("Passwords on accounts are fine")
     html.should contain("checks already pass")
     html.should contain(%(action="/hosts/#{id}/harden"))
-    html.should contain(%(<button class="btn btn-primary" type="submit">Harden now</button>))
+    html.should contain(%(<button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#modal_harden">Harden this host</button>))
+    html.should contain(%(<button class="btn btn-primary" id="harden_submit" type="submit" disabled>Harden</button>))
+    html.should contain(%(data-ack-input))
     html.should contain("Checked just now.")
     html.should_not contain("data-host-live-url")
     html.should_not contain("Checking")
@@ -354,7 +356,7 @@ describe "not hardened badge and security tab" do
     empty.should contain(%(data-host-live-url="/hosts/#{id}/tab/security/fresh"))
     empty.should contain("</span>Checking</span>")
     empty.should contain("Not checked yet.")
-    empty.should_not contain("Harden now")
+    empty.should_not contain("Harden this host")
     empty.should contain(%(src="/assets/js/hosts.js"))
     empty.should contain(%(action="/hosts/#{id}/harden/undo"))
     empty.should contain(%(id="hardening-choices"))
@@ -365,9 +367,9 @@ describe "not hardened badge and security tab" do
     cached.should contain("5 things to fix. Harden fixes all of them.")
     cached.should contain("Checked 10m ago.")
     cached.should contain("</span>Checking again</span>")
-    cached.should contain(%(<button class="btn btn-primary" type="submit" disabled>Harden now</button>))
+    cached.should contain(%(data-bs-target="#modal_harden" disabled>Harden this host</button>))
     fresh = fresh_security(id)
-    fresh.should contain(%(<button class="btn btn-primary" type="submit">Harden now</button>))
+    fresh.should contain(%(data-bs-target="#modal_harden">Harden this host</button>))
     fresh.should contain("Checked just now.")
   ensure
     Hotdish::Hosts.unregister(id) if id
@@ -380,7 +382,7 @@ describe "not hardened badge and security tab" do
     html = fresh_security(id)
     html.should contain("This host isn&#39;t connected, so the checks can&#39;t run. The results below are from the last check,")
     html.should contain("5 things to fix. Harden fixes all of them.")
-    html.should_not contain("Harden now")
+    html.should_not contain("Harden this host")
     html.should_not contain("data-host-live-url")
   end
 
@@ -398,8 +400,8 @@ describe "not hardened badge and security tab" do
   it "tells an old agent to update first instead of offering Harden" do
     id, _ = scripted_host("dusty", old_agent_checks)
     html = fresh_security(id)
-    html.should contain("Update this server first")
-    html.should_not contain("Harden now")
+    html.should contain("Update the agent first")
+    html.should_not contain("Harden this host")
   ensure
     Hotdish::Hosts.unregister(id) if id
   end

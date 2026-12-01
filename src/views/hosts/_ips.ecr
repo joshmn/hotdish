@@ -1,38 +1,45 @@
 <% form = page.form %>
+<div class="row g-5">
+<div class="col-lg-9">
+<section class="mb-5" id="addresses">
+<h2 class="h5 mb-1">IP addresses</h2>
 <p class="text-body-secondary">The addresses VMs on <%= h(row.name) %> can use. A new VM gets the next free one unless you pick one.</p>
 
 <% v4_blocks = page.blocks.reject(&.subnet.ipv6?) %>
 <% if v4_blocks.empty? %>
-<p class="text-body-secondary">No addresses yet. Add the ones your provider gave you below before you create a VM.</p>
+<div class="border-top border-bottom py-4">
+  <p class="mb-1 fw-medium">No addresses yet</p>
+  <p class="text-body-secondary mb-0">Add the addresses your provider gave you (the form is below) before you create a VM.</p>
+</div>
 <% end %>
 
 <% v4_blocks.each do |block| %>
 <% panel = "pool_#{block.subnet.id}" %>
 <% open = block.addresses.size <= 16 %>
-<section class="mb-4">
+<div class="mb-4 border-top pt-3">
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-    <h2 class="h5 mb-0 font-monospace"><%= h(block.subnet.cidr) %></h2>
+    <h3 class="h6 mb-0 font-monospace"><%= h(block.subnet.cidr) %></h3>
     <% if vlan = block.subnet.vlan %>
-    <span class="badge bg-body-secondary text-body-secondary">VLAN <%= vlan %></span>
+    <%= label_badge("VLAN #{vlan}") %>
     <% end %>
-    <span class="small text-body-secondary">Gateway <span class="font-monospace"><%= h(block.subnet.gateway) %></span>, <%= block.count("free") %> free of <%= block.addresses.size - block.count("excluded") %></span>
+    <span class="text-body-secondary">Gateway <span class="font-monospace"><%= h(block.subnet.gateway) %></span>, <%= block.count("free") %> free of <%= block.addresses.size - block.count("excluded") %></span>
     <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#<%= panel %>" aria-expanded="<%= open %>" aria-controls="<%= panel %>">Show addresses</button>
   </div>
   <div class="collapse<%= open ? " show" : "" %>" id="<%= panel %>">
     <div class="table-responsive">
-      <table class="table table-hover align-middle">
-        <thead class="small">
-          <tr><th class="ps-0 text-body-secondary">Address</th><th class="text-body-secondary">Status</th><th class="text-body-secondary">VM</th><th class="text-body-secondary d-none d-md-table-cell">MAC</th><th class="pe-0"></th></tr>
+      <table class="table table-hover align-middle mb-0">
+        <thead>
+          <tr><th>Address</th><th>Status</th><th>VM</th><th class="d-none d-md-table-cell">MAC</th><th><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           <% block.addresses.each do |address| %>
-          <% badge = address.state == "used" ? "bg-success-subtle text-success-emphasis" : (address.state == "reserved" ? "bg-warning-subtle text-warning-emphasis" : "bg-body-secondary text-body-secondary") %>
+          <% dot_kind = address.state == "used" ? "success" : (address.state == "reserved" ? "warning" : "secondary") %>
           <tr>
-            <td class="ps-0 font-monospace small"><%= h(address.address) %></td>
-            <td><span class="badge <%= badge %>"><%= h(address.state == "used" ? "in use" : address.state) %></span></td>
-            <td><% if (vm_id = address.vm_id) && (name = page.vm_names[vm_id]?) %><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a><% else %><span class="text-body-tertiary">-</span><% end %></td>
-            <td class="d-none d-md-table-cell font-monospace small text-body-secondary"><%= address.provider_mac ? h(address.provider_mac) : "-" %></td>
-            <td class="pe-0 text-end">
+            <td class="font-monospace"><%= h(address.address) %></td>
+            <td><%= status_dot(dot_kind, address.state == "used" ? "In use" : address.state.capitalize) %></td>
+            <td><% if (vm_id = address.vm_id) && (name = page.vm_names[vm_id]?) %><a class="fw-medium" href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a><% else %><span class="text-body-secondary">-</span><% end %></td>
+            <td class="d-none d-md-table-cell font-monospace text-body-secondary"><%= address.provider_mac ? h(address.provider_mac) : "-" %></td>
+            <td class="text-end">
               <% if address.free? %>
               <form method="post" action="/hosts/<%= row.id %>/ips/<%= address.id %>/remove">
                 <%= csrf_field(env) %>
@@ -46,16 +53,18 @@
       </table>
     </div>
   </div>
-</section>
+</div>
 <% end %>
+</section>
 
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Add IP addresses</h2>
+<section class="border-top pt-4 mb-5" id="add-addresses">
+  <h2 class="h5 mb-1">Add IP addresses</h2>
+  <p class="text-body-secondary">Single addresses, ranges or blocks from your provider, plus the gateway they gave you.</p>
   <% if page.error %>
   <div class="alert alert-danger" role="alert"><%= h(page.error) %></div>
   <% end %>
   <div class="row">
-    <div class="col-lg-8 col-xl-6">
+    <div class="col-xl-9">
       <form method="post" action="/hosts/<%= row.id %>/ips">
         <%= csrf_field(env) %>
         <div class="mb-3">
@@ -93,7 +102,7 @@
             <div class="form-text">One per line: IP, a space, then its MAC.</div>
           </div>
         </div>
-        <button class="btn btn-primary" type="submit">Add IP addresses</button>
+        <button class="btn btn-outline-secondary" type="submit">Add IP addresses</button>
       </form>
     </div>
   </div>
@@ -107,3 +116,5 @@
 <% v6_back = "/hosts/#{row.id}?tab=ips#ipv6" %>
 <% v6_vm_names = page.vm_names %>
 <%= render "src/views/network/_ipv6.ecr" %>
+</div>
+</div>

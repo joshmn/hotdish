@@ -1,15 +1,22 @@
-<% connected = !Hotdish::Hosts.get?(row.id).nil? %>
-<% if connected %>
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4">Undo hardening</h2>
-  <p class="text-body-secondary">Only if you really need to. SSH takes passwords again on every address, the firewall goes away, and the other settings go back to how they were before Harden. Hot Dish won't harden this server again by itself after this.</p>
-  <form method="post" action="/hosts/<%= row.id %>/harden/undo" data-confirm-name="<%= h(row.name) %>" class="d-flex flex-wrap align-items-end gap-2">
-    <%= csrf_field(env) %>
-    <div>
-      <label class="form-label small" for="unharden_confirm">Type <span class="fw-medium"><%= h(row.name) %></span> to undo</label>
-      <input class="form-control form-control-sm" id="unharden_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
-    </div>
-    <button class="btn btn-sm btn-outline-danger" type="submit" disabled>Undo hardening</button>
-  </form>
-</section>
+<% if !Hotdish::Hosts.get?(row.id).nil? %>
+<div class="modal fade" id="modal_undo_hardening" tabindex="-1" aria-labelledby="modal_undo_hardening_title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="/hosts/<%= row.id %>/harden/undo" data-confirm-name="<%= h(row.name) %>">
+      <%= csrf_field(env) %>
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal_undo_hardening_title">Undo hardening on <%= h(row.name) %></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>SSH goes back to how it was before Harden: it takes passwords again, on every address. The Hot Dish firewall is removed, the kernel, log, update, time sync and VM shutdown settings are put back, and any packages Harden installed are removed. Hot Dish won't harden this host again by itself.</p>
+        <label class="form-label" for="unharden_confirm">Type <span class="fw-semibold"><%= h(row.name) %></span> to confirm</label>
+        <input class="form-control" id="unharden_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-danger" type="submit" disabled>Undo hardening</button>
+      </div>
+    </form>
+  </div>
+</div>
 <% end %>

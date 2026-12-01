@@ -1,40 +1,5 @@
 <% row = page.row %>
-<nav aria-label="breadcrumb">
-  <ol class="breadcrumb mb-2">
-    <li class="breadcrumb-item"><a href="/hosts">Hosts</a></li>
-    <li class="breadcrumb-item active" aria-current="page"><%= h(row.name) %></li>
-  </ol>
-</nav>
-<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-  <h1 class="mb-0"><%= h(row.name) %></h1>
-  <%= state_badge(row.status) %>
-  <% if row.needs_hardening %>
-  <a class="badge text-bg-warning text-decoration-none" href="<%= Hotdish::Web::HostPresenter.path(row.id, "security") %>">Not hardened</a>
-  <% end %>
-  <% unless row.accepts_new_vms %>
-  <a class="badge text-bg-secondary text-decoration-none" href="<%= Hotdish::Web::HostPresenter.path(row.id, "settings") %>">No new VMs</a>
-  <% end %>
-  <% if shell_offered %>
-  <a class="btn btn-outline-secondary ms-auto" href="/hosts/<%= row.id %>/terminal">Terminal</a>
-  <a class="btn btn-outline-secondary" href="/monitoring">Alerts</a>
-  <% else %>
-  <a class="btn btn-outline-secondary ms-auto" href="/monitoring">Alerts</a>
-  <% end %>
-</div>
-<div class="d-flex flex-wrap gap-3 small text-body-secondary mb-3">
-  <% if row.local? %>
-  <span>Runs inside the panel</span>
-  <% else %>
-  <% if address = row.address %><span>IP <span class="font-monospace user-select-all"><%= h(address) %></span></span><% end %>
-  <% if from = row.connected_from %><% if from != row.address %><span><%= from.starts_with?("100.") ? "Tailscale IP" : "Connects from" %> <span class="font-monospace user-select-all"><%= h(from) %></span></span><% end %><% end %>
-  <% if row.tailscale == false %><span>No Tailscale</span><% elsif row.tailscale %><span>On Tailscale</span><% end %>
-  <span>Version <%= h(row.agent_version || "-") %></span>
-  <span>Last seen <%= h(time_ago(row.last_seen_at)) %></span>
-  <% end %>
-  <% if arch = row.arch %><span><%= h(arch) %></span><% end %>
-  <% if stats = page.stats %><span><%= stats.cpu_count %> vCPUs, <%= h(bytes(stats.memory_total_kb * 1024)) %> RAM</span><% end %>
-  <span><%= row.vm_count %> <%= row.vm_count == 1 ? "VM" : "VMs" %></span>
-</div>
+<%= render "src/views/hosts/_head.ecr" %>
 
 <% if page.error %>
 <div class="alert alert-danger" role="alert"><%= h(page.error) %></div>
@@ -47,33 +12,14 @@
 <div class="alert alert-danger" role="alert"><%= h(row.name) %> is offline. Last heard from it <%= h(time_ago(row.last_seen_at)) %>. The numbers here are the last ones it sent, and its VMs may still be running.</div>
 <% end %>
 
-<ul class="nav nav-underline border-bottom mb-3 flex-nowrap overflow-x-auto text-nowrap tabs-scroll" data-tabs-scroll aria-label="Host sections">
-  <% Hotdish::Web::HostPresenter::TABS.each do |(key, label)| %>
-  <%= tab_link(label, Hotdish::Web::HostPresenter.path(row.id, key), page.tab == key) %>
-  <% end %>
-</ul>
-
 <% if page.tab == "charts" %>
 <%= render "src/views/hosts/_charts.ecr" %>
-<% elsif page.tab == "storage" %>
-<%= render "src/views/hosts/_live.ecr" %>
-<% elsif page.tab == "security" %>
-<%= render "src/views/hosts/_live.ecr" %>
-<%= render "src/views/hosts/_choices.ecr" %>
-<%= render "src/views/hosts/_undo_hardening.ecr" %>
-<% elsif page.tab == "updates" %>
-<%= render "src/views/hosts/_live.ecr" %>
-<%= render "src/views/hosts/_reboot.ecr" %>
+<% elsif page.tab == "maintenance" %>
+<%= render "src/views/hosts/_maintenance.ecr" %>
 <% elsif page.tab == "ips" %>
 <%= render "src/views/hosts/_ips.ecr" %>
-<% elsif page.tab == "isos" %>
-<%= render "src/views/hosts/_isos.ecr" %>
-<% elsif page.tab == "agent" %>
-<%= render "src/views/hosts/_agent.ecr" %>
-<% elsif page.tab == "jobs" %>
-<%= render "src/views/hosts/_jobs.ecr" %>
-<% elsif page.tab == "settings" %>
-<%= render "src/views/hosts/_settings.ecr" %>
+<% elsif page.group == "settings" %>
+<%= render "src/views/hosts/_settings_layout.ecr" %>
 <% else %>
 <%= render "src/views/hosts/_overview.ecr" %>
 <% end %>

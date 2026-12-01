@@ -1,0 +1,19 @@
+<div class="row g-5">
+  <div class="col-lg-3">
+    <%= side_nav(Hotdish::Web::HostPresenter.settings_items(row.id), page.tab, "Host settings sections") %>
+  </div>
+  <% if page.tab == "settings" %>
+  <div class="col-lg-8 col-xl-6">
+    <%= render "src/views/hosts/_settings.ecr" %>
+  </div>
+  <% else %>
+  <div class="col-lg-9">
+    <% if page.tab == "storage" %>
+    <% live_key = "storage" %>
+    <%= render "src/views/hosts/_live.ecr" %>
+    <% else %>
+    <%= render "src/views/hosts/_isos.ecr" %>
+    <% end %>
+  </div>
+  <% end %>
+</div>

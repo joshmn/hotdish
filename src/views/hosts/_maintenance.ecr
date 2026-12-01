@@ -1,0 +1,27 @@
+<div class="row g-5">
+  <div class="col-lg-9">
+    <section class="mb-5" id="security">
+      <h2 class="h5 mb-1">Security</h2>
+      <p class="text-body-secondary">Hardening changes how you can reach this host. Run it only once you have another way in, like IPMI or a rescue console.</p>
+      <% live_key = "security" %>
+      <%= render "src/views/hosts/_live.ecr" %>
+    </section>
+    <%= render "src/views/hosts/_choices.ecr" %>
+    <section class="border-top pt-4 mb-5" id="updates">
+      <h2 class="h5 mb-1">Updates</h2>
+      <% live_key = "updates" %>
+      <%= render "src/views/hosts/_live.ecr" %>
+    </section>
+    <section class="border-top pt-4 mb-5" id="agent">
+      <h2 class="h5 mb-1">Agent</h2>
+      <%= render "src/views/hosts/_agent.ecr" %>
+    </section>
+    <div class="border-top pt-4 mb-5">
+      <%= render "src/views/hosts/_reboot.ecr" %>
+    </div>
+    <section class="border-top pt-4" id="jobs">
+      <h2 class="h5 mb-3">Recent jobs</h2>
+      <%= render "src/views/hosts/_jobs.ecr" %>
+    </section>
+  </div>
+</div>

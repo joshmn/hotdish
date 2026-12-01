@@ -31,11 +31,11 @@ describe "the ISOs tab on a host" do
     page.should_not contain("text-truncate")
   end
 
-  it "changes the ISO folder from the Settings tab and refuses system folders" do
+  it "changes the ISO folder from the ISOs page and refuses system folders" do
     browser = HostIntakeBrowser.session
     host = SpecSupport::TestHost.new(1_i64, "local")
     Hotdish::Hosts.register(host)
-    browser.get("/hosts/1?tab=settings").body.should contain(%(action="/hosts/1/iso-folder"))
+    browser.get("/hosts/1?tab=isos").body.should contain(%(action="/hosts/1/iso-folder"))
     reply = browser.post("/hosts/1/iso-folder", {"folder" => "/etc/isos"})
     reply.status.should eq(302)
     Hotdish::Isos.host_folder(1_i64).should be_nil
