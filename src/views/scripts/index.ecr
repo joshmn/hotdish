@@ -1,25 +1,24 @@
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">Startup scripts</h1>
-  <a class="btn btn-primary ms-auto" href="/scripts/new">New script</a>
-</div>
-<p class="text-body-secondary">Saved bash scripts. Pick any of them when you create a VM and they run once as root after the first boot. You can also run them on a running VM from its Run tab. They run top to bottom. Start names with numbers like 10-, 20- to set the order.</p>
+<%= page_head("Library", %(<a class="btn btn-primary ms-auto" href="/scripts/new">New script</a>)) %>
+<%= section_tabs("library", "scripts") %>
+
+<p class="text-body-secondary">Scripts run once as root after a VM's first boot. Pick any you want on New VM, under Advanced. They run in name order, so start names with 10-, 20- and so on to set the order.</p>
 
 <div class="table-responsive">
   <table class="table table-hover align-middle">
-    <thead class="small">
-      <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary d-none d-md-table-cell">Kind</th><th class="text-body-secondary d-none d-md-table-cell">Updated</th><th class="pe-0"></th></tr>
+    <thead>
+      <tr><th>Name</th><th>First line</th><th>Changed</th><th><span class="visually-hidden">Actions</span></th></tr>
     </thead>
     <tbody>
       <% if scripts.empty? %>
-      <tr><td class="ps-0 text-body-secondary" colspan="4">No scripts yet.</td></tr>
+      <tr><td class="text-body-secondary" colspan="4">No scripts yet. New script, top right, adds the first.</td></tr>
       <% end %>
       <% scripts.each do |script| %>
       <tr>
-        <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/scripts/<%= script.id %>/edit"><%= h(script.name) %></a></td>
-        <td class="d-none d-md-table-cell"><% if script.builtin? %><span class="badge bg-body-secondary text-body-secondary">Built-in</span><% else %>Custom<% end %></td>
-        <td class="d-none d-md-table-cell text-body-secondary text-nowrap"><%= h(timestamp(script.updated_at)) %></td>
-        <td class="pe-0 text-end">
-          <div class="d-inline-flex gap-1">
+        <td class="fw-medium"><a href="/scripts/<%= script.id %>/edit"><%= h(script.name) %></a><% if script.builtin? %> <%= label_badge("Built-in") %><% end %></td>
+        <td class="font-monospace"><%= h(script.body.lines.first?.try(&.strip).try { |line| line[0, 40] } || "") %></td>
+        <td class="text-body-secondary text-nowrap"><%= h(timestamp(script.updated_at)) %></td>
+        <td class="text-end">
+          <div class="d-flex justify-content-end gap-2">
             <a class="btn btn-sm btn-outline-secondary" href="/scripts/<%= script.id %>/edit">Edit</a>
             <% if script.builtin? %>
             <button class="btn btn-sm btn-outline-secondary" type="button" disabled>Delete</button>

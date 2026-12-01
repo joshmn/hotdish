@@ -1,44 +1,36 @@
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">Firewalls</h1>
-  <a class="btn btn-primary ms-auto" href="/network/firewalls/new">New firewall</a>
-</div>
+<%= page_head("Network", %(<a class="btn btn-primary ms-auto" href="/network/firewalls/new">New firewall</a>)) %>
+<%= section_tabs("network", "firewalls") %>
+
 <p class="text-body-secondary">A firewall is a list of what's allowed to reach a VM from outside. Pick one or more on a VM's Network tab, and the VM gets all their rules together. Inbound traffic that matches no rule is dropped. Outbound traffic, replies to it and Tailscale's UDP port (41641) always get through. A VM with no firewall gets no inbound filtering from the host.</p>
-<p class="small text-body-secondary">The host enforces these rules, so nothing inside a VM can turn them off. Traffic inside Tailscale is encrypted, so it isn't filtered here.</p>
+<p class="form-text mb-4">The host enforces these rules, so root inside a VM can't turn them off. Traffic inside a Tailscale tunnel is encrypted, so the host can't see it to filter it.</p>
 
 <% if rows.empty? %>
-<p class="text-body-secondary mt-4">No firewalls yet. <a href="/network/firewalls/new">Make one</a>.</p>
+<p class="text-body-secondary">No firewalls yet. Hit New firewall to make the first one.</p>
 <% else %>
 <div class="table-responsive">
   <table class="table table-hover align-middle">
-    <thead class="small">
-      <tr>
-        <th class="ps-0 text-body-secondary">Name</th>
-        <th class="text-body-secondary d-none d-md-table-cell">Allows in</th>
-        <th class="text-body-secondary">VMs</th>
-        <th class="pe-0"></th>
-      </tr>
+    <thead>
+      <tr><th>Name</th><th>Rules</th><th>Used by</th><th><span class="visually-hidden">Actions</span></th></tr>
     </thead>
     <tbody>
       <% rows.each do |row| %>
       <tr>
-        <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/network/firewalls/<%= row.firewall.id %>"><%= h(row.firewall.name) %></a></td>
-        <td class="d-none d-md-table-cell small">
+        <td class="fw-medium"><a href="/network/firewalls/<%= row.firewall.id %>"><%= h(row.firewall.name) %></a></td>
+        <td>
           <% if row.rules.empty? %>
-          <span class="text-body-tertiary">Nothing</span>
+          <span class="text-body-secondary">No rules</span>
           <% else %>
           <%= h(row.rules.map(&.summary).join(", ")) %>
           <% end %>
         </td>
         <td>
           <% if row.vms.empty? %>
-          <span class="text-body-tertiary">None</span>
+          <span class="text-body-secondary">No VMs</span>
           <% else %>
-          <% row.vms.each_with_index do |vm, index| %><%= index == 0 ? "" : ", " %><a href="/vms/<%= h(URI.encode_path_segment(vm.name)) %>?tab=settings"><%= h(vm.name) %></a><% end %>
+          <% row.vms.each_with_index do |vm, index| %><%= index == 0 ? "" : ", " %><a href="/vms/<%= h(URI.encode_path_segment(vm.name)) %>?tab=network"><%= h(vm.name) %></a><% end %>
           <% end %>
         </td>
-        <td class="pe-0 text-end">
-          <a class="btn btn-sm btn-outline-secondary" href="/network/firewalls/<%= row.firewall.id %>">Edit</a>
-        </td>
+        <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="/network/firewalls/<%= row.firewall.id %>">Edit</a></td>
       </tr>
       <% end %>
     </tbody>

@@ -1,13 +1,11 @@
 <nav aria-label="breadcrumb">
-  <ol class="breadcrumb mb-2">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="/system/network">Network</a></li>
     <li class="breadcrumb-item"><a href="/network/firewalls">Firewalls</a></li>
     <li class="breadcrumb-item active" aria-current="page"><%= h(firewall ? firewall.name : "New firewall") %></li>
   </ol>
 </nav>
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0"><%= h(firewall ? firewall.name : "New firewall") %></h1>
-</div>
-<p class="text-body-secondary">Each rule lets one kind of traffic in. Anything no rule allows is blocked. Outgoing traffic, replies to it and Tailscale always work, so you don't need rules for those.</p>
+<%= page_head(firewall ? firewall.name : "New firewall") %>
 
 <% if error %>
 <div class="alert alert-danger" role="alert"><%= h(error) %></div>
@@ -15,23 +13,22 @@
 
 <form method="post" action="<%= h(action) %>" data-firewall-form>
   <%= csrf_field(env) %>
-  <div class="row">
-    <div class="col-md-6 col-xl-4 mb-4">
-      <label class="form-label" for="firewall_name">Name</label>
-      <input class="form-control" id="firewall_name" name="name" type="text" maxlength="60" autocomplete="off" value="<%= h(name) %>" placeholder="web-public" required>
-    </div>
+  <div class="mb-4 col-md-6 col-xl-4">
+    <label class="form-label" for="firewall_name">Name</label>
+    <input class="form-control" id="firewall_name" name="name" type="text" maxlength="60" autocomplete="off" value="<%= h(name) %>" placeholder="web-public" required>
   </div>
 
-  <h2 class="h4 mb-3">Allow in</h2>
+  <h2 class="h5 mb-1">Rules</h2>
+  <p class="text-body-secondary">Each rule lets one kind of traffic in from outside. Inbound traffic that matches no rule is dropped. Outbound traffic, replies to it and Tailscale's UDP port (41641) always get through, so they don't need rules.</p>
   <div class="table-responsive">
     <table class="table align-middle firewall-rules">
-      <thead class="small">
+      <thead>
         <tr>
-          <th class="ps-0 text-body-secondary">Protocol</th>
-          <th class="text-body-secondary">Port</th>
-          <th class="text-body-secondary">From</th>
-          <th class="text-body-secondary">Note</th>
-          <th class="pe-0"></th>
+          <th class="col-2">Protocol</th>
+          <th class="col-2">Port</th>
+          <th class="col-3">From</th>
+          <th>Note</th>
+          <th><span class="visually-hidden">Actions</span></th>
         </tr>
       </thead>
       <tbody data-firewall-rules>
@@ -41,16 +38,12 @@
       </tbody>
     </table>
   </div>
-  <p class="text-body-secondary small<%= rule_rows.empty? ? "" : " d-none" %>" data-firewall-empty>No rules, so nothing from outside gets in.</p>
-  <button class="btn btn-outline-secondary mb-2" type="button" data-firewall-add>Add rule</button>
-  <div class="form-text mb-4">Port is a number like 443 or a range like 8000-8100. Leave it empty for all ports. My tailnet covers every address in your Tailscale network (100.64.0.0/10). For specific addresses, type one address or a range like 203.0.113.0/24.</div>
-
-  <% if firewall && !users.empty? %>
-  <p class="text-body-secondary">Saving updates <%= users.size == 1 ? "1 VM" : "#{users.size} VMs" %> right away: <%= users.map { |vm| h(vm.name) }.join(", ") %>.</p>
-  <% end %>
-  <div class="d-flex gap-2">
+  <p class="text-body-secondary<%= rule_rows.empty? ? "" : " d-none" %>" data-firewall-empty>No rules. Nothing outside can open a connection to the VM.</p>
+  <p class="form-text">Port takes a number like 443 or a range like 8000-8100, and empty means all ports. ICMP and Any rules can't have a port. My tailnet matches sources in 100.64.0.0/10. These addresses takes one IP or a range like 203.0.113.0/24 or 2001:db8::/32.</p>
+  <div class="d-flex flex-wrap gap-2 mb-5">
+    <button class="btn btn-outline-secondary" type="button" data-firewall-add>Add rule</button>
+    <a class="btn btn-outline-secondary ms-auto" href="/network/firewalls">Cancel</a>
     <button class="btn btn-primary" type="submit"><%= firewall ? "Save firewall" : "Create firewall" %></button>
-    <a class="btn btn-outline-secondary" href="/network/firewalls">Cancel</a>
   </div>
 </form>
 
@@ -61,32 +54,29 @@
 </template>
 
 <% if firewall %>
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Used by</h2>
+<section class="border-top pt-4 mb-5">
+  <h2 class="h5 mb-3">Used by</h2>
   <% if users.empty? %>
   <p class="text-body-secondary mb-0">No VMs use it yet. Pick it on a VM's Network tab.</p>
   <% else %>
-  <ul class="list-unstyled mb-0">
-    <% users.each do |vm| %>
-    <li><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/vms/<%= h(URI.encode_path_segment(vm.name)) %>?tab=settings"><%= h(vm.name) %></a></li>
-    <% end %>
-  </ul>
+  <p class="mb-2"><% users.each_with_index do |vm, index| %><%= index == 0 ? "" : ", " %><a class="d-inline-block py-1" href="/vms/<%= h(URI.encode_path_segment(vm.name)) %>?tab=network"><%= h(vm.name) %></a><% end %></p>
+  <p class="form-text mb-0">Saving pushes the new rules to these VMs. To add or remove a VM, use its Network tab.</p>
   <% end %>
 </section>
 
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Jobs</h2>
+<section class="border-top pt-4 mb-5">
+  <h2 class="h5 mb-3">Jobs</h2>
   <%= render "src/views/jobs/_recent.ecr" %>
 </section>
 
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Delete</h2>
+<section class="border-top pt-4">
+  <h2 class="h5 mb-1">Delete firewall</h2>
   <% if users.empty? %>
   <p class="text-body-secondary">Deletes this firewall and its rules. No VMs use it, so none of them change.</p>
-  <button class="btn btn-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_delete_firewall">Delete firewall</button>
+  <button class="btn btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_delete_firewall">Delete firewall</button>
   <% else %>
   <p class="text-body-secondary">It's still on the VMs listed above. Take it off each one before you delete it.</p>
-  <button class="btn btn-danger" type="button" disabled>Delete firewall</button>
+  <button class="btn btn-outline-danger" type="button" disabled>Delete firewall</button>
   <% end %>
 </section>
 
@@ -101,7 +91,7 @@
       </div>
       <div class="modal-body">
         <p>Deletes the firewall and its rules. No VM uses it, so none of them change.</p>
-        <label class="form-label" for="delete_firewall_confirm">Type <span class="fw-medium"><%= h(firewall.name) %></span> to confirm</label>
+        <label class="form-label" for="delete_firewall_confirm">Type <span class="fw-semibold"><%= h(firewall.name) %></span> to delete it</label>
         <input class="form-control" id="delete_firewall_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
       </div>
       <div class="modal-footer">

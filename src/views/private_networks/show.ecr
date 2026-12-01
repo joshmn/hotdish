@@ -1,38 +1,31 @@
 <nav aria-label="breadcrumb">
-  <ol class="breadcrumb mb-2">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="/system/network">Network</a></li>
     <li class="breadcrumb-item"><a href="/network/private">Private networks</a></li>
     <li class="breadcrumb-item active" aria-current="page"><%= h(network.name) %></li>
   </ol>
 </nav>
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0"><%= h(network.name) %></h1>
-  <span class="badge bg-body-secondary text-body-secondary"><%= h(host_name) %></span>
-</div>
+<%= page_head(network.name, label_badge(host_name)) %>
 <p class="text-body-secondary">VMs on this network talk to each other on private addresses that only work inside <%= h(host_name) %>. The internet can't reach them, and each VM keeps its public address too.</p>
-<p class="small text-body-secondary">Only VMs on <%= h(host_name) %> can join, because this network lives inside that one server. Tailscale can connect VMs on different hosts.</p>
+<p class="form-text mb-4">Only VMs on <%= h(host_name) %> can join, because the network lives inside that host. Tailscale can connect VMs on different hosts.</p>
 
-<section class="mt-4">
-  <h2 class="h4 mb-3">VMs on this network</h2>
+<section class="mb-5">
+  <h2 class="h5 mb-3">VMs on this network</h2>
   <% if row.members.empty? %>
   <p class="text-body-secondary">No VMs on this network yet. Add some below and each gets a private address, starting at <span class="font-monospace"><%= h(network.base) %>.10</span>.</p>
   <% else %>
   <div class="table-responsive">
-    <table class="table table-hover align-middle">
-      <thead class="small">
-        <tr>
-          <th class="ps-0 text-body-secondary">VM</th>
-          <th class="text-body-secondary">Private address</th>
-          <th class="text-body-secondary d-none d-md-table-cell">Added</th>
-          <th class="pe-0"></th>
-        </tr>
+    <table class="table align-middle">
+      <thead>
+        <tr><th>VM</th><th>Private address</th><th>Added</th><th><span class="visually-hidden">Actions</span></th></tr>
       </thead>
       <tbody>
         <% row.members.each_with_index do |item, index| %>
         <tr>
-          <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/vms/<%= h(URI.encode_path_segment(item.vm_name)) %>?tab=network"><%= h(item.vm_name) %></a></td>
-          <td class="font-monospace fw-medium"><%= h(item.member.address) %></td>
-          <td class="d-none d-md-table-cell text-body-secondary text-nowrap"><%= h(timestamp(item.member.created_at)) %></td>
-          <td class="pe-0 text-end">
+          <td class="fw-medium"><a href="/vms/<%= h(URI.encode_path_segment(item.vm_name)) %>?tab=network"><%= h(item.vm_name) %></a></td>
+          <td class="font-monospace"><%= h(item.member.address) %></td>
+          <td class="text-body-secondary text-nowrap"><%= h(timestamp(item.member.created_at)) %></td>
+          <td class="text-end">
             <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_remove_private_member_<%= index %>">Remove</button>
           </td>
         </tr>
@@ -45,12 +38,12 @@
   <% else %>
   <p class="text-body-secondary">Point one VM at the other with these addresses, like the database host in your app's settings. For example, <%= h(row.members[0].vm_name) %> can reach <%= h(row.members[1].vm_name) %> at <span class="font-monospace"><%= h(row.members[1].member.address) %></span>.</p>
   <% end %>
-  <p class="small text-body-secondary">Every port is open between VMs on this network. The firewalls you pick on a VM's Network tab only cover its public address.</p>
+  <p class="form-text">Every port is open between VMs on this network. Firewalls from the Firewalls page only filter a VM's public address.</p>
   <% end %>
 </section>
 
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Add VMs</h2>
+<section class="border-top pt-4 mb-5">
+  <h2 class="h5 mb-3">Add VMs</h2>
   <div class="row">
     <div class="col-lg-9 col-xl-8">
       <p class="text-body-secondary">Each VM you add gets a second network card and the next free private address. Hot Dish sets the address up inside the VM and it survives restarts. The VM stays up, and the change takes a few seconds.</p>
@@ -83,18 +76,18 @@
   </div>
 </section>
 
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Jobs</h2>
+<section class="border-top pt-4 mb-5">
+  <h2 class="h5 mb-3">Jobs</h2>
   <%= render "src/views/jobs/_recent.ecr" %>
 </section>
 
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Delete</h2>
+<section class="border-top pt-4 mb-5">
+  <h2 class="h5 mb-1">Delete network</h2>
   <p class="text-body-secondary">Takes every VM off this network, then deletes it. The VMs keep running and keep their public addresses, but they lose their private addresses and stop reaching each other on them.</p>
-  <button class="btn btn-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_delete_private_network">Delete network</button>
+  <button class="btn btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_delete_private_network">Delete network</button>
 </section>
 
-<details class="border-top border-dark pt-3 mt-5">
+<details class="border-top pt-4">
   <summary class="small text-body-secondary">Technical details</summary>
   <dl class="row small mt-2 mb-0">
     <dt class="col-sm-4 fw-normal text-body-secondary">Address range</dt><dd class="col-sm-8 font-monospace"><%= h(network.cidr) %></dd>

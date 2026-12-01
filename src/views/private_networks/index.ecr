@@ -1,77 +1,63 @@
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">Private networks</h1>
-  <a class="btn btn-primary ms-auto" href="#new_network">New private network</a>
-</div>
+<% rows = groups.flat_map { |group| group.networks.map { |row| {group.host, row} } } %>
+<% open_form = !error.nil? || rows.empty? %>
+<%= page_head("Network", %(<button class="btn btn-primary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#new_network" aria-expanded="#{open_form}" aria-controls="new_network">New private network</button>)) %>
+<%= section_tabs("network", "private") %>
+
 <p class="text-body-secondary">A private network gives VMs on the same host private addresses to reach each other on. The internet can't get to them. Use one when a VM needs to talk to another VM and nobody else should, like an app and its database.</p>
-<p class="small text-body-secondary">Each network belongs to one host, and only VMs on that host can join. VMs keep their public addresses. Tailscale can connect VMs on different hosts.</p>
+<p class="form-text mb-4">A network lives on one host, and only VMs on that host can join. VMs keep their public addresses. To connect VMs on different hosts, use Tailscale.</p>
 
-<% if groups.empty? %>
-<p class="text-body-secondary mt-4">No private networks yet. <a href="#new_network">Create one below</a>, then add the VMs that should talk to each other.</p>
-<% end %>
-
-<% groups.each do |group| %>
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3"><%= h(group.host.name) %></h2>
-  <div class="table-responsive">
-    <table class="table table-hover align-middle">
-      <thead class="small">
-        <tr>
-          <th class="ps-0 text-body-secondary">Name</th>
-          <th class="text-body-secondary">VMs and their private addresses</th>
-          <th class="pe-0"></th>
-        </tr>
-      </thead>
-      <tbody>
-        <% group.networks.each do |row| %>
-        <tr>
-          <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/network/private/<%= row.network.id %>"><%= h(row.network.name) %></a><div class="font-monospace small text-body-tertiary d-none d-md-block"><%= h(row.network.cidr) %></div></td>
-          <td>
-            <% if row.members.empty? %>
-            <span class="text-body-tertiary">None yet.</span> <a href="/network/private/<%= row.network.id %>">Add VMs</a>
-            <% else %>
-            <% row.members.each_with_index do |item, index| %><%= index == 0 ? "" : ", " %><a href="/vms/<%= h(URI.encode_path_segment(item.vm_name)) %>?tab=network"><%= h(item.vm_name) %></a> <span class="font-monospace small"><%= h(item.member.address) %></span><% end %>
-            <% end %>
-          </td>
-          <td class="pe-0 text-end">
-            <a class="btn btn-sm btn-outline-secondary" href="/network/private/<%= row.network.id %>">Manage</a>
-          </td>
-        </tr>
-        <% end %>
-      </tbody>
-    </table>
-  </div>
-</section>
-<% end %>
-
-<section class="border-top border-dark pt-3 mt-5" id="new_network">
-  <h2 class="h4 mb-3">New private network</h2>
-  <div class="row">
-    <div class="col-lg-9 col-xl-8">
-      <% if error %>
-      <div class="alert alert-danger" role="alert"><%= h(error) %></div>
-      <% end %>
-      <form method="post" action="/network/private">
-        <%= csrf_field(env) %>
-        <div class="mb-3">
-          <label class="form-label" for="private_network_name">Name</label>
-          <input class="form-control" id="private_network_name" name="name" type="text" maxlength="31" autocomplete="off" spellcheck="false" value="<%= h(name) %>" placeholder="backend" required>
-          <div class="form-text">Name it for the job, like backend or db. Lowercase letters, numbers and dashes, starting with a letter, up to 31 characters. Hot Dish picks the private addresses, and you add VMs on the next page.</div>
-        </div>
-        <% if hosts.size > 1 %>
-        <div class="mb-3">
-          <label class="form-label" for="private_network_host">Host</label>
-          <select class="form-select" id="private_network_host" name="host_id">
-            <% hosts.each do |host| %>
-            <option value="<%= host.id %>"<%= selected(host.id == selected_host) %>><%= h(host.name) %></option>
-            <% end %>
-          </select>
-          <div class="form-text">Only VMs on this host can join. A private network doesn't reach across hosts.</div>
-        </div>
-        <% else %>
-        <input type="hidden" name="host_id" value="<%= selected_host %>">
-        <% end %>
-        <button class="btn btn-primary" type="submit">Create network</button>
-      </form>
+<div class="collapse mb-4<%= open_form ? " show" : "" %>" id="new_network">
+  <form class="border-bottom pb-4 col-lg-6" method="post" action="/network/private">
+    <%= csrf_field(env) %>
+    <% if error %>
+    <div class="alert alert-danger" role="alert"><%= h(error) %></div>
+    <% end %>
+    <div class="mb-3">
+      <label class="form-label" for="private_network_name">Name</label>
+      <input class="form-control" id="private_network_name" name="name" type="text" maxlength="31" autocomplete="off" spellcheck="false" value="<%= h(name) %>" placeholder="backend" required>
+      <div class="form-text">Name it for the job, like backend or db. Lowercase letters, numbers and dashes, starting with a letter, up to 31 characters. Hot Dish picks the private addresses, and you add VMs on the next page.</div>
     </div>
-  </div>
-</section>
+    <% if hosts.size > 1 %>
+    <div class="mb-3">
+      <label class="form-label" for="private_network_host">Host</label>
+      <select class="form-select" id="private_network_host" name="host_id">
+        <% hosts.each do |host| %>
+        <option value="<%= host.id %>"<%= selected(host.id == selected_host) %>><%= h(host.name) %></option>
+        <% end %>
+      </select>
+      <div class="form-text">Only VMs on this host can join. A private network doesn't reach across hosts.</div>
+    </div>
+    <% else %>
+    <input type="hidden" name="host_id" value="<%= selected_host %>">
+    <% end %>
+    <button class="btn btn-primary" type="submit">Create network</button>
+  </form>
+</div>
+
+<% if rows.empty? %>
+<p class="text-body-secondary">No private networks yet. Create one, then add the VMs that need to talk to each other.</p>
+<% else %>
+<div class="table-responsive">
+  <table class="table table-hover align-middle">
+    <thead>
+      <tr><th>Name</th><th>Host</th><th>VMs and their private addresses</th><th><span class="visually-hidden">Actions</span></th></tr>
+    </thead>
+    <tbody>
+      <% rows.each do |(host, row)| %>
+      <tr>
+        <td class="fw-medium"><a href="/network/private/<%= row.network.id %>"><%= h(row.network.name) %></a><div class="small font-monospace text-body-secondary"><%= h(row.network.cidr) %></div></td>
+        <td><%= h(host.name) %></td>
+        <td>
+          <% if row.members.empty? %>
+          <span class="text-body-secondary">No VMs yet.</span> <a href="/network/private/<%= row.network.id %>">Add VMs</a>
+          <% else %>
+          <% row.members.each do |item| %><span class="me-3"><a href="/vms/<%= h(URI.encode_path_segment(item.vm_name)) %>?tab=network"><%= h(item.vm_name) %></a> <span class="font-monospace text-body-secondary"><%= h(item.member.address) %></span></span><% end %>
+          <% end %>
+        </td>
+        <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="/network/private/<%= row.network.id %>">Manage</a></td>
+      </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
+<% end %>

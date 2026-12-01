@@ -205,7 +205,7 @@ module Hotdish
           rows = form_rows(env)
           begin
             firewall = Hotdish::Firewalls::Service.create(name, rows.map(&.input), actor(env))
-            redirect_with(env, PATH, "success", "Created #{firewall.name}. Pick it on a VM's Settings tab to use it.")
+            redirect_with(env, PATH, "success", "Created #{firewall.name}. It does nothing until you pick it on a VM's Network tab.")
           rescue error : Hotdish::VMs::Error
             Log.info { "couldn't create a firewall: #{error.message}" }
             env.response.status_code = 422

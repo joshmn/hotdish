@@ -1,57 +1,54 @@
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">Network</h1>
-  <a class="btn btn-outline-secondary ms-auto" href="/network/private">Private networks</a>
-</div>
-
 <% blocks = networks.flat_map { |network| network.blocks.reject(&.subnet.ipv6?).map { |block| {network.host, block} } } %>
-<section>
-  <h2 class="h4 mb-3">IPv4 subnets</h2>
-  <% if blocks.empty? %>
-  <p class="text-body-secondary">No subnets yet. Add one below before you create a VM.</p>
-  <% else %>
-  <div class="table-responsive">
-    <table class="table table-hover align-middle">
-      <thead class="small">
-        <tr><th class="ps-0 text-body-secondary">Subnet</th><th class="text-body-secondary">Host</th><th class="text-body-secondary d-none d-md-table-cell">Gateway</th><th class="text-body-secondary d-none d-lg-table-cell">DNS</th><th class="text-body-secondary d-none d-lg-table-cell">Excluded</th><th class="text-body-secondary">Free</th><th class="pe-0"></th></tr>
-      </thead>
-      <tbody>
-        <% blocks.each do |(host, block)| %>
-        <% in_use = block.count("used") + block.count("reserved") %>
-        <tr>
-          <td class="ps-0 font-monospace small"><%= h(block.subnet.cidr) %><% if vlan = block.subnet.vlan %> <span class="badge bg-body-secondary text-body-secondary">VLAN <%= vlan %></span><% end %></td>
-          <td><a href="/hosts/<%= host.id %>?tab=ips"><%= h(host.name) %></a></td>
-          <td class="d-none d-md-table-cell font-monospace small"><%= h(block.subnet.gateway) %></td>
-          <td class="d-none d-lg-table-cell font-monospace small"><%= h(block.subnet.dns.join(", ")) %></td>
-          <td class="d-none d-lg-table-cell font-monospace small text-body-secondary"><%= h(block.subnet.excluded.join(", ")) %></td>
-          <td><%= block.count("free") %> of <%= block.addresses.size - block.count("excluded") %></td>
-          <td class="pe-0 text-end">
-            <% if in_use > 0 %>
-            <button class="btn btn-sm btn-outline-secondary" type="button" disabled>Remove</button>
-            <% else %>
-            <form method="post" action="/system/network/subnets/<%= block.subnet.id %>/remove">
-              <%= csrf_field(env) %>
-              <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
-            </form>
-            <% end %>
-          </td>
-        </tr>
-        <% end %>
-      </tbody>
-    </table>
-  </div>
-  <p class="form-text">You can remove a subnet once nothing in it is in use. If your provider gave you a list of addresses instead of a subnet, add them on the host's <a href="/hosts">IP addresses</a> tab.</p>
-  <% end %>
-</section>
+<% open_form = !error.nil? || blocks.empty? %>
+<%= page_head("Network", %(<button class="btn btn-primary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#add_subnet" aria-expanded="#{open_form}" aria-controls="add_subnet">Add a subnet</button>)) %>
+<%= section_tabs("network", "ips") %>
 
-<section class="border-top border-dark pt-3 mt-5" id="add-ipv4">
-  <h2 class="h4 mb-3">Add an IPv4 subnet</h2>
-  <% if error %>
-  <div class="alert alert-danger" role="alert"><%= h(error) %></div>
-  <% end %>
-  <form method="post" action="/system/network/subnets">
+<h2 class="h5 mb-3">IPv4 subnets</h2>
+<% if blocks.empty? %>
+<p class="text-body-secondary mb-4">No subnets yet. A VM takes its address from one, so add a subnet before you create a VM.</p>
+<% else %>
+<div class="table-responsive mb-4">
+  <table class="table align-middle">
+    <thead>
+      <tr><th>Subnet</th><th>Host</th><th>Gateway</th><th>DNS</th><th>Excluded</th><th class="text-end">Free</th><th><span class="visually-hidden">Actions</span></th></tr>
+    </thead>
+    <tbody>
+      <% blocks.each do |(host, block)| %>
+      <% in_use = block.count("used") + block.count("reserved") %>
+      <tr>
+        <td class="fw-medium font-monospace"><%= h(block.subnet.cidr) %><% if vlan = block.subnet.vlan %> <%= label_badge("VLAN #{vlan}") %><% end %></td>
+        <td><a href="/hosts/<%= host.id %>?tab=ips"><%= h(host.name) %></a></td>
+        <td class="font-monospace"><%= h(block.subnet.gateway) %></td>
+        <td class="font-monospace"><%= h(block.subnet.dns.join(", ")) %></td>
+        <td class="text-body-secondary"><%= h(block.subnet.excluded.join(", ")) %></td>
+        <td class="text-end"><%= block.count("free") %> of <%= block.addresses.size - block.count("excluded") %></td>
+        <td class="text-end">
+          <% if in_use > 0 %>
+          <button class="btn btn-sm btn-outline-secondary" type="button" disabled>Remove</button>
+          <% else %>
+          <form method="post" action="/system/network/subnets/<%= block.subnet.id %>/remove">
+            <%= csrf_field(env) %>
+            <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
+          </form>
+          <% end %>
+        </td>
+      </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
+<p class="form-text">You can remove a subnet once nothing in it is in use. If your provider gave you a list of addresses instead of a subnet, add them on the host's <a href="/hosts">IP addresses</a> tab.</p>
+<% end %>
+
+<div class="collapse mb-5<%= open_form ? " show" : "" %>" id="add_subnet">
+  <form class="border-top pt-4 col-lg-8 col-xl-6" method="post" action="/system/network/subnets">
     <%= csrf_field(env) %>
-    <div class="row g-3">
-      <div class="col-md-4 col-lg-2">
+    <h3 class="h6 mb-3">Add an IPv4 subnet</h3>
+    <% if error %>
+    <div class="alert alert-danger" role="alert"><%= h(error) %></div>
+    <% end %>
+    <div class="row g-3 mb-3">
+      <div class="col-sm-6">
         <label class="form-label" for="subnet_host">Host</label>
         <select class="form-select" id="subnet_host" name="host_id">
           <% hosts.each do |host| %>
@@ -59,67 +56,68 @@
           <% end %>
         </select>
       </div>
-      <div class="col-md-4 col-lg-3">
+      <div class="col-sm-6">
         <label class="form-label" for="subnet_cidr">CIDR</label>
         <input class="form-control font-monospace" id="subnet_cidr" name="cidr" type="text" placeholder="10.77.2.0/24" autocomplete="off" value="<%= h(form.cidr) %>" required>
         <div class="form-text">The whole range, like 10.77.2.0/24. Anything from a /20 to a /30.</div>
       </div>
-      <div class="col-md-4 col-lg-3">
+      <div class="col-sm-6">
         <label class="form-label" for="subnet_gateway">Gateway</label>
         <input class="form-control font-monospace" id="subnet_gateway" name="gateway" type="text" placeholder="10.77.2.1" autocomplete="off" value="<%= h(form.gateway) %>" required>
       </div>
-      <div class="col-lg-4">
+      <div class="col-sm-6">
         <label class="form-label" for="subnet_dns">DNS servers</label>
         <input class="form-control font-monospace" id="subnet_dns" name="dns" type="text" autocomplete="off" value="<%= h(form.dns) %>">
+        <div class="form-text">At least one, comma-separated, like 1.1.1.1, 9.9.9.9.</div>
       </div>
       <div class="col-12">
         <label class="form-label" for="subnet_excluded">Excluded addresses</label>
         <input class="form-control font-monospace" id="subnet_excluded" name="excluded" type="text" placeholder="10.77.2.1, 10.77.2.2" autocomplete="off" value="<%= h(form.excluded.gsub("\n", ", ")) %>">
         <div class="form-text">Comma-separated. Hot Dish never hands these to a VM, so list the host's own address and anything else that's taken. The gateway is always left out.</div>
       </div>
-      <div class="col-md-6 col-lg-4">
-        <label class="form-label" for="subnet_vlan">VLAN ID <span class="text-body-secondary fw-normal">(optional)</span></label>
+      <div class="col-sm-6">
+        <label class="form-label" for="subnet_vlan">VLAN ID <span class="text-body-secondary fw-normal">optional</span></label>
         <input class="form-control font-monospace" id="subnet_vlan" name="vlan" type="number" min="1" max="4094" step="1" inputmode="numeric" autocomplete="off" value="<%= h(form.vlan) %>">
         <div class="form-text">A VLAN is a separate lane on your provider's network, tagged with a number. Leave this empty unless your provider gave you a VLAN ID.</div>
       </div>
     </div>
-    <button class="btn btn-primary mt-3" type="submit">Add subnet</button>
+    <button class="btn btn-primary" type="submit">Add subnet</button>
   </form>
-</section>
-
-<%= render "src/views/network/_ipv6.ecr" %>
+</div>
 
 <% unless blocks.empty? %>
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Addresses</h2>
+<div class="accordion accordion-flush border-top border-bottom mb-5" id="addresses">
   <% blocks.each do |(host, block)| %>
   <% panel = "subnet_#{block.subnet.id}_addresses" %>
-  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-    <h3 class="h6 mb-0 font-monospace"><%= h(block.subnet.cidr) %></h3>
-    <span class="small text-body-secondary"><a href="/hosts/<%= host.id %>?tab=ips"><%= h(host.name) %></a>, <%= block.count("free") %> free</span>
-    <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#<%= panel %>" aria-expanded="false" aria-controls="<%= panel %>">Show addresses</button>
-  </div>
-  <div class="collapse mb-4" id="<%= panel %>">
-    <div class="table-responsive">
-      <table class="table table-hover align-middle">
-        <thead class="small">
-          <tr><th class="ps-0 text-body-secondary">Address</th><th class="text-body-secondary">State</th><th class="text-body-secondary">VM</th><th class="text-body-secondary d-none d-md-table-cell">MAC</th><th class="pe-0 text-body-secondary d-none d-lg-table-cell">Note</th></tr>
-        </thead>
-        <tbody>
-          <% block.addresses.each do |address| %>
-          <% badge = {"used" => "bg-success-subtle text-success-emphasis", "reserved" => "bg-warning-subtle text-warning-emphasis"}[address.state]? || "bg-body-secondary text-body-secondary" %>
-          <tr>
-            <td class="ps-0 font-monospace small"><%= h(address.address) %></td>
-            <td><span class="badge <%= badge %>"><%= h(address.state) %></span></td>
-            <td><% if (vm_id = address.vm_id) && (name = vm_names[vm_id]?) %><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a><% else %><span class="text-body-tertiary">-</span><% end %></td>
-            <td class="d-none d-md-table-cell font-monospace small text-body-secondary"><%= address.provider_mac ? h(address.provider_mac) : "-" %></td>
-            <td class="pe-0 d-none d-lg-table-cell text-body-secondary"><%= address.address == block.subnet.gateway ? "Gateway" : "" %></td>
-          </tr>
-          <% end %>
-        </tbody>
-      </table>
+  <div class="accordion-item">
+    <h2 class="accordion-header">
+      <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#<%= panel %>" aria-expanded="false" aria-controls="<%= panel %>">Addresses in <%= h(block.subnet.cidr) %><span class="ms-auto me-3 fw-normal text-body-secondary"><%= h(host.name) %>, <%= block.count("free") %> free</span></button>
+    </h2>
+    <div id="<%= panel %>" class="accordion-collapse collapse" data-bs-parent="#addresses">
+      <div class="accordion-body">
+        <div class="table-responsive">
+          <table class="table table-sm mb-0">
+            <thead>
+              <tr><th>Address</th><th>State</th><th>VM</th><th>MAC</th><th>Note</th></tr>
+            </thead>
+            <tbody>
+              <% block.addresses.each do |address| %>
+              <tr>
+                <td class="font-monospace"><%= h(address.address) %></td>
+                <td><%= address.state == "used" ? "In use" : h(address.state.capitalize) %></td>
+                <td><% if (vm_id = address.vm_id) && (name = vm_names[vm_id]?) %><a href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a><% else %><span class="text-body-secondary">No VM</span><% end %></td>
+                <td class="font-monospace text-body-secondary"><%= address.provider_mac ? h(address.provider_mac) : "-" %></td>
+                <td class="text-body-secondary"><%= address.address == block.subnet.gateway ? "Gateway" : "" %></td>
+              </tr>
+              <% end %>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   </div>
   <% end %>
-</section>
+</div>
 <% end %>
+
+<%= render "src/views/network/_ipv6.ecr" %>

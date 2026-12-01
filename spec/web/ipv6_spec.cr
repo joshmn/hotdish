@@ -32,7 +32,7 @@ describe "IPv6 on the Network page" do
     html.should contain("IPv4 subnets")
     html.should contain("IPv6 blocks")
     html.should contain("2a01:4f8:1:2::/64")
-    html.should contain("Routed to the server")
+    html.should contain("Routed to the host")
     html.should contain("Add an IPv6 block")
     html.should contain("Hetzner dedicated servers work this way")
     html.should contain("OVH works this way")

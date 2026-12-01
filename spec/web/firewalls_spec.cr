@@ -18,6 +18,20 @@ describe "firewalls over HTTP" do
     html.should contain(%(href="/network/firewalls/new"))
   end
 
+  it "links the vms using a firewall to their network tab and shows the network tabs" do
+    vm = WebHttp.vm("web01")
+    web = starter("Web")
+    Hotdish.db.transaction { |conn| Hotdish::Firewalls::Repo.assign(conn, vm.id, [web.id]) }
+    browser = WebBrowser.session
+    html = browser.get("/network/firewalls").body
+    html.should contain(%(href="/vms/web01?tab=network"))
+    html.should_not contain("tab=settings")
+    html.should contain(%(aria-label="Network sections"))
+    edit = browser.get("/network/firewalls/#{web.id}").body
+    edit.should contain(%(href="/vms/web01?tab=network"))
+    edit.should contain(%(aria-label="breadcrumb"))
+  end
+
   it "renders the new firewall form with a row template" do
     html = WebBrowser.session.get("/network/firewalls/new").body
     html.should contain(%(name="rule_protocol_0"))

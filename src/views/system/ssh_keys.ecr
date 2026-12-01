@@ -1,24 +1,44 @@
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">SSH keys</h1>
+<% open_form = !error.nil? || keys.empty? %>
+<%= page_head("Library", %(<button class="btn btn-primary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#add_key" aria-expanded="#{open_form}" aria-controls="add_key">Add a key</button>)) %>
+<%= section_tabs("library", "keys") %>
+
+<p class="text-body-secondary">Public keys you can install on new VMs. New VM has a checkbox for each one. For a VM that already exists, add or remove keys on its Settings tab. Removing a key here leaves it on VMs that already have it.</p>
+
+<div class="collapse mb-4<%= open_form ? " show" : "" %>" id="add_key">
+  <form class="border-bottom pb-4 col-lg-8" method="post" action="/system/ssh-keys">
+    <%= csrf_field(env) %>
+    <% if error %>
+    <div class="alert alert-danger" role="alert"><%= h(error) %></div>
+    <% end %>
+    <div class="mb-3">
+      <label class="form-label" for="key_name">Name</label>
+      <input class="form-control" id="key_name" name="name" type="text" autocomplete="off" placeholder="laptop" value="<%= h(name) %>" required>
+    </div>
+    <div class="mb-3">
+      <label class="form-label" for="key_public">Public key</label>
+      <textarea class="form-control font-monospace" id="key_public" name="public_key" rows="3" spellcheck="false" placeholder="ssh-ed25519 AAAA..." required><%= h(public_key) %></textarea>
+      <div class="form-text">Paste the full line from your .pub file.</div>
+    </div>
+    <button class="btn btn-primary" type="submit">Add key</button>
+  </form>
 </div>
-<p class="text-body-secondary">New VMs get the keys you tick on the create form. To add or remove a key on a VM that already exists, use its Settings tab. Removing a key here doesn't remove it from VMs that already have it.</p>
 
 <div class="table-responsive">
-  <table class="table table-hover align-middle">
-    <thead class="small">
-      <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary d-none d-md-table-cell">Type</th><th class="text-body-secondary">Fingerprint</th><th class="text-body-secondary d-none d-lg-table-cell">Added</th><th class="pe-0"></th></tr>
+  <table class="table align-middle">
+    <thead>
+      <tr><th>Name</th><th>Type</th><th>Fingerprint</th><th>Added</th><th><span class="visually-hidden">Actions</span></th></tr>
     </thead>
     <tbody>
       <% if keys.empty? %>
-      <tr><td class="ps-0 text-body-secondary" colspan="5">No keys yet. Add one below before you create a VM.</td></tr>
+      <tr><td class="text-body-secondary" colspan="5">No keys yet. Add one, then tick it when you create a VM.</td></tr>
       <% end %>
       <% keys.each do |key| %>
       <tr>
-        <td class="ps-0 fw-medium"><%= h(key.name) %></td>
-        <td class="d-none d-md-table-cell"><%= h(key.public_key.split(' ', 2).first.sub("ssh-", "")) %></td>
-        <td class="font-monospace small text-break"><%= h(key.fingerprint) %></td>
-        <td class="d-none d-lg-table-cell text-body-secondary text-nowrap"><%= h(timestamp(key_time(key))) %></td>
-        <td class="pe-0 text-end">
+        <td class="fw-medium"><%= h(key.name) %></td>
+        <td><%= h(key.public_key.split(' ', 2).first.sub("ssh-", "")) %></td>
+        <td class="font-monospace text-break"><%= h(key.fingerprint) %></td>
+        <td class="text-body-secondary text-nowrap"><%= h(timestamp(key_time(key))) %></td>
+        <td class="text-end">
           <form method="post" action="/system/ssh-keys/<%= key.id %>/remove">
             <%= csrf_field(env) %>
             <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
@@ -29,27 +49,3 @@
     </tbody>
   </table>
 </div>
-
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Add a key</h2>
-  <% if error %>
-  <div class="alert alert-danger" role="alert"><%= h(error) %></div>
-  <% end %>
-  <div class="row">
-    <div class="col-lg-7">
-      <form method="post" action="/system/ssh-keys">
-        <%= csrf_field(env) %>
-        <div class="mb-3">
-          <label class="form-label" for="key_name">Name</label>
-          <input class="form-control" id="key_name" name="name" type="text" autocomplete="off" value="<%= h(name) %>" required>
-        </div>
-        <div class="mb-3">
-          <label class="form-label" for="key_public">Public key</label>
-          <textarea class="form-control font-monospace" id="key_public" name="public_key" rows="3" spellcheck="false" placeholder="ssh-ed25519 AAAA..." required><%= h(public_key) %></textarea>
-          <div class="form-text">One line, as it appears in an authorized_keys file.</div>
-        </div>
-        <button class="btn btn-primary" type="submit">Add key</button>
-      </form>
-    </div>
-  </div>
-</section>

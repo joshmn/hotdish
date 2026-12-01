@@ -1,7 +1,7 @@
 <tr data-firewall-rule>
-  <td class="ps-0">
+  <td>
     <label class="visually-hidden" for="rule_protocol_<%= index %>">Protocol</label>
-    <select class="form-select" id="rule_protocol_<%= index %>" name="rule_protocol_<%= index %>" data-firewall-protocol>
+    <select class="form-select form-select-sm" id="rule_protocol_<%= index %>" name="rule_protocol_<%= index %>" data-firewall-protocol>
       <% PROTOCOL_LIST.each do |(value, label)| %>
       <option value="<%= value %>"<%= selected(row.protocol == value) %>><%= label %></option>
       <% end %>
@@ -9,23 +9,23 @@
   </td>
   <td>
     <label class="visually-hidden" for="rule_ports_<%= index %>">Port or port range</label>
-    <input class="form-control" id="rule_ports_<%= index %>" name="rule_ports_<%= index %>" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="<%= row.protocol == "tcp" || row.protocol == "udp" ? "All ports" : "" %>" value="<%= h(row.ports) %>" data-firewall-ports<%= row.protocol == "tcp" || row.protocol == "udp" ? "" : " readonly" %>>
+    <input class="form-control form-control-sm" id="rule_ports_<%= index %>" name="rule_ports_<%= index %>" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="<%= row.protocol == "tcp" || row.protocol == "udp" ? "All ports" : "" %>" value="<%= h(row.ports) %>" data-firewall-ports<%= row.protocol == "tcp" || row.protocol == "udp" ? "" : " readonly" %>>
   </td>
   <td>
     <label class="visually-hidden" for="rule_source_<%= index %>">Allowed from</label>
-    <select class="form-select" id="rule_source_<%= index %>" name="rule_source_<%= index %>" data-firewall-source>
+    <select class="form-select form-select-sm" id="rule_source_<%= index %>" name="rule_source_<%= index %>" data-firewall-source>
       <% SOURCE_LIST.each do |(value, label)| %>
       <option value="<%= value %>"<%= selected(row.source_kind == value) %>><%= label %></option>
       <% end %>
     </select>
     <label class="visually-hidden" for="rule_cidr_<%= index %>">Allowed addresses</label>
-    <input class="form-control mt-2<%= row.source_kind == "custom" ? "" : " d-none" %>" id="rule_cidr_<%= index %>" name="rule_cidr_<%= index %>" type="text" autocomplete="off" spellcheck="false" placeholder="203.0.113.0/24" value="<%= h(row.cidr) %>" data-firewall-cidr>
+    <input class="form-control form-control-sm mt-2<%= row.source_kind == "custom" ? "" : " d-none" %>" id="rule_cidr_<%= index %>" name="rule_cidr_<%= index %>" type="text" autocomplete="off" spellcheck="false" placeholder="203.0.113.0/24" value="<%= h(row.cidr) %>" data-firewall-cidr>
   </td>
   <td>
     <label class="visually-hidden" for="rule_note_<%= index %>">Note</label>
-    <input class="form-control" id="rule_note_<%= index %>" name="rule_note_<%= index %>" type="text" maxlength="200" autocomplete="off" placeholder="What it is for, optional" value="<%= h(row.note) %>">
+    <input class="form-control form-control-sm" id="rule_note_<%= index %>" name="rule_note_<%= index %>" type="text" maxlength="200" autocomplete="off" placeholder="What it is for, optional" value="<%= h(row.note) %>">
   </td>
-  <td class="pe-0 text-end">
+  <td class="text-end">
     <button class="btn btn-sm btn-outline-secondary" type="button" data-firewall-remove>Remove</button>
   </td>
 </tr>
