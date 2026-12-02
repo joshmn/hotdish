@@ -262,20 +262,6 @@ module Hotdish
         endpoint.empty? ? place : "#{place} on #{endpoint}"
       end
 
-      def self.schedule_text(schedule : BK::Schedule) : String
-        return "Scheduled backups are off." if schedule.off?
-        hour = "#{schedule.hour.to_s.rjust(2, '0')}:00"
-        timing = schedule.weekly? ? "Every #{BK::Schedule::WEEKDAYS[schedule.weekday]} at #{hour}" : "Every day at #{hour}"
-        "#{timing}, keeping #{keep_list(schedule)}."
-      end
-
-      def self.keep_list(schedule : BK::Schedule) : String
-        parts = ["#{schedule.keep_daily} daily"]
-        parts << "#{schedule.keep_weekly} weekly" if schedule.keep_weekly > 0
-        parts << "#{schedule.keep_monthly} monthly" if schedule.keep_monthly > 0
-        parts.size == 1 ? parts.first : "#{parts[0...-1].join(", ")} and #{parts.last}"
-      end
-
       def self.timing_text(schedule : BK::Schedule) : String
         return "Scheduled backups are off." if schedule.off?
         hour = "#{schedule.hour.to_s.rjust(2, '0')}:00"
@@ -345,7 +331,7 @@ module Hotdish
       end
 
       def self.vm_tab_path(name : String) : String
-        "/vms/#{URI.encode_path_segment(name)}?tab=backups"
+        "/vms/#{URI.encode_path_segment(name)}?tab=protect"
       end
 
       def self.schedule_path(name : String) : String

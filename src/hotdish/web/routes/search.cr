@@ -109,7 +109,7 @@ module Hotdish
             Link.new("Open", vm_path(name)),
             Link.new("Terminal", "#{vm_path(name)}/terminal"),
             Link.new("VNC console", "#{vm_path(name)}/vnc"),
-            Link.new("Backups", "#{vm_path(name)}?tab=backups"),
+            Link.new("Backups", "#{vm_path(name)}?tab=protect"),
           ]
         end
 

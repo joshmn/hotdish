@@ -6,148 +6,148 @@
 <% here = Hotdish::Web::BackupsPresenter.vm_tab_path(vm.name) %>
 <% create_path = "/backups/vms/#{URI.encode_path_segment(vm.name)}/backup" %>
 <% env.set "scripts", [env.get?("scripts").as?(String), "js/backups.js"].compact.join(" ") %>
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <div>
-    <h2 class="h4 mb-1">Backups</h2>
-    <p class="text-body-secondary mb-0">Copies of this VM, stored in S3. A full copy can be restored on its own. A backup with changes only is restored together with the backups it builds on.</p>
+<section class="border-top pt-4 mb-5" id="backups">
+  <div class="d-flex flex-wrap align-items-baseline gap-3 mb-1">
+    <h2 class="h5 mb-0">Backups</h2>
+    <% unless tab.empty? %>
+    <form class="ms-auto" method="post" action="<%= h(create_path) %>">
+      <%= csrf_field(env) %>
+      <input type="hidden" name="return" value="<%= h(here) %>">
+      <button class="btn btn-sm btn-primary" type="submit"<%= can_create ? "" : " disabled" %>>Back up now</button>
+    </form>
+    <% end %>
   </div>
-  <% unless tab.empty? %>
-  <form class="ms-auto" method="post" action="<%= h(create_path) %>">
+  <p class="text-body-secondary">Copies of this VM, stored in S3. A full copy restores on its own. A changes-only backup restores together with the backups it builds on.</p>
+
+  <%= render "src/views/backups/_readiness.ecr" %>
+
+  <% if tab.empty? %>
+  <p class="text-body-secondary">No backups yet. Back up now to save a copy of this VM as it is at this moment.</p>
+  <form method="post" action="<%= h(create_path) %>">
     <%= csrf_field(env) %>
     <input type="hidden" name="return" value="<%= h(here) %>">
-    <button class="btn btn-primary" type="submit"<%= can_create ? "" : " disabled" %>>Create backup</button>
+    <button class="btn btn-primary" type="submit"<%= can_create ? "" : " disabled" %>>Back up now</button>
   </form>
-  <% end %>
-</div>
-
-<%= render "src/views/backups/_readiness.ecr" %>
-
-<% if tab.empty? %>
-<div class="border rounded p-4 text-body-secondary">No backups yet. Create one to save a copy of this VM as it is right now.</div>
-<form class="mt-3" method="post" action="<%= h(create_path) %>">
-  <%= csrf_field(env) %>
-  <input type="hidden" name="return" value="<%= h(here) %>">
-  <button class="btn btn-primary" type="submit"<%= can_create ? "" : " disabled" %>>Create backup</button>
-</form>
-<% else %>
-<div class="table-responsive">
-  <table class="table table-hover align-middle">
-    <thead class="small">
-      <tr>
-        <th class="ps-0 text-body-secondary">Taken</th>
-        <th class="text-body-secondary">Size</th>
-        <th class="text-body-secondary">Contents</th>
-        <th class="text-body-secondary d-none d-md-table-cell">Type</th>
-        <th class="text-body-secondary">Status</th>
-        <th class="pe-0"><span class="visually-hidden">Actions</span></th>
-      </tr>
-    </thead>
-    <tbody>
-      <% tab.items.each do |item| %>
-      <% backup = item.backup %>
-      <% exact = timestamp(item.taken_at) %>
-      <tr>
-        <td class="ps-0 text-nowrap"><span title="<%= h(exact) %>"><%= h(time_ago(item.taken_at)) %></span></td>
-        <td><%= h(bytes(backup.try(&.size_bytes))) %></td>
-        <td>
-          <% if chain = item.chain %>
-          <% if chain.full %>
-          Full copy
-          <% if chain.dependents > 0 %>
-          <div class="small text-body-secondary"><%= h(chain.dependents == 1 ? "1 later backup needs it." : "#{chain.dependents} later backups need it.") %></div>
-          <% end %>
-          <% elsif chain.broken %>
-          Changes only
-          <div class="small text-danger-emphasis">A backup it needs is gone, so it can't be restored.</div>
-          <% else %>
-          Changes only
-          <div class="small text-body-secondary"><%= h(Hotdish::Web::BackupsPresenter.needs_text(chain)) %> Restoring it downloads <%= h(bytes(chain.restore_bytes)) %>.</div>
-          <% end %>
-          <% else %>
-          <span class="text-body-secondary">-</span>
-          <% end %>
-        </td>
-        <td class="d-none d-md-table-cell text-body-secondary"><%= h(item.how) %></td>
-        <td class="w-25">
-          <% if item.running? %>
-          <% job = item.job %>
-          <div<% if job %> data-backups-job="<%= h(job.id) %>"<% end %>>
-            <div class="small text-body-secondary mb-1"><span class="text-capitalize" data-backups-phase><%= h(item.phase) %></span> <span data-backups-detail><%= h(item.percent ? percent(item.percent) : "") %></span></div>
-            <div class="progress" role="progressbar" aria-label="Backup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= (item.percent || 0.0).round.to_i %>">
-              <div class="progress-bar" style="width: <%= (item.percent || 0.0).clamp(0.0, 100.0).round(1) %>%" data-backups-bar></div>
+  <% else %>
+  <div class="table-responsive">
+    <table class="table align-middle">
+      <thead>
+        <tr>
+          <th>Taken</th>
+          <th class="text-end">Size</th>
+          <th>Contents</th>
+          <th class="d-none d-md-table-cell">Type</th>
+          <th>Result</th>
+          <th><span class="visually-hidden">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% tab.items.each do |item| %>
+        <% backup = item.backup %>
+        <% exact = timestamp(item.taken_at) %>
+        <tr>
+          <td class="fw-medium text-nowrap"><span title="<%= h(exact) %>"><%= h(time_ago(item.taken_at)) %></span></td>
+          <td class="text-end text-nowrap"><%= h(bytes(backup.try(&.size_bytes))) %></td>
+          <td>
+            <% if chain = item.chain %>
+            <% if chain.full %>
+            Full copy
+            <% if chain.dependents > 0 %>
+            <div class="text-body-secondary"><%= h(chain.dependents == 1 ? "1 later backup needs it." : "#{chain.dependents} later backups need it.") %></div>
+            <% end %>
+            <% elsif chain.broken %>
+            Changes only
+            <div class="text-danger-emphasis">A backup it builds on is gone, so it can't be restored.</div>
+            <% else %>
+            Changes only
+            <div class="text-body-secondary"><%= h(Hotdish::Web::BackupsPresenter.needs_text(chain)) %> Restoring it downloads <%= h(bytes(chain.restore_bytes)) %>.</div>
+            <% end %>
+            <% else %>
+            <span class="text-body-secondary">-</span>
+            <% end %>
+          </td>
+          <td class="d-none d-md-table-cell text-body-secondary"><%= h(item.how) %></td>
+          <td class="w-25">
+            <% if item.running? %>
+            <% job = item.job %>
+            <div<% if job %> data-backups-job="<%= h(job.id) %>"<% end %>>
+              <div class="text-body-secondary mb-1"><span class="text-capitalize" data-backups-phase><%= h(item.phase) %></span> <span data-backups-detail><%= h(item.percent ? percent(item.percent) : "") %></span></div>
+              <div class="progress" role="progressbar" aria-label="Backup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= (item.percent || 0.0).round.to_i %>">
+                <div class="progress-bar" style="width: <%= (item.percent || 0.0).clamp(0.0, 100.0).round(1) %>%" data-backups-bar></div>
+              </div>
             </div>
-          </div>
-          <% else %>
-          <%= state_badge(item.status) %>
-          <% if error = backup.try(&.error) %>
-          <div class="small text-body-secondary"><%= h(error) %></div>
-          <% end %>
-          <% end %>
-        </td>
-        <td class="pe-0 text-end">
-          <% if backup && item.restorable? %>
-          <% label = exact %>
-          <div class="dropdown">
-            <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false">Actions</button>
-            <ul class="dropdown-menu dropdown-menu-end">
-              <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#restore-new-modal" data-backup-action="/backups/<%= h(backup.id) %>/restore" data-backup-label="<%= h(label) %>" data-backup-host="<%= h(backup.host_id) %>"<%= ready ? "" : " disabled" %>>Restore as new VM</button></li>
-              <% if vm.protected %>
-              <li><button class="dropdown-item" type="button" disabled>Restore in place</button></li>
-              <li><span class="dropdown-item-text small text-body-secondary">Turn off protection on the Overview tab to restore in place.</span></li>
-              <% else %>
-              <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#restore-in-place-modal" data-backup-action="/backups/<%= h(backup.id) %>/restore" data-backup-label="<%= h(label) %>"<%= ready ? "" : " disabled" %>>Restore in place</button></li>
-              <% end %>
-              <% if item.manifest? %>
-              <li><a class="dropdown-item" href="/backups/<%= h(backup.id) %>/manifest" download>Download manifest</a></li>
-              <% end %>
-              <li><hr class="dropdown-divider"></li>
-              <% if item.deletable? %>
-              <li><button class="dropdown-item text-danger" type="button" data-bs-toggle="modal" data-bs-target="#backup-delete-modal" data-backup-action="/backups/<%= h(backup.id) %>/delete" data-backup-label="<%= h(label) %>"<%= readiness.s3 ? "" : " disabled" %>>Delete</button></li>
-              <% else %>
-              <li><button class="dropdown-item text-danger" type="button" disabled>Delete</button></li>
-              <li><span class="dropdown-item-text small text-body-secondary">Later backups need this one. Delete them first.</span></li>
-              <% end %>
-            </ul>
-          </div>
-          <% end %>
-        </td>
-      </tr>
-      <% end %>
-    </tbody>
-  </table>
-</div>
-<% end %>
-
-<section class="border-top border-dark pt-3 mt-5">
-  <% schedule_path = Hotdish::Web::BackupsPresenter.schedule_path(vm.name) %>
-  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-    <h2 class="h4 mb-0">Schedule</h2>
-    <div class="d-flex gap-2 ms-auto">
-      <% unless tab.schedule.all_defaults? %>
-      <form method="post" action="<%= h(schedule_path) %>/schedule/defaults">
-        <%= csrf_field(env) %>
-        <input type="hidden" name="return" value="<%= h(here) %>">
-        <button class="btn btn-sm btn-outline-secondary" type="submit">Go back to defaults</button>
-      </form>
-      <% end %>
-      <a class="btn btn-sm btn-outline-secondary" href="<%= h(schedule_path) %>">Edit</a>
-    </div>
+            <% else %>
+            <%= state_badge(item.status) %>
+            <% if error = backup.try(&.error) %>
+            <div class="text-body-secondary"><%= h(error) %></div>
+            <% end %>
+            <% end %>
+          </td>
+          <td class="text-end">
+            <% if backup && item.restorable? %>
+            <% label = exact %>
+            <div class="dropdown">
+              <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false">Actions</button>
+              <ul class="dropdown-menu dropdown-menu-end">
+                <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#restore-new-modal" data-backup-action="/backups/<%= h(backup.id) %>/restore" data-backup-label="<%= h(label) %>" data-backup-host="<%= h(backup.host_id) %>"<%= ready ? "" : " disabled" %>>Restore as new VM</button></li>
+                <% if vm.protected %>
+                <li><button class="dropdown-item" type="button" disabled>Restore in place</button></li>
+                <li><span class="dropdown-item-text text-body-secondary">Protection is on. Turn it off on the Overview tab to restore in place.</span></li>
+                <% else %>
+                <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#restore-in-place-modal" data-backup-action="/backups/<%= h(backup.id) %>/restore" data-backup-label="<%= h(label) %>"<%= ready ? "" : " disabled" %>>Restore in place</button></li>
+                <% end %>
+                <% if item.manifest? %>
+                <li><a class="dropdown-item" href="/backups/<%= h(backup.id) %>/manifest" download>Download manifest</a></li>
+                <% end %>
+                <li><hr class="dropdown-divider"></li>
+                <% if item.deletable? %>
+                <li><button class="dropdown-item text-danger" type="button" data-bs-toggle="modal" data-bs-target="#backup-delete-modal" data-backup-action="/backups/<%= h(backup.id) %>/delete" data-backup-label="<%= h(label) %>"<%= readiness.s3 ? "" : " disabled" %>>Delete</button></li>
+                <% else %>
+                <li><button class="dropdown-item text-danger" type="button" disabled>Delete</button></li>
+                <li><span class="dropdown-item-text text-body-secondary">Later backups build on this one. Delete those first.</span></li>
+                <% end %>
+              </ul>
+            </div>
+            <% end %>
+          </td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
   </div>
-  <dl class="row mb-2">
-    <% Hotdish::Web::BackupsPresenter.schedule_groups(tab.schedule, tab.stored_bytes).each do |group| %>
-    <dt class="col-sm-3 fw-normal text-body-secondary"><%= h(group.label) %></dt>
-    <dd class="col-sm-9 mb-1"><%= h(group.text) %> <span class="badge <%= group.uses_defaults ? "bg-body-secondary text-body-secondary" : "bg-info-subtle text-info-emphasis" %>"><%= group.uses_defaults ? "Uses defaults" : "Custom" %></span></dd>
-    <% end %>
-  </dl>
-  <% if next_at = tab.next_at %>
-  <p class="mb-1">Next backup due <span title="<%= h(timestamp(next_at)) %>"><%= h(time_ago(next_at)) %></span>.</p>
   <% end %>
-  <p class="text-body-secondary mb-0">
-    <%= h(Hotdish::Web::BackupsPresenter.drill_text(tab.schedule)) %>
-    <% if drill = tab.last_drill %>
-    Last drill <%= state_badge(drill.status) %> <span title="<%= h(timestamp(drill.started_at)) %>"><%= h(time_ago(drill.started_at)) %></span>.
+
+  <div class="border-top pt-3 mt-4">
+    <% schedule_path = Hotdish::Web::BackupsPresenter.schedule_path(vm.name) %>
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+      <h3 class="h6 mb-0">Schedule</h3>
+      <div class="d-flex gap-2 ms-auto">
+        <% unless tab.schedule.all_defaults? %>
+        <form method="post" action="<%= h(schedule_path) %>/schedule/defaults">
+          <%= csrf_field(env) %>
+          <input type="hidden" name="return" value="<%= h(here) %>">
+          <button class="btn btn-sm btn-outline-secondary" type="submit">Go back to defaults</button>
+        </form>
+        <% end %>
+        <a class="btn btn-sm btn-outline-secondary" href="<%= h(schedule_path) %>">Edit</a>
+      </div>
+    </div>
+    <dl class="row mb-2">
+      <% Hotdish::Web::BackupsPresenter.schedule_groups(tab.schedule, tab.stored_bytes).each do |group| %>
+      <dt class="col-sm-3 fw-normal text-body-secondary"><%= h(group.label) %></dt>
+      <dd class="col-sm-9 mb-1"><%= h(group.text) %> <%= label_badge(group.uses_defaults ? "Uses defaults" : "Custom", group.uses_defaults ? "secondary" : "primary") %></dd>
+      <% end %>
+    </dl>
+    <% if next_at = tab.next_at %>
+    <p class="mb-1">Next backup due <span title="<%= h(timestamp(next_at)) %>"><%= h(time_ago(next_at)) %></span>.</p>
     <% end %>
-  </p>
+    <p class="text-body-secondary mb-0">
+      <%= h(Hotdish::Web::BackupsPresenter.drill_text(tab.schedule)) %>
+      <% if drill = tab.last_drill %>
+      Last drill <%= state_badge(drill.status) %> <span title="<%= h(timestamp(drill.started_at)) %>"><%= h(time_ago(drill.started_at)) %></span>.
+      <% end %>
+    </p>
+  </div>
 </section>
 
 <% unless tab.empty? %>

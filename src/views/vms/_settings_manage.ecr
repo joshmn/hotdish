@@ -1,29 +1,29 @@
 <% vm = page.vm %>
-<section>
-  <h2 class="h4 mb-3">Move to another server</h2>
-  <p class="text-body-secondary">Copies the VM to another server and starts it there. It's off while its disk is copied, and it gets a new public IP address from the new server. Its Tailscale address, firewall, backups and history stay the same.</p>
-  <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/move">Move VM</a>
+<section class="mb-5" id="move">
+  <h2 class="h5 mb-1">Move to another host</h2>
+  <p class="text-body-secondary">Copies the VM to another host and starts it there. It's off while the disk copies, and it gets a new public IP address from the new host. Its Tailscale address, firewall, backups and history come along.</p>
+  <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/move">Move <%= h(vm.name) %></a>
 </section>
 
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Reinstall</h2>
+<section class="border-top pt-4 mb-5" id="reinstall">
+  <h2 class="h5 mb-1">Reinstall</h2>
   <p class="text-body-secondary">Wipes the main disk and installs the VM again from an image. Everything on that disk and all its snapshots are gone. The name, IP addresses, private networks and backups stay, and so do extra disks unless you choose to delete them.</p>
   <% if vm.protected? %>
-  <button class="btn btn-outline-danger" type="button" disabled>Reinstall</button>
-  <div class="form-text">Turn protection off on the Overview tab first.</div>
+  <button class="btn btn-outline-danger" type="button" disabled>Reinstall <%= h(vm.name) %></button>
+  <p class="form-text mt-2">Protection is on. Turn it off on the Overview tab first.</p>
   <% else %>
-  <button class="btn btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_reinstall_vm">Reinstall</button>
+  <button class="btn btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_reinstall_vm">Reinstall <%= h(vm.name) %></button>
   <% end %>
 </section>
 
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Delete</h2>
-  <p class="text-body-secondary">Deletes the VM and its disk, and frees up its IP address. Backups in S3 are kept. The VM stays in your Tailscale device list unless a Tailscale OAuth client is set under Integrations.</p>
+<section class="border-top pt-4" id="delete">
+  <h2 class="h5 mb-1">Delete</h2>
+  <p class="text-body-secondary">Removes the VM and all its disks and frees its IP address. Backups in S3 stay. The VM's Tailscale device stays in your device list too, unless a Tailscale OAuth client is set under Integrations.</p>
   <% if vm.protected? %>
-  <button class="btn btn-danger" type="button" disabled>Delete VM</button>
-  <div class="form-text">Turn protection off on the Overview tab first.</div>
+  <button class="btn btn-outline-danger" type="button" disabled>Delete <%= h(vm.name) %></button>
+  <p class="form-text mt-2">Protection is on. Turn it off on the Overview tab first.</p>
   <% else %>
-  <button class="btn btn-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_delete_vm">Delete VM</button>
+  <button class="btn btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_delete_vm">Delete <%= h(vm.name) %></button>
   <% end %>
 </section>
 

@@ -1,16 +1,33 @@
 <% vm = page.vm %>
-<section id="vm-setup">
-  <h2 class="h4 mb-3">VM setup</h2>
+<section class="mb-5" id="startup-scripts">
+  <h2 class="h5 mb-1">Startup scripts</h2>
+  <p class="text-body-secondary">The scripts you picked when you made <%= h(vm.name) %>. They ran once, on first boot. Editing one in the library doesn't run it again.</p>
+  <% if page.script_names.empty? %>
+  <p class="mb-3">None picked.</p>
+  <% else %>
+  <ul class="list-group list-group-flush border-top mb-3">
+    <% page.script_names.each do |name| %>
+    <li class="list-group-item px-0"><%= h(name) %></li>
+    <% end %>
+  </ul>
+  <% end %>
+  <a class="btn btn-outline-secondary" href="/scripts">Open startup scripts</a>
+</section>
+
+<%= render "src/views/vms/_run.ecr" %>
+
+<section class="border-top pt-4" id="vm-setup">
+  <h2 class="h5 mb-1">Features</h2>
   <p class="text-body-secondary">New VMs get all of these. A VM made with an older Hot Dish can get them here.</p>
   <% if features = page.features %>
-  <ul class="list-group list-group-flush mb-3">
+  <ul class="list-group list-group-flush border-top mb-3">
     <% Hotdish::Web::VMPresenter.feature_rows(features).each do |label, help, on| %>
     <li class="list-group-item px-0 d-flex gap-3 align-items-start">
       <div class="flex-grow-1">
         <div class="fw-medium"><%= h(label) %></div>
-        <div class="small text-body-secondary"><%= h(help) %></div>
+        <div class="text-body-secondary"><%= h(help) %></div>
       </div>
-      <span class="badge <%= on ? "text-bg-success" : "text-bg-secondary" %>"><%= on ? "On" : "Off" %></span>
+      <%= status_dot(on ? "success" : "secondary", on ? "On" : "Off") %>
     </li>
     <% end %>
   </ul>
@@ -24,7 +41,7 @@
     <input type="hidden" name="section" value="setup">
     <button class="btn btn-outline-secondary" type="submit">Turn on</button>
   </form>
-  <div class="form-text">Hot Dish saves this to the VM's setup and doesn't restart it. It takes effect the next time the VM is fully stopped and started. A reboot isn't enough.</div>
+  <div class="form-text mt-2">Hot Dish saves this to the VM's setup and doesn't restart it. It takes effect the next time the VM is fully stopped and started. A reboot isn't enough.</div>
   <% end %>
   <% elsif error = page.features_error %>
   <p class="text-body-secondary mb-0"><%= h(error) %></p>

@@ -98,14 +98,14 @@ describe "vm web over HTTP" do
     reply.json["error"].as_s.should contain("16 KB")
   end
 
-  it "sends a no-js run back to the run tab with a flash" do
+  it "sends a no-js run back to the setup section with a flash" do
     WebHttp.vm("web01")
     stub = Hotdish::Hosts.get?(1_i64).as(VMSpec::StubHost)
     stub.add_domain("web01")
     browser = WebBrowser.session
-    reply = browser.post("/vms/web01/run", {"command" => "uptime", "tab" => "run"})
+    reply = browser.post("/vms/web01/run", {"command" => "uptime", "tab" => "settings", "section" => "setup"})
     reply.status.should eq(302)
-    reply.location.should eq("/vms/web01?tab=run")
+    reply.location.should eq("/vms/web01?tab=settings&section=setup#run-command")
   end
 
   it "starts a job for saved scripts and sends the browser to it" do
@@ -114,7 +114,7 @@ describe "vm web over HTTP" do
     stub.add_domain("web01")
     rails = Hotdish::VMs::Scripts.create("rails", "echo hi", VMSpec.actor)
     browser = WebBrowser.session
-    reply = browser.post("/vms/web01/run-scripts", {"script_ids[]" => rails.id.to_s, "tab" => "run"})
+    reply = browser.post("/vms/web01/run-scripts", {"script_ids[]" => rails.id.to_s, "tab" => "settings", "section" => "setup"})
     reply.status.should eq(302)
     reply.location.not_nil!.should match(/\A\/jobs\/\d+\z/)
     VMSpec.wait_idle
@@ -122,14 +122,14 @@ describe "vm web over HTTP" do
     job.kind.should eq("vm.run_scripts")
     job.status.should eq("succeeded")
     browser.get("/jobs/#{job.id}").status.should eq(200)
-    browser.get("/vms/web01?tab=run").body.should contain("rails")
+    browser.get("/vms/web01?tab=settings&section=setup").body.should contain("rails")
   end
 
-  it "sends the browser back to the run tab when no script is picked" do
+  it "sends the browser back to the setup section when no script is picked" do
     WebHttp.vm("web01")
-    reply = WebBrowser.session.post("/vms/web01/run-scripts", {"tab" => "run"})
+    reply = WebBrowser.session.post("/vms/web01/run-scripts", {"tab" => "settings", "section" => "setup"})
     reply.status.should eq(302)
-    reply.location.should eq("/vms/web01?tab=run")
+    reply.location.should eq("/vms/web01?tab=settings&section=setup")
     Hotdish::Jobs.recent(1).should be_empty
   end
 

@@ -145,7 +145,7 @@ module Hotdish
         end
 
         def self.tab_path(vm : Hotdish::VMs::VM) : String
-          VMPresenter.path(vm.name, "?tab=snapshots")
+          VMPresenter.path(vm.name, "?tab=protect")
         end
 
         def self.create(env : HTTP::Server::Context) : String

@@ -1,23 +1,18 @@
-<% tab_path = Hotdish::Web::VMPresenter.path(vm.name, "?tab=snapshots") %>
+<% tab_path = Hotdish::Web::VMPresenter.path(vm.name, "?tab=protect") %>
 <% schedule_path = Hotdish::Web::SnapshotsPresenter.schedule_path(vm.name) %>
 <% defaults = plan.defaults %>
 <% chosen = submitted || plan.override.values %>
 <nav aria-label="breadcrumb">
-  <ol class="breadcrumb mb-2">
+  <ol class="breadcrumb">
     <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
     <li class="breadcrumb-item"><a href="<%= h(tab_path) %>"><%= h(vm.name) %></a></li>
     <li class="breadcrumb-item active" aria-current="page">Snapshot schedule</li>
   </ol>
 </nav>
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <div>
-    <h1 class="mb-1">Snapshot schedule</h1>
-    <p class="text-body-secondary mb-0">When Hot Dish takes automatic snapshots of <%= h(vm.name) %>, and how many it keeps.</p>
-  </div>
-  <a class="btn btn-outline-secondary ms-auto" href="<%= h(tab_path) %>">View snapshots</a>
-</div>
+<%= page_head("Snapshot schedule", %(<a class="btn btn-outline-secondary ms-auto" href="#{h(tab_path)}">View snapshots</a>)) %>
+<p class="text-body-secondary mb-4">When Hot Dish takes automatic snapshots of <%= h(vm.name) %> and how many it keeps.</p>
 
-<div class="row">
+<div class="row g-5">
   <div class="col-lg-8">
     <p class="text-body-secondary">Anything left on Default follows the <a href="/system/defaults/snapshots">snapshot defaults</a>, so editing those changes this VM too.</p>
 
@@ -33,7 +28,7 @@
 
     <form class="row g-3" method="post" action="<%= h(schedule_path) %>">
       <%= csrf_field(env) %>
-      <input type="hidden" name="tab" value="snapshots">
+      <input type="hidden" name="tab" value="protect">
       <div class="col-md-6">
         <label class="form-label" for="snapshot_frequency">How often</label>
         <select class="form-select" id="snapshot_frequency" name="frequency">
@@ -95,7 +90,7 @@
       <div class="col-md-4">
         <label class="form-label" for="snapshot_max_gb">Disk space limit (GB)</label>
         <input class="form-control" id="snapshot_max_gb" name="max_gb" type="number" min="0" max="<%= Hotdish::Snapshots::Policy::GB_MAX %>" step="1" placeholder="Default (<%= defaults.max_gb %>)" value="<%= h(chosen["max_gb"]? || "") %>">
-        <div class="form-text">Space all of this VM's snapshots may use on the server. 0 means no limit.</div>
+        <div class="form-text">Disk space all of this VM's snapshots may use on the host. 0 means no limit.</div>
       </div>
       <div class="col-12">
         <p class="small text-body-secondary mb-0">Leave a box empty to use the default. Hot Dish deletes the oldest automatic snapshots first and never touches ones you took by hand. If your own snapshots alone go over the space limit, you get an alert.</p>
@@ -106,9 +101,9 @@
       </div>
     </form>
     <% if plan.custom? %>
-    <form class="mt-3" method="post" action="<%= h(schedule_path) %>/reset">
+    <form class="border-top pt-3 mt-4" method="post" action="<%= h(schedule_path) %>/reset">
       <%= csrf_field(env) %>
-      <input type="hidden" name="tab" value="snapshots">
+      <input type="hidden" name="tab" value="protect">
       <button class="btn btn-outline-secondary" type="submit">Go back to defaults</button>
     </form>
     <% end %>

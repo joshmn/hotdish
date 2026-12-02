@@ -1,50 +1,52 @@
 <% vm = page.vm %>
-<div data-run-page>
-  <form class="row g-2 align-items-end mb-3" method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/run" data-run-form data-vm="<%= h(vm.name) %>">
+<section class="border-top pt-4 mb-5" id="run-scripts">
+  <h2 class="h5 mb-1">Run saved scripts</h2>
+  <% if page.saved_scripts.empty? %>
+  <p class="text-body-secondary mb-0">No saved scripts. Add one on the <a class="d-inline-block py-1" href="/scripts">Startup scripts</a> page.</p>
+  <% else %>
+  <p class="text-body-secondary">Scripts run in the order listed here, as root, and stop at the first one that fails. Each gets <%= Hotdish::VMs::Service.script_seconds // 60 %> minutes at most. The VM has to be running.</p>
+  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/run-scripts">
     <%= csrf_field(env) %>
-    <input type="hidden" name="tab" value="run">
-    <div class="col">
-      <label class="form-label" for="run_command">Command</label>
-      <textarea class="form-control font-monospace" id="run_command" name="command" rows="2" autocomplete="off" spellcheck="false" required></textarea>
-    </div>
-    <div class="col-auto">
-      <button class="btn btn-primary" type="submit" data-run-submit>Run</button>
-    </div>
-    <div class="col-12 form-text">Runs as root through the guest agent. The command, exit code and the start of the output go in the audit log. Commands can be up to 16 KB.</div>
+    <input type="hidden" name="tab" value="settings">
+    <input type="hidden" name="section" value="setup">
+    <fieldset class="mb-3">
+      <legend class="visually-hidden">Scripts to run</legend>
+      <% page.saved_scripts.each do |script| %>
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="run_script_<%= script.id %>" name="script_ids[]" value="<%= script.id %>">
+        <label class="form-check-label" for="run_script_<%= script.id %>"><%= h(script.name) %></label>
+      </div>
+      <% end %>
+    </fieldset>
+    <button class="btn btn-outline-secondary" type="submit">Run</button>
+  </form>
+  <% end %>
+</section>
+
+<section class="border-top pt-4 mb-5" id="run-command" data-run-page>
+  <h2 class="h5 mb-1">Run a command</h2>
+  <p class="text-body-secondary">Runs a command as root through the guest agent and shows what it printed. It's cut off after 60 seconds. The audit log keeps the command, the exit code and the start of the output. Commands max out at 16 KB.</p>
+  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/run" data-run-form data-vm="<%= h(vm.name) %>">
+    <%= csrf_field(env) %>
+    <input type="hidden" name="tab" value="settings">
+    <input type="hidden" name="section" value="setup">
+    <label class="form-label" for="run_command">Command</label>
+    <textarea class="form-control font-monospace mb-3" id="run_command" name="command" rows="2" autocomplete="off" spellcheck="false" required></textarea>
+    <button class="btn btn-outline-secondary" type="submit" data-run-submit>Run</button>
   </form>
   <div class="d-none" data-run-result>
-    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-      <h2 class="h6 mb-0">Output</h2>
+    <div class="d-flex flex-wrap align-items-center gap-2 mt-3 mb-2">
+      <h3 class="h6 mb-0">Output</h3>
       <span class="badge bg-success-subtle text-success-emphasis" data-run-code></span>
-      <span class="small text-body-secondary d-none" data-run-timeout>Timed out</span>
+      <span class="text-body-secondary d-none" data-run-timeout>Timed out</span>
     </div>
-    <pre class="bg-body-tertiary border rounded p-3 small font-monospace mb-3 overflow-auto" data-run-stdout></pre>
-    <h2 class="h6 mb-2">Errors</h2>
-    <pre class="bg-body-tertiary border rounded p-3 small font-monospace mb-0 overflow-auto" data-run-stderr></pre>
+    <div class="term bg-black text-light rounded p-3" data-bs-theme="dark">
+      <pre class="mb-0 text-reset" data-run-stdout></pre>
+    </div>
+    <h3 class="h6 mt-3 mb-2">Error output</h3>
+    <div class="bg-black text-light rounded p-3" data-bs-theme="dark">
+      <pre class="mb-0 text-reset" data-run-stderr></pre>
+    </div>
   </div>
-  <div class="alert alert-danger d-none" role="alert" data-run-error></div>
-
-  <section class="border-top border-dark pt-3 mt-5">
-    <h2 class="h4 mb-3">Run saved scripts</h2>
-    <p class="text-body-secondary">Scripts run in the order listed here, as root, and stop at the first one that fails. Each gets <%= Hotdish::VMs::Service.script_seconds // 60 %> minutes at most. The VM has to be running.</p>
-    <% if page.saved_scripts.empty? %>
-    <p class="text-body-secondary mb-0">No saved scripts yet. Add one on the <a href="/scripts">Startup scripts</a> page.</p>
-    <% else %>
-    <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/run-scripts">
-      <%= csrf_field(env) %>
-      <input type="hidden" name="tab" value="run">
-      <fieldset class="mb-3">
-        <legend class="visually-hidden">Scripts to run</legend>
-        <% page.saved_scripts.each do |script| %>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" id="run_script_<%= script.id %>" name="script_ids[]" value="<%= script.id %>">
-          <label class="form-check-label" for="run_script_<%= script.id %>"><%= h(script.name) %></label>
-        </div>
-        <% end %>
-        <div class="form-text">They run top to bottom as root, and stop at the first one that fails. Each one gets up to <%= Hotdish::VMs::Service.script_seconds // 60 %> minutes. The VM has to be running.</div>
-      </fieldset>
-      <button class="btn btn-primary" type="submit">Run</button>
-    </form>
-    <% end %>
-  </section>
-</div>
+  <div class="alert alert-danger d-none mt-3" role="alert" data-run-error></div>
+</section>

@@ -88,7 +88,7 @@ module Hotdish
           if kind == "database"
             {id, "/backups"}
           elsif vm_name
-            {id, "/vms/#{URI.encode_path_segment(vm_name)}?tab=backups"}
+            {id, "/vms/#{URI.encode_path_segment(vm_name)}?tab=protect"}
           end
         end
       end

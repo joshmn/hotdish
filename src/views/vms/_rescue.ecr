@@ -1,8 +1,11 @@
 <% vm = page.vm %>
+<% if !vm.rescue? %>
+<%= render "src/views/vms/_rescue_offer.ecr" %>
+<% else %>
 <% session = page.rescue_session %>
 <% path = Hotdish::Web::VMPresenter.path(vm.name) %>
-<section class="border-top border-dark pt-3 mt-5" id="rescue">
-  <h2 class="h4 mb-3">Rescue mode</h2>
+<section class="border-top pt-4" id="rescue">
+  <h2 class="h5 mb-3">Rescue mode</h2>
   <% if session.nil? %>
   <p>Hot Dish has no record of how <%= h(vm.name) %> got into rescue mode. Leave rescue puts it back on its own disk and starts it.</p>
   <% elsif session.phase == "entering" %>
@@ -18,7 +21,7 @@
     Leave rescue puts <%= h(vm.name) %> back on its own disk and starts it. Boot the rescue system again retries the boot.
   </div>
   <% end %>
-  <p><%= h(vm.name) %> is running a rescue system: a clean Ubuntu with <%= h(vm.name) %>'s own disk attached as a second disk. Nothing on that disk has changed. Only what you change there sticks.</p>
+  <p class="text-body-secondary"><%= h(vm.name) %> is running a rescue system: a clean Ubuntu with <%= h(vm.name) %>'s own disk attached as a second disk. That disk is untouched until you change something on it, and changes to it are kept.</p>
   <% steps = Hotdish::VMs::RescueSteps.for(vm) %>
   <ol class="mb-3">
     <li class="mb-2">Open the <a href="<%= h(path) %>/terminal?mode=serial">Terminal</a> or the <a href="<%= h(path) %>/vnc">VNC console</a> and log in as <span class="font-monospace"><%= h(Hotdish::VMs::RescueSteps.login(vm)) %></span> with the password <span class="font-monospace user-select-all"><%= h(page.rescue_password || "-") %></span>. That password only works on these two consoles.</li>
@@ -101,3 +104,4 @@ sudo chroot /mnt</pre>
     </form>
   </div>
 </div>
+<% end %>

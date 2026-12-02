@@ -25,7 +25,7 @@ module Hotdish
         {"backups", "Backups"}, {"snapshots", "Snapshots"}, {"network", "Network"}, {"settings", "Settings"}, {"history", "History"},
       ]
       SETTINGS_SECTIONS = [
-        {"resources", "Resources"}, {"access", "Access"}, {"setup", "VM setup"}, {"manage", "Manage"},
+        {"resources", "Resources"}, {"access", "Access"}, {"setup", "VM setup"}, {"manage", "Move, reinstall, delete"},
       ]
       MOVED   = {"bandwidth" => {"charts", "bandwidth"}}
       RANGES  = Hotdish::Monitoring::Period.keys
@@ -416,6 +416,7 @@ module Hotdish
           when "access"
             page.ssh_keys = Hotdish::SSHKeys.all
           when "setup"
+            page.saved_scripts = Hotdish::VMs::Scripts.all
             load_features(page, vm)
           when "manage"
             page.ssh_keys = Hotdish::SSHKeys.all

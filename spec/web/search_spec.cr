@@ -49,7 +49,7 @@ describe "search endpoint" do
     results = SearchSpec.group(reply, "vms")
     results.map(&.["title"].as_s).should eq(["web01"])
     urls = results.first["actions"].as_a.map(&.["url"].as_s)
-    urls.should eq(["/vms/web01", "/vms/web01/terminal", "/vms/web01/vnc", "/vms/web01?tab=backups"])
+    urls.should eq(["/vms/web01", "/vms/web01/terminal", "/vms/web01/vnc", "/vms/web01?tab=protect"])
     results.first["related"][0]["rows"][0]["url"].as_s.should eq("/hosts/1")
   end
 

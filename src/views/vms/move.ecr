@@ -1,47 +1,41 @@
 <% path = Hotdish::Web::VMPresenter.path(vm.name) %>
 <nav aria-label="breadcrumb">
-  <ol class="breadcrumb mb-2">
+  <ol class="breadcrumb">
     <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
     <li class="breadcrumb-item"><a href="<%= h(path) %>"><%= h(vm.name) %></a></li>
     <li class="breadcrumb-item active" aria-current="page">Move</li>
   </ol>
 </nav>
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">Move <%= h(vm.name) %></h1>
-</div>
+<%= page_head("Move #{vm.name}") %>
+<p class="text-body-secondary mb-4">From <span class="fw-medium"><%= h(source_name) %></span>. A running VM shuts down while its disks copy, then starts on the new host. One that's already off stays off.</p>
 
-<div class="row">
-  <div class="col-lg-9 col-xl-8">
-    <p>Moving copies <%= h(vm.name) %> to another server and starts it there. It's on <span class="fw-medium"><%= h(source_name) %></span> now. <%= h(vm.name) %> is switched off while its disks are copied, so expect a short outage.</p>
-
-    <section class="mt-4" id="destinations">
-      <h2 class="h4 mb-3">Pick a server</h2>
+<div class="row g-5">
+  <div class="col-lg-8">
+    <section id="destinations">
+      <h2 class="h5 mb-3">Pick a host</h2>
       <% if destinations.empty? %>
-      <p class="text-body-secondary">There's no other server to move <%= h(vm.name) %> to. Add one on the <a href="/hosts">Hosts</a> page first.</p>
+      <p class="text-body-secondary">No other host to move <%= h(vm.name) %> to. Add one on the <a class="d-inline-block py-1" href="/hosts">Hosts</a> page first.</p>
       <% else %>
-      <div class="table-responsive">
-        <table class="table table-hover align-middle">
-          <thead class="small">
-            <tr><th class="ps-0 text-body-secondary">Server</th><th class="text-body-secondary">Free addresses</th><th class="text-body-secondary">Can it take <%= h(vm.name) %></th><th class="pe-0"></th></tr>
-          </thead>
-          <tbody>
-            <% destinations.each do |destination| %>
-            <tr>
-              <td class="ps-0 fw-medium text-nowrap"><%= h(destination.name) %></td>
-              <td><%= destination.free_addresses %></td>
-              <td class="<%= destination.usable ? "" : "text-body-secondary" %>"><%= h(destination.usable ? "Yes" : Hotdish::Web::VMPresenter.sentence(destination.reason)) %></td>
-              <td class="pe-0 text-end">
-                <% if destination.usable %>
-                <a class="btn btn-sm <%= selected_id == destination.id ? "btn-primary" : "btn-outline-secondary" %>" href="<%= h(path) %>/move?to=<%= destination.id %>#check">Check</a>
-                <% else %>
-                <button class="btn btn-sm btn-outline-secondary" type="button" disabled>Check</button>
-                <% end %>
-              </td>
-            </tr>
-            <% end %>
-          </tbody>
-        </table>
-      </div>
+      <form method="get" action="<%= h(path) %>/move#check">
+        <div class="table-responsive">
+          <table class="table align-middle">
+            <thead>
+              <tr><th><span class="visually-hidden">Choose</span></th><th>Host</th><th class="text-end">Free addresses</th><th>Can it take <%= h(vm.name) %>?</th></tr>
+            </thead>
+            <tbody>
+              <% destinations.each do |destination| %>
+              <tr>
+                <td><input class="form-check-input" type="radio" name="to" id="move_to_<%= destination.id %>" value="<%= destination.id %>" aria-label="<%= h(destination.name) %>"<%= checked(selected_id == destination.id) %><%= destination.usable ? "" : " disabled" %>></td>
+                <td class="fw-medium<%= destination.usable ? "" : " text-body-secondary" %>"><label class="d-block py-1" for="move_to_<%= destination.id %>"><%= h(destination.name) %></label></td>
+                <td class="text-end"><%= destination.free_addresses %></td>
+                <td><%= destination.usable ? status_dot("success", "Yes") : status_dot("danger", Hotdish::Web::VMPresenter.sentence(destination.reason)) %></td>
+              </tr>
+              <% end %>
+            </tbody>
+          </table>
+        </div>
+        <button class="btn btn-outline-secondary" type="submit">Check</button>
+      </form>
       <% end %>
     </section>
 
@@ -50,8 +44,8 @@
     <% end %>
 
     <% if current = plan %>
-    <section class="border-top border-dark pt-3 mt-5" id="check">
-      <h2 class="h4 mb-3">Moving to <%= h(current.target_name) %></h2>
+    <section class="border-top pt-4 mt-5" id="check">
+      <h2 class="h5 mb-3">Moving to <%= h(current.target_name) %></h2>
       <% unless current.ready? %>
       <div class="alert alert-warning" role="alert">
         <p class="mb-2"><%= h(vm.name) %> can't move to <%= h(current.target_name) %> yet:</p>
@@ -67,7 +61,7 @@
         <dd class="col-sm-8">
           <% if current.running %>
           <%= h(Hotdish::VMs::Move.minutes_words(current.downtime_seconds).capitalize) %>
-          <div class="form-text"><%= h(vm.name) %> is off from when it shuts down until it starts on <%= h(current.target_name) %>. That's based on <%= h(Hotdish::VMs::Move.human_bytes(current.disk_bytes)) %> to copy at <%= h(Hotdish::VMs::Move.rate_words(current.rate)) %><%= current.measured ? ", measured between the two servers just now" : ", a guess, since the link wasn't measured" %>. If <%= h(vm.name) %> is slow to shut down, it can take <%= h(Hotdish::VMs::Move.minutes_words(current.downtime_high_seconds).sub("about ", "up to ")) %>.</div>
+          <div class="form-text"><%= h(vm.name) %> is down from the moment it shuts down until it starts on <%= h(current.target_name) %>. The estimate is based on <%= h(Hotdish::VMs::Move.human_bytes(current.disk_bytes)) %> to copy at <%= h(Hotdish::VMs::Move.rate_words(current.rate)) %><%= current.measured ? ", measured between the two hosts just now" : ", a guess, since the link wasn't measured" %>. If <%= h(vm.name) %> is slow to shut down, it can take <%= h(Hotdish::VMs::Move.minutes_words(current.downtime_high_seconds).sub("about ", "up to ")) %>.</div>
           <% else %>
           None. <%= h(vm.name) %> is off, and it stays off on <%= h(current.target_name) %>.
           <div class="form-text">Copying <%= h(Hotdish::VMs::Move.human_bytes(current.disk_bytes)) %> should take <%= h(Hotdish::VMs::Move.minutes_words(current.disk_bytes // {current.rate, 1_i64}.max)) %>.</div>
@@ -78,7 +72,7 @@
         <dd class="col-sm-8">
           <% if address = current.address %>
           Changes to <span class="font-monospace"><%= h(address) %></span><% if old = current.old_address %>, from <span class="font-monospace"><%= h(old) %></span><% end %>
-          <div class="form-text">Addresses belong to a server's pool, so <%= h(vm.name) %> gets a free one from <%= h(current.target_name) %>. Update anything that points at the old address, like DNS records.<% if vlan = current.vlan %> The new address is on VLAN <%= vlan %>.<% end %><% if mac = current.new_mac %> Its network card gets the MAC address your provider set for this address, <span class="font-monospace"><%= h(mac) %></span>.<% end %></div>
+          <div class="form-text">Addresses belong to a host's pool, so <%= h(vm.name) %> takes a free one from <%= h(current.target_name) %>. Update anything pointing at the old address, like DNS records.<% if vlan = current.vlan %> The new address is on VLAN <%= vlan %>.<% end %><% if mac = current.new_mac %> Its network card gets the MAC address your provider set for this address, <span class="font-monospace"><%= h(mac) %></span>.<% end %></div>
           <% else %>
           <span class="text-body-secondary">No free address on <%= h(current.target_name) %></span>
           <% end %>
@@ -89,7 +83,7 @@
         <dd class="col-sm-8">
           <% if block = current.ipv6_block %>
           Changes to a new address from <span class="font-monospace"><%= h(block) %></span>, from <span class="font-monospace text-break"><%= h(old6) %></span>
-          <div class="form-text">IPv6 blocks belong to one server, so <%= h(vm.name) %> gets a random address from <%= h(current.target_name) %>'s block. The job log shows the new one. Update anything that points at the old IPv6 address, like AAAA records.</div>
+          <div class="form-text">IPv6 blocks belong to one host, so <%= h(vm.name) %> takes a random address from <%= h(current.target_name) %>'s block. The job log shows which one. Update anything pointing at the old IPv6 address, like AAAA records.</div>
           <% else %>
           <span class="text-body-secondary">No IPv6 block with a free address on <%= h(current.target_name) %></span>
           <% end %>
@@ -144,7 +138,7 @@
           <span class="text-body-secondary">None</span>
           <% else %>
           Leaves <%= h(current.private_networks.join(", ")) %>
-          <div class="form-text">A private network only exists on one server. On <%= h(current.target_name) %>, add <%= h(vm.name) %> to a private network there, or reach the VMs it left over Tailscale.</div>
+          <div class="form-text">A private network lives on one host. Once it's on <%= h(current.target_name) %>, add <%= h(vm.name) %> to a private network there, or reach the VMs it left over Tailscale.</div>
           <% end %>
         </dd>
         <dt class="col-sm-4 fw-normal text-body-secondary">Comes along</dt>
@@ -156,7 +150,7 @@
         <dd class="col-sm-8">
           <% if via = current.via %>
           <%= h(via) %>, straight from <%= h(current.source_name) %> to <%= h(current.target_name) %>
-          <div class="form-text">The copy goes over an encrypted connection that only these two servers can open, and it's checked against a checksum before anything switches over.</div>
+          <div class="form-text">The copy goes over an encrypted connection only these two hosts can open, and it's checked against a checksum before anything switches over.</div>
           <% else %>
           <span class="text-body-secondary">No route between them yet</span>
           <% end %>
@@ -170,6 +164,7 @@
         <button class="btn btn-primary" type="button" disabled>Move <%= h(vm.name) %></button>
         <% end %>
         <a class="btn btn-outline-secondary" href="<%= h(path) %>/move?to=<%= current.target_id %>#check">Check again</a>
+        <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.settings_path(vm.name, "manage")) %>">Cancel</a>
       </div>
     </section>
 

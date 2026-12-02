@@ -14,8 +14,14 @@ private def page(vm : Hotdish::VMs::VM, tab : String, state : String = "running"
   page.host_name = "local"
   page.image_name = "ubuntu-24.04"
   page.state = state
-  page.backups_tab = backups_tab(vm) if tab == "backups"
+  page.backups_tab = backups_tab(vm) if tab == "protect"
   page
+end
+
+private def setup_page(vm : Hotdish::VMs::VM) : Hotdish::Web::VmPage
+  pg = page(vm, "settings")
+  pg.section = "setup"
+  pg
 end
 
 private def backup(id : Int64 = 1_i64, kind : String = "manual", status : String = "succeeded", manifest : String? = "{}", error : String? = nil) : Hotdish::Backups::Backup
@@ -282,18 +288,18 @@ describe "vm page" do
     clean(html)
   end
 
-  it "renders the run tab with the no-js fields" do
-    html = WebSpec.render_vm_show(page(WebSpec.vm, "run"))
+  it "renders the run command form on the setup section with the no-js fields" do
+    html = WebSpec.render_vm_show(setup_page(WebSpec.vm))
     html.should contain(%(action="/vms/web01/run"))
-    html.should contain(%(name="tab" value="run"))
+    html.should contain(%(name="section" value="setup"))
     html.should contain("as root")
     html.should contain("audit log")
     html.should contain("16 KB")
     html.should contain("data-run-stdout")
   end
 
-  it "lists saved scripts with checkboxes on the run tab" do
-    pg = page(WebSpec.vm, "run")
+  it "lists saved scripts with checkboxes on the setup section" do
+    pg = setup_page(WebSpec.vm)
     pg.saved_scripts = [
       Hotdish::VMs::Script.new(1_i64, "Guest baseline", "echo", true, 0_i64, 0_i64),
       Hotdish::VMs::Script.new(2_i64, XSS, "echo", false, 0_i64, 0_i64),
@@ -308,20 +314,20 @@ describe "vm page" do
   end
 
   it "hides the run result until there is one" do
-    html = WebSpec.render_vm_show(page(WebSpec.vm, "run"))
+    html = WebSpec.render_vm_show(setup_page(WebSpec.vm))
     html.should match(/class="d-none" data-run-result/)
   end
 
   it "renders the backups tab as a table with row actions" do
-    pg = page(WebSpec.vm, "backups")
+    pg = page(WebSpec.vm, "protect")
     running = Hotdish::Web::BackupsPresenter::Item.new(nil, WebSpec.job(kind: "backup", percent: 40.0))
     failed = Hotdish::Web::BackupsPresenter::Item.new(backup(2_i64, "scheduled", "failed", nil, XSS), nil)
     pg.backups_tab = backups_tab(pg.vm, [running, Hotdish::Web::BackupsPresenter::Item.new(backup, nil), failed])
     html = WebSpec.render_vm_show(pg)
-    html.should contain(%(<h2 class="h4 mb-1">Backups</h2>))
+    html.should contain(%(<h2 class="h5 mb-0">Backups</h2>))
     html.should contain("Copies of this VM, stored in S3.")
     html.should contain(%(action="/backups/vms/web01/backup"))
-    html.should contain(%(<button class="btn btn-primary" type="submit" disabled>Create backup</button>))
+    html.should contain(%(<button class="btn btn-sm btn-primary" type="submit" disabled>Back up now</button>))
     html.should contain(%(data-backups-job="7"))
     html.should contain(%(style="width: 40.0%"))
     html.should contain(%(title="#{WebSpec.timestamp(1_700_000_000_i64)}"))
@@ -348,14 +354,14 @@ describe "vm page" do
     html.should contain("Every day at 03:00.")
     html.should contain("Keeps the newest backup, plus the newest from each of the last 7 days and 4 weeks that have one.")
     html.should contain("No space limit.")
-    html.should contain(%(<span class="badge bg-body-secondary text-body-secondary">Uses defaults</span>))
+    html.should contain(%(<span class="badge bg-body-secondary text-body-secondary border">Uses defaults</span>))
     html.should_not contain("Go back to defaults")
     html.should contain(%(href="/backups/vms/web01">Edit</a>))
     clean(html)
   end
 
   it "marks custom schedule parts and offers to go back to the defaults" do
-    pg = page(WebSpec.vm, "backups")
+    pg = page(WebSpec.vm, "protect")
     tab = backups_tab(pg.vm)
     schedule = tab.schedule.copy_with(frequency: "weekly", weekday: 2, keep_monthly: 6, max_age_days: 400, max_size_gb: 100, custom_timing: true, custom_retention: true, custom_size: true)
     pg.backups_tab = tab.copy_with(schedule: schedule, stored_bytes: 12_i64 * Hotdish::Backups::GIB)
@@ -363,34 +369,34 @@ describe "vm page" do
     html.should contain("Every Tuesday at 03:00.")
     html.should contain("Keeps the newest backup, plus the newest from each of the last 7 days, 4 weeks and 6 months that have one. Anything older than 400 days is deleted, except the newest.")
     html.should contain("Capped at 100 GB in S3. Using 12 GB now.")
-    html.scan(%(<span class="badge bg-info-subtle text-info-emphasis">Custom</span>)).size.should eq(3)
-    html.scan(%(<span class="badge bg-body-secondary text-body-secondary">Uses defaults</span>)).size.should eq(1)
+    html.scan(%(<span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">Custom</span>)).size.should eq(3)
+    html.scan(%(<span class="badge bg-body-secondary text-body-secondary border">Uses defaults</span>)).size.should eq(1)
     html.should contain(%(action="/backups/vms/web01/schedule/defaults"))
     html.should contain("Go back to defaults")
   end
 
   it "shows an empty backups tab with the create button under the box" do
-    html = WebSpec.render_vm_show(page(WebSpec.vm, "backups"))
-    html.should contain(%(<div class="border rounded p-4 text-body-secondary">No backups yet. Create one to save a copy of this VM as it is right now.</div>))
-    html.should contain(%(<form class="mt-3" method="post" action="/backups/vms/web01/backup">))
-    html.should_not contain("<table")
+    html = WebSpec.render_vm_show(page(WebSpec.vm, "protect"))
+    html.should contain(%(<p class="text-body-secondary">No backups yet. Back up now to save a copy of this VM as it is at this moment.</p>))
+    html.should contain(%(<form method="post" action="/backups/vms/web01/backup">))
+    html.should_not contain("<th>Contents</th>")
     html.should_not contain("restore-new-modal")
   end
 
   it "says what is missing for backups instead of offering a button that fails" do
-    pg = page(WebSpec.vm, "backups")
+    pg = page(WebSpec.vm, "protect")
     pg.backups_tab = backups_tab(pg.vm, [Hotdish::Web::BackupsPresenter::Item.new(backup, nil)], s3: false, key: false)
     html = WebSpec.render_vm_show(pg)
     html.should contain(%(href="/system/integrations/s3"))
     html.should contain("S3 isn't set up")
     html.should contain(%(href="/backups/key"))
     html.should contain("the backup key is missing")
-    html.should contain(%(<button class="btn btn-primary" type="submit" disabled>Create backup</button>))
+    html.should contain(%(<button class="btn btn-sm btn-primary" type="submit" disabled>Back up now</button>))
     html.should contain(%(data-backup-label="#{WebSpec.timestamp(1_700_000_000_i64)}" data-backup-host="1" disabled>Restore as new VM))
   end
 
   it "explains restore in place and asks for the name when unprotected" do
-    pg = page(WebSpec.vm(locked: false), "backups")
+    pg = page(WebSpec.vm(locked: false), "protect")
     pg.backups_tab = backups_tab(pg.vm, [Hotdish::Web::BackupsPresenter::Item.new(backup, nil)], address: nil)
     html = WebSpec.render_vm_show(pg)
     html.should contain(%(id="restore-in-place-modal"))
@@ -403,7 +409,7 @@ describe "vm page" do
   end
 
   it "says when no host is online and taking new VMs to restore to" do
-    pg = page(WebSpec.vm, "backups")
+    pg = page(WebSpec.vm, "protect")
     pg.backups_tab = backups_tab(pg.vm, [Hotdish::Web::BackupsPresenter::Item.new(backup, nil)], hosts: [] of Hotdish::Web::BackupsPresenter::HostChoice)
     html = WebSpec.render_vm_show(pg)
     html.should contain("No host is online and taking new VMs, so there's nowhere to restore to.")
@@ -419,7 +425,7 @@ describe "vm page" do
     html.should contain(%(name="restart" value="false">Save))
     html.should_not contain(%(action="/vms/web01/ip"))
     html.should_not contain(%(action="/vms/web01/ssh-keys/1/push"))
-    html.should_not contain(%(type="button" disabled>Delete VM))
+    html.should_not contain(%(type="button" disabled>Delete web01))
   end
 
   it "splits the settings tab into sections with their own links" do
@@ -427,7 +433,7 @@ describe "vm page" do
     html.should contain(%(<a class="nav-link active" href="/vms/web01?tab=settings" aria-current="page">Resources</a>))
     html.should contain(%(href="/vms/web01?tab=settings&amp;section=access">Access</a>))
     html.should contain(%(href="/vms/web01?tab=settings&amp;section=setup">VM setup</a>))
-    html.should contain(%(href="/vms/web01?tab=settings&amp;section=manage">Manage</a>))
+    html.should contain(%(href="/vms/web01?tab=settings&amp;section=manage">Move, reinstall, delete</a>))
   end
 
   it "renders the keys and password on the access section" do
@@ -446,7 +452,7 @@ describe "vm page" do
     pg = page(WebSpec.vm, "settings")
     pg.section = "manage"
     html = WebSpec.render_vm_show(pg)
-    html.should contain(%(type="button" disabled>Delete VM))
+    html.should contain(%(type="button" disabled>Delete web01))
     html.should_not contain(%(action="/vms/web01/delete"))
     html.should_not contain(%(action="/vms/web01/resize"))
   end

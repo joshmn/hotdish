@@ -42,8 +42,8 @@ describe "vm move views" do
     page.host_name = "local"
     page.state = "running"
     html = WebSpec.render_vm_show(page)
-    html.should contain("Move to another server")
-    html.should contain(%(href="/vms/web01/move">Move VM</a>))
+    html.should contain("Move to another host")
+    html.should contain(%(href="/vms/web01/move">Move web01</a>))
   end
 
   it "shows a moving vm as moving and hides the power buttons" do
@@ -66,15 +66,15 @@ describe "vm move routes" do
     browser = WebBrowser.session
     reply = browser.get("/vms/app1/move")
     reply.status.should eq(200)
-    reply.body.should contain("Pick a server")
+    reply.body.should contain("Pick a host")
     reply.body.should contain("rack")
     reply.body.should contain("closed isn&#39;t taking new VMs")
-    reply.body.should contain(%(href="/vms/app1/move?to=2#check">Check</a>))
+    reply.body.should contain(%(name="to" id="move_to_2" value="2"))
     reply = browser.get("/vms/app1/move?to=2")
     reply.status.should eq(200)
     reply.body.should contain("Moving to rack")
     reply.body.should contain("Changes to <span class=\"font-monospace\">10.0.1.2</span>")
-    reply.body.should contain("measured between the two servers just now")
+    reply.body.should contain("measured between the two hosts just now")
     reply.body.should contain(%(id="modal_move_vm"))
     reply.body.should contain(%(name="force_off" value="true"))
     reply.body.should contain(%(data-confirm-name="app1"))

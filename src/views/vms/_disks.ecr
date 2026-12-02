@@ -2,24 +2,27 @@
 <% path = Hotdish::Web::VMPresenter.path(vm.name) %>
 <% format_refusal = Hotdish::VMs::Disks.format_refusal(vm) %>
 <% disk_filesystem = Hotdish::VMs::Disks.filesystem_for(vm) %>
-<section class="border-top border-dark pt-3 mt-5" id="disks">
-  <h2 class="h4 mb-3">Extra disks</h2>
+<section class="border-top pt-4" id="disks">
+  <div class="d-flex align-items-baseline gap-3 mb-1">
+    <h2 class="h5 mb-0">Extra disks</h2>
+    <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#add_disk_form" aria-expanded="false" aria-controls="add_disk_form">Add a disk</button>
+  </div>
   <p class="text-body-secondary">More storage for <%= h(vm.name) %> on separate disks. Each one counts toward the host's disk space, gets backed up and snapshotted with the VM, and comes back when you restore it.</p>
   <div class="table-responsive">
-    <table class="table table-hover align-middle">
-      <thead class="small">
-        <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary">Size</th><th class="text-body-secondary d-none d-md-table-cell">Inside <%= h(vm.name) %></th><th class="pe-0"></th></tr>
+    <table class="table align-middle">
+      <thead>
+        <tr><th>Name</th><th>Size</th><th class="d-none d-md-table-cell">Inside <%= h(vm.name) %></th><th><span class="visually-hidden">Actions</span></th></tr>
       </thead>
       <tbody>
         <% if page.data_disks.empty? %>
-        <tr><td class="ps-0 text-body-secondary" colspan="4">No extra disks. The system disk is <%= vm.disk_gb %> GB.</td></tr>
+        <tr><td class="text-body-secondary" colspan="4">No extra disks. The system disk is <%= vm.disk_gb %> GB.</td></tr>
         <% end %>
         <% page.data_disks.each do |disk| %>
         <tr>
-          <td class="ps-0 fw-medium text-nowrap"><%= h(disk.name) %></td>
+          <td class="fw-medium text-nowrap"><%= h(disk.name) %></td>
           <td class="text-nowrap"><%= disk.size_gb %> GB</td>
-          <td class="d-none d-md-table-cell small">
-            <span class="font-monospace text-break"><%= h(disk.by_id) %></span>
+          <td class="d-none d-md-table-cell">
+            <span class="font-monospace small text-break"><%= h(disk.by_id) %></span>
             <% if disk.pending_start %>
             <div class="text-body-secondary">Attaches the next time <%= h(vm.name) %> starts from Hot Dish.</div>
             <% elsif disk.formatted %>
@@ -28,7 +31,7 @@
             <div class="text-body-secondary">Usually <span class="font-monospace"><%= h(disk.device) %></span>. Hot Dish hasn't formatted it.</div>
             <% end %>
           </td>
-          <td class="pe-0 text-end">
+          <td class="text-end">
             <div class="d-inline-flex gap-1">
               <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_disk_grow_<%= h(disk.name) %>">Grow</button>
               <% unless disk.formatted || format_refusal %>
@@ -43,24 +46,26 @@
     </table>
   </div>
   <% if (reason = format_refusal) && !page.data_disks.empty? %>
-  <p class="small text-body-secondary"><%= h(Hotdish::Web::VMPresenter.sentence(reason)) %></p>
+  <p class="form-text"><%= h(Hotdish::Web::VMPresenter.sentence(reason)) %></p>
   <% end %>
 
-  <form class="row g-3 align-items-end" method="post" action="<%= h(path) %>/disks">
-    <%= csrf_field(env) %>
-    <div class="col-sm-5">
-      <label class="form-label" for="disk_name">Name</label>
-      <input class="form-control" id="disk_name" name="name" type="text" autocomplete="off" pattern="[a-z][a-z0-9]{0,11}" maxlength="12" placeholder="data" required>
-    </div>
-    <div class="col-sm-4">
-      <label class="form-label" for="disk_size">Size</label>
-      <input class="form-control" id="disk_size" name="size" type="text" autocomplete="off" placeholder="50G" required>
-    </div>
-    <div class="col-sm-3">
-      <button class="btn btn-primary w-100" type="submit">Add disk</button>
-    </div>
-    <div class="col-12 form-text mt-2">Up to 12 lowercase letters and numbers. If <%= h(vm.name) %> is running, Hot Dish adds the disk right away. If it can't, the disk shows up the next time <%= h(vm.name) %> starts from Hot Dish. A new disk is empty and unformatted. Inside the VM, its name that never changes is <span class="font-monospace">/dev/disk/by-id/virtio-</span> followed by the disk's name.</div>
-  </form>
+  <div class="collapse" id="add_disk_form">
+    <form class="border-top pt-3 row g-3 align-items-end" method="post" action="<%= h(path) %>/disks">
+      <%= csrf_field(env) %>
+      <div class="col-sm-5">
+        <label class="form-label" for="disk_name">Name</label>
+        <input class="form-control" id="disk_name" name="name" type="text" autocomplete="off" pattern="[a-z][a-z0-9]{0,11}" maxlength="12" placeholder="data" required>
+      </div>
+      <div class="col-sm-4">
+        <label class="form-label" for="disk_size">Size</label>
+        <input class="form-control" id="disk_size" name="size" type="text" autocomplete="off" placeholder="50G" required>
+      </div>
+      <div class="col-sm-3">
+        <button class="btn btn-primary w-100" type="submit">Add disk</button>
+      </div>
+      <div class="col-12 form-text">Up to 12 lowercase letters and numbers, starting with a letter. If <%= h(vm.name) %> is running, Hot Dish adds the disk right away. If it can't, the disk shows up the next time <%= h(vm.name) %> starts from Hot Dish. A new disk is empty and unformatted. Inside the VM, the path that never changes is <span class="font-monospace">/dev/disk/by-id/virtio-</span> plus the disk's name.</div>
+    </form>
+  </div>
 </section>
 
 <% page.data_disks.each do |disk| %>

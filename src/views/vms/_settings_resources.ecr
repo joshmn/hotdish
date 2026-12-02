@@ -1,25 +1,30 @@
 <% vm = page.vm %>
-<section>
-  <h2 class="h4 mb-3">Size</h2>
+<section class="mb-5">
+  <h2 class="h5 mb-1">Size</h2>
+  <p class="text-body-secondary">CPU and memory changes apply the next time the VM starts. Disks can only get bigger.</p>
   <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/resize">
     <%= csrf_field(env) %>
     <input type="hidden" name="tab" value="settings">
     <input type="hidden" name="section" value="resources">
     <div class="row g-3 mb-3">
-      <div class="col-sm-4">
+      <div class="col-4">
         <label class="form-label" for="resize_vcpus">vCPUs</label>
         <input class="form-control" id="resize_vcpus" name="vcpus" type="number" min="1" step="1" value="<%= vm.vcpus %>" required>
       </div>
-      <div class="col-sm-4">
-        <label class="form-label" for="resize_ram">RAM</label>
+      <div class="col-4">
+        <label class="form-label" for="resize_ram">Memory</label>
         <input class="form-control" id="resize_ram" name="ram" type="text" autocomplete="off" value="<%= h(Hotdish::Web::Params.mb_label(vm.ram_mb)) %>" required>
       </div>
-      <div class="col-sm-4">
+      <div class="col-4">
         <label class="form-label" for="resize_disk">Disk</label>
         <input class="form-control" id="resize_disk" name="disk" type="text" autocomplete="off" value="<%= h(Hotdish::Web::Params.gb_label(vm.disk_gb)) %>" required>
       </div>
     </div>
-    <div class="form-text mb-3">vCPU and RAM changes apply the next time the VM starts. Disks can only get bigger<% if Hotdish::VMs::GuestOs.iso?(vm) %>. A VM installed from an ISO doesn't grow its partition and filesystem on its own, so grow them from inside the VM afterwards<% else %>, and the VM starts using the extra space after its next restart<% end %>.</div>
+    <% if Hotdish::VMs::GuestOs.iso?(vm) %>
+    <div class="form-text mb-3">A VM installed from an ISO doesn't grow its partition or filesystem on its own. After a disk change, grow them from inside the VM.</div>
+    <% else %>
+    <div class="form-text mb-3">If the VM is running, the disk grows right away and the filesystem follows once the guest agent answers. Otherwise it grows on the next start.</div>
+    <% end %>
     <div class="d-flex flex-wrap gap-2">
       <button class="btn btn-primary" type="submit" name="restart" value="false">Save</button>
       <button class="btn btn-outline-secondary" type="submit" name="restart" value="true">Save and restart</button>
@@ -27,9 +32,9 @@
   </form>
 </section>
 
-<section class="border-top border-dark pt-3 mt-5" id="speed-limits">
-  <h2 class="h4 mb-3">Speed limits</h2>
-  <p class="text-body-secondary">Caps on how hard this VM can use the server's disk and network, so it can't slow down the other VMs. Leave a box at 0 for no limit. Changes apply right away, without a restart.</p>
+<section class="border-top pt-4 mb-5" id="speed-limits">
+  <h2 class="h5 mb-1">Speed limits</h2>
+  <p class="text-body-secondary">Caps on how much of the host's disk and network this VM can use, so it can't starve the other VMs. 0 means no limit. Changes apply immediately, no restart.</p>
   <% limits = Hotdish::VMs::Limits.to_hash(Hotdish::VMs::Limits.for(vm.id)) %>
   <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/limits">
     <%= csrf_field(env) %>
@@ -48,7 +53,7 @@
       <% end %>
     </div>
     <div class="form-text mb-3">MB/s is megabytes per second, Mbit/s is megabits per second. 8 Mbit/s is 1 MB/s.</div>
-    <button class="btn btn-primary" type="submit">Save limits</button>
+    <button class="btn btn-outline-secondary" type="submit">Save limits</button>
   </form>
 </section>
 

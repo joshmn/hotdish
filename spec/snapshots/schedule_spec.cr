@@ -79,13 +79,13 @@ describe "snapshot schedule routes" do
     host.add_snapshot("web01", SnapshotSpec::FIRST, "mine")
     host.add_snapshot("web01", SnapshotSpec::SECOND, "Automatic, daily")
     Hotdish::Snapshots::Store.mark_auto(vm.id, SnapshotSpec::SECOND)
-    body = WebBrowser.session.get("/vms/web01?tab=snapshots").body
+    body = WebBrowser.session.get("/vms/web01?tab=protect").body
     body.should contain("Uses defaults")
     body.should contain("Every day at 02:00.")
     body.should contain("Keeps the last 3 automatic snapshots")
-    body.should contain("Snapshots live on the same server as the VM.")
+    body.should contain("Snapshots live on the same host as the VM, so a dead host takes them with it.")
     body.should contain("Each snapshot slows disk access a little for as long as it exists.")
-    body.should contain("be moved to another server.")
+    body.should contain("Snapshots move with the VM when you move it to another host.")
     body.should contain("Taking, deleting or rolling back to a snapshot makes the next backup a full one.")
     body.scan(/>Automatic</).size.should eq(1)
     body.should contain(%(href="/vms/web01/snapshot-schedule"))
@@ -96,7 +96,7 @@ describe "snapshot schedule routes" do
     SnapshotSpec.setup
     vm = WebHttp.vm("web01")
     Hotdish::Snapshots::Store.skip(vm.id, Time.utc.to_unix, "its server is offline", false, Time.utc.to_unix)
-    WebBrowser.session.get("/vms/web01?tab=snapshots").body.should contain("Skipped the last automatic snapshot because its server is offline.")
+    WebBrowser.session.get("/vms/web01?tab=protect").body.should contain("Skipped the last automatic snapshot because its server is offline.")
   end
 
   it "edits a vm's schedule, shows it as custom and goes back to defaults" do
@@ -109,18 +109,18 @@ describe "snapshot schedule routes" do
     page.should contain("Default (3)")
     reply = browser.post("/vms/web01/snapshot-schedule", {"frequency" => "hourly", "minute" => "30", "keep" => "4", "max_gb" => "", "hour" => ""})
     reply.status.should eq(302)
-    reply.location.should eq("/vms/web01?tab=snapshots")
+    reply.location.should eq("/vms/web01?tab=protect")
     override = Hotdish::Snapshots::Policy.override(vm.id)
     override.frequency.should eq("hourly")
     override.minute.should eq(30)
     override.keep.should eq(4)
     override.max_gb.should be_nil
-    tab = browser.get("/vms/web01?tab=snapshots").body
+    tab = browser.get("/vms/web01?tab=protect").body
     tab.should contain("Custom")
     tab.should contain("Every hour, 30 minutes past.")
     tab.should contain("Go back to defaults")
     browser.get("/vms/web01/snapshot-schedule").body.should match(/<option value="hourly" selected>Every hour<\/option>/)
-    reply = browser.post("/vms/web01/snapshot-schedule/reset", {"tab" => "snapshots"})
+    reply = browser.post("/vms/web01/snapshot-schedule/reset", {"tab" => "protect"})
     reply.status.should eq(302)
     Hotdish::Snapshots::Policy.custom?(vm.id).should be_false
   end

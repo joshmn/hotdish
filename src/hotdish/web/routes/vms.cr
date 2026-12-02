@@ -578,7 +578,7 @@ module Hotdish
           with_vm(env) do |vm|
             command = Params.command(Params.from_form(env.params.body))
             result = Hotdish::VMs::Service.run_command(vm, command, actor(env))
-            redirect_with(env, VMPresenter.path(vm.name, "?tab=run"), result.success? ? "success" : "warning", VMPresenter.run_summary(result))
+            redirect_with(env, VMPresenter.settings_path(vm.name, "setup", "run-command"), result.success? ? "success" : "warning", VMPresenter.run_summary(result))
           end
         end
 

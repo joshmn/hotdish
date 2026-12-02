@@ -1,12 +1,10 @@
 <% vm = page.vm %>
-<ul class="nav nav-underline border-bottom mb-4 flex-nowrap overflow-x-auto text-nowrap tabs-scroll" data-tabs-scroll aria-label="VM settings sections">
-  <% Hotdish::Web::VMPresenter::SETTINGS_SECTIONS.each do |(key, label)| %>
-  <%= tab_link(label, Hotdish::Web::VMPresenter.settings_path(vm.name, key), page.section == key) %>
-  <% end %>
-</ul>
-
-<div class="row">
-  <div class="col-lg-7">
+<% settings_items = Hotdish::Web::VMPresenter::SETTINGS_SECTIONS.map { |(key, label)| {key, label, Hotdish::Web::VMPresenter.settings_path(vm.name, key)} } %>
+<div class="row g-5">
+  <div class="col-lg-3">
+    <%= side_nav(settings_items, page.section, "VM settings sections") %>
+  </div>
+  <div class="col-lg-8 col-xl-6">
     <% if page.section == "access" %>
     <%= render "src/views/vms/_settings_access.ecr" %>
     <% elsif page.section == "setup" %>

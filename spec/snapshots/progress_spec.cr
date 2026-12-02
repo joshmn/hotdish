@@ -15,11 +15,11 @@ module SnapshotProgressSpec
   end
 
   def self.tab : String
-    WebBrowser.session.get("/vms/web01?tab=snapshots").body
+    WebBrowser.session.get("/vms/web01?tab=protect").body
   end
 
   def self.row(body : String, name : String) : String
-    start = body.index(%(<td class="ps-0 font-monospace small text-nowrap">#{name}</td>)) || raise "no row for #{name}"
+    start = body.index(%(<td class="fw-medium font-monospace text-nowrap">#{name}</td>)) || raise "no row for #{name}"
     opening = body.rindex("<tr", start) || raise "no row start for #{name}"
     closing = body.index("</tr>", start) || raise "no row end for #{name}"
     body[opening..closing]
