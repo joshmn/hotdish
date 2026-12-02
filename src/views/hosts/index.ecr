@@ -1,148 +1,147 @@
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">Hosts</h1>
-  <a class="btn btn-outline-secondary ms-auto" href="/hosts/move">Move panel</a>
-  <a class="btn btn-primary" href="/hosts/new">Add server</a>
-</div>
-<p class="text-body-secondary">The panel and every server it runs VMs on. Each server connects out to the panel, so a server behind a router or firewall works as long as it can reach this one.</p>
+<%= page_head("Hosts", %(<a class="btn btn-outline-secondary ms-auto" href="/hosts/move">Move panel</a><a class="btn btn-primary" href="/hosts/new">Add a host</a>)) %>
 
 <% unless installs.empty? && joins.empty? %>
-<div class="table-responsive mb-4">
-  <table class="table table-hover align-middle">
-    <thead class="small">
-      <tr>
-        <th class="ps-0 text-body-secondary">Being added</th>
-        <th class="text-body-secondary">Status</th>
-        <th class="text-body-secondary d-none d-md-table-cell">Updated</th>
-        <th class="pe-0"></th>
-      </tr>
-    </thead>
-    <tbody>
-      <% installs.each do |install| %>
-      <tr>
-        <td class="ps-0">
-          <span class="fw-medium"><%= h(install.label) %></span>
-          <div class="small text-body-secondary"><%= h(install.username) %>@<%= h(install.address) %>:<%= install.port %></div>
-        </td>
-        <td>
-          <% if install.failed? %>
-          <span class="badge text-bg-danger">Install failed</span>
-          <div class="small text-body-secondary"><%= h(install.error.to_s) %></div>
-          <% else %>
-          <span class="badge text-bg-warning">Installing</span>
-          <% end %>
-        </td>
-        <td class="text-body-secondary d-none d-md-table-cell"><%= h(time_ago(install.updated_at)) %></td>
-        <td class="pe-0 text-end text-nowrap">
-          <% if job_id = install.job_id %>
-          <a class="btn btn-sm btn-outline-secondary" href="/jobs/<%= job_id %>">Log</a>
-          <% end %>
-          <% if install.failed? %>
-          <form class="d-inline" method="post" action="/hosts/installs/<%= install.id %>/retry">
-            <%= csrf_field(env) %>
-            <button class="btn btn-sm btn-primary" type="submit">Retry install</button>
-          </form>
-          <form class="d-inline" method="post" action="/hosts/installs/<%= install.id %>/remove">
-            <%= csrf_field(env) %>
-            <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
-          </form>
-          <% end %>
-        </td>
-      </tr>
-      <% end %>
-      <% joins.each do |join| %>
-      <tr>
-        <td class="ps-0">
-          <span class="fw-medium"><%= h(join.label) %></span>
-          <div class="small text-body-secondary">Join command<% if ip = join.source_ip %>, running on <span class="font-monospace"><%= h(ip) %></span><% end %></div>
-        </td>
-        <td>
-          <% if join.failed? %>
-          <span class="badge text-bg-danger">Join failed</span>
-          <div class="small text-body-secondary"><%= h(join.error.to_s) %></div>
-          <% elsif join.running? %>
-          <span class="badge text-bg-warning">Installing</span>
-          <% if text = join.step_text %>
-          <div class="small text-body-secondary"><%= h(VMPresenter.sentence(text)) %></div>
-          <% end %>
-          <% else %>
-          <span class="badge text-bg-secondary">Waiting for the command</span>
-          <div class="small text-body-secondary">Expires in <%= join.minutes_left %> <%= join.minutes_left == 1 ? "minute" : "minutes" %></div>
-          <% end %>
-        </td>
-        <td class="text-body-secondary d-none d-md-table-cell"><%= h(time_ago(join.created_at)) %></td>
-        <td class="pe-0 text-end text-nowrap">
-          <% if job_id = join.job_id %>
-          <a class="btn btn-sm btn-outline-secondary" href="/jobs/<%= job_id %>">Log</a>
-          <% end %>
-          <form class="d-inline" method="post" action="/hosts/joins/<%= join.id %>/cancel">
-            <%= csrf_field(env) %>
-            <button class="btn btn-sm btn-outline-secondary" type="submit"><%= join.failed? ? "Remove" : "Cancel" %></button>
-          </form>
-        </td>
-      </tr>
-      <% end %>
-    </tbody>
-  </table>
-</div>
-<% end %>
-
-<div class="table-responsive">
-  <table class="table table-hover align-middle">
-    <thead class="small">
-      <tr>
-        <th class="ps-0 text-body-secondary">Name</th>
-        <th class="text-body-secondary">Kind</th>
-        <th class="text-body-secondary">Status</th>
-        <th class="text-body-secondary d-none d-md-table-cell">Version</th>
-        <th class="text-body-secondary d-none d-md-table-cell">Last seen</th>
-        <th class="text-body-secondary d-none d-lg-table-cell">VMs</th>
-        <th class="pe-0"></th>
-      </tr>
-    </thead>
-    <tbody>
-      <% hosts.each do |host| %>
-      <tr>
-        <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="/hosts/<%= host.id %>"><%= h(host.name) %></a><% if ip = host.address %><div class="small text-body-secondary font-monospace"><%= h(ip) %></div><% end %><% if from = host.connected_from %><% if from != host.address %><div class="small text-body-secondary font-monospace"><%= h(from) %></div><% end %><% end %><% if host.tailscale == false %><div class="small text-body-secondary">No Tailscale</div><% end %></td>
-        <td class="text-body-secondary"><%= h(host.kind) %></td>
-        <td>
-          <%= state_badge(host.status) %>
-          <% if host.needs_hardening %>
-          <a class="badge text-bg-warning text-decoration-none" href="/hosts/<%= host.id %>?tab=security">Not hardened</a>
-          <% end %>
-          <% if host.choices_blocked %>
-          <a class="badge text-bg-warning text-decoration-none" href="/hosts/<%= host.id %>?tab=security">Update this server to apply your hardening choices</a>
-          <% end %>
-          <% unless host.accepts_new_vms %>
-          <a class="badge text-bg-secondary text-decoration-none" href="/hosts/<%= host.id %>?tab=settings">No new VMs</a>
-          <% end %>
-          <% if host.status == "catching_up" && host.behind_events > 0 %>
-          <span class="small text-body-secondary"><%= h(host.behind_events) %> events behind</span>
-          <% end %>
-          <% if !host.local? && !host.s3_custom && s3_global %>
-          <div class="small text-warning-emphasis">This host has the panel's main S3 key</div>
-          <% end %>
-        </td>
-        <td class="d-none d-md-table-cell">
-          <%= h(host.agent_version || "-") %>
-          <% if host.too_old? %>
-          <a class="badge bg-warning-subtle text-warning-emphasis text-decoration-none" href="/hosts/<%= host.id %>?tab=agent">Too old to connect, needs <%= h(min_version) %></a>
-          <% elsif host.behind_panel? %>
-          <a class="badge bg-warning-subtle text-warning-emphasis text-decoration-none" href="/hosts/<%= host.id %>?tab=agent">Older than the panel</a>
-          <% end %>
-        </td>
-        <td class="d-none d-md-table-cell text-body-secondary"><%= h(host.local? ? "this machine" : time_ago(host.last_seen_at)) %></td>
-        <td class="d-none d-lg-table-cell text-body-secondary"><%= h(host.vm_count) %></td>
-        <td class="pe-0 text-end">
-          <% unless host.local? %>
-          <div class="d-inline-flex gap-1">
-            <% if host.connected %>
-            <form method="post" action="/hosts/<%= host.id %>/upgrade">
+<section class="mb-5">
+  <h2 class="h5 mb-3">Being added</h2>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Name</th><th>Status</th><th class="d-none d-md-table-cell">Updated</th><th></th></tr></thead>
+      <tbody>
+        <% installs.each do |install| %>
+        <tr>
+          <td class="fw-medium"><%= h(install.label) %><div class="fw-normal text-body-secondary small"><%= h(install.username) %>@<%= h(install.address) %>:<%= install.port %></div></td>
+          <td>
+            <% if install.failed? %>
+            <%= status_dot("danger", "Install failed") %>
+            <div class="small text-body-secondary"><%= h(install.error.to_s) %></div>
+            <% else %>
+            <%= status_dot("warning", "Installing") %>
+            <% end %>
+          </td>
+          <td class="d-none d-md-table-cell text-body-secondary"><%= h(time_ago(install.updated_at)) %></td>
+          <td class="text-end text-nowrap">
+            <% if job_id = install.job_id %>
+            <a class="btn btn-sm btn-outline-secondary" href="/jobs/<%= job_id %>">Log</a>
+            <% end %>
+            <% if install.failed? %>
+            <form class="d-inline" method="post" action="/hosts/installs/<%= install.id %>/retry">
               <%= csrf_field(env) %>
-              <button class="btn btn-sm btn-outline-secondary" type="submit">Upgrade agent</button>
+              <button class="btn btn-sm btn-primary" type="submit">Retry install</button>
+            </form>
+            <form class="d-inline" method="post" action="/hosts/installs/<%= install.id %>/remove">
+              <%= csrf_field(env) %>
+              <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
             </form>
             <% end %>
-            <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#s3-<%= host.id %>">S3 key</button>
-            <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#remove-<%= host.id %>">Remove</button>
+          </td>
+        </tr>
+        <% end %>
+        <% joins.each do |join| %>
+        <tr>
+          <td class="fw-medium"><%= h(join.label) %><div class="fw-normal text-body-secondary small">Join command<% if ip = join.source_ip %>, run from <span class="font-monospace"><%= h(ip) %></span><% end %></div></td>
+          <td>
+            <% if join.failed? %>
+            <%= status_dot("danger", "Join failed") %>
+            <div class="small text-body-secondary"><%= h(join.error.to_s) %></div>
+            <% elsif join.running? %>
+            <%= status_dot("warning", "Installing") %>
+            <% if text = join.step_text %>
+            <div class="small text-body-secondary"><%= h(VMPresenter.sentence(text)) %></div>
+            <% end %>
+            <% else %>
+            <%= status_dot("secondary", "Waiting for you to run the command") %>
+            <div class="small text-body-secondary">Expires in <%= join.minutes_left %> <%= join.minutes_left == 1 ? "minute" : "minutes" %></div>
+            <% end %>
+          </td>
+          <td class="d-none d-md-table-cell text-body-secondary"><%= h(time_ago(join.created_at)) %></td>
+          <td class="text-end text-nowrap">
+            <% if job_id = join.job_id %>
+            <a class="btn btn-sm btn-outline-secondary" href="/jobs/<%= job_id %>">Log</a>
+            <% end %>
+            <form class="d-inline" method="post" action="/hosts/joins/<%= join.id %>/cancel">
+              <%= csrf_field(env) %>
+              <button class="btn btn-sm btn-outline-secondary" type="submit"><%= join.failed? ? "Remove" : "Cancel" %></button>
+            </form>
+          </td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<% end %>
+
+<% allocated = Hotdish::Web::DashboardPresenter.allocated %>
+<div class="table-responsive">
+  <table class="table table-hover align-middle">
+    <thead><tr><th>Name</th><th>Status</th><th>Address</th><th class="text-end">VMs</th><th>Capacity</th><th>Agent</th><th></th></tr></thead>
+    <tbody>
+      <% hosts.each do |host| %>
+      <% stats = Hotdish::Monitoring.latest_host(host.id) %>
+      <% used = allocated[host.id]? %>
+      <tr>
+        <td class="fw-medium">
+          <a href="/hosts/<%= host.id %>"><%= h(host.name) %></a>
+          <% if host.needs_hardening %>
+          <a class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle text-decoration-none" href="/hosts/<%= host.id %>?tab=security">Not hardened</a>
+          <% end %>
+          <% unless host.accepts_new_vms %>
+          <a class="badge bg-body-secondary text-body-secondary border text-decoration-none" href="/hosts/<%= host.id %>?tab=settings">No new VMs</a>
+          <% end %>
+          <% if host.local? %>
+          <div class="fw-normal text-body-secondary small">The panel's machine</div>
+          <% end %>
+          <% if host.choices_blocked %>
+          <div class="fw-normal small"><a class="text-warning-emphasis" href="/hosts/<%= host.id %>?tab=security">Update this host to apply your hardening choices</a></div>
+          <% end %>
+          <% if !host.local? && !host.s3_custom && s3_global %>
+          <div class="fw-normal small text-warning-emphasis">This host has the panel's main S3 key</div>
+          <% end %>
+        </td>
+        <td>
+          <%= state_badge(host.status) %>
+          <% if !host.local? && host.status != "online" %>
+          <div class="small text-body-secondary">Last seen <%= h(time_ago(host.last_seen_at)) %></div>
+          <% end %>
+          <% if host.status == "catching_up" && host.behind_events > 0 %>
+          <div class="small text-body-secondary"><%= h(host.behind_events) %> events behind</div>
+          <% end %>
+        </td>
+        <td><span class="font-monospace"><%= h(host.address || "-") %></span><% if from = host.connected_from %><% if from != host.address %><div class="small text-body-secondary font-monospace"><%= h(from) %></div><% end %><% end %><% if host.tailscale == false %><div class="small text-body-secondary">Not on Tailscale</div><% end %></td>
+        <td class="text-end"><%= h(host.vm_count) %></td>
+        <% if stats %>
+        <td><%= used ? used.vcpus : 0 %> of <%= stats.cpu_count %> vCPUs, <%= h(bytes((used ? used.ram_mb : 0_i64) * 1024 * 1024)) %> of <%= h(bytes(stats.memory_total_kb * 1024)) %></td>
+        <% else %>
+        <td class="text-body-secondary">unknown</td>
+        <% end %>
+        <td>
+          <% if host.too_old? %>
+          <%= h(host.agent_version || "-") %> <a class="text-warning-emphasis" href="/hosts/<%= host.id %>?tab=agent">Too old to connect (needs <%= h(min_version) %>)</a>
+          <% elsif host.behind_panel? %>
+          <%= h(host.agent_version) %> <a class="text-warning-emphasis" href="/hosts/<%= host.id %>?tab=agent">Behind the panel</a>
+          <% elsif host.agent_version %>
+          <%= h(host.agent_version) %>
+          <% else %>
+          <span class="text-body-secondary">unknown</span>
+          <% end %>
+        </td>
+        <td class="text-end text-nowrap">
+          <a class="btn btn-sm btn-outline-secondary" href="/hosts/<%= host.id %>">Open</a>
+          <% unless host.local? %>
+          <div class="dropdown d-inline-block">
+            <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-strategy="fixed" aria-expanded="false" aria-label="More actions for <%= h(host.name) %>">More</button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <% if host.connected %>
+              <li>
+                <form method="post" action="/hosts/<%= host.id %>/upgrade">
+                  <%= csrf_field(env) %>
+                  <button class="dropdown-item" type="submit">Upgrade agent</button>
+                </form>
+              </li>
+              <% end %>
+              <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#s3-<%= host.id %>">S3 key</button></li>
+              <li><button class="dropdown-item text-danger" type="button" data-bs-toggle="modal" data-bs-target="#remove-<%= host.id %>">Remove</button></li>
+            </ul>
           </div>
           <% end %>
         </td>
@@ -152,9 +151,9 @@
   </table>
 </div>
 
-<section class="border-top border-dark pt-3 mt-5" id="add-host">
-  <h2 class="h4">Install it yourself instead</h2>
-  <p class="text-body-secondary">Make a token here, then run the command it gives you on the server. Once it connects, Hot Dish locks it down the same way it does for servers added above.</p>
+<section class="border-top pt-4 mt-5" id="add-host">
+  <h2 class="h5">Install it yourself instead</h2>
+  <p class="text-body-secondary">Make a token here, then run the command it gives you on the host. Once it connects, Hot Dish hardens it by the same rules as hosts added above. Each host connects out to the panel, so a host behind a router or firewall works as long as it can reach the panel.</p>
   <% if error %>
   <div class="alert alert-danger" role="alert"><%= h(error) %></div>
   <% end %>
@@ -164,19 +163,15 @@
     <code class="d-block user-select-all text-break"><%= h(command) %></code>
   </div>
   <% end %>
-  <div class="row">
-    <div class="col-lg-7">
-      <form method="post" action="/hosts">
-        <%= csrf_field(env) %>
-        <div class="mb-3">
-          <label class="form-label" for="host_name">Host name</label>
-          <input class="form-control" id="host_name" name="name" type="text" value="<%= h(name) %>" autocomplete="off" spellcheck="false" required>
-          <div class="form-text">Letters, numbers, dots and dashes. Reusing an existing host's name sets that host up again with a new certificate.</div>
-        </div>
-        <button class="btn btn-primary" type="submit">Create token</button>
-      </form>
+  <form class="col-lg-7" method="post" action="/hosts">
+    <%= csrf_field(env) %>
+    <div class="mb-3">
+      <label class="form-label" for="host_name">Host name</label>
+      <input class="form-control" id="host_name" name="name" type="text" value="<%= h(name) %>" autocomplete="off" spellcheck="false" required>
+      <div class="form-text">Letters, numbers, dots and dashes. Reusing an existing host's name sets that host up again with a new certificate.</div>
     </div>
-  </div>
+    <button class="btn btn-primary" type="submit">Create token</button>
+  </form>
 </section>
 
 <% hosts.reject(&.local?).each do |host| %>

@@ -4,24 +4,39 @@
   const api = window.Hotdish;
   if (!api) return;
 
-  const STATE_CLASSES = {
-    running: "bg-success-subtle text-success-emphasis",
-    ready: "bg-success-subtle text-success-emphasis",
-    failed: "bg-danger-subtle text-danger-emphasis",
-    crashed: "bg-danger-subtle text-danger-emphasis",
-    provisioning: "bg-warning-subtle text-warning-emphasis",
-    deleting: "bg-warning-subtle text-warning-emphasis",
-    shutdown: "bg-warning-subtle text-warning-emphasis",
-    paused: "bg-warning-subtle text-warning-emphasis",
-    shutting_down: "bg-warning-subtle text-warning-emphasis",
-    moving: "bg-info-subtle text-info-emphasis",
-    rescue: "bg-info-subtle text-info-emphasis"
+  const DOT_KINDS = {
+    running: "success",
+    ready: "success",
+    succeeded: "success",
+    ok: "success",
+    passed: "success",
+    online: "success",
+    resolved: "success",
+    failed: "danger",
+    failing: "danger",
+    crashed: "danger",
+    firing: "danger",
+    offline: "danger",
+    error: "danger",
+    provisioning: "warning",
+    queued: "warning",
+    waiting: "warning",
+    deleting: "warning",
+    catching_up: "warning",
+    warning: "warning",
+    paused: "warning",
+    shutting_down: "warning",
+    shutdown: "warning",
+    moving: "primary",
+    rescue: "primary",
+    info: "primary",
+    running_job: "primary"
   };
   const liveState = (state, desired) =>
     state === "shutdown" || (state === "running" && desired === "stopped") ? "shutting_down" : state;
-  const NEUTRAL = "bg-body-secondary text-body-secondary";
   const LABELS = { shut_off: "stopped" };
-  const BADGE_COLORS = /\b(bg|text)-[a-z-]+/g;
+  const HIGH_USAGE = 70;
+  const FULL_USAGE = 90;
   const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"];
 
   const formatBytes = (value) => {
@@ -39,16 +54,33 @@
   const formatPercent = (value) => (Number.isFinite(Number(value)) ? `${String(Number(Number(value).toFixed(1)))}%` : "-");
 
   const setBadge = (cell, state) => {
-    let badge = cell.querySelector(".badge");
-    if (!badge) {
-      badge = document.createElement("span");
-      badge.className = "badge";
-      cell.appendChild(badge);
-    }
     const key = String(state || "unknown").replace(/ /g, "_");
-    const classes = badge.className.replace(BADGE_COLORS, "").replace(/\s+/g, " ").trim();
-    badge.className = `${classes} ${STATE_CLASSES[key] || NEUTRAL}`.trim();
-    badge.textContent = (LABELS[key] || key).replace(/_/g, " ");
+    const words = (LABELS[key] || key).replace(/_/g, " ");
+    const label = words.charAt(0).toUpperCase() + words.slice(1);
+    let wrap = cell.firstElementChild;
+    if (!wrap || !wrap.querySelector(".dot")) {
+      cell.textContent = "";
+      wrap = document.createElement("span");
+      wrap.className = "d-inline-flex align-items-center gap-2";
+      wrap.appendChild(document.createElement("span"));
+      wrap.appendChild(document.createTextNode(""));
+      cell.appendChild(wrap);
+    }
+    wrap.querySelector(".dot").className = `dot bg-${DOT_KINDS[key] || "secondary"}`;
+    wrap.lastChild.textContent = label;
+  };
+
+  const bar = (root, key, value) => {
+    const track = root.querySelector(`[data-host-bar="${key}"]`);
+    const fill = track && track.querySelector(".progress-bar");
+    const number = Number(value);
+    if (!fill || !Number.isFinite(number)) return;
+    const width = Math.max(0, Math.min(100, number));
+    fill.style.width = `${width}%`;
+    fill.classList.remove("bg-warning", "bg-danger");
+    if (width >= FULL_USAGE) fill.classList.add("bg-danger");
+    else if (width >= HIGH_USAGE) fill.classList.add("bg-warning");
+    track.setAttribute("aria-valuenow", String(Math.round(width)));
   };
 
   const text = (root, key, value) => {
@@ -61,14 +93,22 @@
     api.subscribe(`host:${id}`, (message) => {
       if (message.type !== "stats" || !message.data) return;
       const stats = message.data;
+      if (Number.isFinite(Number(stats.cpu_percent))) {
+        text(section, "cpu", formatPercent(stats.cpu_percent));
+        bar(section, "cpu", stats.cpu_percent);
+      }
       if (stats.memory_total_kb > 0) {
-        text(section, "ram", formatPercent((stats.memory_used_kb * 100) / stats.memory_total_kb));
+        const memory = (stats.memory_used_kb * 100) / stats.memory_total_kb;
+        text(section, "ram", formatPercent(memory));
+        bar(section, "ram", memory);
         text(section, "ram_detail", `${formatBytes(stats.memory_used_kb * 1024)} of ${formatBytes(stats.memory_total_kb * 1024)}`);
       }
       const disks = stats.disks || [];
       const disk = disks.find((entry) => entry.mount === "/") || disks[0];
       if (disk && disk.total_bytes > 0) {
-        text(section, "disk", formatPercent((disk.used_bytes * 100) / disk.total_bytes));
+        const used = (disk.used_bytes * 100) / disk.total_bytes;
+        text(section, "disk", formatPercent(used));
+        bar(section, "disk", used);
         text(section, "disk_detail", `${formatBytes(disk.used_bytes)} of ${formatBytes(disk.total_bytes)}`);
       }
       const links = (stats.network || []).filter((entry) => entry.interface !== "lo");

@@ -331,7 +331,7 @@ describe "the outdated agent badge" do
       SpecSupport.eventually(10.seconds) { Hotdish::Remote::Controller.registry.remote?(rig.host_id).try(&.online?) }
       Hotdish.db.writer.exec("UPDATE hosts SET agent_version = '0.1.0' WHERE id = ?", rig.host_id)
       html = Hotdish::Web::Routes::Hosts.page(host_context)
-      html.should contain(%(<a class="badge bg-warning-subtle text-warning-emphasis text-decoration-none" href="/hosts/#{rig.host_id}?tab=agent">Older than the panel</a>))
+      html.should contain(%(<a class="text-warning-emphasis" href="/hosts/#{rig.host_id}?tab=agent">Behind the panel</a>))
       html.should contain(%(action="/hosts/#{rig.host_id}/upgrade"))
       html.scan(%(action="/hosts/#{rig.host_id}/upgrade")).size.should eq(1)
       html.scan(">Upgrade agent</button>").size.should eq(1)
@@ -351,8 +351,8 @@ end
 describe "move the panel page" do
   it "shows the form, and the result with a repoint command for servers that weren't told" do
     html = Hotdish::Web::Routes::Hosts.move_page(host_context)
-    html.should contain("New address for servers")
-    html.should contain("Tell servers")
+    html.should contain("New address for hosts")
+    html.should contain("Tell hosts")
     SpecSupport.add_remote_host("shelf")
     url, outcomes = Hotdish::Remote::Move.run("203.0.113.10", Hotdish::Audit::Actor.new("josh"))
     html = Hotdish::Web::Routes::Hosts.move_page(host_context, nil, "203.0.113.10", url, outcomes)

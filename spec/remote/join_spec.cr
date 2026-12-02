@@ -362,7 +362,7 @@ describe "join command on the panel" do
   it "shows the paste a command tab with the address it will use" do
     JoinSpec.setup
     html = Hotdish::Web::Routes::Hosts.new_server(JoinSpec.context("/hosts/new?via=command"))
-    html.should contain("Paste a command on the server")
+    html.should contain("Paste a command on the host")
     html.should contain(%(action="/hosts/join"))
     html.should contain("https://panel.tailnet.ts.net:8041")
     html.should_not contain(%(action="/hosts/install"))

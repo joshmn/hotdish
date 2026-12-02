@@ -13,6 +13,7 @@ require "../presenters/vm_presenter"
 require "../presenters/api"
 require "../presenters/pages"
 require "../presenters/host_presenter"
+require "../presenters/dashboard_presenter"
 require "../../vms/ip_pool"
 require "../../vms/intake"
 require "../../realtime/host_shell"
@@ -390,7 +391,7 @@ module Hotdish
         end
 
         def self.new_server(env : HTTP::Server::Context, error : String? = nil, fields : Params::Fields = Params::Fields.new, via : String? = nil, created : Remote::Join::Created? = nil) : String
-          title = "Add server"
+          title = "Add a host"
           nav = "hosts"
           via = via || (env.params.query["via"]? == "command" ? "command" : "ssh")
           env.set "scripts", "js/system.js"

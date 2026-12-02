@@ -273,7 +273,7 @@ end
 describe "add server route" do
   it "renders the form with the copy and no secrets echoed" do
     html = Hotdish::Web::Routes::Hosts.new_server(installer_context)
-    html.should contain("Hot Dish connects to your server over SSH once")
+    html.should contain("Hot Dish logs in over SSH once")
     html.should contain("then deleted")
     html.should contain("Install it yourself instead")
   end
@@ -578,7 +578,7 @@ describe "bridge option" do
 
   it "shows the checkbox ticked on the form" do
     html = Hotdish::Web::Routes::Hosts.new_server(installer_context)
-    html.should contain("Create a network bridge if the server doesn't have one")
+    html.should contain("Create a network bridge if the host doesn't have one")
     html.should match(/name="create_bridge" type="checkbox" value="1" checked/)
   end
 end

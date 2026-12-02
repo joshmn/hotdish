@@ -67,8 +67,9 @@ module WebSpec
     io.to_s
   end
 
-  def render_dashboard(hosts : Array(Hotdish::Web::HostRow), alerts : Array(Hotdish::Web::AlertRow), rows : Array(Hotdish::Web::VmRow)) : String
+  def render_dashboard(hosts : Array(Hotdish::Web::HostRow), rows : Array(Hotdish::Web::VmRow), attention : Array(Hotdish::Web::DashboardPresenter::Attention) = [] of Hotdish::Web::DashboardPresenter::Attention, recent : Array(Hotdish::Jobs::Job) = [] of Hotdish::Jobs::Job) : String
     env = self.env
+    subject_paths = Hotdish::Web::JobSubjects.paths_for(recent)
     io = IO::Memory.new
     ECR.embed "src/views/dashboard/index.ecr", io
     io.to_s

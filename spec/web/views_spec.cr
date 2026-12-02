@@ -565,39 +565,62 @@ describe "vm page" do
 end
 
 describe "dashboard" do
-  it "renders host cards, alerts and the VM table with live hooks" do
+  it "renders the hosts table, the VM table and the activity list with live hooks" do
     vm = WebSpec.vm
     stats = WebSpec.domain_stats
-    alerts = [Hotdish::Web::AlertRow.new(1_i64, "host_disk", "host:1", "Disk is at 91%", 1_700_000_000_i64, false)]
-    html = WebSpec.render_dashboard([WebSpec.host(stats: WebSpec.host_stats)], alerts, [WebSpec.row(vm, stats: stats)])
-    html.should contain("v#{Hotdish::VERSION}")
-    html.should contain(%(data-live="host:1|cpu_percent|percent"))
-    html.should contain(%(data-live="host:1|load1|number"))
-    html.should contain(%(data-host-metric="ram"))
+    html = WebSpec.render_dashboard([WebSpec.host(stats: WebSpec.host_stats)], [WebSpec.row(vm, stats: stats)], recent: [WebSpec.job(7_i64, "failed")])
+    html.should contain(%(<tr data-host="1">))
+    html.should contain(%(data-host-bar="cpu"))
+    html.should contain(%(data-host-bar="ram"))
+    html.should contain(%(data-host-bar="disk"))
+    html.should contain(%(aria-label="CPU" aria-valuemin="0" aria-valuemax="100" aria-valuenow="33"))
     html.should contain("33.3%")
-    html.should contain("50%")
-    html.should contain("25%")
-    html.should contain("Disk is at 91%")
+    html.should contain("8 GB of 16 GB")
+    html.should contain("233 GB of 931 GB")
+    html.should contain(%(width:50.0%))
+    html.should contain(%(data-live="host:1|load1|number"))
+    html.should contain(%(data-host-metric="net_rx"))
     html.should contain(%(data-live="vm:web01|cpu_percent|percent"))
     html.should contain(%(data-vm-row="web01"))
     html.should contain("12.5%")
     html.should contain("10.0.0.5")
     html.should contain("Not scheduled")
-  end
-
-  it "shows banners for remote hosts that are offline or catching up" do
-    hosts = [WebSpec.host, WebSpec.host("pv1", "remote", "offline", id: 2_i64), WebSpec.host("pv2", "remote", "catching_up", id: 3_i64)]
-    html = WebSpec.render_dashboard(hosts, [] of Hotdish::Web::AlertRow, [] of Hotdish::Web::VmRow)
-    html.should contain("pv1 is offline")
-    html.should contain("pv2 is catching up")
-    html.should_not contain("local is offline")
+    html.should contain(%(href="/jobs/7">Creating VM</a>))
+    html.should contain("All quiet")
     html.should_not contain("Active alerts")
   end
 
-  it "renders without samples and escapes alert text and names" do
-    alerts = [Hotdish::Web::AlertRow.new(1_i64, "x", XSS, XSS, 1_700_000_000_i64, true)]
-    html = WebSpec.render_dashboard([WebSpec.host(XSS)], alerts, [WebSpec.row(WebSpec.vm(name: XSS))])
+  it "warns on the bars once a host is busy" do
+    busy = Hotdish::HostTypes::HostStats.new(
+      1_700_000_200_i64, 95.0, 8, 16_777_216_i64, 12_582_912_i64, 0.5, 0.4, 0.3, 86_400_i64,
+      [Hotdish::HostTypes::DiskUsage.new("/", "/dev/sda1", 1_000_000_000_000_i64, 900_000_000_000_i64)],
+      10_i64, 20_i64, [] of Hotdish::HostTypes::NetRate, [] of Hotdish::HostTypes::Temperature, [] of Hotdish::HostTypes::RaidArray, true
+    )
+    html = WebSpec.render_dashboard([WebSpec.host(stats: busy)], [] of Hotdish::Web::VmRow)
+    html.should contain(%(class="progress-bar bg-danger" style="width:95.0%"))
+    html.should contain(%(class="progress-bar bg-warning" style="width:75.0%"))
+    html.should contain(%(class="progress-bar bg-danger" style="width:90.0%"))
+  end
+
+  it "lists what needs attention with one action each" do
+    items = [
+      Hotdish::Web::DashboardPresenter::Attention.new("danger", "db01 failed its last backup", "6h ago.", "/backups/vms/db01", "Open backups"),
+      Hotdish::Web::DashboardPresenter::Attention.new("warning", "pv1 isn't hardened", "Review it.", "/hosts/2?tab=security", "Review"),
+    ]
+    html = WebSpec.render_dashboard([WebSpec.host], [] of Hotdish::Web::VmRow, items)
+    html.should contain("Needs attention")
+    html.should contain(%(<span class="dot bg-danger"></span>))
+    html.should contain(%(<span class="dot bg-warning"></span>))
+    html.should contain("db01 failed its last backup")
+    html.should contain(%(href="/backups/vms/db01">Open backups</a>))
+    html.should_not contain("All quiet")
+  end
+
+  it "renders without samples and escapes names and attention text" do
+    items = [Hotdish::Web::DashboardPresenter::Attention.new("danger", XSS, XSS, "/monitoring", "Open alerts")]
+    html = WebSpec.render_dashboard([WebSpec.host(XSS)], [WebSpec.row(WebSpec.vm(name: XSS))], items)
     clean(html)
+    html.should contain("No stats yet")
   end
 end
 
