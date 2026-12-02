@@ -97,8 +97,8 @@ describe "host page" do
   it "renders the monitoring tab with presets, a custom range and its chart urls" do
     row = Hotdish::Web::Routes::Hosts.rows.first
     html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("charts&range=6h"), row)
-    html.should contain(%(<option value="6h" selected>Last 6 hours</option>))
-    html.should contain(%(<option value="custom">Custom range</option>))
+    html.should contain(%(class="btn btn-sm btn-outline-secondary active" type="submit" name="range" value="6h"))
+    html.should contain(%(name="range" value="custom"))
     html.should contain(%(action="/hosts/#{row.id}"))
     html.should contain("range=6h")
     html.should contain(%(data-monitoring="host" data-host-id="#{row.id}" data-range="6h">))
