@@ -1,19 +1,15 @@
-<nav aria-label="breadcrumb">
-  <ol class="breadcrumb mb-2">
-    <li class="breadcrumb-item"><a href="/system/integrations">Integrations</a></li>
-    <li class="breadcrumb-item active" aria-current="page"><%= h(card.title) %></li>
-  </ol>
-</nav>
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0"><%= h(card.title) %></h1>
-</div>
-<% tabs_label = "Integrations" %>
-<%= render "src/views/system/_section_tabs.ecr" %>
-
-<p class="text-body-secondary"><%= h(card.intro) %></p>
-
-<div class="row">
-  <div class="col-lg-7">
+<%= page_head("Settings") %>
+<div class="row g-5">
+  <div class="col-lg-3"><%= settings_nav("integrations") %></div>
+  <div class="col-lg-9 col-xl-7">
+    <nav aria-label="breadcrumb">
+      <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="/system/integrations">Integrations</a></li>
+        <li class="breadcrumb-item active" aria-current="page"><%= h(card.title) %></li>
+      </ol>
+    </nav>
+    <h2 class="h5 mb-1"><%= h(card.title) %></h2>
+    <p class="text-body-secondary"><%= h(card.intro) %></p>
     <% unless errors.empty? %>
     <div class="alert alert-danger" role="alert">
       <ul class="mb-0">
@@ -44,7 +40,7 @@
         <% end %>
       </div>
       <% if card.test_label %>
-      <div class="form-text mt-2">Testing uses what's in the form, saved or not, and doesn't save anything.</div>
+      <p class="form-text mt-2">A test uses whatever is in the form, saved or not, and saves nothing.</p>
       <% end %>
     </form>
   </div>

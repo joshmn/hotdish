@@ -7,18 +7,17 @@
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="/assets/vendor/bootstrap.min.css">
 <link rel="stylesheet" href="/assets/theme.css">
+<link rel="stylesheet" href="/assets/app.css">
 <script src="/assets/theme.js"></script>
 </head>
 <body>
-<main class="container py-5">
-  <div class="row justify-content-center">
-    <div class="col-md-6 col-lg-4">
-      <h1 class="h3 mb-4">Hot Dish</h1>
-      <% flashes(env).each do |(kind, message)| %>
-      <div class="alert alert-<%= h(kind == "error" ? "danger" : kind) %>" role="alert"><%= h(message) %></div>
-      <% end %>
-      <%= content %>
-    </div>
+<main class="container min-vh-100 d-flex flex-column justify-content-center py-5">
+  <div class="col-sm-8 col-md-6 col-lg-4 mx-auto">
+    <div class="fs-4 fw-semibold mb-4">Hot Dish</div>
+    <% flashes(env).each do |(kind, message)| %>
+    <div class="alert alert-<%= h(kind == "error" ? "danger" : kind) %>" role="alert"><%= h(message) %></div>
+    <% end %>
+    <%= content %>
   </div>
 </main>
 </body>

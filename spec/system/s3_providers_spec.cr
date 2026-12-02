@@ -134,7 +134,7 @@ describe "s3 provider setting" do
     body.should contain(%(<option value="r2" selected>Cloudflare R2</option>))
     body.should contain(%(value="0123456789abcdef0123456789abcdef"))
     body.should contain("Account ID")
-    body.should contain(%(class="collapse" id="s3_advanced"))
+    body.should contain(%(class="accordion-collapse collapse" id="s3_advanced"))
     body.should contain("data-s3-catalog=")
     body.should contain(%(src="/assets/js/s3.js"))
     body.should contain(%(name="s3.endpoint"))
@@ -146,11 +146,11 @@ describe "s3 provider setting" do
     Hotdish::Settings.set("s3.endpoint", "https://storage.example.com")
     body = browser.get("/system/integrations/s3").body
     body.should contain(%(<option value="other" selected>))
-    body.should contain(%(class="collapse show" id="s3_advanced"))
+    body.should contain(%(class="accordion-collapse collapse show" id="s3_advanced"))
     Hotdish::Settings.set("s3.provider", "hetzner")
     body = browser.get("/system/integrations/s3").body
     body.should contain(%(<option value="hetzner" selected>))
-    body.should contain(%(class="collapse show" id="s3_advanced"))
+    body.should contain(%(class="accordion-collapse collapse show" id="s3_advanced"))
     body.should_not match(/id="s3_provider_value" required/)
   end
 
@@ -160,7 +160,7 @@ describe "s3 provider setting" do
     body = browser.get("/system/integrations/s3").body
     body.should contain(%(<option value="aws" selected>Amazon S3</option>))
     body.should contain(%(<option value="eu-central-1" selected>Europe (Frankfurt)</option>))
-    body.should contain(%(class="collapse" id="s3_advanced"))
+    body.should contain(%(class="accordion-collapse collapse" id="s3_advanced"))
   end
 
   it "keeps other integration pages on their plain fields" do

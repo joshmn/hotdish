@@ -114,7 +114,8 @@
   const activate = (link) => {
     if (active) {
       active.setAttribute("aria-selected", "false");
-      active.parentElement.classList.remove("bg-body-tertiary");
+      active.removeAttribute("aria-current");
+      active.parentElement.classList.remove("active");
     }
     active = link || null;
     if (!active) {
@@ -122,18 +123,19 @@
       return;
     }
     active.setAttribute("aria-selected", "true");
-    active.parentElement.classList.add("bg-body-tertiary");
+    active.setAttribute("aria-current", "true");
+    active.parentElement.classList.add("active");
     input.setAttribute("aria-activedescendant", active.id);
     active.scrollIntoView({ block: "nearest" });
   };
 
   const buildRow = (item, position) => {
     const row = document.createElement("div");
-    row.className = "list-group-item d-flex align-items-center gap-2 py-2";
+    row.className = "list-group-item list-group-item-action d-flex align-items-center gap-3";
     row.setAttribute("role", "presentation");
 
     const link = document.createElement("a");
-    link.className = "flex-grow-1 overflow-hidden text-reset text-decoration-none";
+    link.className = "stretched-link d-flex gap-3 flex-grow-1 overflow-hidden text-reset text-decoration-none";
     link.id = `palette_option_${position}`;
     link.href = item.url || "#";
     link.setAttribute("role", "option");
@@ -141,13 +143,13 @@
     link.dataset.paletteOption = "";
 
     const title = document.createElement("span");
-    title.className = "d-block text-truncate";
+    title.className = "fw-medium text-truncate";
     title.textContent = item.title;
     link.append(title);
 
     if (item.detail) {
       const detail = document.createElement("span");
-      detail.className = "d-block small text-body-secondary text-truncate";
+      detail.className = "text-body-secondary text-truncate";
       detail.textContent = item.detail;
       link.append(detail);
     }
@@ -155,7 +157,7 @@
 
     (item.actions || []).filter((action) => action.label !== "Open").forEach((action) => {
       const button = document.createElement("a");
-      button.className = "btn btn-sm btn-outline-secondary flex-shrink-0 d-none d-md-inline-block";
+      button.className = "btn btn-sm btn-outline-secondary flex-shrink-0 position-relative z-1 d-none d-md-inline-block";
       button.href = action.url;
       button.tabIndex = -1;
       button.textContent = action.label;
@@ -164,7 +166,7 @@
 
     if (drillable(item)) {
       const more = document.createElement("button");
-      more.className = "btn btn-sm btn-link link-secondary flex-shrink-0";
+      more.className = "btn btn-sm btn-link link-secondary flex-shrink-0 position-relative z-1";
       more.type = "button";
       more.tabIndex = -1;
       more.textContent = "More";
@@ -182,7 +184,7 @@
     const nodes = [];
     groups.filter((group) => group.items.length).forEach((group) => {
       const heading = document.createElement("div");
-      heading.className = "small fw-semibold text-body-secondary px-3 pt-3 pb-1";
+      heading.className = nodes.length ? "small text-body-secondary px-2 py-1 mt-2" : "small text-body-secondary px-2 py-1";
       heading.textContent = group.label;
       const list = document.createElement("div");
       list.className = "list-group list-group-flush";

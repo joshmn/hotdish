@@ -1,68 +1,67 @@
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">API tokens</h1>
-</div>
-<p class="text-body-secondary">A token lets the <span class="font-monospace">hotdish</span> CLI or a script call the same API the panel uses. The audit log shows which token did what. A read-only token can look but can't change anything.</p>
-
-<% if created %>
-<div class="alert alert-success" role="alert">
-  <p class="mb-2">Created <%= h(created_name) %>. Copy the token now. Hot Dish only keeps a hashed copy, so it can't show it to you again.</p>
-  <div class="input-group">
-    <label class="visually-hidden" for="token_value">Token</label>
-    <input class="form-control font-monospace" id="token_value" type="text" readonly value="<%= h(created) %>">
-    <button class="btn btn-outline-secondary" type="button" data-copy="#token_value">Copy</button>
-  </div>
-</div>
-<% end %>
-
-<div class="table-responsive">
-  <table class="table table-hover align-middle">
-    <thead class="small">
-      <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary">Scope</th><th class="text-body-secondary d-none d-md-table-cell">Created</th><th class="text-body-secondary d-none d-md-table-cell">Last used</th><th class="pe-0"></th></tr>
-    </thead>
-    <tbody>
-      <% if tokens.empty? %>
-      <tr><td class="ps-0 text-body-secondary" colspan="5">No tokens yet.</td></tr>
-      <% end %>
-      <% tokens.each do |token| %>
-      <tr>
-        <td class="ps-0 fw-medium"><%= h(token.name) %><% if token.revoked? %> <span class="badge bg-body-secondary text-body-secondary">Revoked</span><% end %></td>
-        <td><%= h(token.scope == "full" ? "Full" : "Read-only") %></td>
-        <td class="d-none d-md-table-cell text-body-secondary text-nowrap"><%= h(timestamp(token.created_at)) %></td>
-        <td class="d-none d-md-table-cell text-nowrap"><% if used = token.last_used_at %><span class="text-body-secondary"><%= h(timestamp(used)) %></span><% if from = token.last_used_ip %><span class="d-block small text-body-secondary">from <%= h(from) %></span><% end %><% else %><span class="text-body-tertiary">Never</span><% end %></td>
-        <td class="pe-0 text-end">
-          <% unless token.revoked? %>
-          <form method="post" action="/system/tokens/<%= token.id %>/revoke">
-            <%= csrf_field(env) %>
-            <button class="btn btn-sm btn-outline-secondary" type="submit">Revoke</button>
-          </form>
-          <% end %>
-        </td>
-      </tr>
-      <% end %>
-    </tbody>
-  </table>
-</div>
-
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Create a token</h2>
-  <% if error %>
-  <div class="alert alert-danger" role="alert"><%= h(error) %></div>
-  <% end %>
-  <form method="post" action="/system/tokens">
-    <%= csrf_field(env) %>
-    <div class="row g-3">
-      <div class="col-md-5 col-lg-4">
-        <label class="form-label" for="token_name">Name</label>
-        <input class="form-control" id="token_name" name="name" type="text" maxlength="60" autocomplete="off" value="<%= h(name) %>" required>
-      </div>
-      <div class="col-md-4 col-lg-3">
-        <label class="form-label" for="token_scope">Scope</label>
-        <select class="form-select" id="token_scope" name="scope">
-          <option value="read"<%= selected(scope == "read") %>>Read-only</option>
-          <option value="full"<%= selected(scope == "full") %>>Full</option>
-        </select>
+<%= page_head("Settings") %>
+<div class="row g-5">
+  <div class="col-lg-3"><%= settings_nav("tokens") %></div>
+  <div class="col-lg-9 col-xl-8">
+    <h2 class="h5 mb-1">API tokens</h2>
+    <p class="text-body-secondary">A token lets the <span class="font-monospace">hotdish</span> CLI or a script call the same API the panel uses. The audit log shows which token did what. A read-only token can look but can't change anything.</p>
+    <% if created %>
+    <div class="alert alert-success" role="status">
+      <strong>Created <%= h(created_name) %>. Copy the token now.</strong> Hot Dish only keeps a hash of it, so this is the only time you'll see it.
+      <div class="input-group mt-2">
+        <label class="visually-hidden" for="token_value">Token</label>
+        <input class="form-control font-monospace" id="token_value" type="text" readonly value="<%= h(created) %>">
+        <button class="btn btn-outline-secondary" type="button" data-copy="#token_value">Copy</button>
       </div>
     </div>
-    <button class="btn btn-primary mt-3" type="submit">Create token</button>
-  </form>
-</section>
+    <% end %>
+    <div class="table-responsive mb-4">
+      <table class="table align-middle">
+        <thead>
+          <tr><th>Name</th><th>Scope</th><th class="d-none d-md-table-cell">Created</th><th class="d-none d-md-table-cell">Last used</th><th><span class="visually-hidden">Actions</span></th></tr>
+        </thead>
+        <tbody>
+          <% if tokens.empty? %>
+          <tr><td class="text-body-secondary" colspan="5">No tokens yet.</td></tr>
+          <% end %>
+          <% tokens.each do |token| %>
+          <tr>
+            <td class="fw-medium"><%= h(token.name) %><% if token.revoked? %> <%= label_badge("Revoked") %><% end %></td>
+            <td><%= h(token.scope == "full" ? "Full" : "Read-only") %></td>
+            <td class="d-none d-md-table-cell text-body-secondary text-nowrap"><%= h(timestamp(token.created_at)) %></td>
+            <td class="d-none d-md-table-cell text-nowrap"><% if used = token.last_used_at %><span class="text-body-secondary"><%= h(timestamp(used)) %></span><% if from = token.last_used_ip %><span class="d-block small text-body-secondary">from <%= h(from) %></span><% end %><% else %><span class="text-body-secondary">Never</span><% end %></td>
+            <td class="text-end">
+              <% unless token.revoked? %>
+              <form method="post" action="/system/tokens/<%= token.id %>/revoke">
+                <%= csrf_field(env) %>
+                <button class="btn btn-sm btn-outline-secondary" type="submit">Revoke</button>
+              </form>
+              <% end %>
+            </td>
+          </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+    <form class="border-top pt-4" method="post" action="/system/tokens">
+      <%= csrf_field(env) %>
+      <h3 class="h6 mb-3">Create a token</h3>
+      <% if error %>
+      <div class="alert alert-danger" role="alert"><%= h(error) %></div>
+      <% end %>
+      <div class="row g-3 mb-3">
+        <div class="col-sm-6">
+          <label class="form-label" for="token_name">Name</label>
+          <input class="form-control" id="token_name" name="name" type="text" maxlength="60" autocomplete="off" value="<%= h(name) %>" required>
+        </div>
+        <div class="col-sm-6">
+          <label class="form-label" for="token_scope">Scope</label>
+          <select class="form-select" id="token_scope" name="scope">
+            <option value="read"<%= selected(scope == "read") %>>Read-only</option>
+            <option value="full"<%= selected(scope == "full") %>>Full</option>
+          </select>
+        </div>
+      </div>
+      <button class="btn btn-primary" type="submit">Create token</button>
+    </form>
+  </div>
+</div>

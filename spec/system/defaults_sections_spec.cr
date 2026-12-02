@@ -11,9 +11,9 @@ describe "defaults page groups" do
   it "lists the cards under VMs, Servers and Panel" do
     browser = signed_in_browser
     page = browser.get("/system/defaults").body
-    vms = page.index!(%(id="vms">VMs</h2>))
-    servers = page.index!(%(id="servers">Servers</h2>))
-    panel = page.index!(%(id="panel">Panel</h2>))
+    vms = page.index!(%(id="vms">VMs</h3>))
+    servers = page.index!(%(id="servers">Hosts</h3>))
+    panel = page.index!(%(id="panel">Panel</h3>))
     (vms < servers && servers < panel).should be_true
     page.index!(%(href="/system/defaults/backups")).should be < servers
     page.index!(%(href="/system/defaults/capacity")).should be < servers

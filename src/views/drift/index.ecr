@@ -1,138 +1,147 @@
 <% single = drifts.size == 1 %>
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">Drift</h1>
-  <% if single %>
-  <form class="ms-auto" method="post" action="/system/drift/refresh">
-    <%= csrf_field(env) %>
-    <input type="hidden" name="host_id" value="<%= drifts.first.host.id %>">
-    <button class="btn btn-outline-secondary" type="submit">Check now</button>
-  </form>
-  <% end %>
-</div>
-<p class="text-body-secondary">Places where what's on your servers doesn't match Hot Dish's records. Hot Dish checks on a schedule and sends an alert when something doesn't match.<% if single && (checked = drifts.first.checked_at) %> Last checked <%= h(timestamp(checked)) %>.<% end %></p>
+<%= page_head("Settings") %>
+<div class="row g-5">
+  <div class="col-lg-3"><%= settings_nav("drift") %></div>
+  <div class="col-lg-9 col-xl-9">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+      <h2 class="h5 mb-0">Drift</h2>
+      <% if single && (checked = drifts.first.checked_at) %>
+      <span class="text-body-secondary">Checked <%= h(time_ago(checked)) %></span>
+      <% end %>
+      <% if single %>
+      <form class="ms-auto" method="post" action="/system/drift/refresh">
+        <%= csrf_field(env) %>
+        <input type="hidden" name="host_id" value="<%= drifts.first.host.id %>">
+        <button class="btn btn-outline-secondary" type="submit">Check now</button>
+      </form>
+      <% end %>
+    </div>
+    <p class="text-body-secondary mb-4">Where what's on your hosts doesn't match what Hot Dish has on record. It checks on a schedule and raises an alert when something differs.</p>
 
-<% drifts.each do |drift| %>
-<% report = drift.report %>
-<% unless single %>
-<section class="border-top border-dark pt-3 mt-5">
-  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-    <h2 class="h4 mb-0"><%= h(drift.host.name) %></h2>
-    <% if drift.problem %>
-    <%= state_badge("error") %>
-    <% elsif report && report.empty? %>
-    <%= state_badge("ok") %>
+    <% drifts.each do |drift| %>
+    <% report = drift.report %>
+    <% unless single %>
+    <section class="border-top pt-4 mb-5">
+      <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+        <h3 class="h5 mb-0"><%= h(drift.host.name) %></h3>
+        <% if drift.problem %>
+        <%= state_badge("error") %>
+        <% elsif report && report.empty? %>
+        <%= state_badge("ok") %>
+        <% elsif report.nil? %>
+        <%= state_badge("unknown") %>
+        <% else %>
+        <%= state_badge("warning") %>
+        <% end %>
+        <% if checked = drift.checked_at %>
+        <span class="text-body-secondary">Checked <%= h(time_ago(checked)) %></span>
+        <% end %>
+        <form class="ms-auto" method="post" action="/system/drift/refresh">
+          <%= csrf_field(env) %>
+          <input type="hidden" name="host_id" value="<%= drift.host.id %>">
+          <button class="btn btn-sm btn-outline-secondary" type="submit">Check now</button>
+        </form>
+      </div>
+    <% end %>
+
+    <% if problem = drift.problem %>
+    <div class="alert alert-warning" role="alert"><%= h(problem) %></div>
     <% elsif report.nil? %>
-    <%= state_badge("unknown") %>
+    <p class="text-body-secondary">No check has run on this host yet. Press Check now to run one.</p>
+    <% elsif report.empty? %>
+    <p class="text-body-secondary">Nothing has drifted.</p>
     <% else %>
-    <%= state_badge("warning") %>
+    <% unless report.unknown_domains.empty? %>
+    <section class="mb-5">
+      <h3 class="h6 mb-2">VMs on the host that Hot Dish doesn't know about</h3>
+      <div class="table-responsive">
+        <table class="table align-middle">
+          <thead>
+            <tr><th>VM</th><th class="d-none d-md-table-cell">Host</th><th>State</th><th class="d-none d-md-table-cell">Size</th><th><span class="visually-hidden">Actions</span></th></tr>
+          </thead>
+          <tbody>
+            <% report.unknown_domains.each do |domain| %>
+            <tr>
+              <td class="fw-medium"><%= h(domain.name) %></td>
+              <td class="d-none d-md-table-cell"><%= h(drift.host.name) %></td>
+              <td><%= state_badge(domain.state.to_s.underscore) %></td>
+              <td class="d-none d-md-table-cell"><%= domain.vcpus %> vCPU, <%= h(bytes(domain.max_memory_kb * 1024)) %></td>
+              <td class="text-end">
+                <form method="post" action="/system/drift/adopt">
+                  <%= csrf_field(env) %>
+                  <input type="hidden" name="host_id" value="<%= drift.host.id %>">
+                  <input type="hidden" name="name" value="<%= h(domain.name) %>">
+                  <button class="btn btn-sm btn-outline-secondary" type="submit">Adopt</button>
+                </form>
+              </td>
+            </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+      <p class="form-text">Adopting adds the VM to Hot Dish's list. Nothing on the VM changes.</p>
+    </section>
     <% end %>
-    <% if checked = drift.checked_at %>
-    <span class="small text-body-secondary">Last checked <%= h(timestamp(checked)) %></span>
+
+    <% unless report.orphan_ips.empty? %>
+    <section class="mb-5">
+      <h3 class="h6 mb-2">Addresses in use with no VM</h3>
+      <div class="table-responsive">
+        <table class="table align-middle">
+          <thead>
+            <tr><th>Address</th><th class="d-none d-md-table-cell">Subnet</th><th>State</th></tr>
+          </thead>
+          <tbody>
+            <% report.orphan_ips.each do |orphan| %>
+            <tr>
+              <td class="font-monospace"><%= h(orphan.address) %></td>
+              <td class="d-none d-md-table-cell font-monospace"><%= h(orphan.subnet) %></td>
+              <td><%= state_badge(orphan.state) %></td>
+            </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+    </section>
     <% end %>
-    <form class="ms-auto" method="post" action="/system/drift/refresh">
-      <%= csrf_field(env) %>
-      <input type="hidden" name="host_id" value="<%= drift.host.id %>">
-      <button class="btn btn-sm btn-outline-secondary" type="submit">Check now</button>
-    </form>
-  </div>
-<% end %>
 
-<% if problem = drift.problem %>
-<div class="alert alert-warning" role="alert"><%= h(problem) %></div>
-<% elsif report.nil? %>
-<p class="text-body-secondary">No check has run on this host yet. Press Check now to run one.</p>
-<% elsif report.empty? %>
-<p class="text-body-secondary">Nothing has drifted.</p>
-<% else %>
-<% unless report.unknown_domains.empty? %>
-<section class="<%= single ? "border-top border-dark pt-3 mt-5" : "mb-4" %>">
-  <h2 class="<%= single ? "h4 mb-3" : "h6 text-body-secondary" %>">VMs on the server that Hot Dish doesn't know about</h2>
-  <div class="table-responsive">
-    <table class="table table-hover align-middle">
-      <thead class="small">
-        <tr><th class="ps-0 text-body-secondary">VM</th><th class="text-body-secondary d-none d-md-table-cell">Host</th><th class="text-body-secondary">State</th><th class="text-body-secondary d-none d-md-table-cell">Size</th><th class="pe-0"></th></tr>
-      </thead>
-      <tbody>
-        <% report.unknown_domains.each do |domain| %>
-        <tr>
-          <td class="ps-0 font-monospace small"><%= h(domain.name) %></td>
-          <td class="d-none d-md-table-cell"><%= h(drift.host.name) %></td>
-          <td><%= state_badge(domain.state.to_s.underscore) %></td>
-          <td class="d-none d-md-table-cell text-body-secondary"><%= domain.vcpus %> vCPU, <%= h(bytes(domain.max_memory_kb * 1024)) %> RAM</td>
-          <td class="pe-0 text-end">
-            <form method="post" action="/system/drift/adopt">
-              <%= csrf_field(env) %>
-              <input type="hidden" name="host_id" value="<%= drift.host.id %>">
-              <input type="hidden" name="name" value="<%= h(domain.name) %>">
-              <button class="btn btn-sm btn-outline-secondary" type="submit">Adopt</button>
-            </form>
-          </td>
-        </tr>
-        <% end %>
-      </tbody>
-    </table>
-  </div>
-  <p class="form-text">Adopting adds the VM to Hot Dish's list. Nothing on the VM changes.</p>
-</section>
-<% end %>
-
-<% unless report.orphan_ips.empty? %>
-<section class="<%= single ? "border-top border-dark pt-3 mt-5" : "mb-4" %>">
-  <h2 class="<%= single ? "h4 mb-3" : "h6 text-body-secondary" %>">Addresses in use with no VM</h2>
-  <div class="table-responsive">
-    <table class="table table-hover align-middle">
-      <thead class="small">
-        <tr><th class="ps-0 text-body-secondary">Address</th><th class="text-body-secondary d-none d-md-table-cell">Subnet</th><th class="pe-0 text-body-secondary">State</th></tr>
-      </thead>
-      <tbody>
-        <% report.orphan_ips.each do |orphan| %>
-        <tr>
-          <td class="ps-0 font-monospace small"><%= h(orphan.address) %></td>
-          <td class="d-none d-md-table-cell font-monospace small"><%= h(orphan.subnet) %></td>
-          <td class="pe-0"><%= state_badge(orphan.state) %></td>
-        </tr>
-        <% end %>
-      </tbody>
-    </table>
-  </div>
-</section>
-<% end %>
-
-<% unless report.ip_mismatches.empty? %>
-<section class="<%= single ? "border-top border-dark pt-3 mt-5" : "mb-4" %>">
-  <h2 class="<%= single ? "h4 mb-3" : "h6 text-body-secondary" %>">Addresses that don't match</h2>
-  <div class="table-responsive">
-    <table class="table table-hover align-middle">
-      <thead class="small">
-        <tr><th class="ps-0 text-body-secondary">VM</th><th class="text-body-secondary">Recorded</th><th class="pe-0 text-body-secondary">Actual</th></tr>
-      </thead>
-      <tbody>
-        <% report.ip_mismatches.each do |mismatch| %>
-        <tr>
-          <td class="ps-0"><a class="fw-medium link-underline link-underline-opacity-25 link-underline-opacity-100-hover link-offset-2" href="<%= h(Hotdish::Web::VMPresenter.path(mismatch.vm_name)) %>"><%= h(mismatch.vm_name) %></a></td>
-          <td class="font-monospace small"><%= h(mismatch.expected) %></td>
-          <td class="pe-0 font-monospace small"><%= h(mismatch.actual.empty? ? "Nothing reported" : mismatch.actual.join(", ")) %></td>
-        </tr>
-        <% end %>
-      </tbody>
-    </table>
-  </div>
-  <p class="form-text">Actual is what the VM reports through its guest agent. To move the VM back to its recorded address, use Change address on its Network tab.</p>
-</section>
-<% end %>
-
-<% unless report.missing_domains.empty? %>
-<section class="<%= single ? "border-top border-dark pt-3 mt-5" : "mb-4" %>">
-  <h2 class="<%= single ? "h4 mb-3" : "h6 text-body-secondary" %>">VMs missing from their server</h2>
-  <ul class="mb-0">
-    <% report.missing_domains.each do |name| %>
-    <li><a href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a></li>
+    <% unless report.ip_mismatches.empty? %>
+    <section class="mb-5">
+      <h3 class="h6 mb-2">Addresses that don't match the record</h3>
+      <div class="table-responsive">
+        <table class="table align-middle">
+          <thead>
+            <tr><th>VM</th><th>Recorded</th><th>Actual</th></tr>
+          </thead>
+          <tbody>
+            <% report.ip_mismatches.each do |mismatch| %>
+            <tr>
+              <td class="fw-medium"><a href="<%= h(Hotdish::Web::VMPresenter.path(mismatch.vm_name)) %>"><%= h(mismatch.vm_name) %></a></td>
+              <td class="font-monospace"><%= h(mismatch.expected) %></td>
+              <td class="font-monospace"><%= h(mismatch.actual.empty? ? "Nothing reported" : mismatch.actual.join(", ")) %></td>
+            </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+      <p class="form-text">Actual is what the VM reports through its guest agent. To move the VM back to its recorded address, use Change address on its Network tab.</p>
+    </section>
     <% end %>
-  </ul>
-</section>
-<% end %>
-<% end %>
-<% unless single %>
-</section>
-<% end %>
-<% end %>
+
+    <% unless report.missing_domains.empty? %>
+    <section class="mb-5">
+      <h3 class="h6 mb-2">VMs missing from their host</h3>
+      <ul class="list-group list-group-flush border-top">
+        <% report.missing_domains.each do |name| %>
+        <li class="list-group-item px-0"><a class="fw-medium" href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a></li>
+        <% end %>
+      </ul>
+    </section>
+    <% end %>
+    <% end %>
+    <% unless single %>
+    </section>
+    <% end %>
+    <% end %>
+  </div>
+</div>

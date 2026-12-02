@@ -1,6 +1,7 @@
 require "kemal"
 require "./assets"
 require "./helpers"
+require "./error_pages"
 
 module Hotdish
   module Web
@@ -56,12 +57,13 @@ module Hotdish
         Routes::Agent.draw
         Routes::Join.draw
         error 404 do |env|
-          env.response.content_type = "text/plain"
-          "not found"
+          ErrorPages.render_for(env, "Page not found", "Nothing lives at this address. The link is old, or whatever was here is gone.", "/", "Go to the dashboard", "not found")
         end
         error 403 do |env|
-          env.response.content_type = "text/plain"
-          "forbidden"
+          ErrorPages.render_for(env, "Not allowed", "Your account isn't allowed to open this page.", "/", "Go to the dashboard", "forbidden")
+        end
+        error 500 do |env|
+          ErrorPages.render_for(env, "That page broke", "The panel hit an error loading this page. The details are in the logs. Try again in a minute.", "/", "Go to the dashboard", "Internal Server Error")
         end
       end
 

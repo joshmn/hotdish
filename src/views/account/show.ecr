@@ -1,24 +1,15 @@
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h1 class="mb-0">Account</h1>
-</div>
-<div class="row">
-  <div class="col-lg-7">
-    <dl class="row mb-0">
-      <dt class="col-sm-4 fw-normal text-body-secondary">Username</dt><dd class="col-sm-8"><%= h(user.username) %></dd>
+<%= page_head("Settings") %>
+<div class="row g-5">
+  <div class="col-lg-3"><%= settings_nav("account") %></div>
+  <div class="col-lg-9 col-xl-6">
+    <h2 class="h5 mb-3">Account and 2FA</h2>
+    <dl class="row mb-5">
+      <dt class="col-sm-4 fw-normal text-body-secondary">Username</dt>
+      <dd class="col-sm-8 mb-0"><%= h(user.username) %></dd>
     </dl>
 
-    <section class="border-top border-dark pt-3 mt-5">
-      <h2 class="h4 mb-3">Appearance</h2>
-      <p class="text-body-secondary">Saved in this browser. System follows your device's light or dark setting.</p>
-      <div class="btn-group" role="group" aria-label="Theme">
-        <input class="btn-check" type="radio" name="theme" id="theme_light" value="light" autocomplete="off"><label class="btn btn-outline-secondary" for="theme_light">Light</label>
-        <input class="btn-check" type="radio" name="theme" id="theme_dark" value="dark" autocomplete="off"><label class="btn btn-outline-secondary" for="theme_dark">Dark</label>
-        <input class="btn-check" type="radio" name="theme" id="theme_auto" value="auto" autocomplete="off"><label class="btn btn-outline-secondary" for="theme_auto">System</label>
-      </div>
-    </section>
-
-    <section class="border-top border-dark pt-3 mt-5">
-      <h2 class="h4 mb-3">Password</h2>
+    <section class="mb-5">
+      <h3 class="h6 mb-3">Password</h3>
       <p class="text-body-secondary">Changing it signs out your other sessions.</p>
       <% if error && error_form == "password" %>
       <div class="alert alert-danger" role="alert"><%= h(error) %></div>
@@ -42,32 +33,29 @@
       </form>
     </section>
 
-    <section class="border-top border-dark pt-3 mt-5">
-      <h2 class="h4 mb-3">Two-factor</h2>
-      <dl class="row mb-3">
-        <dt class="col-sm-4 fw-normal text-body-secondary">Status</dt>
-        <dd class="col-sm-8">
-          <% if user.totp_enabled %>
-          <span class="badge bg-success-subtle text-success-emphasis">On</span>
-          <% else %>
-          <span class="badge bg-warning-subtle text-warning-emphasis">Not set up</span>
-          <% end %>
-        </dd>
-        <% if user.totp_enabled %>
-        <dt class="col-sm-4 fw-normal text-body-secondary">Recovery codes</dt><dd class="col-sm-8"><%= recovery_left %> of <%= Hotdish::Auth::RecoveryCodes::COUNT %> left</dd>
-        <% end %>
-      </dl>
+    <section class="border-top pt-4 mb-5">
+      <div class="d-flex align-items-baseline gap-3 mb-2">
+        <h3 class="h6 mb-0">Authenticator app</h3>
+        <span><%= user.totp_enabled ? status_dot("success", "On") : status_dot("warning", "Not set up") %></span>
+      </div>
       <% if user.totp_enabled %>
-      <p class="text-body-secondary">Two-factor is required for this account, so it can't be turned off. New recovery codes replace the old ones, and the old ones stop working.</p>
-      <% if error && error_form == "codes" %>
-      <div class="alert alert-danger" role="alert"><%= h(error) %></div>
-      <% end %>
-      <button class="btn btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_regen">Regenerate recovery codes</button>
+      <p class="text-body-secondary mb-0">Sign-in asks for the 6-digit code from your authenticator. Two-factor is required, so you can't turn it off.</p>
       <% else %>
       <p class="text-body-secondary">You can't use the panel until two-factor is on.</p>
       <a class="btn btn-primary" href="/account/totp/setup">Set up two-factor</a>
       <% end %>
     </section>
+
+    <% if user.totp_enabled %>
+    <section class="border-top pt-4">
+      <h3 class="h6 mb-2">Recovery codes</h3>
+      <p class="text-body-secondary"><%= recovery_left %> of <%= Hotdish::Auth::RecoveryCodes::COUNT %> left. If you lose your authenticator, each code signs you in one time. Regenerating makes new codes and kills the old ones.</p>
+      <% if error && error_form == "codes" %>
+      <div class="alert alert-danger" role="alert"><%= h(error) %></div>
+      <% end %>
+      <button class="btn btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_regen">Regenerate recovery codes</button>
+    </section>
+    <% end %>
   </div>
 </div>
 

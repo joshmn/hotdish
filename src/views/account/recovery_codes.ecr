@@ -1,10 +1,24 @@
-<h2 class="h5 mb-3">Recovery codes</h2>
-<div class="alert alert-warning" role="alert">
-  Save these now. They are shown once. Each code works one time if you lose your authenticator.
+<% unless bare %>
+<%= page_head("Settings") %>
+<div class="row g-5">
+  <div class="col-lg-3"><%= settings_nav("account") %></div>
+  <div class="col-lg-9 col-xl-6">
+<% end %>
+    <% if bare %>
+    <h1 class="mb-2">Save these recovery codes</h1>
+    <% else %>
+    <h2 class="h5 mb-2">Save these recovery codes</h2>
+    <% end %>
+    <p class="text-body-secondary">These are shown once and can't be shown again. If you lose your authenticator, each code signs you in one time.</p>
+    <div class="font-monospace border rounded p-3 mb-3">
+      <ul class="list-unstyled row row-cols-2 g-2 mb-0">
+        <% codes.each do |code| %>
+        <li class="col user-select-all"><%= h(code) %></li>
+        <% end %>
+      </ul>
+    </div>
+    <a class="btn btn-primary" href="<%= h(continue_path) %>">I've saved them</a>
+<% unless bare %>
+  </div>
 </div>
-<ul class="list-unstyled font-monospace row row-cols-2 g-2 mb-3">
-  <% codes.each do |code| %>
-  <li class="col user-select-all"><%= h(code) %></li>
-  <% end %>
-</ul>
-<a class="btn btn-primary" href="<%= h(continue_path) %>">I've saved them</a>
+<% end %>

@@ -1,4 +1,5 @@
 require "./support/all"
+require "../../src/hotdish/web/error_pages"
 
 private XSS     = WebSpec::XSS
 private ESCAPED = "&lt;script&gt;alert(1)&lt;/script&gt;"
@@ -700,5 +701,30 @@ describe "drift" do
     html.should contain("Nothing has drifted")
     html.should contain(%(action="/system/drift/refresh"))
     html.should contain("pv1 isn&#39;t connected right now.")
+  end
+end
+
+describe "error pages" do
+  it "renders inside the layout when signed in" do
+    env = WebSpec.env
+    html = Hotdish::Web::ErrorPages.render_for(env, "Page not found", "It may have been removed, or the link is old.", "/", "Go to the dashboard", "not found")
+    html.should contain("<h1 class=\"h5\">Page not found</h1>")
+    html.should contain("csrf-token")
+    html.should contain(%(href="/system/integrations"))
+    env.response.headers["Content-Type"].should eq("text/html")
+  end
+
+  it "uses the bare page when signed out" do
+    env = HTTP::Server::Context.new(HTTP::Request.new("GET", "/nope"), HTTP::Server::Response.new(IO::Memory.new))
+    html = Hotdish::Web::ErrorPages.render_for(env, "Page not found", "It may have been removed, or the link is old.", "/", "Go to the dashboard", "not found")
+    html.should contain("Page not found")
+    html.should_not contain("csrf-token")
+    html.should_not contain("sidebar")
+  end
+
+  it "keeps api and agent paths plain" do
+    env = HTTP::Server::Context.new(HTTP::Request.new("GET", "/api/v1/nope"), HTTP::Server::Response.new(IO::Memory.new))
+    Hotdish::Web::ErrorPages.render_for(env, "Page not found", "x", "/", "Go", "not found").should eq("not found")
+    env.response.headers["Content-Type"].should eq("text/plain")
   end
 end

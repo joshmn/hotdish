@@ -1,20 +1,20 @@
 <div class="modal" id="palette" tabindex="-1" aria-labelledby="palette_label" aria-hidden="true" data-palette data-palette-url="/api/v1/search">
-  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+  <div class="modal-dialog modal-dialog-scrollable">
     <div class="modal-content">
-      <div class="modal-header gap-2">
+      <div class="modal-header p-2 gap-2">
         <button class="btn btn-sm btn-outline-secondary" type="button" hidden data-palette-back>Back</button>
         <label class="visually-hidden" id="palette_label" for="palette_input">Search or jump to a page</label>
-        <input class="form-control" id="palette_input" type="text" placeholder="Search VMs, hosts and IP addresses, or jump to a page" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="palette_results" aria-autocomplete="list" data-palette-input>
+        <input class="form-control border-0 shadow-none bg-transparent" id="palette_input" type="text" placeholder="Search VMs, hosts and IP addresses, or jump to a page" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="palette_results" aria-autocomplete="list" data-palette-input>
+        <kbd>Esc</kbd>
       </div>
-      <div class="modal-body p-0">
+      <div class="modal-body p-2">
         <div id="palette_results" role="listbox" aria-labelledby="palette_label" data-palette-results></div>
-        <p class="text-body-secondary px-3 py-3 mb-0" role="status" aria-live="polite" hidden data-palette-status></p>
+        <p class="text-body-secondary px-2 py-2 mb-0" role="status" aria-live="polite" hidden data-palette-status></p>
       </div>
-      <div class="modal-footer justify-content-start gap-3 small text-body-secondary">
+      <div class="modal-footer justify-content-start gap-3 text-body-secondary small">
         <span><kbd>Up</kbd> and <kbd>Down</kbd> to move</span>
         <span><kbd>Enter</kbd> to open</span>
         <span><kbd>Tab</kbd> for actions</span>
-        <span><kbd>Esc</kbd> to close</span>
       </div>
     </div>
   </div>
