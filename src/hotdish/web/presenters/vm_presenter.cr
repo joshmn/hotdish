@@ -21,13 +21,21 @@ module Hotdish
   module Web
     module VMPresenter
       TABS = [
-        {"overview", "Overview"}, {"charts", "Monitoring"}, {"console", "Console"}, {"run", "Run command"},
-        {"backups", "Backups"}, {"snapshots", "Snapshots"}, {"network", "Network"}, {"settings", "Settings"}, {"history", "History"},
+        {"overview", "Overview"}, {"monitoring", "Monitoring"}, {"console", "Console"}, {"network", "Network"}, {"protect", "Protect"}, {"settings", "Settings"},
+      ]
+      SIZE_PRESETS = [
+        {"small", "Small", 1, "2G", "20G"}, {"medium", "Medium", 2, "4G", "40G"}, {"large", "Large", 4, "8G", "80G"},
+      ]
+      ACTIVITY_LIMIT = 10
+      JOB_AUDITED    = [
+        "vm.create", "vm.created", "vm.reinstalled", "vm.moved", "vm.ran_scripts", "vm.changed_ip", "vm.added_ip", "vm.removed_ip",
+        "vm.rescued", "vm.rescue_booted", "vm.rescue_left", "vm.firewall", "vm.firewall.retry", "snapshot.created", "snapshot.create",
+        "snapshot.delete", "snapshot.revert", "backup.complete", "backup.restored", "backup.restore",
       ]
       SETTINGS_SECTIONS = [
         {"resources", "Resources"}, {"access", "Access"}, {"setup", "VM setup"}, {"manage", "Move, reinstall, delete"},
       ]
-      MOVED   = {"bandwidth" => {"charts", "bandwidth"}}
+      MOVED   = {"bandwidth" => {"monitoring", "bandwidth"}}
       RANGES  = Hotdish::Monitoring::Period.keys
       PERIODS = Hotdish::Monitoring::Period.labels.merge({Hotdish::Monitoring::Period::CUSTOM => "Custom range"})
       CHARTS  = [
@@ -45,6 +53,44 @@ module Hotdish
 
       def self.tab_keys : Array(String)
         TABS.map(&.[0])
+      end
+
+      def self.tab?(tab : String?) : Bool
+        !tab.nil? && (tab_keys.includes?(tab) || VmPage::TAB_ALIASES.has_key?(tab))
+      end
+
+      def self.tab_path(name : String, tab : String?, section : String? = nil) : String
+        return path(name) unless tab && tab?(tab)
+        return settings_path(name, "setup") if tab == "run"
+        tab = VmPage::TAB_ALIASES.fetch(tab, tab)
+        return settings_path(name, section) if tab == "settings"
+        tab == "overview" ? path(name) : path(name, "?tab=#{tab}")
+      end
+
+      def self.size_preset(vcpus : String, ram : String, disk : String) : String
+        found = SIZE_PRESETS.find { |(_key, _label, cpus, memory, storage)| vcpus.strip == cpus.to_s && ram.strip.upcase == memory && disk.strip.upcase == storage }
+        found ? found[0] : "custom"
+      end
+
+      def self.view_match?(row : VmRow, view : String) : Bool
+        case view
+        when "running"   then row.state == "running"
+        when "stopped"   then row.state == "shut_off"
+        when "attention" then row.needs_attention?
+        else                  true
+        end
+      end
+
+      def self.query_match?(row : VmRow, query : String) : Bool
+        return true if query.empty?
+        needle = query.downcase
+        vm = row.vm
+        [vm.name, vm.ip_address, vm.ipv6_address, vm.tailscale_ip].any? { |value| value.try(&.downcase.includes?(needle)) }
+      end
+
+      def self.default_backup_text : String
+        text = Hotdish::Backups::Schedule.default(0_i64).summary
+        text.empty? ? text : text[0].upcase + text[1..]
       end
 
       def self.section_keys : Array(String)
@@ -143,11 +189,24 @@ module Hotdish
         images = Hotdish::VMs::Images.all.to_h { |image| {image.id, image.name} }
         times = Backups::Service.last_and_next_all(vms.map(&.id))
         moving = Hotdish::VMs::Moving.active_ids
+        failed = failed_backup_ids(vms.map(&.id))
         vms.map do |vm|
           stats = Monitoring.latest_vm(vm.name)
           last, following = times[vm.id]? || {nil.as(Int64?), nil.as(Int64?)}
-          VmRow.new(vm, hosts[vm.host_id]? || "unknown", images[vm.image_id]? || "unknown", state(vm, stats, moving.includes?(vm.id)), stats, last, following)
+          VmRow.new(vm, hosts[vm.host_id]? || "unknown", images[vm.image_id]? || "unknown", state(vm, stats, moving.includes?(vm.id)), stats, last, following, failed.includes?(vm.id))
         end
+      end
+
+      def self.failed_backup_ids(vm_ids : Array(Int64)) : Set(Int64)
+        found = Set(Int64).new
+        return found if vm_ids.empty?
+        marks = vm_ids.map { "?" }.join(", ")
+        args = vm_ids.map(&.as(DB::Any))
+        sql = "SELECT vm_id FROM backups WHERE status = 'failed' AND id IN (SELECT MAX(id) FROM backups WHERE kind != 'database' AND status != 'pruned' AND vm_id IN (#{marks}) GROUP BY vm_id)"
+        Hotdish.db.reader.query(sql, args: args) do |rs|
+          rs.each { found << rs.read(Int64) }
+        end
+        found
       end
 
       def self.json(row : VmRow) : NamedTuple
@@ -288,6 +347,32 @@ module Hotdish
         end
       end
 
+      def self.audit_label(action : String) : String
+        parts = action.split('.')
+        parts.shift if parts.size > 1 && parts.first == "vm"
+        text = parts.join(" ").tr("_", " ")
+        text.empty? ? action : text[0].upcase + text[1..]
+      end
+
+      def self.activity(history : Array(HistoryRow), jobs : Array(Hotdish::Jobs::Job)) : Array(ActivityRow)
+        rows = jobs.map do |job|
+          ActivityRow.new(job.started_at || job.created_at, JobText.label(job.kind), "", "/jobs/#{job.id}", job.status, job.actor, job.source_ip)
+        end
+        history.each do |entry|
+          next if JOB_AUDITED.includes?(entry.action)
+          rows << ActivityRow.new(entry.ts, audit_label(entry.action), entry.summary, nil, entry.result, entry.actor, entry.source_ip)
+        end
+        rows.sort_by { |row| -row.ts }.first(ACTIVITY_LIMIT)
+      end
+
+      def self.load_backup_facts(page : VmPage, vm : Hotdish::VMs::VM) : Nil
+        page.last_backup = Hotdish::Backups::Store.latest(vm.id)
+        page.last_success = Hotdish::Backups::Store.latest_success(vm.id)
+        page.backup_schedule = Hotdish::Backups::Service.schedule(vm.id)
+        page.next_backup_at = Hotdish::Backups::Service.last_and_next_all([vm.id])[vm.id]?.try(&.[1])
+        page.host_neighbours = Hotdish::VMs::Repo.for_host(vm.host_id).count { |other| other.id != vm.id }
+      end
+
       def self.console_text(vm : Hotdish::VMs::VM) : String
         host = Hotdish::Hosts.get?(vm.host_id)
         return "" unless host
@@ -369,6 +454,8 @@ module Hotdish
       end
 
       def self.page(vm : Hotdish::VMs::VM, tab : String, range : String, month : String? = nil, from : String? = nil, to : String? = nil, section : String? = nil) : VmPage
+        section = "setup" if tab == "run" && section.nil?
+        tab = VmPage::TAB_ALIASES.fetch(tab, tab)
         tab = "overview" unless tab_keys.includes?(tab)
         range, range_from, range_to, range_error = resolve_period(range, from, to)
         page = VmPage.new(vm, tab, range)
@@ -385,6 +472,7 @@ module Hotdish
         jobs = Hotdish::Jobs.recent(20, vm.id)
         page.active_job = jobs.find { |job| !job.finished? }
         page.data_disks = Hotdish::VMs::Disks.list(vm.id)
+        load_backup_facts(page, vm)
         if vm.rescue?
           page.rescue_session = Hotdish::VMs::Rescue.find?(vm.id)
           page.rescue_password = Hotdish::VMs::Rescue.password(vm.id)
@@ -399,14 +487,16 @@ module Hotdish
         case tab
         when "overview"
           page.sparks = sparks(vm)
-        when "charts"
+          page.history = history(vm.name, vm.created_at)
+          page.jobs = Hotdish::Jobs.for_vm(vm.id, 20)
+          page.activity = activity(page.history, page.jobs)
+        when "monitoring"
           page.charts = charts(vm, range, range_from, range_to)
           page.bandwidth = BandwidthPresenter.view(vm.host_id, "vm:#{vm.name}", month)
         when "console"
           page.console_text = console_text(vm)
-        when "backups"
+        when "protect"
           page.backups_tab = BackupsPresenter.tab(vm, ADDRESS_LIMIT)
-        when "snapshots"
           load_snapshots(page, vm)
         when "network"
           load_network(page, vm)
@@ -418,18 +508,13 @@ module Hotdish
           when "setup"
             page.saved_scripts = Hotdish::VMs::Scripts.all
             load_features(page, vm)
+            page.saved_scripts = Hotdish::VMs::Scripts.all
           when "manage"
             page.ssh_keys = Hotdish::SSHKeys.all
             page.images = Hotdish::VMs::Images.enabled
             page.saved_scripts = Hotdish::VMs::Scripts.all.reject(&.builtin?)
             page.script_ids = Hotdish::VMs::Scripts.for_vm(vm.id).map(&.id)
           end
-        when "run"
-          page.saved_scripts = Hotdish::VMs::Scripts.all
-        when "history"
-          page.history = history(vm.name, vm.created_at)
-          page.jobs = Hotdish::Jobs.for_vm(vm.id, 20)
-          page.job_paths = JobSubjects.paths_for(page.jobs)
         end
         page
       end

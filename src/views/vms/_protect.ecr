@@ -1,0 +1,13 @@
+<% vm = page.vm %>
+<div class="row g-5">
+  <div class="col-lg-9">
+    <% if vm.rescue? %>
+    <%= render "src/views/vms/_rescue.ecr" %>
+    <% end %>
+    <%= render "src/views/vms/_snapshots.ecr" %>
+    <%= render "src/views/vms/_backups.ecr" %>
+    <% unless vm.rescue? %>
+    <%= render "src/views/vms/_rescue_offer.ecr" %>
+    <% end %>
+  </div>
+</div>

@@ -1,45 +1,44 @@
 <% vm = page.vm %>
 <% failed = page.failed_job %>
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
+    <li class="breadcrumb-item active" aria-current="page"><%= h(vm.name) %></li>
+  </ol>
+</nav>
 <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
   <h1 class="mb-0"><%= h(vm.name) %></h1>
-  <%= state_badge("failed") %>
-  <div class="ms-auto d-flex flex-wrap gap-2">
-    <% unless vm.protected? %>
-    <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#modal_reinstall_vm">Try again</button>
-    <% end %>
-    <button class="btn btn-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_cleanup">Clean up</button>
-  </div>
+  <%= label_badge("Failed to create", "danger") %>
 </div>
 
 <div class="alert alert-danger" role="alert">
-  Setting up this VM failed.<% if failed && (error = failed.error) %> <%= h(Hotdish::Web::VMPresenter.sentence(error)) %><% end %>
+  <strong>Setup failed.</strong><% if failed && (error = failed.error) %> <%= h(Hotdish::Web::VMPresenter.sentence(error)) %><% end %>
 </div>
 
-<div class="row">
-  <div class="col-lg-8 col-xl-6">
-    <dl class="row mb-0">
-      <dt class="col-sm-4 fw-normal text-body-secondary">Host</dt><dd class="col-sm-8"><%= h(page.host_name) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">IP address</dt><dd class="col-sm-8 font-monospace"><%= h(vm.ip_address || "-") %><% if vm.ip_address %> <span class="text-body-secondary">(still reserved)</span><% end %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Operating system</dt><dd class="col-sm-8"><%= h(page.image_name) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Size</dt><dd class="col-sm-8"><%= vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(vm.ram_mb)) %> RAM, <%= h(page.disk_text) %></dd>
-      <% if failed && (finished = failed.finished_at) %>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Failed</dt><dd class="col-sm-8"><%= h(timestamp(finished)) %></dd>
-      <% end %>
-    </dl>
-  </div>
+<div class="d-flex flex-wrap gap-2 mb-4">
+  <% unless vm.protected? %>
+  <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#modal_reinstall_vm">Try again</button>
+  <% end %>
+  <button class="btn btn-outline-danger ms-auto" type="button" data-bs-toggle="modal" data-bs-target="#modal_cleanup">Clean up</button>
 </div>
+
+<dl class="row row-cols-2 row-cols-md-4 g-3 mb-4">
+  <div class="col"><dt>Host</dt><dd><a href="/hosts/<%= vm.host_id %>"><%= h(page.host_name) %></a></dd></div>
+  <div class="col"><dt>Public IP</dt><dd class="font-monospace"><%= h(vm.ip_address || "-") %><% if vm.ip_address %> <span class="text-body-secondary">(still reserved)</span><% end %></dd></div>
+  <div class="col"><dt>System</dt><dd><%= h(page.image_name) %></dd></div>
+  <div class="col"><dt>Size</dt><dd><%= vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(vm.ram_mb)) %> RAM, <%= h(page.disk_text) %></dd></div>
+  <% if failed && (finished = failed.finished_at) %>
+  <div class="col"><dt>Failed</dt><dd><%= h(timestamp(finished)) %></dd></div>
+  <% end %>
+</dl>
 
 <% if failed %>
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Log</h2>
-  <div class="ratio ratio-21x9 border rounded">
-    <pre class="m-0 p-3 small font-monospace overflow-auto bg-body-tertiary rounded" tabindex="0" aria-label="Setup log"><%= h(failed.log) %></pre>
-  </div>
-</section>
+<h2 class="h5 mb-3">Setup log</h2>
+<pre class="term bg-black text-light rounded p-3 mb-0 overflow-auto" data-bs-theme="dark" tabindex="0" aria-label="Setup log"><%= h(failed.log) %></pre>
 <% end %>
 
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Clean up</h2>
+<section class="border-top pt-4 mt-5">
+  <h2 class="h5 mb-3">Try again or clean up</h2>
   <p class="text-body-secondary">Try again rebuilds the VM from scratch with the same name, address and size. You can pick a different system, scripts or SSH keys first.</p>
   <p class="text-body-secondary mb-0">Clean up deletes the half-built VM, its disk and any snapshots, and frees <%= vm.ip_address ? h(vm.ip_address) : "its IP address" %>. Backups in S3 stay.</p>
 </section>

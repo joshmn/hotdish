@@ -31,7 +31,7 @@ describe "jobs with subjects and source ips over HTTP" do
     show.should contain("Target")
     show.should contain(%(href="/audit?ip=203.0.113.9"))
 
-    history = browser.get("/vms/web01?tab=history").body
+    history = browser.get("/vms/web01").body
     history.should contain("/jobs/#{job.id}")
   end
 

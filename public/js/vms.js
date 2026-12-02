@@ -6,24 +6,22 @@
   const FINISHED = new Set(["succeeded", "failed", "cancelled", "canceled"]);
   const SPARK_POINTS = 600;
 
-  const STATE_CLASSES = {
-    running: "bg-success-subtle text-success-emphasis",
-    ready: "bg-success-subtle text-success-emphasis",
-    failed: "bg-danger-subtle text-danger-emphasis",
-    crashed: "bg-danger-subtle text-danger-emphasis",
-    provisioning: "bg-warning-subtle text-warning-emphasis",
-    deleting: "bg-warning-subtle text-warning-emphasis",
-    shutdown: "bg-warning-subtle text-warning-emphasis",
-    paused: "bg-warning-subtle text-warning-emphasis",
-    shutting_down: "bg-warning-subtle text-warning-emphasis",
-    moving: "bg-info-subtle text-info-emphasis",
-    rescue: "bg-info-subtle text-info-emphasis"
+  const STATE_KINDS = {
+    running: "success",
+    ready: "success",
+    failed: "danger",
+    crashed: "danger",
+    provisioning: "warning",
+    deleting: "warning",
+    shutdown: "warning",
+    paused: "warning",
+    shutting_down: "warning",
+    moving: "primary",
+    rescue: "primary"
   };
   const liveState = (state, desired) =>
     state === "shutdown" || (state === "running" && desired === "stopped") ? "shutting_down" : state;
-  const NEUTRAL = "bg-body-secondary text-body-secondary";
   const LABELS = { shut_off: "stopped" };
-  const BADGE_PREFIX = /\b(bg|text)-[a-z-]+/g;
 
   const LIVE = {
     cpu: (stats) => stats.cpu_percent,
@@ -49,16 +47,15 @@
   const capitalize = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
 
   const setBadge = (container, state) => {
-    let badge = container.querySelector(".badge");
-    if (!badge) {
-      badge = document.createElement("span");
-      badge.className = "badge";
-      container.appendChild(badge);
-    }
     const key = String(state || "unknown").replace(/ /g, "_");
-    const classes = badge.className.replace(BADGE_PREFIX, "").replace(/\s+/g, " ").trim();
-    badge.className = `${classes} ${STATE_CLASSES[key] || NEUTRAL}`.trim();
-    badge.textContent = (LABELS[key] || key).replace(/_/g, " ");
+    const label = capitalize((LABELS[key] || key).replace(/_/g, " "));
+    const wrapper = document.createElement("span");
+    wrapper.className = "d-inline-flex align-items-center gap-2";
+    const dot = document.createElement("span");
+    dot.className = `dot bg-${STATE_KINDS[key] || "secondary"}`;
+    wrapper.appendChild(dot);
+    wrapper.appendChild(document.createTextNode(label));
+    container.replaceChildren(wrapper);
   };
 
   const wireIpPicker = (picker) => {
@@ -318,6 +315,74 @@
     sync();
   };
 
+  const wireNewVm = (form) => {
+    const review = (key) => document.querySelector(`[data-review="${key}"]`);
+    const setReview = (key, value) => {
+      const element = review(key);
+      if (element) element.textContent = value;
+    };
+    const field = (id) => form.querySelector(`#${id}`);
+    const custom = form.querySelector("[data-size-custom]");
+    const presets = Array.from(form.querySelectorAll("[data-size-preset]"));
+
+    const showSize = () => {
+      const memory = field("vm_ram").value.trim();
+      const disk = field("vm_disk").value.trim();
+      setReview("size", `${field("vm_vcpus").value} vCPU, ${memory}, ${disk}`);
+    };
+
+    const pickSize = () => {
+      const chosen = presets.find((radio) => radio.checked);
+      if (!chosen) return;
+      const isCustom = chosen.value === "custom";
+      if (custom) custom.classList.toggle("d-none", !isCustom);
+      if (!isCustom) {
+        field("vm_vcpus").value = chosen.dataset.vcpus;
+        field("vm_ram").value = chosen.dataset.ram;
+        field("vm_disk").value = chosen.dataset.disk;
+      }
+      showSize();
+    };
+
+    const showSystem = () => {
+      const select = field("vm_os");
+      const option = select && select.options[select.selectedIndex];
+      if (option) setReview("os", option.textContent);
+    };
+
+    const showHost = () => {
+      const select = field("vm_host");
+      if (!select) return;
+      const option = select.options[select.selectedIndex];
+      setReview("host", select.value === "" ? "Best fit" : option.textContent);
+    };
+
+    const showAddress = () => {
+      const pick = form.querySelector("[data-ip-mode][value=pick]");
+      const select = form.querySelector("[data-ip-select]");
+      const next = form.querySelector("[data-ip-next]");
+      if (pick && pick.checked && select) setReview("address", select.value);
+      else setReview("address", capitalize(next && next.textContent.trim() ? next.textContent.trim() : "none free"));
+    };
+
+    presets.forEach((radio) => radio.addEventListener("change", pickSize));
+    ["vm_vcpus", "vm_ram", "vm_disk"].forEach((id) => field(id).addEventListener("input", showSize));
+    const system = field("vm_os");
+    if (system) system.addEventListener("change", showSystem);
+    const host = field("vm_host");
+    if (host) host.addEventListener("change", () => {
+      showHost();
+      showAddress();
+    });
+    form.addEventListener("change", (event) => {
+      if (event.target.matches && event.target.matches("[data-ip-mode], [data-ip-select]")) showAddress();
+    });
+    showSize();
+    showSystem();
+    showHost();
+    showAddress();
+  };
+
   const init = () => {
     document.querySelectorAll("[data-password-choice]").forEach(wirePasswordChoice);
     document.querySelectorAll("[data-ip-picker]").forEach(wireIpPicker);
@@ -329,6 +394,7 @@
     document.querySelectorAll("[data-console]").forEach(wireConsole);
     document.querySelectorAll("[data-vm-state]").forEach(wireVmState);
     document.querySelectorAll("[data-run-form]").forEach(wireRun);
+    document.querySelectorAll("[data-new-vm]").forEach(wireNewVm);
     wireSparks();
     wireSubmitOnChange();
     wireProtectSwitch();

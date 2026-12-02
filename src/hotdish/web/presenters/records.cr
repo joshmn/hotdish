@@ -31,7 +31,12 @@ module Hotdish
       state : String,
       stats : HostTypes::DomainStats?,
       last_backup : Int64?,
-      next_backup : Int64?
+      next_backup : Int64?,
+      backup_failed : Bool = false do
+      def needs_attention? : Bool
+        backup_failed || state.in?("failed", "crashed", "host_offline")
+      end
+    end
 
     record PrivatePeer, name : String, address : String
     record PrivateMembership, network_id : Int64, name : String, address : String, interface : String = "", peers : Array(PrivatePeer) = [] of PrivatePeer

@@ -46,8 +46,9 @@ module WebSpec
     Hotdish::Jobs::Job.new(id, 1_i64, 1_i64, vm_name, kind, status, "copying disk", percent, nil, nil, nil, nil, "{}", error, log, "admin", 1_700_000_000_i64, 1_700_000_010_i64, nil)
   end
 
-  def render_vms_index(rows : Array(Hotdish::Web::VmRow), hosts : Array(Hotdish::Web::HostRow) = [host], states : Array(String) = ["running"], state_filter : String = "", host_filter : Int64? = nil, filtered : Bool = false) : String
+  def render_vms_index(rows : Array(Hotdish::Web::VmRow), hosts : Array(Hotdish::Web::HostRow) = [host], states : Array(String) = ["running"], state_filter : String = "", host_filter : Int64? = nil, filtered : Bool = false, query : String = "", view : String = "all", counts : Hash(String, Int32)? = nil) : String
     env = self.env
+    counts ||= {"all" => rows.size, "running" => rows.count { |row| row.state == "running" }, "stopped" => rows.count { |row| row.state == "shut_off" }, "attention" => rows.count(&.needs_attention?)}
     io = IO::Memory.new
     ECR.embed "src/views/vms/index.ecr", io
     io.to_s

@@ -1,142 +1,157 @@
 <% vm = page.vm %>
+<% path = Hotdish::Web::VMPresenter.path(vm.name) %>
 <%= render "src/views/vms/_iso_install.ecr" %>
-<div class="row">
-  <div class="col-lg-8 col-xl-6">
-    <dl class="row mb-0">
-      <dt class="col-sm-4 fw-normal text-body-secondary">State</dt><dd class="col-sm-8"><%= state_badge(page.state == "shut_off" ? "stopped" : page.state) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Host</dt><dd class="col-sm-8"><%= h(page.host_name) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">IP address</dt><% if ip = vm.ip_address %><dd class="col-sm-8 font-monospace"><%= h(ip) %></dd><% elsif vm.ipv6_address %><dd class="col-sm-8 text-body-secondary">None, this VM is IPv6 only</dd><% else %><dd class="col-sm-8 font-monospace">-</dd><% end %>
-      <% if v6 = vm.ipv6_address %>
-      <dt class="col-sm-4 fw-normal text-body-secondary">IPv6 address</dt><dd class="col-sm-8">
-        <div class="input-group input-group-sm">
-          <label class="visually-hidden" for="vm_ipv6_value">IPv6 address</label>
-          <input class="form-control font-monospace" id="vm_ipv6_value" type="text" readonly value="<%= h(v6) %>">
-          <button class="btn btn-outline-secondary" type="button" data-copy="#vm_ipv6_value">Copy</button>
+<% if vm.rescue? %>
+<div class="alert alert-info" role="alert"><%= h(vm.name) %> is in rescue mode. The steps, the rescue password and Leave rescue are on the <a class="alert-link" href="<%= h(path) %>?tab=protect#rescue">Protect tab</a>.</div>
+<% end %>
+<div class="row g-5">
+  <div class="col-lg-8">
+    <section class="mb-5">
+      <h2 class="h5 mb-3">Right now</h2>
+      <div class="row row-cols-2 row-cols-md-4 g-3">
+        <% page.sparks.each do |spark| %>
+        <% last = spark.points.last? %>
+        <div class="col">
+          <div class="card h-100 overflow-hidden"><div class="card-body">
+            <div class="small text-body-secondary"><%= h(spark.label) %></div>
+            <div class="h3 mb-2" data-spark-value="<%= h(spark.key) %>"><%= h(spark.unit == "percent" ? percent(last) : rate(last)) %></div>
+            <div class="spark" data-spark="<%= h(spark.key) %>" data-unit="<%= h(spark.unit) %>" data-vm="<%= h(vm.name) %>" data-points="<%= h(spark.points.to_json) %>"></div>
+          </div></div>
         </div>
-      </dd>
-      <% end %>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Tailscale IP</dt><dd class="col-sm-8 font-monospace"><%= h(vm.tailscale_ip || "-") %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Login user</dt><dd class="col-sm-8 font-monospace"><%= h(vm.username) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Operating system</dt><dd class="col-sm-8"><%= h(page.image_name) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Size</dt><dd class="col-sm-8"><%= vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(vm.ram_mb)) %> RAM, <%= h(page.disk_text) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Speed limits</dt><dd class="col-sm-8"><%= h(Hotdish::VMs::Limits.summary(Hotdish::VMs::Limits.for(vm.id))) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Startup</dt>
-      <dd class="col-sm-8">
-        <%= h(([vm.baseline? ? "Guest baseline" : "No baseline"] + page.script_names).join(", ")) %>
-      </dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Created</dt><dd class="col-sm-8"><%= h(timestamp(vm.created_at)) %></dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Defaults at creation</dt>
-      <dd class="col-sm-8">
-        <% if created_with = Hotdish::VMs::CreatedWith.for(vm.id) %>
-        <details>
-          <summary class="text-body-secondary">Defaults as they were when this VM was made<%= created_with["version"]? ? ", Hot Dish #{h(created_with["version"])}" : "" %></summary>
-          <dl class="row small mt-2 mb-0">
-            <% Hotdish::VMs::CreatedWith::LABELS.each do |key, label| %>
-            <dt class="col-7 fw-normal text-body-secondary"><%= h(label) %></dt><dd class="col-5 mb-1"><%= h(created_with[key]?.presence || "-") %></dd>
+        <% end %>
+      </div>
+    </section>
+
+    <section class="mb-5">
+      <h2 class="h5 mb-3">Activity</h2>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead><tr><th>What</th><th>Result</th><th>By</th><th class="text-end">When</th></tr></thead>
+          <tbody>
+            <% if page.activity.empty? %>
+            <tr><td class="text-body-secondary" colspan="4">No activity yet.</td></tr>
             <% end %>
-          </dl>
-        </details>
-        <% else %>
-        <span class="text-body-secondary">Not recorded. This VM was made before Hot Dish kept a copy, or it was adopted.</span>
-        <% end %>
-      </dd>
-      <dt class="col-sm-4 fw-normal text-body-secondary">Protection</dt>
-      <dd class="col-sm-8">
-        <% if vm.protected? %>
-        <div class="form-check form-switch mb-0">
-          <input class="form-check-input" type="checkbox" role="switch" id="vm_protected" checked data-protect-switch data-bs-toggle="modal" data-bs-target="#modal_protect_off">
-          <label class="form-check-label" for="vm_protected">Protected</label>
-        </div>
-        <div class="form-text">Stop, force off, delete and restore in place are refused while this is on.</div>
-        <% else %>
-        <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/protect">
-          <%= csrf_field(env) %>
-          <input type="hidden" name="protected" value="true">
-          <div class="form-check form-switch mb-0">
-            <input class="form-check-input" type="checkbox" role="switch" id="vm_protected" data-submit-on-change>
-            <label class="form-check-label" for="vm_protected">Protected</label>
+            <% page.activity.each do |entry| %>
+            <tr>
+              <td class="fw-medium"><% if href = entry.href %><a href="<%= h(href) %>"><%= h(entry.what) %></a><% else %><%= h(entry.what) %><% end %><% unless entry.detail.empty? %><span class="d-block small fw-normal text-body-secondary text-break"><%= h(entry.detail) %></span><% end %></td>
+              <td><% if entry.href %><%= state_dot(entry.result) %><% elsif entry.result == "ok" %><%= status_dot("success", "Done") %><% else %><%= status_dot("danger", "Failed") %><% end %></td>
+              <td><%= h(entry.actor) %><% if source = entry.source_ip %><span class="d-block small text-body-secondary">from <%= h(source) %></span><% end %></td>
+              <td class="text-end text-body-secondary text-nowrap"><%= h(timestamp(entry.ts)) %></td>
+            </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+      <p class="form-text mt-2">The last <%= Hotdish::Web::VMPresenter::ACTIVITY_LIMIT %> jobs and actions on <%= h(vm.name) %>. The <a href="/audit?target=<%= h(URI.encode_www_form(vm.name)) %>">Audit log</a> has every action and the <a href="/jobs">Jobs</a> page has every job.</p>
+    </section>
+
+    <section class="mb-5">
+      <h2 class="h5 mb-3">Details</h2>
+      <dl class="row mb-0">
+        <dt class="col-sm-4 fw-normal text-body-secondary">Login user</dt><dd class="col-sm-8 font-monospace"><%= h(vm.username) %></dd>
+        <% if v6 = vm.ipv6_address %>
+        <dt class="col-sm-4 fw-normal text-body-secondary">IPv6 address</dt>
+        <dd class="col-sm-8">
+          <div class="input-group input-group-sm">
+            <label class="visually-hidden" for="vm_ipv6_value">IPv6 address</label>
+            <input class="form-control font-monospace" id="vm_ipv6_value" type="text" readonly value="<%= h(v6) %>">
+            <button class="btn btn-outline-secondary" type="button" data-copy="#vm_ipv6_value">Copy</button>
           </div>
-        </form>
-        <div class="form-text">Stop, force off, delete and restore in place are refused while this is on.</div>
+        </dd>
         <% end %>
-      </dd>
-    </dl>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Startup</dt>
+        <dd class="col-sm-8"><%= h(([vm.baseline? ? "Guest baseline" : "No baseline"] + page.script_names).join(", ")) %></dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Created</dt><dd class="col-sm-8"><%= h(timestamp(vm.created_at)) %></dd>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Defaults at creation</dt>
+        <dd class="col-sm-8 mb-0">
+          <% if created_with = Hotdish::VMs::CreatedWith.for(vm.id) %>
+          <details>
+            <summary class="text-body-secondary">Defaults as they were when this VM was made<%= created_with["version"]? ? ", Hot Dish #{h(created_with["version"])}" : "" %></summary>
+            <dl class="row small mt-2 mb-0">
+              <% Hotdish::VMs::CreatedWith::LABELS.each do |key, label| %>
+              <dt class="col-7 fw-normal text-body-secondary"><%= h(label) %></dt><dd class="col-5 mb-1"><%= h(created_with[key]?.presence || "-") %></dd>
+              <% end %>
+            </dl>
+          </details>
+          <% else %>
+          <span class="text-body-secondary">Not recorded. This VM was made before Hot Dish kept a copy, or it was adopted.</span>
+          <% end %>
+        </dd>
+      </dl>
+    </section>
+
+    <section>
+      <h2 class="h5 mb-3">Notes</h2>
+      <form method="post" action="<%= h(path) %>/notes">
+        <%= csrf_field(env) %>
+        <label class="visually-hidden" for="vm_notes">Notes</label>
+        <textarea class="form-control mb-2" id="vm_notes" name="notes" rows="4"><%= h(vm.notes) %></textarea>
+        <button class="btn btn-outline-secondary" type="submit">Save notes</button>
+      </form>
+    </section>
+  </div>
+
+  <div class="col-lg-4">
+    <section class="mb-5">
+      <h2 class="h5 mb-3">Protection</h2>
+      <% if vm.protected? %>
+      <div class="form-check form-switch">
+        <input class="form-check-input" type="checkbox" role="switch" id="vm_protected" checked data-protect-switch data-bs-toggle="modal" data-bs-target="#modal_protect_off">
+        <label class="form-check-label fw-medium" for="vm_protected">Protect this VM</label>
+      </div>
+      <% else %>
+      <form method="post" action="<%= h(path) %>/protect">
+        <%= csrf_field(env) %>
+        <input type="hidden" name="protected" value="true">
+        <div class="form-check form-switch">
+          <input class="form-check-input" type="checkbox" role="switch" id="vm_protected" data-submit-on-change>
+          <label class="form-check-label fw-medium" for="vm_protected">Protect this VM</label>
+        </div>
+      </form>
+      <% end %>
+      <div class="form-text">While this is on, stop, force off, reinstall, delete, restore in place and snapshot roll-back are refused.</div>
+    </section>
+
+    <section class="mb-5">
+      <h2 class="h5 mb-3">Backups</h2>
+      <% schedule = page.backup_schedule %>
+      <dl class="row mb-2">
+        <dt class="col-5">Last</dt>
+        <% if page.last_backup_failed? %>
+        <dd class="col-7 text-danger-emphasis">Failed <%= h(time_ago(page.last_backup.try { |backup| backup.finished_at || backup.started_at })) %></dd>
+        <% elsif success = page.last_success %>
+        <dd class="col-7"><%= h(time_ago(success.finished_at || success.started_at)) %><% if size = success.size_bytes %>, <%= h(bytes(size)) %><% end %></dd>
+        <% else %>
+        <dd class="col-7 text-body-secondary">Never</dd>
+        <% end %>
+        <dt class="col-5">Next</dt>
+        <% if (next_at = page.next_backup_at) && schedule && !schedule.off? %>
+        <dd class="col-7"><%= h(timestamp(next_at)) %></dd>
+        <% else %>
+        <dd class="col-7 text-body-secondary">Not scheduled</dd>
+        <% end %>
+        <dt class="col-5">Schedule</dt>
+        <% if schedule && !schedule.off? %>
+        <dd class="col-7"><%= h(schedule.summary.capitalize) %></dd>
+        <% else %>
+        <dd class="col-7 text-body-secondary">Off</dd>
+        <% end %>
+      </dl>
+      <a class="d-inline-block py-1" href="<%= h(path) %>?tab=protect#backups">Manage backups</a>
+    </section>
+
+    <section>
+      <h2 class="h5 mb-3">Limits</h2>
+      <% limit_lines = Hotdish::VMs::Limits.describe(Hotdish::VMs::Limits.for(vm.id)) %>
+      <% if limit_lines.empty? %>
+      <p class="text-body-secondary mb-2">No speed limits.<% if page.host_neighbours > 0 %> It shares disk and network with <%= page.host_neighbours %> other <%= page.host_neighbours == 1 ? "VM" : "VMs" %> on <%= h(page.host_name) %>.<% end %></p>
+      <% else %>
+      <p class="text-body-secondary mb-2"><%= h(limit_lines.join(", ").sub(/\A./, &.upcase)) %>.</p>
+      <% end %>
+      <a class="d-inline-block py-1" href="<%= h(Hotdish::Web::VMPresenter.settings_path(vm.name, "resources", "speed-limits")) %>">Set limits</a>
+    </section>
   </div>
 </div>
-
-<% if vm.rescue? %>
-<%= render "src/views/vms/_rescue.ecr" %>
-<% else %>
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Power</h2>
-  <% usable = vm.ready? %>
-  <% running = page.state == "running" %>
-  <% path = Hotdish::Web::VMPresenter.path(vm.name) %>
-  <div class="d-flex flex-wrap gap-2">
-    <% if running %>
-    <form method="post" action="<%= h(path) %>/reboot">
-      <%= csrf_field(env) %>
-      <button class="btn btn-outline-secondary" type="submit"<%= usable ? "" : " disabled" %>>Reboot</button>
-    </form>
-    <form method="post" action="<%= h(path) %>/stop">
-      <%= csrf_field(env) %>
-      <button class="btn btn-outline-secondary" type="submit"<%= usable && !vm.protected? ? "" : " disabled" %>>Stop</button>
-    </form>
-    <form method="post" action="<%= h(path) %>/force-off">
-      <%= csrf_field(env) %>
-      <button class="btn btn-outline-secondary" type="submit"<%= usable && !vm.protected? ? "" : " disabled" %>>Force off</button>
-    </form>
-    <% elsif page.state == "moving" %>
-    <p class="text-body-secondary mb-0">Moving to <%= h(page.moving_to || "another server") %>. Power controls come back when the move finishes.</p>
-    <% elsif page.state == "host_offline" %>
-    <p class="text-body-secondary mb-0">Its host, <%= h(page.host_name) %>, is offline. Power controls come back when it reconnects.</p>
-    <% elsif page.state == "shutting_down" %>
-    <form method="post" action="<%= h(path) %>/force-off">
-      <%= csrf_field(env) %>
-      <button class="btn btn-outline-secondary" type="submit"<%= usable && !vm.protected? ? "" : " disabled" %>>Force off</button>
-    </form>
-    <% else %>
-    <form method="post" action="<%= h(path) %>/start">
-      <%= csrf_field(env) %>
-      <button class="btn btn-primary" type="submit"<%= usable ? "" : " disabled" %>>Start</button>
-    </form>
-    <% end %>
-  </div>
-  <% if page.state == "shutting_down" %>
-  <div class="form-text">Shutting down. The VM decides how long that takes, usually under a minute. If it hangs, Force off cuts the power.</div>
-  <% end %>
-  <% if running && vm.protected? %>
-  <div class="form-text">Stop and force off are disabled while the VM is protected. Reboot still works.</div>
-  <% end %>
-</section>
-<%= render "src/views/vms/_rescue_offer.ecr" %>
-<% end %>
-
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Right now</h2>
-  <div class="row row-cols-2 row-cols-lg-4 g-3">
-    <% page.sparks.each do |spark| %>
-    <% last = spark.points.last? %>
-    <div class="col">
-      <div class="card h-100 overflow-hidden"><div class="card-body">
-        <div class="small text-body-secondary"><%= h(spark.label) %></div>
-        <div class="h3 mb-2" data-spark-value="<%= h(spark.key) %>"><%= h(spark.unit == "percent" ? percent(last) : rate(last)) %></div>
-        <div class="spark" data-spark="<%= h(spark.key) %>" data-unit="<%= h(spark.unit) %>" data-vm="<%= h(vm.name) %>" data-points="<%= h(spark.points.to_json) %>"></div>
-      </div></div>
-    </div>
-    <% end %>
-  </div>
-</section>
-
-<section class="border-top border-dark pt-3 mt-5">
-  <h2 class="h4 mb-3">Notes</h2>
-  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/notes">
-    <%= csrf_field(env) %>
-    <label class="form-label visually-hidden" for="vm_notes">Notes</label>
-    <textarea class="form-control mb-3" id="vm_notes" name="notes" rows="3"><%= h(vm.notes) %></textarea>
-    <button class="btn btn-outline-secondary" type="submit">Save notes</button>
-  </form>
-</section>
 
 <% if vm.protected? %>
 <div class="modal fade" id="modal_protect_off" tabindex="-1" aria-labelledby="modal_protect_off_title" aria-hidden="true">

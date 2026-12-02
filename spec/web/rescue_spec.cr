@@ -67,8 +67,8 @@ describe "rescue on the web" do
     body.should contain("/vms/web01/terminal?mode=serial")
     body.should contain("<span class=\"dot bg-primary\"></span>Rescue")
     body.should_not contain(">Power</h2>")
-    browser.get("/vms/web01?tab=backups").body.should contain("web01 is in rescue mode, so backups are paused.")
-    browser.get("/vms/web01?tab=snapshots").body.should contain("web01 is in rescue mode, so snapshots are paused.")
+    browser.get("/vms/web01?tab=protect").body.should contain("web01 is in rescue mode, so backups and snapshots are paused until you leave rescue.")
+    browser.get("/vms/web01").body.should contain(%(href="/vms/web01?tab=protect#rescue"))
   end
 
   it "answers the rescue state over the api and leaves through it" do

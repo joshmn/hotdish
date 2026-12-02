@@ -1,0 +1,92 @@
+<% vm = page.vm %>
+<% path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<% usable = vm.ready? %>
+<% running = page.state == "running" %>
+<% locked = !usable || vm.protected? %>
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
+    <li class="breadcrumb-item active" aria-current="page"><%= h(vm.name) %></li>
+  </ol>
+</nav>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="mb-0"><%= h(vm.name) %></h1>
+  <% if vm.protected? %>
+  <%= label_badge("Protected") %>
+  <% end %>
+  <div class="ms-auto d-flex flex-wrap gap-2">
+    <% if (running && vm.status == "ready") || vm.rescue? %>
+    <a class="btn btn-outline-secondary" href="<%= h(path) %>/terminal<%= vm.rescue? ? "?mode=serial" : "" %>">Open terminal</a>
+    <% end %>
+    <% if running %>
+    <form method="post" action="<%= h(path) %>/reboot">
+      <%= csrf_field(env) %>
+      <button class="btn btn-outline-secondary" type="submit"<%= usable ? "" : " disabled" %>>Reboot</button>
+    </form>
+    <% end %>
+    <% if running || page.state == "shutting_down" %>
+    <div class="dropdown">
+      <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Power</button>
+      <ul class="dropdown-menu dropdown-menu-end">
+        <% if running %>
+        <li>
+          <form method="post" action="<%= h(path) %>/stop">
+            <%= csrf_field(env) %>
+            <button class="dropdown-item" type="submit"<%= locked ? " disabled" : "" %>>Stop</button>
+          </form>
+        </li>
+        <% end %>
+        <li>
+          <form method="post" action="<%= h(path) %>/force-off">
+            <%= csrf_field(env) %>
+            <button class="dropdown-item" type="submit"<%= locked ? " disabled" : "" %>>Force off</button>
+          </form>
+        </li>
+        <% if vm.protected? %>
+        <li><span class="dropdown-item-text small text-body-secondary">Stop and force off are blocked while this VM is protected.</span></li>
+        <% end %>
+      </ul>
+    </div>
+    <% elsif !page.state.in?("moving", "host_offline") && !vm.rescue? %>
+    <form method="post" action="<%= h(path) %>/start">
+      <%= csrf_field(env) %>
+      <button class="btn btn-primary" type="submit"<%= usable ? "" : " disabled" %>>Start</button>
+    </form>
+    <% end %>
+  </div>
+</div>
+<% if page.state == "moving" %>
+<p class="text-body-secondary">Moving to <%= h(page.moving_to || "another host") %>. Power controls are back once the move finishes.</p>
+<% elsif page.state == "host_offline" %>
+<p class="text-body-secondary">Host <%= h(page.host_name) %> is offline. Power controls return when it reconnects.</p>
+<% elsif page.state == "shutting_down" %>
+<p class="text-body-secondary">Shutting down. How long that takes is up to the VM, usually under a minute. If it hangs, Force off pulls the plug.</p>
+<% end %>
+<dl class="row row-cols-2 row-cols-md-4 row-cols-xl-7 g-3 mb-4">
+  <div class="col"><dt>State</dt><dd><span data-vm-state="<%= h(vm.name) %>" data-vm-status="<%= h(page.state == "moving" ? "moving" : vm.status) %>" data-vm-desired="<%= h(vm.desired_state) %>"><%= state_dot(page.state == "shut_off" ? "stopped" : page.state) %></span></dd></div>
+  <div class="col"><dt>Host</dt><dd><a href="/hosts/<%= vm.host_id %>"><%= h(page.host_name) %></a></dd></div>
+  <% if ip = vm.ip_address %>
+  <div class="col"><dt>Public IP</dt><dd class="font-monospace"><%= h(ip) %></dd></div>
+  <% elsif vm.ipv6_address %>
+  <div class="col"><dt>Public IP</dt><dd class="text-body-secondary">None (IPv6 only)</dd></div>
+  <% else %>
+  <div class="col"><dt>Public IP</dt><dd class="font-monospace">-</dd></div>
+  <% end %>
+  <div class="col"><dt>Tailscale</dt><dd class="font-monospace"><%= h(vm.tailscale_ip || "-") %></dd></div>
+  <div class="col"><dt>System</dt><dd><%= h(page.image_name) %></dd></div>
+  <div class="col"><dt>Size</dt><dd><%= vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(vm.ram_mb)) %>, <%= vm.disk_gb + page.data_disk_gb %> GB<% unless page.data_disks.empty? %><span class="d-block small text-body-secondary"><%= h(page.disk_text) %></span><% end %></dd></div>
+  <div class="col"><dt>Last backup</dt>
+    <% if page.last_backup_failed? %>
+    <dd class="text-danger-emphasis">Failed <%= h(time_ago(page.last_backup.try { |backup| backup.finished_at || backup.started_at })) %></dd>
+    <% elsif success = page.last_success %>
+    <dd><%= h(time_ago(success.finished_at || success.started_at)) %></dd>
+    <% else %>
+    <dd class="text-body-secondary">Never</dd>
+    <% end %>
+  </div>
+</dl>
+<ul class="nav nav-underline border-bottom mb-4 flex-nowrap overflow-x-auto text-nowrap tabs-scroll" data-tabs-scroll aria-label="VM sections">
+  <% Hotdish::Web::VMPresenter::TABS.each do |(key, label)| %>
+  <%= tab_link(label, key == "overview" ? path : Hotdish::Web::VMPresenter.path(vm.name, "?tab=#{key}"), page.tab == key) %>
+  <% end %>
+</ul>

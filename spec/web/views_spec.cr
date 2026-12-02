@@ -43,9 +43,28 @@ describe "vm list" do
     html.should contain(%(href="/vms/web01"))
     html.should contain("10.0.0.5")
     html.should contain("100.64.0.9")
-    html.should contain(%(<option value="failed" selected>))
+    html.should contain(%(<input type="hidden" name="state" value="failed">))
     html.should contain("Clear")
     html.should_not contain("filter_host")
+  end
+
+  it "shows the view tabs with counts and marks the current one" do
+    running = WebSpec.row(WebSpec.vm)
+    stopped = WebSpec.row(WebSpec.vm(name: "db01", id: 2_i64), "shut_off")
+    failed_backup = Hotdish::Web::VmRow.new(WebSpec.vm(name: "mail", id: 3_i64), "local", "ubuntu-24.04", "running", nil, 1_699_990_000_i64, nil, true)
+    html = WebSpec.render_vms_index([running, stopped, failed_backup], view: "attention", filtered: true)
+    html.should contain(%(<a class="nav-link active" href="/vms?view=attention" aria-current="page">Needs attention <span class="text-body-secondary fw-normal">1</span></a>))
+    html.should contain(%(href="/vms?view=running">Running <span class="text-body-secondary fw-normal">2</span>))
+    html.should contain(%(href="/vms?view=stopped">Stopped <span class="text-body-secondary fw-normal">1</span>))
+    html.should contain(%(<span class="dot bg-secondary"></span>Stopped))
+    html.should contain("text-danger-emphasis\">Failed</td>")
+  end
+
+  it "keeps the search text and the other filters in the tab links" do
+    html = WebSpec.render_vms_index([WebSpec.row(WebSpec.vm)], query: "web", filtered: true)
+    html.should contain(%(value="web"))
+    html.should contain(%(href="/vms?q=web&amp;view=running"))
+    html.should contain(%(href="/vms?q=web"))
   end
 
   it "shows the host filter and column with more than one host" do
@@ -84,6 +103,25 @@ describe "new vm form" do
     html.should contain(%(name="ssh_key_ids[]"))
     html.should contain("10.0.0.20")
     html.should_not contain("vm_host")
+  end
+
+  it "offers size cards, the review card and an advanced section" do
+    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults.copy_with(vcpus: "4", ram: "8G", disk: "80G"))
+    html.should contain(%(id="size_large" value="large" autocomplete="off" data-size-preset data-vcpus="4" data-ram="8G" data-disk="80G" checked))
+    html.should contain(%(<div class="row g-3 d-none" data-size-custom>))
+    html.should contain(%(<button class="btn btn-primary w-100" type="submit" form="new_vm_form">Create VM</button>))
+    html.should contain(%(data-review="size">4 vCPU, 8G, 80G</dd>))
+    html.should contain(%(data-review="address">10.0.0.20</dd>))
+    html.should contain(%(class="accordion-button collapsed"))
+    custom = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults.copy_with(vcpus: "3"))
+    custom.should contain(%(id="size_custom" value="custom" autocomplete="off" data-size-preset checked))
+    custom.should contain(%(<div class="row g-3" data-size-custom>))
+  end
+
+  it "opens the advanced section when there are errors or non default choices" do
+    WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, ["Not enough RAM."]).should contain(%(class="accordion-button" type="button"))
+    picked = Hotdish::Web::CreateForm.defaults.copy_with(password_mode: "generate")
+    WebSpec.render_vms_new(picked).should contain(%(class="accordion-collapse collapse show"))
   end
 
   it "offers startup scripts as checkboxes and keeps the picked ones" do
@@ -167,7 +205,59 @@ describe "vm page" do
     html.should contain("ubuntu")
     html.should contain("100.64.0.9")
     clean(html)
-    html.should contain(%(<button class="btn btn-outline-secondary" type="submit" disabled>Stop</button>))
+    html.should contain(%(<button class="dropdown-item" type="submit" disabled>Stop</button>))
+    html.should contain(%(<button class="dropdown-item" type="submit" disabled>Force off</button>))
+    html.should contain(%(<span class="dot bg-success"></span>Running))
+    html.should contain(%(data-vm-state="web01"))
+    html.should contain(%(<span class="badge bg-body-secondary text-body-secondary border">Protected</span>))
+    html.should contain(%(<dt>Last backup</dt>))
+    html.should contain("Open terminal")
+  end
+
+  it "builds the six tabs and keeps the old keys as aliases" do
+    html = WebSpec.render_vm_show(page(WebSpec.vm, "overview"))
+    ["Overview", "Monitoring", "Console", "Network", "Protect", "Settings"].each { |label| html.should contain(">#{label}</a>") }
+    html.should_not contain(">History</a>")
+    html.should_not contain(">Run command</a>")
+    html.should contain(%(href="/vms/web01?tab=protect"))
+    {"charts" => "monitoring", "backups" => "protect", "snapshots" => "protect", "history" => "overview", "run" => "settings"}.each do |old, current|
+      Hotdish::Web::VmPage.new(WebSpec.vm, old).tab.should eq(current)
+    end
+    Hotdish::Web::VmPage.new(WebSpec.vm, "run").section.should eq("setup")
+    Hotdish::Web::VMPresenter.tab_path("web01", "snapshots").should eq("/vms/web01?tab=protect")
+    Hotdish::Web::VMPresenter.tab_path("web01", "run").should eq("/vms/web01?tab=settings&section=setup")
+    Hotdish::Web::VMPresenter.tab_path("web01", "history").should eq("/vms/web01")
+    Hotdish::Web::VMPresenter.tab_path("web01", "bogus").should eq("/vms/web01")
+  end
+
+  it "shows a failed latest backup in the strip and the backups summary" do
+    pg = page(WebSpec.vm, "overview")
+    pg.last_backup = backup(2_i64, "scheduled", "failed", nil, "boom")
+    html = WebSpec.render_vm_show(pg)
+    html.scan(/text-danger-emphasis">Failed /).size.should eq(2)
+  end
+
+  it "renders the activity table with job links and escaped actions" do
+    pg = page(WebSpec.vm, "history")
+    pg.activity = [
+      Hotdish::Web::ActivityRow.new(1_700_000_300_i64, "Backup", "", "/jobs/9", "succeeded", "schedule", nil),
+      Hotdish::Web::ActivityRow.new(1_700_000_200_i64, "Reboot", XSS, nil, "ok", "admin", "203.0.113.9"),
+      Hotdish::Web::ActivityRow.new(1_700_000_100_i64, "Run command", "", nil, "failed", "admin", nil),
+    ]
+    html = WebSpec.render_vm_show(pg)
+    html.should contain(%(<a href="/jobs/9">Backup</a>))
+    html.should contain(%(<span class="dot bg-success"></span>Succeeded))
+    html.should contain(%(<span class="dot bg-success"></span>Done))
+    html.should contain(%(<span class="dot bg-danger"></span>Failed))
+    html.should contain("from 203.0.113.9")
+    clean(html)
+  end
+
+  it "points rescue mode at the protect tab and puts the steps there" do
+    vm = WebSpec.vm(status: "rescue")
+    html = WebSpec.render_vm_show(page(vm, "overview", "rescue"))
+    html.should contain(%(href="/vms/web01?tab=protect#rescue"))
+    html.should_not contain(">Power</button>")
   end
 
   it "offers start instead of the running controls when the VM is stopped" do
@@ -551,12 +641,6 @@ describe "vm page" do
     html = WebSpec.render_vm_show(pg)
     html.should contain("The guest agent isn&#39;t answering.")
     html.should contain(%(href="/vms/web01/vnc"))
-  end
-
-  it "renders history rows escaped" do
-    pg = page(WebSpec.vm, "history")
-    pg.history = [Hotdish::Web::HistoryRow.new(1_700_000_000_i64, "admin", "vm.start", XSS, "ok")]
-    clean(WebSpec.render_vm_show(pg))
   end
 
   it "puts a csrf field in every post form" do

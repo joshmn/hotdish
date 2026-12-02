@@ -1,12 +1,12 @@
 <nav aria-label="breadcrumb">
-  <ol class="breadcrumb mb-2">
+  <ol class="breadcrumb">
     <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
     <li class="breadcrumb-item"><a href="/vms/new">New VM</a></li>
     <li class="breadcrumb-item active" aria-current="page">From an ISO</li>
   </ol>
 </nav>
-<h1 class="mb-2">New VM from an ISO</h1>
-<p class="text-body-secondary mb-4">The VM starts from the ISO with an empty disk. You install the system yourself from the Console, and type in the network settings Hot Dish shows you. For Ubuntu, Debian, AlmaLinux, Rocky Linux or Fedora, <a href="/vms/new">a cloud image</a> is quicker and sets everything up for you.</p>
+<%= page_head("New VM from an ISO") %>
+<p class="text-body-secondary col-lg-7 mb-4">The VM boots from the ISO with an empty disk. You run the installer yourself from the console and type in the network settings Hot Dish gives you. For Ubuntu, Debian, AlmaLinux, Rocky Linux or Fedora, <a href="/vms/new">a cloud image</a> is faster and comes configured.</p>
 
 <% unless errors.empty? %>
 <div class="alert alert-danger" role="alert">
@@ -28,9 +28,9 @@
   There are no ISOs yet. Open a host under <a class="alert-link" href="/hosts">Hosts</a>, open its Settings tab, and add one under ISOs by link or upload.
 </div>
 <% elsif chosen.nil? %>
-<h2 class="h4">Pick a server</h2>
-<p class="text-body-secondary">ISOs live on each server, so the VM goes on the server that has the ISO.</p>
-<div class="list-group mb-4">
+<h2 class="h5">Pick a host</h2>
+<p class="text-body-secondary">ISOs are stored per host, and the VM has to run on the host that has its ISO.</p>
+<div class="list-group col-lg-7 mb-4">
   <% with_isos.each do |host| %>
   <a class="list-group-item list-group-item-action d-flex justify-content-between" href="/vms/new/iso?host=<%= host.id %>">
     <span><%= h(host.name) %></span>
@@ -54,8 +54,8 @@
       </div>
 
       <div class="mb-3">
-        <span class="form-label d-block">Server</span>
-        <p class="mb-0"><%= h(chosen.name) %><% if with_isos.size > 1 %> <a class="ms-2" href="/vms/new/iso">Change</a><% end %></p>
+        <span class="form-label d-block">Host</span>
+        <p class="mb-0"><%= h(chosen.name) %><% if with_isos.size > 1 %> <a class="ms-2 d-inline-block py-1" href="/vms/new/iso">Change</a><% end %></p>
       </div>
 
       <div class="mb-3">
@@ -97,7 +97,7 @@
             <option value="uefi"<%= selected(form.firmware == "uefi") %>>UEFI</option>
             <option value="bios"<%= selected(form.firmware == "bios") %>>BIOS</option>
           </select>
-          <div class="form-text">UEFI suits anything recent. ARM servers always use UEFI.</div>
+          <div class="form-text">UEFI is right for anything recent. ARM hosts always use UEFI.</div>
         </div>
         <div class="col-sm-6">
           <label class="form-label" for="iso_vm_tpm">TPM</label>
@@ -106,7 +106,7 @@
             <option value="true"<%= selected(form.tpm == "true") %>>Add a TPM</option>
             <option value="false"<%= selected(form.tpm == "false") %>>No TPM</option>
           </select>
-          <div class="form-text">Windows 11 won't install without one. It needs UEFI and swtpm on the server.</div>
+          <div class="form-text">Windows 11 won't install without one. A TPM needs UEFI, and swtpm on the host.</div>
         </div>
       </div>
 
@@ -161,7 +161,7 @@
       </div>
 
       <div class="d-flex gap-2">
-        <button class="btn btn-primary" type="submit">Create VM</button>
+        <button class="btn btn-primary" type="submit">Create and boot</button>
         <a class="btn btn-outline-secondary" href="/vms">Cancel</a>
       </div>
     </form>

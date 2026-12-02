@@ -11,7 +11,11 @@ require "../../vms/disks"
 
 module Hotdish
   module Web
+    record ActivityRow, ts : Int64, what : String, detail : String, href : String?, result : String, actor : String, source_ip : String?
+
     class VmPage
+      TAB_ALIASES = {"charts" => "monitoring", "backups" => "protect", "snapshots" => "protect", "history" => "overview", "run" => "settings"}
+
       property vm : Hotdish::VMs::VM
       property tab : String
       property section : String = "resources"
@@ -62,6 +66,12 @@ module Hotdish
       property rescue_session : Hotdish::VMs::Rescue::Session? = nil
       property rescue_password : String? = nil
       property data_disks : Array(Hotdish::VMs::Disks::Disk) = [] of Hotdish::VMs::Disks::Disk
+      property activity : Array(ActivityRow) = [] of ActivityRow
+      property last_backup : Hotdish::Backups::Backup? = nil
+      property last_success : Hotdish::Backups::Backup? = nil
+      property next_backup_at : Int64? = nil
+      property backup_schedule : Hotdish::Backups::Schedule? = nil
+      property host_neighbours : Int32 = 0
 
       def data_disk_gb : Int64
         data_disks.sum(0_i64, &.size_gb)
@@ -73,7 +83,13 @@ module Hotdish
         "#{vm.disk_gb + data_disk_gb} GB total (#{vm.disk_gb} GB system disk, #{data_disk_gb} GB on #{count} extra #{count == 1 ? "disk" : "disks"})"
       end
 
-      def initialize(@vm : Hotdish::VMs::VM, @tab : String = "overview", @range : String = "1h")
+      def initialize(@vm : Hotdish::VMs::VM, tab : String = "overview", @range : String = "1h")
+        @tab = TAB_ALIASES.fetch(tab, tab)
+        @section = "setup" if tab == "run"
+      end
+
+      def last_backup_failed? : Bool
+        last_backup.try(&.status) == "failed"
       end
     end
   end

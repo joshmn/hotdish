@@ -416,9 +416,7 @@ module Hotdish
         end
 
         def self.back_path(env : HTTP::Server::Context, vm : Hotdish::VMs::VM) : String
-          tab = env.params.body["tab"]?
-          return VMPresenter.settings_path(vm.name, env.params.body["section"]?) if tab == "settings"
-          tab && tab != "overview" && VMPresenter.tab_keys.includes?(tab) ? VMPresenter.path(vm.name, "?tab=#{tab}") : VMPresenter.path(vm.name)
+          VMPresenter.tab_path(vm.name, env.params.body["tab"]?, env.params.body["section"]?)
         end
 
         def self.vm_not_found(env : HTTP::Server::Context, name : String) : String
@@ -443,12 +441,22 @@ module Hotdish
           hosts = VMPresenter.host_rows
           state_filter = env.params.query["state"]?.try(&.strip) || ""
           host_filter = env.params.query["host"]?.try(&.to_i64?)
+          query = env.params.query["q"]?.try(&.strip) || ""
+          view = env.params.query["view"]?.try(&.strip) || "all"
+          view = "all" unless {"running", "stopped", "attention"}.includes?(view)
           all_rows = VMPresenter.rows(Hotdish::VMs::Repo.all)
           states = all_rows.map(&.state).uniq!.sort!
+          counts = {
+            "all"       => all_rows.size,
+            "running"   => all_rows.count { |row| row.state == "running" },
+            "stopped"   => all_rows.count { |row| row.state == "shut_off" },
+            "attention" => all_rows.count(&.needs_attention?),
+          }
           rows = all_rows.select do |row|
-            (state_filter.empty? || row.state == state_filter) && (host_filter.nil? || row.vm.host_id == host_filter)
+            (state_filter.empty? || row.state == state_filter) && (host_filter.nil? || row.vm.host_id == host_filter) &&
+              VMPresenter.view_match?(row, view) && VMPresenter.query_match?(row, query)
           end
-          filtered = !state_filter.empty? || !host_filter.nil?
+          filtered = !state_filter.empty? || !host_filter.nil? || !query.empty? || view != "all"
           env.set "scripts", "js/vms.js"
           render "src/views/vms/index.ecr", "src/views/layout.ecr"
         end

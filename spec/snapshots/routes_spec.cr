@@ -24,6 +24,7 @@ describe "snapshot routes" do
       body.should contain("Anything changed since is lost.")
       body.should contain("id=\"modal_revert_#{SnapshotSpec::FIRST}\"")
       body.should contain("data-confirm-name=\"web01\"")
+      body.should contain(">Protect</a>")
     end
 
     it "says plainly when the filesystem will not be frozen" do

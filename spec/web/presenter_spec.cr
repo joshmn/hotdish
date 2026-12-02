@@ -192,6 +192,88 @@ describe Hotdish::Web::VMPresenter do
     Hotdish::Web::VMPresenter.page(vm, "bogus", "9y").tab.should eq("overview")
     Hotdish::Web::VMPresenter.page(vm, "overview", "9y").sparks.size.should eq(4)
   end
+
+  it "maps the old tab keys onto the new tabs and sections" do
+    vm = insert_vm("web01")
+    pages = Hotdish::Web::VMPresenter
+    pages.page(vm, "charts", "1h").tab.should eq("monitoring")
+    pages.page(vm, "backups", "1h").tab.should eq("protect")
+    pages.page(vm, "snapshots", "1h").tab.should eq("protect")
+    pages.page(vm, "history", "1h").tab.should eq("overview")
+    run = pages.page(vm, "run", "1h")
+    run.tab.should eq("settings")
+    run.section.should eq("setup")
+    pages.tab_keys.should eq(["overview", "monitoring", "console", "network", "protect", "settings"])
+    pages.tab?("charts").should be_true
+    pages.tab?("bogus").should be_false
+  end
+
+  it "loads backups and snapshots for the protect tab" do
+    vm = insert_vm("web01")
+    page = Hotdish::Web::VMPresenter.page(vm, "protect", "1h")
+    page.backups_tab.should_not be_nil
+    page.snapshot_rows.should be_empty
+  end
+
+  it "reads the last backup, its failure and the next one for the page header" do
+    vm = insert_vm("web01")
+    Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, started_at, finished_at) VALUES (1, ?, 'web01', 'manual', 'p/', 'succeeded', 90, 100)", vm.id)
+    page = Hotdish::Web::VMPresenter.page(vm, "network", "1h")
+    page.last_backup_failed?.should be_false
+    page.last_success.not_nil!.finished_at.should eq(100)
+    Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, started_at, finished_at) VALUES (1, ?, 'web01', 'scheduled', 'q/', 'failed', 190, 200)", vm.id)
+    failed = Hotdish::Web::VMPresenter.page(vm, "network", "1h")
+    failed.last_backup_failed?.should be_true
+    failed.last_success.not_nil!.finished_at.should eq(100)
+    failed.next_backup_at.not_nil!.should be > Time.utc.to_unix
+    failed.backup_schedule.should_not be_nil
+  end
+
+  it "merges jobs and audit actions into the activity list and skips actions a job already covers" do
+    vm = insert_vm("web01")
+    Hotdish::Audit.record("vm.reboot", Hotdish::Audit::Actor.new("admin"), "web01")
+    Hotdish::Audit.record("vm.created", Hotdish::Audit::Actor.new("admin"), "web01")
+    Hotdish::Audit.record("vm.run_command", Hotdish::Audit::Actor.new("admin"), "web01", result: Hotdish::Audit::Result::Failed)
+    job = WebSpec.job(kind: "backup", status: "succeeded")
+    rows = Hotdish::Web::VMPresenter.activity(Hotdish::Web::VMPresenter.history("web01", 0_i64), [job])
+    rows.map(&.what).sort.should eq(["Backup", "Reboot", "Run command"])
+    rows.find!(&.what.==("Backup")).href.should eq("/jobs/7")
+    rows.find!(&.what.==("Reboot")).href.should be_nil
+    rows.find!(&.what.==("Run command")).result.should eq("failed")
+    Hotdish::Web::VMPresenter.page(vm, "overview", "1h").activity.map(&.what).sort.should eq(["Reboot", "Run command"])
+  end
+
+  it "caps the activity list" do
+    jobs = (1..15).map { |id| WebSpec.job(id: id.to_i64, kind: "backup", status: "succeeded") }
+    Hotdish::Web::VMPresenter.activity([] of Hotdish::Web::HistoryRow, jobs).size.should eq(10)
+  end
+
+  it "flags VMs whose latest backup failed and filters by view and search text" do
+    vm = insert_vm("web01")
+    other = insert_vm("db01")
+    Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, started_at, finished_at) VALUES (1, ?, 'web01', 'manual', 'p/', 'succeeded', 90, 100)", vm.id)
+    Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, started_at, finished_at) VALUES (1, ?, 'web01', 'manual', 'q/', 'failed', 190, 200)", vm.id)
+    Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, started_at, finished_at) VALUES (1, ?, 'db01', 'manual', 'r/', 'failed', 90, 100)", other.id)
+    Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, started_at, finished_at) VALUES (1, ?, 'db01', 'manual', 's/', 'succeeded', 190, 200)", other.id)
+    rows = Hotdish::Web::VMPresenter.rows(Hotdish::VMs::Repo.all)
+    web = rows.find!(&.vm.name.==("web01"))
+    web.backup_failed.should be_true
+    web.needs_attention?.should be_true
+    rows.find!(&.vm.name.==("db01")).needs_attention?.should be_false
+    Hotdish::Web::VMPresenter.view_match?(web, "attention").should be_true
+    Hotdish::Web::VMPresenter.view_match?(web, "stopped").should be_false
+    Hotdish::Web::VMPresenter.view_match?(web, "all").should be_true
+    Hotdish::Web::VMPresenter.query_match?(web, "WEB").should be_true
+    Hotdish::Web::VMPresenter.query_match?(web, "db0").should be_false
+    Hotdish::Web::VMPresenter.query_match?(web, "").should be_true
+  end
+
+  it "names the size card a form matches" do
+    pages = Hotdish::Web::VMPresenter
+    pages.size_preset("2", "4G", "40G").should eq("medium")
+    pages.size_preset("4", "8g", "80G").should eq("large")
+    pages.size_preset("3", "4G", "40G").should eq("custom")
+  end
 end
 
 describe Hotdish::Web::BackupsPresenter do

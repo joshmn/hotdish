@@ -31,7 +31,7 @@ describe "vm speed limits on the web" do
   it "shows the current limits on the overview" do
     limits_setup
     vm = WebHttp.vm("web01")
-    WebSpec.render_vm_show(page_for(vm, "overview")).should contain("Speed limits</dt><dd class=\"col-sm-8\">None</dd>")
+    WebSpec.render_vm_show(page_for(vm, "overview")).should contain("No speed limits.")
     Hotdish::VMs::Limits.save(vm.id, Hotdish::HostTypes::VmLimits.new(disk_read_mbps: 50, net_out_mbit: 100))
     WebSpec.render_vm_show(page_for(vm, "overview")).should contain("Disk reads up to 50 MB/s, uploads up to 100 Mbit/s")
   end
