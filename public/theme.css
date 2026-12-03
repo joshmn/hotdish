@@ -306,3 +306,5 @@ kbd { font-family: var(--bs-font-monospace); font-size: 0.75rem; color: var(--bs
 .alert-info { --bs-alert-color: var(--bs-primary-text-emphasis); --bs-alert-bg: var(--bs-primary-bg-subtle); --bs-alert-border-color: var(--bs-primary-border-subtle); }
 
 .alert-secondary { --bs-alert-color: var(--bs-secondary-color); --bs-alert-bg: var(--bs-secondary-bg); --bs-alert-border-color: var(--bs-border-color); }
+
+.table-responsive { position: relative; }

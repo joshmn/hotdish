@@ -3,5 +3,5 @@
   <%= tab_link("Terminal", "#{console_base}/terminal#{console_serial ? "?mode=serial" : ""}", console_current == "terminal") %>
   <%= tab_link("VNC", "#{console_base}/vnc", console_current == "vnc") %>
   <%= tab_link("Boot log", "#{console_base}?tab=console", console_current == "log") %>
-  <%= tab_link("Run command", "#{console_base}?tab=run", console_current == "run") %>
+  <%= tab_link("Run command", Hotdish::Web::VMPresenter.settings_path(console_name, "setup", "run-command"), false) %>
 </ul>
