@@ -44,7 +44,6 @@ module Hotdish
         vms.each { |row| items.concat(vm_items(row)) }
         items.concat(backup_items(vms))
         items.concat(waiting_items)
-        items << key_item unless Web.age_key_confirmed?
         items.each_with_index.to_a.sort_by { |(item, index)| {RANK[item.kind]? || 3, index} }.map(&.first)
       end
 
@@ -136,10 +135,6 @@ module Hotdish
           items << Attention.new("secondary", title, "Each host runs #{limit} heavy #{limit == 1 ? "job" : "jobs"} at a time.", "/jobs?status=waiting&host=#{id}", "See jobs")
         end
         items
-      end
-
-      def self.key_item : Attention
-        Attention.new("warning", "Your backup key hasn't been saved", "Without it, backups can't be restored.", "/backups/key", "Save the key")
       end
     end
   end

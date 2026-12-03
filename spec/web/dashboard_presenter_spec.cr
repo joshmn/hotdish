@@ -91,13 +91,13 @@ describe Hotdish::Web::DashboardPresenter do
     item.href.should eq("/jobs?status=waiting&host=1")
   end
 
-  it "asks for the backup key until it is saved, and orders items by severity" do
+  it "orders items by severity and leaves the backup key to the banner" do
     Hotdish::Settings.set("backup.age_key_confirmed", "false")
     alert = Hotdish::Web::AlertRow.new(1_i64, "x", "host:1", "Disk is at 91%", Time.utc.to_unix, false)
     Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, status, actor) VALUES (1, 'backup', 'waiting', 'josh')")
     items = attention(alerts: [alert])
-    items.map(&.kind).should eq(["danger", "warning", "secondary"])
-    items[1].href.should eq("/backups/key")
+    items.map(&.kind).should eq(["danger", "secondary"])
+    items.map(&.href).should_not contain("/backups/key")
   end
 
   it "colors bars by how full they are" do
