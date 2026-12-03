@@ -104,11 +104,11 @@ describe "host page" do
     html.should contain(%(data-monitoring="host" data-host-id="#{row.id}" data-range="6h">))
     now = Time.utc.to_unix
     custom = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("charts&from=#{now - 7200}&to=#{now - 3600}"), row)
-    custom.should contain(%(<option value="custom" selected>Custom range</option>))
+    custom.should contain(%(class="btn btn-sm btn-outline-secondary active" type="submit" name="range" value="custom"))
     custom.should contain(%(data-range="custom" data-from="#{now - 7200}" data-to="#{now - 3600}"))
     custom.should contain("from=#{now - 7200}&amp;to=#{now - 3600}")
     bad = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("charts&from=#{now}&to=#{now - 600}"), row)
-    bad.should contain(%(<option value="1h" selected>Last hour</option>))
+    bad.should contain(%(class="btn btn-sm btn-outline-secondary active" type="submit" name="range" value="1h"))
     bad.should contain("The end has to be after the start.")
   end
 
@@ -179,8 +179,8 @@ describe "host page" do
     Hotdish::Web::HostPresenter.moved_path(4_i64, "bandwidth").should eq("/hosts/4?tab=charts#bandwidth")
     Hotdish::Web::HostPresenter.moved_path(4_i64, "bandwidth", "2026-11").should eq("/hosts/4?tab=charts&month=2026-11#bandwidth")
     Hotdish::Web::HostPresenter.moved_path(4_i64, "hardware", "2026-11").should eq("/hosts/4#hardware")
-    Hotdish::Web::VMPresenter.moved_path("web 1", "bandwidth").should eq("/vms/web%201?tab=charts#bandwidth")
-    Hotdish::Web::VMPresenter.moved_path("web1", "bandwidth", "2026-11").should eq("/vms/web1?tab=charts&month=2026-11#bandwidth")
+    Hotdish::Web::VMPresenter.moved_path("web 1", "bandwidth").should eq("/vms/web%201?tab=monitoring#bandwidth")
+    Hotdish::Web::VMPresenter.moved_path("web1", "bandwidth", "2026-11").should eq("/vms/web1?tab=monitoring&month=2026-11#bandwidth")
     Hotdish::Web::VMPresenter.moved_path("web1", "charts").should be_nil
     Hotdish::Web::HostPresenter.moved_path(4_i64, "agent").should be_nil
   end

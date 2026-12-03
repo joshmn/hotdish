@@ -644,7 +644,7 @@ describe "vm page" do
   end
 
   it "puts a csrf field in every post form" do
-    [{"overview", "resources"}, {"run", "resources"}, {"backups", "resources"}, {"settings", "resources"}, {"settings", "access"}, {"settings", "setup"}, {"settings", "manage"}].each do |(tab, section)|
+    [{"overview", "resources"}, {"run", "resources"}, {"protect", "resources"}, {"settings", "resources"}, {"settings", "access"}, {"settings", "setup"}, {"settings", "manage"}].each do |(tab, section)|
       pg = page(WebSpec.vm(locked: false), tab)
       pg.section = section
       pg.ssh_keys = [WebSpec.key]
