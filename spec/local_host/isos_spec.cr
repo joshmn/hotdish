@@ -153,6 +153,13 @@ describe Hotdish::LocalHost::IsoInstall do
   network = Hotdish::HostTypes::NetworkSpec.new("br0", "52:54:00:AA:BB:CC", "203.0.113.10", 24, "203.0.113.1", ["1.1.1.1"])
   base = Hotdish::HostTypes::IsoInstallSpec.new("win01", 4, 8192_i64, 80_i64, "/srv/isos", "win11.iso", nil, network, "uefi", "win11", true, true, "kvm")
 
+  it "uses host-model on kvm unless the spec asks for host-passthrough" do
+    args = Hotdish::LocalHost::IsoInstall.args(base, "amd64", "kvm", "/d/win01.qcow2", "/srv/isos/win11.iso", nil, "/c/win01.log")
+    args[args.index!("--cpu") + 1].should eq("host-model")
+    args = Hotdish::LocalHost::IsoInstall.args(base.copy_with(cpu_mode: "host-passthrough"), "amd64", "kvm", "/d/win01.qcow2", "/srv/isos/win11.iso", nil, "/c/win01.log")
+    args[args.index!("--cpu") + 1].should eq("host-passthrough")
+  end
+
   it "boots Windows from the ISO first with secure boot, a TPM and Hyper-V enlightenments" do
     args = Hotdish::LocalHost::IsoInstall.args(base, "amd64", "kvm", "/d/win01.qcow2", "/srv/isos/win11.iso", "/srv/isos/virtio-win.iso", "/c/win01.log")
     args.should contain("--import")

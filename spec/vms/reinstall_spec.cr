@@ -345,4 +345,15 @@ describe Hotdish::VMs::Reconciler do
     Hotdish::VMs::Reconciler.run_on_boot
     Hotdish::VMs::Repo.find!(vm.id).status.should eq("failed")
   end
+
+  it "keeps the VM's own DNS servers" do
+    host = ReinstallHost.new
+    VMSpec.setup(host)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    Hotdish.db.writer.exec("UPDATE vms SET dns = '9.9.9.9' WHERE id = ?", vm.id)
+    service.reinstall(vm, params, "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    host.provisioned.last.network.dns.should eq(["9.9.9.9"])
+  end
 end

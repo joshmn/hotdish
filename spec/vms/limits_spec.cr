@@ -155,6 +155,21 @@ describe "the watchdog default" do
   end
 end
 
+describe "the cpu mode default" do
+  it "gives new VMs host-model unless Defaults picks host-passthrough, and records the choice" do
+    host = LimitsHost.new
+    VMSpec.setup(host)
+    VMSpec.seed_pool
+    first = made_vm(host, "web01")
+    host.provisioned.last.cpu_mode.should eq("host-model")
+    Hotdish::VMs::CreatedWith.for(first.id).not_nil!["vm.cpu_mode"].should eq("host-model")
+    Hotdish::Settings.set("vm.cpu_mode", "host-passthrough")
+    second = made_vm(host, "web02")
+    host.provisioned.last.cpu_mode.should eq("host-passthrough")
+    Hotdish::VMs::CreatedWith.for(second.id).not_nil!["vm.cpu_mode"].should eq("host-passthrough")
+  end
+end
+
 describe "speed limits on a server whose kernel can't limit uploads" do
   no_uploads = Hotdish::HostTypes::Shaping.new(inbound: true, outbound: false, missing: ["act_police"])
 

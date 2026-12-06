@@ -42,4 +42,24 @@ describe Hotdish::CLI::Rows do
     lines[1].should contain("online")
     lines[2].should contain("offline")
   end
+
+  it "prints a vm's config, what waits for a restart and when it restarts" do
+    json = JSON.parse(%({"config":{"saved":{"vcpus":2,"ram_mb":2048,"cpu_mode":"host-passthrough","watchdog":true},"running":null,"autostart":false,"kvm":true},"pending":{"changes":[{"key":"cpu_mode","label":"CPU model","before":"Like the server's CPU","after":"Exactly the server's CPU"}],"checked_at":1},"restart":{"vm_id":1,"run_at":1800000000,"actor":"josh","created_at":1},"dns":{"override":["9.9.9.9"],"servers":["9.9.9.9"]}}))
+    lines = Hotdish::CLI::Rows.vm_config("web01", json).lines
+    lines[0].should eq("cpu model for web01: host-passthrough")
+    lines.should contain("watchdog: on")
+    lines.should contain("start with the host: no")
+    lines.should contain("dns servers for web01: 9.9.9.9 (set on this vm)")
+    lines.should contain("cpu model: Like the server's CPU now, Exactly the server's CPU after the restart")
+    lines.last.should contain("set by josh")
+    lines.none? { |line| line.starts_with?(" ") }.should be_true
+  end
+
+  it "says when nothing waits and the dns comes from the address range" do
+    json = JSON.parse(%({"config":{"saved":{"vcpus":2,"ram_mb":2048,"cpu_mode":"maximum"},"running":null,"autostart":true,"kvm":false},"pending":{"changes":[],"checked_at":1},"restart":null,"dns":{"override":null,"servers":[]}}))
+    text = Hotdish::CLI::Rows.vm_config("web01", json)
+    text.should contain("no kvm")
+    text.should contain("nothing is waiting on a restart")
+    text.should contain("dns servers for web01: none (from the address range)")
+  end
 end

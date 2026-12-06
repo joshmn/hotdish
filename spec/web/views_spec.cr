@@ -511,7 +511,7 @@ describe "vm page" do
     pg = page(WebSpec.vm, "settings")
     html = WebSpec.render_vm_show(pg)
     html.should contain(%(action="/vms/web01/resize"))
-    html.should contain(%(name="restart" value="true">Save and restart))
+    html.should_not contain("Save and restart")
     html.should contain(%(name="restart" value="false">Save))
     html.should_not contain(%(action="/vms/web01/ip"))
     html.should_not contain(%(action="/vms/web01/ssh-keys/1/push"))

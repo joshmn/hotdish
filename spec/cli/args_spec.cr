@@ -128,6 +128,38 @@ describe Hotdish::CLI::Args do
     expect_raises(Hotdish::CLI::UsageError, /at least one/) { A.vm_resize(["web01"]) }
   end
 
+  it "parses vm config" do
+    shown = A.vm_config(["web01"])
+    shown.cpu_mode.should be_nil
+    shown.watchdog.should be_nil
+    shown.autostart.should be_nil
+    options = A.vm_config(["web01", "--cpu-model", "host-passthrough", "--watchdog", "on", "--autostart", "off", "--json"])
+    options.cpu_mode.should eq("host-passthrough")
+    options.watchdog.should eq(true)
+    options.autostart.should eq(false)
+    options.json.should be_true
+    expect_raises(Hotdish::CLI::UsageError, /host-model or host-passthrough/) { A.vm_config(["web01", "--cpu-model", "max"]) }
+    expect_raises(Hotdish::CLI::UsageError, /on or off/) { A.vm_config(["web01", "--watchdog", "maybe"]) }
+  end
+
+  it "parses vm dns" do
+    A.vm_dns(["web01"]).servers.should be_empty
+    options = A.vm_dns(["web01", "1.1.1.1", "2606:4700:4700::1111", "--wait"])
+    options.servers.should eq(["1.1.1.1", "2606:4700:4700::1111"])
+    options.wait.should be_true
+    A.vm_dns(["web01", "--range"]).range.should be_true
+    expect_raises(Hotdish::CLI::UsageError, /not both/) { A.vm_dns(["web01", "1.1.1.1", "--range"]) }
+  end
+
+  it "parses vm restart" do
+    now = A.vm_restart(["web01", "--wait"])
+    now.at.should be_nil
+    now.wait.should be_true
+    A.vm_restart(["web01", "--at", "2026-12-06 03:00"]).at.should eq("2026-12-06T03:00")
+    A.vm_restart(["web01", "--cancel"]).cancel.should be_true
+    expect_raises(Hotdish::CLI::UsageError, /can't be used together/) { A.vm_restart(["web01", "--at", "2026-12-06 03:00", "--cancel"]) }
+  end
+
   it "parses vm ip" do
     options = A.vm_ip(["web01", "10.0.0.9"])
     options.address.should eq("10.0.0.9")

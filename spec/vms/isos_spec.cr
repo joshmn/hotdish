@@ -148,6 +148,7 @@ describe Hotdish::VMs::IsoInstalls do
     spec.osinfo.should eq("linux2022")
     spec.windows.should be_false
     spec.tpm.should be_false
+    spec.cpu_mode.should eq("host-model")
     spec.network.address.should eq(vm.ip_address)
     spec.network.mac.should eq(vm.mac)
     created = Hotdish::VMs::Repo.find!(vm.id)

@@ -44,6 +44,18 @@ describe Hotdish::LocalHost::VirtInstall do
     args.should_not contain("--boot")
   end
 
+  it "uses host-passthrough for kvm when the spec asks for it" do
+    spec = SpecSupport::Builders.spec(arch: "amd64", virt_type: "kvm").copy_with(cpu_mode: "host-passthrough")
+    args = Hotdish::LocalHost::VirtInstall.args(spec, "kvm", "/d.qcow2", "/s.iso", "/c.log")
+    args[args.index("--cpu").not_nil! + 1].should eq("host-passthrough")
+  end
+
+  it "uses max on qemu whatever cpu mode the spec asks for" do
+    spec = SpecSupport::Builders.spec(arch: "amd64", virt_type: "qemu").copy_with(cpu_mode: "host-passthrough")
+    args = Hotdish::LocalHost::VirtInstall.args(spec, "qemu", "/d.qcow2", "/s.iso", "/c.log")
+    args[args.index("--cpu").not_nil! + 1].should eq("max")
+  end
+
   it "puts the seed disk on virtio-scsi so cloud kernels without ahci, like debian 12's, can read it" do
     args = Hotdish::LocalHost::VirtInstall.args(SpecSupport::Builders.spec(arch: "amd64", virt_type: "kvm"), "kvm", "/d.qcow2", "/s.iso", "/c.log")
     args[args.index("--controller").not_nil! + 1].should eq("type=scsi,model=virtio-scsi")
@@ -141,6 +153,19 @@ describe "Hotdish::LocalHost#provision" do
       harness.host.provision(SpecSupport::Builders.spec.copy_with(data_disks: disks), harness.reporter)
     end
     harness.runner.find("virt-install").should be_nil
+  end
+
+  it "refuses an unknown cpu mode before making a disk" do
+    harness = SpecSupport::Harness.new
+    spec = SpecSupport::Builders.spec(arch: "amd64", virt_type: "kvm").copy_with(cpu_mode: "host-modle")
+    expect_raises(Hotdish::Host::Error, /the cpu mode is "host-modle"/) { harness.host.provision(spec, harness.reporter) }
+    harness.runner.find("qemu-img").should be_nil
+    harness.runner.find("virt-install").should be_nil
+  end
+
+  it "reads a provision spec without a cpu mode as host-model" do
+    spec = Hotdish::HostTypes::ProvisionSpec.from_json(SpecSupport::Builders.spec.to_json.sub(%(,"cpu_mode":"host-model"), ""))
+    spec.cpu_mode.should eq("host-model")
   end
 
   it "resolves auto from /dev/kvm" do

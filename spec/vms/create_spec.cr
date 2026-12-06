@@ -112,6 +112,7 @@ describe Hotdish::VMs::Service do
       spec.startup_scripts.map(&.name).should eq(["Guest baseline", "rails"])
       spec.startup_scripts.first.body.should contain("ufw")
       spec.virt_type.should eq("auto")
+      spec.cpu_mode.should eq("host-model")
 
       final = Hotdish::VMs::Repo.find!(vm.id)
       final.status.should eq("ready")
