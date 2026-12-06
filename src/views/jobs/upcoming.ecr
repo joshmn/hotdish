@@ -1,6 +1,6 @@
 <%= page_head("Activity") %>
 <%= section_tabs("activity", "upcoming") %>
-<p class="text-body-secondary">Backups, restore drills and automatic snapshots planned for the next 24 hours, across every VM. Times are the panel's local time, <%= h(Hotdish::Web::Upcoming.zone_label(now)) %>. Each host still runs only <%= Hotdish::Jobs::Slots.limit %> heavy <%= Hotdish::Jobs::Slots.limit == 1 ? "job" : "jobs" %> at once, so a backup or drill can wait its turn and start later than shown.</p>
+<p class="text-body-secondary">Everything scheduled for the next 24 hours across all VMs: backups, restore drills, automatic snapshots and scheduled restarts. Times are the panel's local time, <%= h(Hotdish::Web::Upcoming.zone_label(now)) %>. A host runs only <%= Hotdish::Jobs::Slots.limit %> heavy <%= Hotdish::Jobs::Slots.limit == 1 ? "job" : "jobs" %> at once, so a backup or drill can wait its turn and start later than listed.</p>
 <% if upcoming.empty? %>
 <div class="border-top border-bottom py-5 text-center">
   <h2 class="h5">Nothing coming up</h2>

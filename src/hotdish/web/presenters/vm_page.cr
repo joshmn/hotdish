@@ -8,6 +8,8 @@ require "../../private_networks"
 require "../../firewalls"
 require "../../vms/rescue"
 require "../../vms/disks"
+require "../../vms/pending"
+require "../../vms/restarts"
 
 module Hotdish
   module Web
@@ -63,6 +65,12 @@ module Hotdish
       property moving_to : String? = nil
       property features : HostTypes::VmFeatures? = nil
       property features_error : String? = nil
+      property config : HostTypes::VmConfig? = nil
+      property config_error : String? = nil
+      property pending : Hotdish::VMs::Pending::State? = nil
+      property restart : Hotdish::VMs::Restarts::Scheduled? = nil
+      property dns_override : Array(String)? = nil
+      property dns_effective : Array(String) = [] of String
       property rescue_session : Hotdish::VMs::Rescue::Session? = nil
       property rescue_password : String? = nil
       property data_disks : Array(Hotdish::VMs::Disks::Disk) = [] of Hotdish::VMs::Disks::Disk

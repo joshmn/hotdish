@@ -4,6 +4,7 @@ require "../../backups/s3_targets"
 require "../../snapshots/due"
 require "../../snapshots/policy"
 require "../../snapshots/store"
+require "../../vms/restarts"
 
 module Hotdish
   module Web
@@ -11,7 +12,7 @@ module Hotdish
       WINDOW     = 24.hours
       GROUP_FROM = 20
 
-      LABELS = {"backup" => "Backup", "drill" => "Restore drill", "snapshot" => "Automatic snapshot"}
+      LABELS = {"backup" => "Backup", "drill" => "Restore drill", "snapshot" => "Automatic snapshot", "restart" => "Restart"}
 
       record Item, at : Time, kind : String, vm_id : Int64, vm_name : String, host_id : Int64, host_name : String, note : String? = nil do
         def label : String
@@ -24,6 +25,7 @@ module Hotdish
         hosts = Hotdish.db.reader.query_all("SELECT id, name FROM hosts", as: {Int64, String}).to_h
         defaults = Snapshots::Policy.defaults
         found = [] of Item
+        restarts = VMs::Restarts.all.select { |entry| entry.run_at <= limit.to_unix }.to_h { |entry| {entry.vm_id, entry} }
         VMs::Repo.all.each do |vm|
           next unless vm.status == "ready"
           host_name = hosts[vm.host_id]? || "host #{vm.host_id}"
@@ -34,6 +36,10 @@ module Hotdish
             drill(vm, schedule, now, limit).try { |(at, note)| add.call(at, "drill", note) }
           end
           snapshots(vm, Snapshots::Policy.override(vm.id).apply(defaults), now, limit).each { |(at, note)| add.call(at, "snapshot", note) }
+          restarts[vm.id]?.try do |entry|
+            at = Time.unix(entry.run_at).in(now.location)
+            add.call(at < now ? now : at, "restart", entry.last_error || "Set by #{entry.actor}. Skipped if no restart is pending by then")
+          end
         end
         found.sort_by { |item| {item.at.to_unix, item.vm_name, item.kind} }
       end

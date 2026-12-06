@@ -51,7 +51,12 @@
       <% path = Hotdish::Web::VMPresenter.path(row.vm.name) %>
       <tr>
         <td class="fw-medium"><a href="<%= h(path) %>"><%= h(row.vm.name) %></a><% if row.vm.protected? %> <%= label_badge("Protected") %><% end %></td>
-        <td><%= state_dot(row.state == "shut_off" ? "stopped" : row.state) %></td>
+        <td>
+          <%= state_dot(row.state == "shut_off" ? "stopped" : row.state) %>
+          <% if row.restart_pending %>
+          <div class="small text-warning-emphasis"><%= row.restart_at ? "Restarts #{h(timestamp(row.restart_at))}" : "Restart pending" %></div>
+          <% end %>
+        </td>
         <% if hosts.size > 1 %><td class="d-none d-md-table-cell"><%= h(row.host_name) %></td><% end %>
         <td class="font-monospace"><%= h(row.vm.ip_address || (row.vm.ipv6_address ? "" : "-")) %><% if v6 = row.vm.ipv6_address %><div class="small text-body-secondary text-break"><%= h(v6) %></div><% end %><% if tailscale = row.vm.tailscale_ip %><div class="small text-body-secondary"><%= h(tailscale) %></div><% end %></td>
         <td class="d-none d-lg-table-cell text-nowrap"><%= row.vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(row.vm.ram_mb)) %>, <%= row.vm.disk_gb + (extra_disks[row.vm.id]? || 0_i64) %> GB</td>

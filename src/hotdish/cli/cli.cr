@@ -32,7 +32,7 @@ module Hotdish
 
       against a panel's api
         login <panel-url>
-        vm list|create|start|stop|reboot|delete|resize|limits|ip|move|exec|ssh|console|password|rescue|disk|eject
+        vm list|create|start|stop|reboot|restart|delete|resize|limits|config|dns|ip|move|exec|ssh|console|password|rescue|disk|eject
         os list|enable|disable|default
         image list|download|refresh|delete|custom
         iso list|add|virtio|upload|delete
@@ -172,6 +172,9 @@ module Hotdish
       when "ip"                                then ClientCommands.vm_ip(Args.vm_ip(args))
       when "move"                              then ClientCommands.vm_move(Args.vm_move(args))
       when "limits"                            then ClientCommands.vm_limits(Args.vm_limits(args))
+      when "config"                            then ClientCommands.vm_config(Args.vm_config(args))
+      when "dns"                               then ClientCommands.vm_dns(Args.vm_dns(args))
+      when "restart"                           then ClientCommands.vm_restart(Args.vm_restart(args))
       when "exec"                              then ClientCommands.vm_exec(Args.vm_exec(args))
       when "ssh"                               then ClientCommands.vm_ssh(Args.vm_session("ssh", args))
       when "console"                           then ClientCommands.vm_console(Args.vm_session("console", args))
@@ -180,7 +183,7 @@ module Hotdish
       when "disk"                              then ClientCommands.vm_disk(Args.vm_disk(args))
       when "eject"                             then MediaCommands.vm_eject(args)
       else
-        raise UsageError.new("usage: hotdish vm list|create|start|stop|reboot|delete|resize|limits|ip|move|exec|ssh|console|password|rescue|disk|eject")
+        raise UsageError.new("usage: hotdish vm list|create|start|stop|reboot|restart|delete|resize|limits|config|dns|ip|move|exec|ssh|console|password|rescue|disk|eject")
       end
     end
 

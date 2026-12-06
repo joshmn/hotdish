@@ -151,6 +151,63 @@ module Hotdish
         0
       end
 
+      def self.vm_config(options : Args::VMConfig) : Int32
+        api = client
+        path = "/api/v1/vms/#{URI.encode_path_segment(options.name)}/config"
+        response = if options.cpu_mode.nil? && options.watchdog.nil? && options.autostart.nil?
+                     api.get(path)
+                   else
+                     body = {} of String => JSON::Any
+                     options.cpu_mode.try { |value| body["cpu_mode"] = JSON::Any.new(value) }
+                     options.watchdog.try { |value| body["watchdog"] = JSON::Any.new(value) }
+                     options.autostart.try { |value| body["autostart"] = JSON::Any.new(value) }
+                     api.post(path, body)
+                   end
+        if options.json
+          puts response.to_pretty_json
+          return 0
+        end
+        puts Rows.vm_config(options.name, response)
+        0
+      end
+
+      def self.vm_dns(options : Args::VMDns) : Int32
+        api = client
+        name = URI.encode_path_segment(options.name)
+        if options.servers.empty? && !options.range
+          response = api.get("/api/v1/vms/#{name}/config")
+          if options.json
+            puts response.to_pretty_json
+          else
+            puts Rows.vm_dns(options.name, response)
+          end
+          return 0
+        end
+        body = {"dns" => JSON::Any.new(options.servers.map { |server| JSON::Any.new(server) })}
+        job_result(api, api.post("/api/v1/vms/#{name}/dns", body), options.wait, options.json, "change dns servers on #{options.name}")
+      end
+
+      def self.vm_restart(options : Args::VMRestart) : Int32
+        api = client
+        name = URI.encode_path_segment(options.name)
+        if options.cancel
+          response = api.post("/api/v1/vms/#{name}/restart/cancel")
+          puts(options.json ? response.to_pretty_json : "cancelled the scheduled restart of #{options.name}")
+          return 0
+        end
+        if at = options.at
+          response = api.post("/api/v1/vms/#{name}/restart", {"at" => JSON::Any.new(at)})
+          if options.json
+            puts response.to_pretty_json
+          else
+            run_at = response["restart"]["run_at"].as_i64
+            puts "#{options.name} will restart at #{Time.unix(run_at).to_local.to_s("%Y-%m-%d %H:%M %Z")}"
+          end
+          return 0
+        end
+        job_result(api, api.post("/api/v1/vms/#{name}/restart"), options.wait, options.json, "restart #{options.name}")
+      end
+
       def self.vm_ip(options : Args::VMIP) : Int32
         api = client
         body = {"address" => options.address}

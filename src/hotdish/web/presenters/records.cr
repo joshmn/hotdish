@@ -32,7 +32,9 @@ module Hotdish
       stats : HostTypes::DomainStats?,
       last_backup : Int64?,
       next_backup : Int64?,
-      backup_failed : Bool = false do
+      backup_failed : Bool = false,
+      restart_pending : Bool = false,
+      restart_at : Int64? = nil do
       def needs_attention? : Bool
         backup_failed || state.in?("failed", "crashed", "host_offline")
       end

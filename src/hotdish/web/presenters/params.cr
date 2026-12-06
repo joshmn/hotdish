@@ -113,6 +113,19 @@ module Hotdish
         value.to_i32
       end
 
+      def self.flag(fields : Fields, key : String) : Bool?
+        return bool(text(fields, key), false) if fields.has_key?(key)
+        return false if fields.has_key?("#{key}_shown")
+        nil
+      end
+
+      def self.restart_at(fields : Fields) : Time?
+        raw = text(fields, "at") || return nil
+        Time::Format::RFC_3339.parse(raw)
+      rescue Time::Format::Error
+        VMPresenter.parse_datetime(raw)
+      end
+
       def self.bool(raw : String?, default : Bool) : Bool
         text = raw.try(&.strip.downcase)
         return default if text.nil? || text.empty?

@@ -47,6 +47,38 @@ module Hotdish
         nil
       end
 
+      def self.vm_config(name : String, json : JSON::Any) : String
+        lines = [] of String
+        saved = json["config"]["saved"]
+        mode = saved["cpu_mode"].as_s
+        lines << "cpu model for #{name}: #{mode}#{json["config"]["kvm"]?.try(&.as_bool?) == false ? " (this host has no kvm, so vms get qemu's max cpu)" : ""}"
+        lines << "watchdog: #{saved["watchdog"]?.try(&.as_bool?) ? "on" : "off"}"
+        lines << "start with the host: #{json["config"]["autostart"]?.try(&.as_bool?) == false ? "no" : "yes"}"
+        lines << vm_dns(name, json)
+        changes = json["pending"]?.try(&.["changes"]?).try(&.as_a?) || [] of JSON::Any
+        if changes.empty?
+          lines << "nothing is waiting on a restart"
+        else
+          lines << "waiting on a restart:"
+          changes.each { |change| lines << "#{change["label"].as_s.downcase}: #{change["before"].as_s} now, #{change["after"].as_s} after the restart" }
+        end
+        restart = json["restart"]?.try(&.as_h?)
+        if restart && (run_at = restart["run_at"]?.try(&.as_i64?))
+          lines << "restart scheduled for #{Time.unix(run_at).to_local.to_s("%Y-%m-%d %H:%M %Z")}, set by #{restart["actor"]?.try(&.as_s?) || "someone"}"
+          restart["last_error"]?.try(&.as_s?).try { |problem| lines << "last attempt failed: #{problem}" }
+        end
+        json["notes"]?.try(&.as_a?).try(&.each { |note| lines << note.as_s })
+        lines.join('\n')
+      end
+
+      def self.vm_dns(name : String, json : JSON::Any) : String
+        dns = json["dns"]?
+        servers = dns.try(&.as_h?).try(&.["servers"]?).try(&.as_a?).try(&.map(&.as_s)) || [] of String
+        listed = servers.empty? ? "none" : servers.join(", ")
+        own = dns.try(&.as_h?).try(&.["override"]?).try(&.as_a?)
+        own ? "dns servers for #{name}: #{listed} (set on this vm)" : "dns servers for #{name}: #{listed} (from the address range)"
+      end
+
       def self.megabytes(entry : JSON::Any, key : String) : String
         number(entry, key).try { |amount| Size.format_bytes(amount * 1024 * 1024) } || "-"
       end

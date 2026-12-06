@@ -25,6 +25,9 @@ module Hotdish
       record VMPower, action : String, name : String, force : Bool, yes : Bool, wait : Bool, json : Bool
       record VMResize, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, restart : Bool, wait : Bool, json : Bool
       record VMLimits, name : String, values : Hash(String, Int64), none : Bool, json : Bool
+      record VMConfig, name : String, cpu_mode : String?, watchdog : Bool?, autostart : Bool?, json : Bool
+      record VMDns, name : String, servers : Array(String), range : Bool, wait : Bool, json : Bool
+      record VMRestart, name : String, at : String?, cancel : Bool, wait : Bool, json : Bool
       record VMIP, name : String, address : String, wait : Bool, json : Bool, family : Int32? = nil
       record VMMove, name : String, to : String?, address : String?, force_off : Bool, check : Bool, yes : Bool, wait : Bool, json : Bool, network_by_hand : Bool = false
       record VMExec, name : String, command : String, json : Bool
@@ -335,6 +338,67 @@ module Hotdish
         name = vm_name!(exactly(parsed, 1, banner).first)
         raise UsageError.new("give at least one of --cpu, --ram or --disk to change") unless vcpus || ram || disk
         VMResize.new(name, vcpus, ram, disk, restart, wait, json)
+      end
+
+      CPU_MODE_NAMES = {"host-model", "host-passthrough"}
+
+      def self.on_off!(value : String, flag : String) : Bool
+        case value.downcase
+        when "on", "yes", "true"   then true
+        when "off", "no", "false" then false
+        else                           raise UsageError.new("--#{flag} takes on or off")
+        end
+      end
+
+      def self.vm_config(argv : Array(String)) : VMConfig
+        cpu_mode = nil
+        watchdog = nil
+        autostart = nil
+        json = false
+        banner = "vm config <name> [--cpu-model host-model|host-passthrough] [--watchdog on|off] [--autostart on|off] [--json]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--cpu-model MODE", "host-model or host-passthrough (applies after a restart)") do |value|
+            raise UsageError.new("--cpu-model takes host-model or host-passthrough") unless CPU_MODE_NAMES.includes?(value)
+            cpu_mode = value
+          end
+          parser.on("--watchdog STATE", "restart the vm if it freezes, on or off (applies after a restart)") { |value| watchdog = on_off!(value, "watchdog") }
+          parser.on("--autostart STATE", "start the vm when its host boots, on or off") { |value| autostart = on_off!(value, "autostart") }
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        VMConfig.new(vm_name!(exactly(parsed, 1, banner).first), cpu_mode, watchdog, autostart, json)
+      end
+
+      def self.vm_dns(argv : Array(String)) : VMDns
+        range = false
+        wait = false
+        json = false
+        banner = "vm dns <name> [server ...] [--range] [--wait] [--json]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--range", "go back to the dns servers from the address range") { range = true }
+          parser.on("--wait", "stay and show progress until the job finishes") { wait = true }
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        raise UsageError.new("usage: hotdish #{banner}") if parsed.positional.empty? || !parsed.after.empty?
+        name = vm_name!(parsed.positional.first)
+        servers = parsed.positional[1..]
+        raise UsageError.new("give dns servers or --range, not both at once") if range && !servers.empty?
+        VMDns.new(name, servers, range, wait, json)
+      end
+
+      def self.vm_restart(argv : Array(String)) : VMRestart
+        at = nil
+        cancel = false
+        wait = false
+        json = false
+        banner = "vm restart <name> [--at \"2026-12-06 03:00\"] [--cancel] [--wait] [--json]"
+        parsed = scan(argv, banner) do |parser|
+          parser.on("--at TIME", "restart at this time instead of now. it's read in the panel's time zone unless you add an offset, like 2026-12-06T03:00:00-06:00") { |value| at = value }
+          parser.on("--cancel", "cancel the restart that's scheduled") { cancel = true }
+          parser.on("--wait", "stay and show progress until the job finishes") { wait = true }
+          parser.on("--json", "print the raw api response as json") { json = true }
+        end
+        raise UsageError.new("--at and --cancel can't be used together") if at && cancel
+        VMRestart.new(vm_name!(exactly(parsed, 1, banner).first), at.try(&.sub(' ', 'T')), cancel, wait, json)
       end
 
       LIMIT_FLAGS = {

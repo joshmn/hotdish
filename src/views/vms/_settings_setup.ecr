@@ -16,6 +16,60 @@
 
 <%= render "src/views/vms/_run.ecr" %>
 
+<section class="border-top pt-4 mb-5" id="vm-config">
+  <h2 class="h5 mb-1">CPU and startup</h2>
+  <p class="text-body-secondary">A new CPU model or watchdog setting takes effect on the next restart. Start with the host applies immediately.</p>
+  <% if config = page.config %>
+  <% iso = Hotdish::VMs::GuestOs.iso?(vm) || Hotdish::VMs::GuestOs.profile_for(vm).nil? %>
+  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/config">
+    <%= csrf_field(env) %>
+    <input type="hidden" name="tab" value="settings">
+    <input type="hidden" name="section" value="setup">
+    <div class="mb-3">
+      <label class="form-label" for="config_cpu_mode">CPU model</label>
+      <% if config.kvm %>
+      <select class="form-select" id="config_cpu_mode" name="cpu_mode">
+        <% unless Hotdish::HostTypes::CPU_MODES.includes?(config.saved.cpu_mode) %>
+        <option value="" selected><%= h(Hotdish::VMs::Pending.cpu_label(config.saved)) %> (set outside Hot Dish)</option>
+        <% end %>
+        <option value="host-model"<%= selected(config.saved.cpu_mode == "host-model") %>>Like the server's CPU (recommended)</option>
+        <option value="host-passthrough"<%= selected(config.saved.cpu_mode == "host-passthrough") %>>Exactly the server's CPU</option>
+      </select>
+      <div class="form-text">host-model gives the VM a standard CPU model close to the host's. host-passthrough hands it every feature the host's CPU has, which some software needs. Move a VM to a host with an older CPU and it can lose features it was using, and software built for them can stop working.</div>
+      <% else %>
+      <p class="form-control-plaintext py-0"><%= h(Hotdish::VMs::Pending.cpu_label(config.saved)) %></p>
+      <div class="form-text"><%= h(page.host_name) %> runs VMs without KVM, so its VMs always get QEMU's max CPU.</div>
+      <% end %>
+    </div>
+    <div class="mb-3">
+      <input type="hidden" name="watchdog_shown" value="1">
+      <div class="form-check form-switch">
+        <input class="form-check-input" type="checkbox" role="switch" id="config_watchdog" name="watchdog" value="true"<%= checked(config.saved.watchdog) %><%= iso ? " disabled" : "" %>>
+        <label class="form-check-label" for="config_watchdog">Restart the VM if it freezes</label>
+      </div>
+      <% if iso %>
+      <div class="form-text">Hot Dish can only set up the watchdog inside VMs it made from a cloud image.</div>
+      <% else %>
+      <div class="form-text">If the system inside stops responding for 30 seconds, the host restarts the VM and Hot Dish raises an alert. To turn it on, the VM has to be running, because Hot Dish sets it up inside through the guest agent. On Ubuntu that downloads about 120 MB of kernel drivers on the next boot.</div>
+      <% end %>
+    </div>
+    <div class="mb-3">
+      <input type="hidden" name="autostart_shown" value="1">
+      <div class="form-check form-switch">
+        <input class="form-check-input" type="checkbox" role="switch" id="config_autostart" name="autostart" value="true"<%= checked(config.autostart) %>>
+        <label class="form-check-label" for="config_autostart">Start with the host</label>
+      </div>
+      <div class="form-text">The VM boots when its host does. Turn this off if you only start it by hand.</div>
+    </div>
+    <button class="btn btn-outline-secondary" type="submit">Save</button>
+  </form>
+  <% elsif error = page.config_error %>
+  <p class="text-body-secondary mb-0"><%= h(error) %></p>
+  <% else %>
+  <p class="text-body-secondary mb-0">Shows up once the VM is ready.</p>
+  <% end %>
+</section>
+
 <section class="border-top pt-4" id="vm-setup">
   <h2 class="h5 mb-1">Features</h2>
   <p class="text-body-secondary">New VMs get all of these. A VM made with an older Hot Dish can get them here.</p>
@@ -31,9 +85,6 @@
     </li>
     <% end %>
   </ul>
-  <% if features.pending_restart %>
-  <div class="alert alert-info">Saved, and waiting for <%= h(vm.name) %> to be fully stopped and started. A reboot isn't enough. Use Stop and then Start on the Overview tab when it suits you.</div>
-  <% end %>
   <% unless features.complete? %>
   <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/features">
     <%= csrf_field(env) %>
@@ -41,7 +92,7 @@
     <input type="hidden" name="section" value="setup">
     <button class="btn btn-outline-secondary" type="submit">Turn on</button>
   </form>
-  <div class="form-text mt-2">Hot Dish saves this to the VM's setup and doesn't restart it. It takes effect the next time the VM is fully stopped and started. A reboot isn't enough.</div>
+  <div class="form-text mt-2">Hot Dish saves these to the VM's setup and doesn't restart it. Everything except the CPU share waits for a restart from the list at the top of the page. A reboot from inside the VM isn't enough.</div>
   <% end %>
   <% elsif error = page.features_error %>
   <p class="text-body-secondary mb-0"><%= h(error) %></p>

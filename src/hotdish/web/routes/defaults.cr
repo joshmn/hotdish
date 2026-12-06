@@ -26,6 +26,11 @@ module Hotdish
 
         FIREWALL_OPTIONS = HostHardening::Policy::FIREWALL_LABELS.map { |value, label| SettingsForm::Option.new(value, label) }
 
+        CPU_MODE_OPTIONS = [
+          SettingsForm::Option.new("host-model", "Like the server's CPU (recommended)"),
+          SettingsForm::Option.new("host-passthrough", "Exactly the server's CPU"),
+        ]
+
         def self.groups : Array(SettingsForm::Card)
           [
             SettingsForm::Card.new("vm", "New VM defaults", "Starting values on the New VM form. You can change them for any one VM there. VMs you already have keep what they have, so to resize one later, use the Size section on its Settings tab. A new VM's Overview tab records what these said when it was made. A host can use its own ISO folder, set on that host's Settings tab.", [
@@ -36,6 +41,7 @@ module Hotdish
               SettingsForm::Field.new("vm.dns", "DNS servers", "text", help: "IP addresses, separated by commas.", rule: "dns"),
               SettingsForm::Field.new("vm.baseline_default", "Apply the guest baseline to new VMs", "bool"),
               SettingsForm::Field.new("vm.watchdog", "Restart the VM if it freezes", "bool", help: "Off by default. Gives new VMs a watchdog. If the system inside a VM stops responding for 30 seconds, the host restarts it and Hot Dish raises an alert. Ubuntu's cloud images don't ship the watchdog driver, so a new Ubuntu VM with this on downloads about 120 MB of extra kernel drivers on first boot, and again after each kernel update. Debian's cloud kernel already has it. A VM whose kernel crashes gets restarted with an alert either way."),
+              SettingsForm::Field.new("vm.cpu_mode", "CPU model", "select", options: CPU_MODE_OPTIONS, help: "The CPU new VMs see. Like the host's CPU is a standard model close to the host's, with the features libvirt knows how to carry. Exactly the host's CPU passes the real thing through, every feature and cache detail. Pick that for software that checks the exact CPU or needs a feature the standard model leaves out. A VM moved to a host with an older CPU can lose features it was using, and software built for them can break. Only applies on hosts with KVM. VMs you already have keep what they have."),
               SettingsForm::Field.new("iso.folder", "ISO folder", "text", help: "Where hosts keep ISOs, unless a host sets its own on its Settings tab. Blank means #{IsoRules::DEFAULT_FOLDER}. A host switches to a changed folder the next time you add an ISO to it.", rule: "iso_folder", placeholder: IsoRules::DEFAULT_FOLDER),
             ], notes: ["The operating system new VMs start with is set under Images, along with which systems New VM offers."]),
             limits_card,

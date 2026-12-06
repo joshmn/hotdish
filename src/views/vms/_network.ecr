@@ -129,6 +129,37 @@
       <% end %>
     </section>
 
+    <section class="border-top pt-4 mb-5" id="dns">
+      <h2 class="h5 mb-1">DNS servers</h2>
+      <% if override = page.dns_override %>
+      <p class="text-body-secondary">This VM has its own DNS servers set, so it ignores the ones from its address range.</p>
+      <% else %>
+      <p class="text-body-secondary">This VM gets its DNS servers from its address range. Set your own here to override them for this VM only.</p>
+      <% end %>
+      <p class="mb-3">In use: <span class="font-monospace"><%= h(page.dns_effective.empty? ? "none" : page.dns_effective.join(", ")) %></span></p>
+      <% if page.addresses.empty? %>
+      <p class="text-body-secondary mb-0">This VM has no address from an IP pool, so Hot Dish doesn't manage its network settings.</p>
+      <% elsif Hotdish::VMs::GuestOs.profile_for(vm).nil? %>
+      <p class="text-body-secondary mb-0"><%= h(Hotdish::VMs::GuestOs.refusal(vm, "change its DNS servers")) %></p>
+      <% else %>
+      <form method="post" action="<%= h(vm_path) %>/dns">
+        <%= csrf_field(env) %>
+        <input type="hidden" name="tab" value="network">
+        <div class="mb-3">
+          <label class="form-label" for="vm_dns">DNS servers for this VM</label>
+          <input class="form-control font-monospace" id="vm_dns" name="dns" type="text" autocomplete="off" spellcheck="false" value="<%= h(page.dns_override.try(&.join(", ")) || "") %>" placeholder="1.1.1.1, 2606:4700:4700::1111">
+          <div class="form-text">Up to <%= Hotdish::VMs::VmDns::MAX %>, separated by commas. IPv4 servers go with the VM's IPv4 address and IPv6 servers with its IPv6 address. Hot Dish writes them into the VM through the guest agent, so it has to be running. They take effect right away, no restart needed.</div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <button class="btn btn-outline-secondary" type="submit">Save DNS servers</button>
+          <% if page.dns_override %>
+          <button class="btn btn-link" type="submit" name="use_range" value="true">Use the address range's servers</button>
+          <% end %>
+        </div>
+      </form>
+      <% end %>
+    </section>
+
     <section class="border-top pt-4 mb-5" id="firewall">
       <h2 class="h5 mb-1">Firewall</h2>
       <p class="text-body-secondary">Once you pick a firewall, incoming traffic is blocked unless one of its rules allows it. Outgoing traffic, replies and Tailscale always work. The host enforces it, so nothing inside the VM can turn it off.</p>

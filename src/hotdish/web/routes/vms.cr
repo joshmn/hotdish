@@ -18,6 +18,8 @@ require "../../vms/move"
 require "../../vms/service/password"
 require "../../vms/service/setup"
 require "../../vms/service/limits"
+require "../../vms/service/config"
+require "../../vms/restarts"
 require "../../firewalls"
 
 module Hotdish
@@ -165,6 +167,64 @@ module Hotdish
               job_id = Hotdish::VMs::Move.start(vm, host_id, Params.text(fields, "address"), force_off, Params.confirm_name(fields), actor(env), by_hand)
               env.response.status_code = 202
               {job_id: job_id}.to_json
+            end
+          end
+
+          post "/vms/:name/config" do |env|
+            change_config(env)
+          end
+
+          post "/vms/:name/dns" do |env|
+            set_dns(env)
+          end
+
+          post "/vms/:name/restart" do |env|
+            restart_now(env)
+          end
+
+          post "/vms/:name/restart/schedule" do |env|
+            schedule_restart(env)
+          end
+
+          post "/vms/:name/restart/cancel" do |env|
+            cancel_restart(env)
+          end
+
+          get "/api/v1/vms/:name/config" do |env|
+            Api.vm(env) { |vm| config_json(vm, Hotdish::VMs::Service.config(vm)).to_json }
+          end
+
+          post "/api/v1/vms/:name/config" do |env|
+            Api.vm(env) do |vm|
+              fields = Params.from_request(env)
+              result = Hotdish::VMs::Service.change_config(vm, Params.text(fields, "cpu_mode"), Params.flag(fields, "watchdog"), Params.flag(fields, "autostart"), actor(env))
+              config_json(vm, result.config).merge({ok: true, notes: result.notes}).to_json
+            end
+          end
+
+          post "/api/v1/vms/:name/dns" do |env|
+            Api.vm(env) do |vm|
+              fields = Params.from_request(env)
+              job_id = Hotdish::VMs::Service.set_dns(vm, Params.words(fields, "dns"), actor(env))
+              {ok: true, job_id: job_id}.to_json
+            end
+          end
+
+          post "/api/v1/vms/:name/restart" do |env|
+            Api.vm(env) do |vm|
+              if at = Params.restart_at(Params.from_request(env))
+                scheduled = Hotdish::VMs::Restarts.schedule(vm, at, actor(env))
+                {ok: true, restart: scheduled}.to_json
+              else
+                {ok: true, job_id: Hotdish::VMs::Service.restart(vm, actor(env))}.to_json
+              end
+            end
+          end
+
+          post "/api/v1/vms/:name/restart/cancel" do |env|
+            Api.vm(env) do |vm|
+              Hotdish::VMs::Restarts.cancel(vm, actor(env))
+              {ok: true}.to_json
             end
           end
 
@@ -548,7 +608,7 @@ module Hotdish
             if job_id
               redirect_with(env, "/jobs/#{job_id}", "success", "Resized #{vm.name}. Restarting it now.")
             else
-              redirect_with(env, back_path(env, vm), "success", "Saved. vCPU and RAM changes apply the next time #{vm.name} restarts.")
+              redirect_with(env, back_path(env, vm), "success", "Saved. The vCPU and RAM changes wait for #{vm.name} to restart. The top of the page lists what's waiting.")
             end
           end
         end
@@ -724,6 +784,59 @@ module Hotdish
                         "Saved. #{vm.name} picks up the new features when it starts."
                       end
             redirect_with(env, VMPresenter.settings_path(vm.name, "setup", "vm-setup"), "success", message)
+          end
+        end
+
+        def self.config_json(vm : Hotdish::VMs::VM, config : HostTypes::VmConfig)
+          pending = Hotdish::VMs::Pending.record(vm, config)
+          addresses = Hotdish::VMs::IpPool.addresses_for(vm.id)
+          dns = Hotdish::VMs::VmDns.for(vm.id)
+          {
+            config:  config,
+            pending: {changes: pending.changes, checked_at: pending.checked_at},
+            restart: Hotdish::VMs::Restarts.find?(vm.id),
+            dns:     {override: dns, servers: Hotdish::VMs::VmDns.effective(addresses, dns)},
+          }
+        end
+
+        def self.change_config(env : HTTP::Server::Context) : String
+          with_vm(env) do |vm|
+            fields = Params.from_form(env.params.body)
+            result = Hotdish::VMs::Service.change_config(vm, Params.text(fields, "cpu_mode"), Params.flag(fields, "watchdog"), Params.flag(fields, "autostart"), actor(env))
+            message = result.pending.waiting? ? "Saved. The changes wait for #{vm.name} to restart. The top of the page lists what's waiting." : "Saved."
+            message = ([message] + result.notes.map { |note| VMPresenter.sentence(note) }).join(" ")
+            redirect_with(env, VMPresenter.settings_path(vm.name, "setup", "vm-config"), result.notes.empty? ? "success" : "warning", message)
+          end
+        end
+
+        def self.set_dns(env : HTTP::Server::Context) : String
+          with_vm(env) do |vm|
+            fields = Params.from_form(env.params.body)
+            entries = Params.bool(Params.text(fields, "use_range"), false) ? [] of String : Params.words(fields, "dns")
+            job_id = Hotdish::VMs::Service.set_dns(vm, entries, actor(env))
+            redirect_with(env, "/jobs/#{job_id}", "success", "Changing the DNS servers on #{vm.name}.")
+          end
+        end
+
+        def self.restart_now(env : HTTP::Server::Context) : String
+          with_vm(env) do |vm|
+            job_id = Hotdish::VMs::Service.restart(vm, actor(env))
+            redirect_with(env, "/jobs/#{job_id}", "success", "Restarting #{vm.name}.")
+          end
+        end
+
+        def self.schedule_restart(env : HTTP::Server::Context) : String
+          with_vm(env) do |vm|
+            at = VMPresenter.parse_datetime(Params.text(Params.from_form(env.params.body), "at"))
+            scheduled = Hotdish::VMs::Restarts.schedule(vm, at, actor(env))
+            redirect_with(env, back_path(env, vm), "success", "Scheduled a restart of #{vm.name} for #{timestamp(scheduled.run_at)}.")
+          end
+        end
+
+        def self.cancel_restart(env : HTTP::Server::Context) : String
+          with_vm(env) do |vm|
+            Hotdish::VMs::Restarts.cancel(vm, actor(env))
+            redirect_with(env, back_path(env, vm), "success", "Cancelled the scheduled restart of #{vm.name}.")
           end
         end
 

@@ -17,6 +17,8 @@
 
 <%= render "src/views/vms/_job.ecr" %>
 
+<%= render "src/views/vms/_pending.ecr" %>
+
 <% if vm.rescue? && page.tab == "protect" %>
 <div class="alert alert-info" role="alert"><%= h(vm.name) %> is in rescue mode, so backups and snapshots are paused until you leave rescue.</div>
 <% end %>

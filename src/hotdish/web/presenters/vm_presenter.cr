@@ -9,6 +9,11 @@ require "./bandwidth_presenter"
 require "../../vms/service"
 require "../../vms/systems"
 require "../../vms/service/setup"
+require "../../vms/service/config"
+require "../../vms/pending"
+require "../../vms/restarts"
+require "../../vms/vm_dns"
+require "./upcoming"
 require "../../vms/limits"
 require "../../vms/rescue"
 require "../../vms/disks"
@@ -190,10 +195,12 @@ module Hotdish
         times = Backups::Service.last_and_next_all(vms.map(&.id))
         moving = Hotdish::VMs::Moving.active_ids
         failed = failed_backup_ids(vms.map(&.id))
+        waiting = Hotdish::VMs::Pending.waiting_ids
+        restarts = Hotdish::VMs::Restarts.all.to_h { |entry| {entry.vm_id, entry.run_at} }
         vms.map do |vm|
           stats = Monitoring.latest_vm(vm.name)
           last, following = times[vm.id]? || {nil.as(Int64?), nil.as(Int64?)}
-          VmRow.new(vm, hosts[vm.host_id]? || "unknown", images[vm.image_id]? || "unknown", state(vm, stats, moving.includes?(vm.id)), stats, last, following, failed.includes?(vm.id))
+          VmRow.new(vm, hosts[vm.host_id]? || "unknown", images[vm.image_id]? || "unknown", state(vm, stats, moving.includes?(vm.id)), stats, last, following, failed.includes?(vm.id), vm.ready? && waiting.includes?(vm.id), restarts[vm.id]?)
         end
       end
 
@@ -251,6 +258,10 @@ module Hotdish
           next_backup_at:  row.next_backup,
           limits:          Hotdish::VMs::Limits.for(vm.id),
           rescue:          rescue_json(vm),
+          autostart:       Hotdish.db.reader.query_one?("SELECT autostart FROM vms WHERE id = ?", vm.id, as: Int64) != 0,
+          dns:             Hotdish::VMs::VmDns.for(vm.id),
+          restart_pending: row.restart_pending,
+          restart_at:      row.restart_at,
         }
       end
 
@@ -410,6 +421,45 @@ module Hotdish
         page.features_error = sentence(error.message)
       end
 
+      DATETIME_FORMAT = "%Y-%m-%dT%H:%M"
+
+      def self.default_restart_at(now : Time = Time.local) : Int64
+        at = Time.local(now.year, now.month, now.day, 3, 0, 0, location: now.location)
+        at += 1.day if at <= now + 30.minutes
+        at.to_unix
+      end
+
+      def self.datetime_value(unix : Int64) : String
+        Time.unix(unix).to_local.to_s(DATETIME_FORMAT)
+      end
+
+      def self.parse_datetime(text : String?) : Time
+        value = text.try(&.strip).presence || raise Hotdish::VMs::ValidationError.new("pick a date and time")
+        Time.parse(value, DATETIME_FORMAT, Time::Location.local)
+      rescue Time::Format::Error
+        raise Hotdish::VMs::ValidationError.new("#{text} isn't a date and time Hot Dish can read, try something like 2026-12-06T03:00")
+      end
+
+      def self.load_pending(page : VmPage, vm : Hotdish::VMs::VM) : Nil
+        return unless vm.ready?
+        page.restart = Hotdish::VMs::Restarts.find?(vm.id)
+        page.pending = Hotdish::VMs::Pending.current(vm)
+      end
+
+      def self.load_config(page : VmPage, vm : Hotdish::VMs::VM) : Nil
+        return unless vm.ready?
+        host = Hotdish::Hosts.get?(vm.host_id)
+        unless host && host.online?
+          page.config_error = "#{page.host_name} is offline, so Hot Dish can't read this VM's CPU and startup settings right now."
+          return
+        end
+        config = Hotdish::VMs::Service.config(vm)
+        page.config = config
+        page.pending = Hotdish::VMs::Pending.record(vm, config)
+      rescue error : Hotdish::Host::Error | Hotdish::VMs::Error
+        page.config_error = sentence(error.message)
+      end
+
       def self.feature_rows(features : HostTypes::VmFeatures) : Array({String, String, Bool})
         [
           {"Give freed disk space back to the host", "When you delete files inside the VM, its weekly fstrim job tells the host and the VM's disk file shrinks.", features.discard},
@@ -472,6 +522,7 @@ module Hotdish
         jobs = Hotdish::Jobs.recent(20, vm.id)
         page.active_job = jobs.find { |job| !job.finished? }
         page.data_disks = Hotdish::VMs::Disks.list(vm.id)
+        load_pending(page, vm)
         load_backup_facts(page, vm)
         if vm.rescue?
           page.rescue_session = Hotdish::VMs::Rescue.find?(vm.id)
@@ -501,6 +552,8 @@ module Hotdish
         when "network"
           load_network(page, vm)
           load_firewalls(page, vm)
+          page.dns_override = Hotdish::VMs::VmDns.for(vm.id)
+          page.dns_effective = Hotdish::VMs::VmDns.effective(page.addresses, page.dns_override)
         when "settings"
           case page.section
           when "access"
@@ -508,6 +561,7 @@ module Hotdish
           when "setup"
             page.saved_scripts = Hotdish::VMs::Scripts.all
             load_features(page, vm)
+            load_config(page, vm)
             page.saved_scripts = Hotdish::VMs::Scripts.all
           when "manage"
             page.ssh_keys = Hotdish::SSHKeys.all
