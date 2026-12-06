@@ -1,7 +1,6 @@
 require "../../spec_helper"
 require "./scripted_runner"
 require "./builders"
-require "./stubs"
 require "../../../src/hotdish/local_host/local_host"
 
 module SpecSupport
@@ -11,6 +10,8 @@ module SpecSupport
     getter host : Hotdish::LocalHost
     getter reporter : Hotdish::Jobs::MemoryReporter
     getter root : String
+    getter backup_calls = [] of Hotdish::HostTypes::BackupRequest
+    getter restore_calls = [] of Hotdish::HostTypes::RestoreRequest
 
     def initialize(domain_state : String = "running")
       @root = SpecSupport.tmpdir
@@ -26,6 +27,11 @@ module SpecSupport
       @host.agent.poll_interval = 0.seconds
       @host.agent.max_poll_interval = 1.millisecond
       @host.skip_ip_filter = false
+      @host.backup_pipeline = ->(request : Hotdish::HostTypes::BackupRequest, _reporter : Hotdish::Jobs::Reporter) do
+        @backup_calls << request
+        Hotdish::HostTypes::BackupResult.new(request.object_prefix, 10_i64, "0" * 64, 5_i64, "{}")
+      end
+      @host.restore_pipeline = ->(request : Hotdish::HostTypes::RestoreRequest, _reporter : Hotdish::Jobs::Reporter) { @restore_calls << request; nil }
       @state = domain_state
       install_defaults
       Hotdish::Shell.runner = @runner

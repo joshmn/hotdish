@@ -1,6 +1,5 @@
 require "../spec_helper"
 require "./support/snapshot_script"
-require "./support/stubs"
 
 private def setup(names : Array(String) = [] of String, state : String = "running") : {SpecSupport::Harness, SpecSupport::SnapshotScript}
   harness = SpecSupport::Harness.new
@@ -441,27 +440,24 @@ describe "Hotdish::LocalHost snapshots" do
   describe "#restore" do
     it "deletes snapshots before an in place restore reaches the pipeline" do
       harness, script = setup([SpecSupport::FIRST_SNAPSHOT], "shut off")
-      Hotdish::Backups::LocalPipeline.restore_calls.clear
       harness.host.restore(restore_request(Hotdish::HostTypes::RestoreMode::InPlace, "web01"), reporter)
       script.virsh_calls("snapshot-delete").map(&.args[4]).should eq([SpecSupport::FIRST_SNAPSHOT])
       script.names.should be_empty
-      Hotdish::Backups::LocalPipeline.restore_calls.size.should eq(1)
+      harness.restore_calls.size.should eq(1)
     end
 
     it "carries on to the pipeline when the domain is not defined" do
       harness, _ = setup
       harness.runner.on("virsh", "-c", "qemu:///system", "snapshot-list", stderr: "error: failed to get domain 'web01'", exit_code: 1)
-      Hotdish::Backups::LocalPipeline.restore_calls.clear
       harness.host.restore(restore_request(Hotdish::HostTypes::RestoreMode::InPlace, "web01"), reporter)
-      Hotdish::Backups::LocalPipeline.restore_calls.size.should eq(1)
+      harness.restore_calls.size.should eq(1)
     end
 
     it "leaves as-new restores alone" do
       harness, script = setup([SpecSupport::FIRST_SNAPSHOT], "shut off")
-      Hotdish::Backups::LocalPipeline.restore_calls.clear
       harness.host.restore(restore_request(Hotdish::HostTypes::RestoreMode::AsNew, "web02"), reporter)
       script.virsh_calls("snapshot-delete").should be_empty
-      Hotdish::Backups::LocalPipeline.restore_calls.size.should eq(1)
+      harness.restore_calls.size.should eq(1)
     end
   end
 end

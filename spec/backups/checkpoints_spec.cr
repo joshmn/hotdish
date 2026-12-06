@@ -39,7 +39,7 @@ module CheckpointSpec
     BackupSpecSupport.use_paths
     BackupSpecSupport.use_fake_age
     Hotdish::Backups::Tools.poll_interval = 10.milliseconds
-    Hotdish::Monitoring::Alerts.reset
+    BackupSpecSupport.mark_alerts
     runner = ScriptedRunner.new
     runner.passthrough("qemu-img")
     runner.on("df", stdout: DF)

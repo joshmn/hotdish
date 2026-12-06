@@ -1,6 +1,6 @@
 require "spec"
 require "file_utils"
-require "../src/hotdish/core"
+require "../src/hotdish"
 
 module SpecSupport
   class FakeRunner < Hotdish::Shell::Runner
@@ -29,6 +29,37 @@ module SpecSupport
       calls.any? { |call| call.command == command && call.args[0, args.size]? == args.to_a }
     end
   end
+
+  class FakeTailscale < Hotdish::Tailscale::Client
+    property devices : Array(Hotdish::Tailscale::Device)
+    getter deleted = [] of String
+    getter minted = [] of String
+
+    def initialize(@devices = [] of Hotdish::Tailscale::Device)
+      super("fake-client", "fake-secret")
+    end
+
+    def delete_device(id : String) : Nil
+      @deleted << id
+    end
+
+    def mint_auth_key(tags : Array(String), description : String) : String
+      @minted << description
+      "tskey-auth-spec"
+    end
+
+    def self.install(devices = [] of Hotdish::Tailscale::Device) : FakeTailscale
+      client = new(devices)
+      Hotdish::Tailscale.client_override = client
+      client
+    end
+
+    def self.device(id : String, hostname : String, addresses : Array(String) = [] of String, online : Bool = true) : Hotdish::Tailscale::Device
+      Hotdish::Tailscale::Device.new(id, hostname, addresses, online, nil, ["tag:hotdish"])
+    end
+  end
+
+  class_getter notifications = [] of Hotdish::Monitoring::Notification
 
   def self.tmpdir : String
     path = File.join(Dir.tempdir, "hotdish-spec-#{Random::Secure.hex(6)}")
@@ -66,13 +97,32 @@ module SpecSupport
 end
 
 Hotdish.setup_logging(Log::Severity::Error, IO::Memory.new)
+Hotdish::Web::App.draw_routes
+
+REAL_ROLLUP_HOUR    = Hotdish::Remote::Hooks.rollup_hour
+REAL_RECONCILE_HOST = Hotdish::Remote::Hooks.reconcile_host
+REAL_S3_TEST        = Hotdish::Web::Routes::Integrations.s3_test
+REAL_SMTP_TEST      = Hotdish::Web::Routes::Integrations.smtp_test
 
 Spec.before_each do
+  root = SpecSupport.tmpdir
+  Hotdish::Paths.root = root
+  Hotdish::Paths.etc = File.join(root, "etc")
+  Hotdish::Remote::Hooks.rollup_hour = REAL_ROLLUP_HOUR
+  Hotdish::Remote::Hooks.reconcile_host = REAL_RECONCILE_HOST
+  Hotdish::Web::Routes::Integrations.s3_test = REAL_S3_TEST
+  Hotdish::Web::Routes::Integrations.smtp_test = REAL_SMTP_TEST
   SpecSupport.fresh_database
   SpecSupport.fresh_secret_box
   Hotdish::Shell.runner = SpecSupport::FakeRunner.new
   Hotdish::Checkins.reset!
+  Hotdish::Tailscale.client_override = nil
+  Hotdish::Monitoring.reset!
+  Hotdish::VMs::Drift.clear_reports
+  SpecSupport.notifications.clear
+  Hotdish::Monitoring::Notifier.sink = ->(notification : Hotdish::Monitoring::Notification) { SpecSupport.notifications << notification; nil }
   Hotdish::Jobs::Slots.poll = 10.milliseconds
+  Hotdish::Jobs.idle_poll = 10.milliseconds
 end
 
 Spec.after_each do

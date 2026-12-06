@@ -1,8 +1,6 @@
 require "./support/host_browser"
 require "../../src/hotdish/web/routes/isos"
 
-Hotdish::Web::Routes::Isos.draw
-
 describe "the ISOs tab on a host" do
   it "lists the server's ISOs with the forms to add more" do
     browser = HostIntakeBrowser.session

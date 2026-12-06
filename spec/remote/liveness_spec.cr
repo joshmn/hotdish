@@ -77,12 +77,11 @@ describe Hotdish::Remote::Liveness do
     Hotdish::Hosts.get?(host_id).should be_nil
     now = 130_i64
     liveness.tick
-    call = Hotdish::Monitoring::Alerts.calls.last
-    call.op.should eq("fire")
-    call.rule_key.should eq("host_offline")
-    call.subject.should eq("host:rack")
-    call.host_id.should eq(host_id)
+    alert = Hotdish::Monitoring::Alerts.firing_for("host_offline").first
+    alert.subject.should eq("host:rack")
+    alert.host_id.should eq(host_id)
     liveness.seen(host_id)
-    Hotdish::Monitoring::Alerts.calls.last.op.should eq("resolve")
+    Hotdish::Monitoring::Alerts.firing_for("host_offline").should be_empty
+    Hotdish::Monitoring::Alerts.find(alert.id).not_nil!.status.should eq("resolved")
   end
 end

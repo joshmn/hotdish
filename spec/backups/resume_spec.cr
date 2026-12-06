@@ -51,6 +51,7 @@ describe "picking backup jobs back up after a panel restart" do
     vm_id = BackupSpecSupport.add_vm("web01")
     job_id = resumed_job("backup", vm_id, "web01", {"kind" => "manual"})
     backup_id, prefix = running_backup(vm_id, job_id)
+    Hotdish::Monitoring::Alerts.fire("backup_failed", "vm:web01", "the last backup failed", 1_i64)
     result = Hotdish::HostTypes::BackupResult.new(prefix, 1234_i64, "ab" * 32, 99_i64, manifest_text(1234))
     job = resume_with(job_id, Hotdish::Jobs::Resume::Outcome.new(JSON.parse(result.to_json)))
     job.status.should eq("succeeded")
@@ -58,7 +59,7 @@ describe "picking backup jobs back up after a panel restart" do
     backup.status.should eq("succeeded")
     backup.size_bytes.should eq(1234)
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM audit_log WHERE action = 'backup.complete' AND result = 'ok'", as: Int64).should eq(1)
-    Hotdish::Monitoring::Alerts.calls.any? { |call| call.kind == "resolve" && call.rule == "backup_failed" }.should be_true
+    BackupSpecSupport.resolved?("backup_failed").should be_true
   end
 
   it "fails the backup when the host reported an error" do
@@ -71,7 +72,7 @@ describe "picking backup jobs back up after a panel restart" do
     backup = Hotdish::Backups::Store.backup(backup_id).not_nil!
     backup.status.should eq("failed")
     backup.error.should eq("upload died")
-    Hotdish::Monitoring::Alerts.fired("backup_failed").size.should eq(1)
+    BackupSpecSupport.fired("backup_failed").size.should eq(1)
   end
 
   it "finishes an in place restore" do

@@ -157,7 +157,7 @@ module Hotdish
         Hotdish.db.writer.exec("UPDATE hosts SET status = 'online', behind_events = 0 WHERE id = ?", @host_id)
         Events.publish("host:#{@host_id}", "status", {status: "online"})
         Remote.announce_vms(@host_id, nil)
-        Hooks.reconcile_host(@host_id)
+        Hooks.reconcile_host.call(@host_id)
         push_config
         Hooks.host_connected.call(@host_id)
       rescue error : Host::Error

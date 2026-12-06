@@ -292,20 +292,20 @@ describe Hotdish::Monitoring::Engine do
   describe "ip_pool_low" do
     it "fires when free addresses drop under the threshold for hosts that have a subnet" do
       Hotdish.db.writer.exec("INSERT INTO subnets (host_id, cidr, gateway, dns) VALUES (1, '10.0.0.0/24', '10.0.0.1', '1.1.1.1')")
-      Hotdish::VMs::IpPool.free = {1_i64 => 2}
+      MonitoringSpec.pool(1_i64, 2)
       Hotdish::Monitoring::Engine.run
       firing_subjects("ip_pool_low").should be_empty
-      Hotdish::VMs::IpPool.free = {1_i64 => 1}
+      MonitoringSpec.pool(1_i64, 1)
       Hotdish::Monitoring::Engine.run
       firing_subjects("ip_pool_low").should eq ["host:local"]
-      Hotdish::VMs::IpPool.free = {1_i64 => 10}
+      MonitoringSpec.pool(1_i64, 10)
       Hotdish::Monitoring::Engine.run
       firing_subjects("ip_pool_low").should be_empty
     end
 
     it "resolves when the subnet goes away" do
       Hotdish.db.writer.exec("INSERT INTO subnets (host_id, cidr, gateway, dns) VALUES (1, '10.0.0.0/24', '10.0.0.1', '1.1.1.1')")
-      Hotdish::VMs::IpPool.free = {1_i64 => 0}
+      MonitoringSpec.pool(1_i64, 0)
       Hotdish::Monitoring::Engine.run
       firing_subjects("ip_pool_low").size.should eq 1
       Hotdish.db.writer.exec("DELETE FROM subnets")
@@ -314,7 +314,6 @@ describe Hotdish::Monitoring::Engine do
     end
 
     it "skips hosts without a subnet" do
-      Hotdish::VMs::IpPool.free = {1_i64 => 0}
       Hotdish::Monitoring::Engine.run
       firing_subjects("ip_pool_low").should be_empty
     end
@@ -384,8 +383,8 @@ describe Hotdish::Monitoring::Engine do
   end
 
   it "keeps evaluating other rules when the pool lookup raises" do
-    Hotdish::VMs::IpPool.failing = true
     Hotdish.db.writer.exec("INSERT INTO subnets (host_id, cidr, gateway, dns) VALUES (1, '10.0.0.0/24', '10.0.0.1', '1.1.1.1')")
+    Hotdish.db.writer.exec("ALTER TABLE ips RENAME TO ips_gone")
     host.stats = MonitoringSpec.host_stats(libvirtd_up: false)
     sample(host, clock)
     Hotdish::Monitoring::Engine.run

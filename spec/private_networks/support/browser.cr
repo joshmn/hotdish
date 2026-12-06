@@ -3,7 +3,6 @@ require "../../../src/hotdish/web/auth_handler"
 require "../../../src/hotdish/web/routes/private_networks"
 
 Hotdish::Auth.bcrypt_cost = 4
-Hotdish::Web::Routes::PrivateNetworks.draw
 
 class PrivateNetworkBrowser
   record Reply, status : Int32, headers : HTTP::Headers, body : String do

@@ -1,7 +1,6 @@
 require "../spec_helper"
 require "yaml"
 require "./support/builders"
-require "./support/stubs"
 require "../../src/hotdish/local_host/local_host"
 
 private def image_for(profile : Hotdish::OsProfiles::Profile, arch : String = "amd64") : Hotdish::HostTypes::ImageSpec

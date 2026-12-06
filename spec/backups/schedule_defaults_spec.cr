@@ -204,15 +204,15 @@ describe "pruning with a space limit" do
     Hotdish::Backups::Store.save_schedule(current.copy_with(custom_size: true, max_size_gb: 2))
     Hotdish::Backups::Pruner.doomed(vm_id, Hotdish::Backups::Pruner.entries_for(vm_id), Hotdish::Backups::Store.schedule(vm_id)).should be_empty
     Hotdish::Backups::Pruner.run(vm_id, "web01", Hotdish::Jobs::MemoryReporter.new)
-    fired = Hotdish::Monitoring::Alerts.fired("backup_size_limit")
+    fired = BackupSpecSupport.fired("backup_size_limit")
     fired.size.should eq(1)
     fired.first.subject.should eq("vm:web01")
     fired.first.message.should eq("web01's backups use 3 GB, over its 2 GB limit, and nothing more can be deleted without breaking a backup you're keeping")
-    Hotdish::Monitoring::Alerts.reset
+    BackupSpecSupport.mark_alerts
     Hotdish::Backups::Store.save_schedule(current.copy_with(custom_size: true, max_size_gb: 10))
     Hotdish::Backups::Pruner.run(vm_id, "web01", Hotdish::Jobs::MemoryReporter.new)
-    Hotdish::Monitoring::Alerts.fired("backup_size_limit").should be_empty
-    Hotdish::Monitoring::Alerts.calls.map { |call| {call.kind, call.rule} }.should contain({"resolve", "backup_size_limit"})
+    BackupSpecSupport.fired("backup_size_limit").should be_empty
+    BackupSpecSupport.resolved?("backup_size_limit").should be_true
   end
 
   it "keeps what a running backup builds on" do
@@ -260,23 +260,24 @@ describe "storage checks" do
     id = ChainSupport.record(vm_id, Time.utc.to_unix)
     resize(id, 3_i64 * GB)
     Hotdish::Backups::Scheduler.check_storage
-    Hotdish::Monitoring::Alerts.fired("backup_storage_warning").should be_empty
+    BackupSpecSupport.fired("backup_storage_warning").should be_empty
     Hotdish::Settings.set("backup.warn_total_gb", "2")
     Hotdish::Backups::Scheduler.check_storage
-    warning = Hotdish::Monitoring::Alerts.fired("backup_storage_warning")
+    warning = BackupSpecSupport.fired("backup_storage_warning")
     warning.size.should eq(1)
     warning.first.message.should eq("backups use 3 GB in S3, over the 2 GB warning set on Defaults")
-    Hotdish::Monitoring::Alerts.reset
+    BackupSpecSupport.mark_alerts
+    Hotdish::Monitoring::Alerts.fire(Hotdish::Backups::Pruner::SIZE_ALERT, "vm:web01", "web01's backups are over their limit", 1_i64)
     Hotdish::Settings.set("backup.warn_total_gb", "")
     Hotdish::Settings.set("backup.max_size_gb", "1")
     Hotdish::Backups::Scheduler.check_storage
-    resolved = Hotdish::Monitoring::Alerts.calls.select { |call| call.kind == "resolve" }.map(&.rule)
+    resolved = BackupSpecSupport.resolved.map(&.rule_key)
     resolved.should contain("backup_storage_warning")
     resolved.should_not contain("backup_size_limit")
     Hotdish::Settings.set("backup.max_size_gb", "5")
-    Hotdish::Monitoring::Alerts.reset
+    BackupSpecSupport.mark_alerts
     Hotdish::Backups::Scheduler.check_storage
-    Hotdish::Monitoring::Alerts.calls.select { |call| call.kind == "resolve" }.map(&.rule).should contain("backup_size_limit")
+    BackupSpecSupport.resolved.map(&.rule_key).should contain("backup_size_limit")
   end
 end
 

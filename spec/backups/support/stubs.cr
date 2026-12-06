@@ -1,227 +1,3 @@
-module Hotdish
-  module VMs
-    record VM,
-      id : Int64,
-      host_id : Int64,
-      name : String,
-      uuid : String?,
-      mac : String,
-      image_id : Int64,
-      script_id : Int64?,
-      baseline : Bool,
-      protected : Bool,
-      vcpus : Int32,
-      ram_mb : Int64,
-      disk_gb : Int64,
-      desired_state : String,
-      status : String,
-      tailscale_ip : String?,
-      tailscale_device_id : String?,
-      notes : String,
-      created_at : Int64,
-      updated_at : Int64,
-      ip_address : String?,
-      username : String,
-      ipv6_address : String? = nil
-
-    module Repo
-      def self.row(rs : DB::ResultSet) : VM
-        id = rs.read(Int64)
-        host_id = rs.read(Int64)
-        name = rs.read(String)
-        uuid = rs.read(String?)
-        mac = rs.read(String)
-        image_id = rs.read(Int64)
-        script_id = rs.read(Int64?)
-        baseline = rs.read(Int64) == 1
-        locked = rs.read(Int64) == 1
-        vcpus = rs.read(Int64).to_i32
-        ram_mb = rs.read(Int64)
-        disk_gb = rs.read(Int64)
-        desired = rs.read(String)
-        status = rs.read(String)
-        created = rs.read(Int64)
-        updated = rs.read(Int64)
-        VM.new(id, host_id, name, uuid, mac, image_id, script_id, baseline, locked, vcpus, ram_mb, disk_gb, desired, status, nil, nil, "", created, updated, "10.0.0.#{id + 10}", "ubuntu")
-      end
-
-      COLUMNS = "id, host_id, name, uuid, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, created_at, updated_at"
-
-      def self.all : Array(VM)
-        Hotdish.db.reader.query_all("SELECT #{COLUMNS} FROM vms ORDER BY id") { |rs| row(rs) }
-      end
-
-      def self.find?(id : Int64) : VM?
-        Hotdish.db.reader.query_one?("SELECT #{COLUMNS} FROM vms WHERE id = ?", id) { |rs| row(rs) }
-      end
-
-      def self.find_by_name?(name : String) : VM?
-        Hotdish.db.reader.query_one?("SELECT #{COLUMNS} FROM vms WHERE name = ?", name) { |rs| row(rs) }
-      end
-    end
-
-    class Error < Exception
-    end
-
-    class PoolEmptyError < Error
-    end
-
-    class ValidationError < Error
-    end
-
-    module Capacity
-      class_property reasons : Array(String) = [] of String
-      class_property calls = [] of {Int32, Int64, Int64, Int64}
-
-      def self.check(host : Hotdish::Host, vcpus : Int32, ram_mb : Int64, disk_gb : Int64, scratch_bytes : Int64 = 0_i64) : Array(String)
-        @@calls << {vcpus, ram_mb, disk_gb, scratch_bytes}
-        @@reasons
-      end
-
-      def self.reset : Nil
-        @@reasons = [] of String
-        @@calls.clear
-      end
-    end
-
-    module IpPool
-      record Address, id : Int64, subnet_id : Int64, address : String, state : String, vm_id : Int64?, prefix : Int32, gateway : String, dns : Array(String), on_link : Bool = false, provider_mac : String? = nil,
-        is_primary : Bool = false, vlan : Int32? = nil, family : Int32 = 4, routed : Bool = false
-
-      class_property ipv6_blocks : Bool = false
-      class_getter released = [] of Int64
-
-      def self.ipv6_block?(host_id : Int64, same_vlan : VlanMatch = VlanMatch.any) : Bool
-        @@ipv6_blocks
-      end
-
-      def self.reserve_ipv6(host_id : Int64, vm_id : Int64, address : String? = nil, same_vlan : VlanMatch = VlanMatch.any, primary : Bool = false) : Address
-        @@reserved << {host_id, vm_id, address}
-        Address.new(900_i64 + vm_id, 2_i64, address || "2001:db8:#{host_id}::#{vm_id + 256}", "reserved", vm_id, 64, "fe80::1", ["2606:4700:4700::1111"], true, nil, primary, nil, 6, false)
-      end
-
-      def self.release(vm_id : Int64) : Nil
-        @@released << vm_id
-      end
-
-      def self.mark_reserved_used(vm_id : Int64) : Nil
-      end
-
-      class_property provider_mac : String? = nil
-
-      class_property empty : Bool = false
-      class_property used = [] of Int64
-      class_property next_host : Int32 = 50
-      class_getter reserved = [] of {Int64, Int64, String?}
-
-      def self.reserve(host_id : Int64, vm_id : Int64, address : String? = nil) : Address
-        @@reserved << {host_id, vm_id, address}
-        raise PoolEmptyError.new("no free addresses") if @@empty
-        raise ValidationError.new("#{address} is not in any subnet on this host") if address && !address.starts_with?("192.168.#{host_id}0.")
-        @@next_host += 1
-        Address.new(@@next_host.to_i64, 1_i64, address || "192.168.#{host_id}0.#{@@next_host}", "reserved", vm_id, 24, "192.168.#{host_id}0.1", ["1.1.1.1"], false, @@provider_mac)
-      end
-
-      def self.mark_used(address_id : Int64) : Nil
-        @@used << address_id
-      end
-
-      def self.reset : Nil
-        @@empty = false
-        @@used.clear
-        @@reserved.clear
-        @@next_host = 50
-        @@provider_mac = nil
-        @@ipv6_blocks = false
-        @@released.clear
-      end
-    end
-
-    module Images
-      record Image, id : Int64, default_username : String
-
-      def self.find?(id : Int64) : Image?
-        Image.new(id, "ubuntu")
-      end
-
-      def self.username_for(image : Image) : String
-        image.default_username
-      end
-    end
-  end
-
-  module Keys
-    class Error < Exception
-    end
-
-    class_property identity_path : String = __FILE__
-
-    def self.age_identity_path : String
-      @@identity_path
-    end
-
-    def self.age_recipient : String
-      "age1stubrecipient"
-    end
-
-    def self.age_identity : String
-      "AGE-SECRET-KEY-STUB"
-    end
-
-    def self.recovery_kit(passphrase : String) : Bytes
-      "kit:#{passphrase}".to_slice
-    end
-  end
-
-  module VMs
-    module Reconciler
-      def self.reconcile_host(host_id : Int64) : Nil
-      end
-    end
-  end
-
-  module Tailscale
-    class_property key : String? = nil
-
-    def self.auth_key_for(vm_name : String) : String?
-      @@key
-    end
-  end
-
-  module Monitoring
-    module Rollup
-      def self.write_hour(hour_start : Int64) : Nil
-      end
-    end
-
-    module Alerts
-      record Call, kind : String, rule : String, subject : String, message : String
-
-      class_getter calls = [] of Call
-
-      def self.fire(rule_key : String, subject : String, message : String, host_id : Int64? = nil) : Nil
-        @@calls << Call.new("fire", rule_key, subject, message)
-      end
-
-      class_property raise_on_resolve : Bool = false
-
-      def self.resolve(rule_key : String, subject : String) : Nil
-        raise "alerts are down" if @@raise_on_resolve
-        @@calls << Call.new("resolve", rule_key, subject, "")
-      end
-
-      def self.fired(rule : String) : Array(Call)
-        @@calls.select { |call| call.kind == "fire" && call.rule == rule }
-      end
-
-      def self.reset : Nil
-        @@calls.clear
-        @@raise_on_resolve = false
-      end
-    end
-  end
-end
-
 module BackupSpecSupport
   class StubHost < Hotdish::Host
     property online : Bool = true
@@ -342,8 +118,10 @@ module BackupSpecSupport
       [] of DomainStats
     end
 
+    property capacity_value : Capacity = Capacity.new("/var/lib/hotdish", 4000_i64 * 1024 * 1024 * 1024, 3000_i64 * 1024 * 1024 * 1024, 0_i64, 262_144_i64, 0_i64, 64, 0, 2000_i64 * 1024 * 1024 * 1024)
+
     def capacity : Capacity
-      raise "unused"
+      capacity_value
     end
 
     def cancel_domain_job(name : String) : Nil
@@ -393,13 +171,57 @@ module BackupSpecSupport
     end
   end
 
+  AGE_RECIPIENT = "age1stubrecipient"
+
+  @@alert_mark = 0_i64
+  @@resolved_before = Set(Int64).new
+
+  def self.mark_alerts : Nil
+    @@alert_mark = Hotdish.db.reader.query_one("SELECT COALESCE(MAX(id), 0) FROM alerts", as: Int64)
+    @@resolved_before = Hotdish.db.reader.query_all("SELECT id FROM alerts WHERE status = 'resolved'", as: Int64).to_set
+  end
+
+  def self.fired(rule : String) : Array(Hotdish::Monitoring::Alert)
+    Hotdish.db.reader.query_all("SELECT #{Hotdish::Monitoring::Alert::COLUMNS} FROM alerts WHERE rule_key = ? AND id > ? ORDER BY id", rule, @@alert_mark) { |rs| Hotdish::Monitoring::Alert.from_rs(rs) }
+  end
+
+  def self.fired_rules : Array(String)
+    Hotdish.db.reader.query_all("SELECT rule_key FROM alerts WHERE id > ? ORDER BY id", @@alert_mark, as: String)
+  end
+
+  def self.resolved : Array(Hotdish::Monitoring::Alert)
+    rows = Hotdish.db.reader.query_all("SELECT #{Hotdish::Monitoring::Alert::COLUMNS} FROM alerts WHERE status = 'resolved' ORDER BY id") { |rs| Hotdish::Monitoring::Alert.from_rs(rs) }
+    rows.reject { |alert| @@resolved_before.includes?(alert.id) }
+  end
+
+  def self.resolved?(rule : String, subject : String? = nil) : Bool
+    resolved.any? { |alert| alert.rule_key == rule && (subject.nil? || alert.subject == subject) }
+  end
+
+  def self.pool(host_id : Int64) : Nil
+    base = "192.168.#{host_id}0"
+    Hotdish::VMs::IpPool.add_subnet(host_id, "#{base}.0/24", "#{base}.1", ["1.1.1.1"], [] of String, Hotdish::Audit::Actor.system)
+  end
+
+  def self.address_state(address : String) : {String, Int64?}?
+    Hotdish.db.reader.query_one?("SELECT state, vm_id FROM ips WHERE address = ?", address, as: {String, Int64?})
+  end
+
+  def self.held_addresses : Array({String, String, Int64?})
+    Hotdish.db.reader.query_all("SELECT address, state, vm_id FROM ips WHERE state IN ('reserved', 'used') ORDER BY address", as: {String, String, Int64?})
+  end
+
   def self.reset : Nil
-    Hotdish::VMs::Capacity.reset
-    Hotdish::VMs::IpPool.reset
-    Hotdish::Monitoring::Alerts.reset
-    Hotdish::Tailscale.key = nil
+    @@alert_mark = 0_i64
+    @@resolved_before.clear
     Hotdish::Hosts.clear
-    Hotdish::Keys.identity_path = __FILE__
+    pool(1_i64)
+    install_age_key
+  end
+
+  def self.install_age_key : Nil
+    Dir.mkdir_p(Hotdish::Paths.keys)
+    File.write(Hotdish::Keys.age_identity_path, "# public key: #{AGE_RECIPIENT}\nAGE-SECRET-KEY-STUB\n")
   end
 
   def self.configure_s3(endpoint : String = "http://127.0.0.1:9", bucket : String = "bkt") : Nil
@@ -419,7 +241,9 @@ module BackupSpecSupport
   end
 
   def self.add_host(name : String = "rack") : Int64
-    Hotdish.db.writer.exec("INSERT INTO hosts (name, kind) VALUES (?, 'remote')", name).last_insert_id
+    id = Hotdish.db.writer.exec("INSERT INTO hosts (name, kind) VALUES (?, 'remote')", name).last_insert_id
+    pool(id)
+    id
   end
 
   def self.custom_s3(host_id : Int64, access : String = "RACKKEY", secret : String = "racksecret", prefix : String? = "rack-prefix") : Nil

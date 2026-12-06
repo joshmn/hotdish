@@ -7,21 +7,15 @@ private def insert_vm(name : String = "web01", status : String = "ready") : Hotd
 end
 
 describe Hotdish::Web::VMPresenter do
-  before_each do
-    Hotdish::Monitoring.vm_stats.clear
-    Hotdish::Monitoring.points.clear
-  end
-
   it "charts the hottest sensor per chip, with every sensor of a busy chip in its own detail chart" do
-    Hotdish::Monitoring.temperature_names = [] of String
     Hotdish::Web::HostPresenter.charts(1_i64, "1h").map(&.title).reject(&.starts_with?("Temperature")).size.should eq(5)
     Hotdish::Web::HostPresenter.charts(1_i64, "1h").any?(&.detail).should be_false
-    Hotdish::Monitoring.temperature_names = [
+    [
       "temphot:coretemp 1", "temphot:coretemp 2", "temphot:nvme 1",
       "temp:coretemp 1 Package id 0", "temp:coretemp 1 Core 0", "temp:coretemp 1 Core 1",
       "temp:coretemp 2 Package id 1", "temp:coretemp 2 Core 0",
       "temp:nvme 1 Composite",
-    ]
+    ].each { |metric| WebSpec.stored_metric("host", metric, 3600_i64, 40.0, table: "metrics_1h") }
     charts = Hotdish::Web::HostPresenter.charts(1_i64, "1h")
     headline = charts.find!(&.title.starts_with?("Temperature"))
     headline.detail.should be_false
@@ -32,9 +26,8 @@ describe Hotdish::Web::VMPresenter do
     series[0]["url"].as_s.should contain("metric=temphot%3Acoretemp+1")
     details = charts.select(&.detail)
     details.map(&.title).should eq(["coretemp 1, every sensor", "coretemp 2, every sensor"])
-    JSON.parse(details[0].series_json).as_a.map(&.["label"].as_s).should eq(["Package id 0", "Core 0", "Core 1"])
-    JSON.parse(details[1].series_json).as_a.map(&.["label"].as_s).should eq(["Package id 1", "Core 0"])
-    Hotdish::Monitoring.temperature_names = [] of String
+    JSON.parse(details[0].series_json).as_a.map(&.["label"].as_s).should eq(["Core 0", "Core 1", "Package id 0"])
+    JSON.parse(details[1].series_json).as_a.map(&.["label"].as_s).should eq(["Core 0", "Package id 1"])
   end
 
   it "uses the domain state for a ready VM and the status otherwise" do
@@ -65,7 +58,7 @@ describe Hotdish::Web::VMPresenter do
 
   it "builds rows with host, image, stats and backup times" do
     insert_vm("web01")
-    Hotdish::Monitoring.vm_stats["web01"] = WebSpec.domain_stats
+    WebSpec.sample_vm(WebSpec.domain_stats)
     Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, started_at, finished_at) VALUES (1, 1, 'web01', 'manual', 'p/', 'succeeded', 90, 100)")
     row = Hotdish::Web::VMPresenter.rows(Hotdish::VMs::Repo.all).first
     row.host_name.should eq("local")
@@ -77,7 +70,7 @@ describe Hotdish::Web::VMPresenter do
 
   it "serializes a VM for the API" do
     insert_vm("web01")
-    Hotdish::Monitoring.vm_stats["web01"] = WebSpec.domain_stats
+    WebSpec.sample_vm(WebSpec.domain_stats)
     json = JSON.parse(Hotdish::Web::VMPresenter.json(Hotdish::Web::VMPresenter.rows(Hotdish::VMs::Repo.all).first).to_json)
     json["name"].should eq("web01")
     json["state"].should eq("running")
@@ -101,8 +94,11 @@ describe Hotdish::Web::VMPresenter do
 
   it "sums disk and network series for sparklines" do
     vm = insert_vm("web01")
-    Hotdish::Monitoring.points["vm:web01|disk_read"] = [{1_i64, 1.0}, {2_i64, 2.0}]
-    Hotdish::Monitoring.points["vm:web01|disk_write"] = [{2_i64, 5.0}, {3_i64, 1.0}]
+    Hotdish::Monitoring.clock = -> { Time.unix(10_000) }
+    WebSpec.stored_metric("vm:web01", "disk_read", 9_001_i64, 1.0)
+    WebSpec.stored_metric("vm:web01", "disk_read", 9_002_i64, 2.0)
+    WebSpec.stored_metric("vm:web01", "disk_write", 9_002_i64, 5.0)
+    WebSpec.stored_metric("vm:web01", "disk_write", 9_003_i64, 1.0)
     Hotdish::Web::VMPresenter.series(vm, ["disk_read", "disk_write"], 1.hour).should eq([1.0, 7.0, 1.0])
   end
 
@@ -330,9 +326,9 @@ end
 describe "pages inside the layout" do
   it "renders the pages that don't need route params" do
     insert_vm("web01")
-    Hotdish::Monitoring.host_stats = WebSpec.host_stats
-    Hotdish::Monitoring.vm_stats["web01"] = WebSpec.domain_stats
-    Hotdish::Monitoring::Alerts.firing_alerts = [Hotdish::Monitoring::Alert.new(1_i64, "host_disk", "host:1", "Disk is at 91%", 1_700_000_000_i64, nil)]
+    WebSpec.sample_host(WebSpec.host_stats)
+    WebSpec.sample_vm(WebSpec.domain_stats)
+    Hotdish::Monitoring::Alerts.fire("host_disk", "host:1", "Disk is at 91%", 1_i64)
 
     dashboard = Hotdish::Web::Routes::Dashboard.page(WebSpec.env)
     dashboard.should contain("<title>Dashboard - Hot Dish</title>")

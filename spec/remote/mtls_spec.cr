@@ -124,13 +124,14 @@ describe "agent over real mutual TLS" do
 
   it "asks a connected agent to upgrade to the controller version, sending no url" do
     rig = MtlsRig.new
+    job_id = nil
     begin
       agent = rig.start_agent
       received = Channel(String).new(1)
       rig.client.dispatcher.upgrade = ->(version : String) { received.send(version); nil }
       SpecSupport.eventually(10.seconds) { Hotdish.db.reader.query_one("SELECT status FROM hosts WHERE id = ?", rig.host_id, as: String) == "online" }
       Hotdish.db.writer.exec("UPDATE hosts SET agent_version = '0.0.1' WHERE id = ?", rig.host_id)
-      Hotdish::Remote::Controller.upgrade_agent(rig.host_id, Hotdish::Audit::Actor.new("josh"))
+      job_id = Hotdish::Remote::Controller.upgrade_agent(rig.host_id, Hotdish::Audit::Actor.new("josh"))
       select
       when version = received.receive
         version.should eq(Hotdish::VERSION)
@@ -139,6 +140,7 @@ describe "agent over real mutual TLS" do
       end
       Hotdish.db.reader.query_one("SELECT actor FROM audit_log WHERE action = 'host.upgrade_agent'", as: String).should eq("josh")
     ensure
+      job_id.try { |id| Hotdish::Jobs.cancel(id) }
       rig.finish
     end
   end

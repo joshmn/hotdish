@@ -57,7 +57,7 @@ describe Hotdish::Backups::AgentJobs do
     row.job_id.should eq(job)
     row.restorable?.should be_true
     Hotdish::Backups::Store.latest_success(vm_id).not_nil!.id.should eq(row.id)
-    Hotdish::Monitoring::Alerts.fired("backup_failed").should be_empty
+    BackupSpecSupport.fired("backup_failed").should be_empty
     subject = Hotdish::Jobs.find(job).not_nil!.subject
     subject.type.should eq("backup")
     subject.id.should eq(row.id)
@@ -125,7 +125,7 @@ describe Hotdish::Backups::AgentJobs do
     rows(vm_id).none?(&.status.==("succeeded")).should be_true
     rows(vm_id).size.should eq(bad.size)
     rows(vm_id).all?(&.object_prefix.empty?).should be_true
-    Hotdish::Monitoring::Alerts.fired("backup_failed").size.should eq(bad.size)
+    BackupSpecSupport.fired("backup_failed").map { |alert| {alert.subject, alert.status} }.should eq([{"vm:web01", "firing"}])
   end
 
   it "refuses a result whose checksum, size or manifest don't agree" do
@@ -156,14 +156,15 @@ describe Hotdish::Backups::AgentJobs do
     row.status.should eq("failed")
     row.error.should eq("disk is gone")
     row.object_prefix.should eq("")
-    Hotdish::Monitoring::Alerts.fired("backup_failed").size.should eq(1)
+    BackupSpecSupport.fired("backup_failed").size.should eq(1)
   end
 
   it "resolves the failure alert after a good backup" do
     rack, _ = setup_hosts
     vm_id = BackupSpecSupport.add_vm("web01", rack)
+    Hotdish::Monitoring::Alerts.fire("backup_failed", "vm:web01", "the last backup failed", rack)
     Hotdish::Backups::AgentJobs.record(rack, agent_job(rack, vm_id, "web01", ref: "a"), event_for(result_for(prefix_for("web01"))))
-    Hotdish::Monitoring::Alerts.calls.any? { |call| call.kind == "resolve" && call.rule == "backup_failed" && call.subject == "vm:web01" }.should be_true
+    BackupSpecSupport.resolved?("backup_failed", "vm:web01").should be_true
   end
 
   it "applies a late result to a backup the panel gave up on" do
@@ -262,6 +263,6 @@ describe Hotdish::Backups::AgentJobs do
     row = rows(vm_id).first
     row.status.should eq("failed")
     row.error.not_nil!.should contain("can't be restored")
-    Hotdish::Monitoring::Alerts.fired("backup_failed").first.message.should contain("can't be restored")
+    BackupSpecSupport.fired("backup_failed").first.message.should contain("can't be restored")
   end
 end

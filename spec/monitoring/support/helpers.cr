@@ -1,7 +1,6 @@
 require "http/server"
 require "../../spec_helper"
 require "./stub_host"
-require "./stubs"
 require "../../../src/hotdish/monitoring/monitoring"
 require "../../../src/hotdish/mailer"
 
@@ -50,10 +49,12 @@ module MonitoringSpec
     Hotdish::Monitoring::Engine.reset!
     Hotdish::Monitoring::Engine.clear_after = 1
     Hotdish::Monitoring::Notifier.sink = sink.to_proc
-    Hotdish::VMs::Repo.all = [] of Hotdish::VMs::VM
-    Hotdish::VMs::IpPool.free = {} of Int64 => Int32
-    Hotdish::VMs::IpPool.failing = false
-    Hotdish::Tailscale.client = nil
+  end
+
+  def self.pool(host_id : Int64, free : Int32) : Nil
+    subnet = Hotdish.db.reader.query_one("SELECT id FROM subnets WHERE host_id = ? ORDER BY id LIMIT 1", host_id, as: Int64)
+    Hotdish.db.writer.exec("DELETE FROM ips WHERE subnet_id = ?", subnet)
+    free.times { |index| Hotdish.db.writer.exec("INSERT INTO ips (subnet_id, address, position, state) VALUES (?, ?, ?, 'free')", subnet, "10.0.0.#{index + 10}", index) }
   end
 
   def self.insert_vm(name : String, host_id : Int64 = 1_i64, desired : String = "running", status : String = "ready") : Int64

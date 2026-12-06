@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "./support/stubs"
 require "./support/scripted_runner"
 require "../../src/hotdish/local_host/local_host"
 

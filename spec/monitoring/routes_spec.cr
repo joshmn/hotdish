@@ -21,8 +21,6 @@ private def call_route(method : String, path : String, form : String? = nil) : R
   RouteResponse.new(parsed.status_code, parsed.body, parsed.headers["Location"]?)
 end
 
-Hotdish::Web::Routes::Monitoring.draw
-
 describe Hotdish::Web::Routes::Monitoring do
   clock = MonitoringSpec::TestClock.new
   sink = MonitoringSpec::Sink.new

@@ -1,8 +1,6 @@
 require "./support/http"
 require "../../src/hotdish/web/routes/ssh_keys"
 
-Hotdish::Web::Routes::SSHKeys.draw
-
 describe "library and network pages over HTTP" do
   before_each do
     WebHttp.setup

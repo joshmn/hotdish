@@ -15,6 +15,7 @@ require "./agent/stream_pump"
 require "./agent/upgrade"
 require "./agent/client"
 require "../backups/agent_scheduler"
+require "../local_host/local_host"
 
 module Hotdish
   module Remote
@@ -141,7 +142,7 @@ module Hotdish
         box = SecretBox.load(Files.secret)
         database = open_database
         host = Hotdish::LocalHost.new(link.host_id, link.host_name)
-        host.crash_watch.start if host.responds_to?(:crash_watch)
+        host.crash_watch.start
         urls = link.dial_urls(config.panel_url)
         connector = TLSConnector.new(urls)
         @@connector = connector

@@ -276,18 +276,17 @@ describe "Hotdish::VMs::Service.reinstall" do
   it "swaps the old tailscale device for a fresh one" do
     host = VMSpec.setup(ReinstallHost.new)
     VMSpec.seed_pool
-    client = Hotdish::Tailscale::Client.new
-    client.devices << Hotdish::Tailscale::Device.new("dev-old", "web01", ["100.101.102.103"], true, nil)
-    Hotdish::Tailscale.stub_client = client
+    client = SpecSupport::FakeTailscale.install
+    client.devices << SpecSupport::FakeTailscale.device("dev-old", "web01", ["100.101.102.103"], true)
     vm = make_vm(host)
     vm.tailscale_device_id.should eq("dev-old")
-    Hotdish::Tailscale.minted.clear
+    client.minted.clear
     client.devices.clear
-    client.devices << Hotdish::Tailscale::Device.new("dev-new", "web01", ["100.101.102.103"], true, nil)
+    client.devices << SpecSupport::FakeTailscale.device("dev-new", "web01", ["100.101.102.103"], true)
     service.reinstall(vm, params, "web01", VMSpec.actor)
     VMSpec.wait_idle
     client.deleted.should eq(["dev-old"])
-    Hotdish::Tailscale.minted.should eq(["web01"])
+    client.minted.should eq(["hotdish web01"])
     Hotdish::VMs::Repo.find!(vm.id).tailscale_device_id.should eq("dev-new")
   end
 

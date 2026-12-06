@@ -10,6 +10,8 @@ module Hotdish
   module Jobs
     Log = ::Log.for("jobs")
 
+    class_property idle_poll : Time::Span = 200.milliseconds
+
     record Job,
       id : Int64,
       host_id : Int64,
@@ -271,7 +273,7 @@ module Hotdish
       deadline = Time.instant + timeout
       while running_count - (waiting ? 0 : waiting_count) > 0
         return false if Time.instant > deadline
-        sleep 200.milliseconds
+        sleep idle_poll
       end
       true
     end

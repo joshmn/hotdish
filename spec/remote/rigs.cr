@@ -8,15 +8,16 @@ class LoopRig
   getter liveness : Hotdish::Remote::Liveness
   property offset : Int64 = 0_i64
   getter host_id : Int64
+  getter reconciled = [] of Int64
+  getter rolled_up = [] of Int64
   getter session : Hotdish::Remote::Session? = nil
 
   def initialize(name : String = "rack", @version : String? = nil)
     @liveness = Hotdish::Remote::Liveness.new(-> { Hotdish::Remote.now + @offset })
     @host_id = SpecSupport.add_remote_host(name)
     @agent = SpecSupport::AgentRig.new(@host_id, name)
-    Hotdish::Monitoring::Alerts.reset!
-    Hotdish::VMs::Reconciler.hosts.clear
-    Hotdish::Monitoring::Rollup.hours.clear
+    Hotdish::Remote::Hooks.reconcile_host = ->(id : Int64) { @reconciled << id; nil }
+    Hotdish::Remote::Hooks.rollup_hour = ->(hour : Int64) { @rolled_up << hour; nil }
     Hotdish::Hosts.clear
   end
 

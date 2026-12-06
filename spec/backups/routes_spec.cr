@@ -4,8 +4,6 @@ require "../../src/hotdish/web/routes/backups"
 require "./support/fake_s3"
 require "./support/stubs"
 
-Hotdish::Web::Routes::Backups.draw
-
 module RouteSupport
   record Reply, status : Int32, body : String, headers : HTTP::Headers do
     def json : JSON::Any
@@ -171,7 +169,7 @@ describe "backup key routes" do
     RouteSupport.setup
     reply = RouteSupport.call("POST", "/backups/key/identity", "")
     reply.status.should eq(200)
-    reply.body.should eq("AGE-SECRET-KEY-STUB")
+    reply.body.should eq(Hotdish::Keys.age_identity)
     reply.headers["Cache-Control"].should eq("no-store")
     reply.headers["Content-Disposition"].should contain("attachment")
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM audit_log WHERE action = 'backup.key_download'", as: Int64).should eq(1)

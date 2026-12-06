@@ -1,89 +1,3 @@
-module Hotdish
-  module Monitoring
-    record StubVmState, up : Bool
-    record StubAgentState, responsive : Bool
-
-    class StubStore
-      def vm_state(host_id : Int64, name : String) : StubVmState?
-        nil
-      end
-
-      def agent_state(host_id : Int64, name : String) : StubAgentState?
-        nil
-      end
-
-      def tailscale(name : String) : Bool?
-        nil
-      end
-    end
-
-    def self.store : StubStore
-      StubStore.new
-    end
-
-    def self.latest_host(host_id : Int64) : Hotdish::HostTypes::HostStats?
-      nil
-    end
-
-    def self.latest_vm(name : String) : Hotdish::HostTypes::DomainStats?
-      nil
-    end
-
-    def self.temperature_metrics(host_id : Int64) : Array(String)
-      [] of String
-    end
-
-    module Alerts
-      record Call, op : String, rule_key : String, subject : String, message : String, host_id : Int64?
-
-      @@calls = [] of Call
-
-      def self.calls : Array(Call)
-        @@calls
-      end
-
-      def self.reset! : Nil
-        @@calls.clear
-      end
-
-      def self.fire(rule_key : String, subject : String, message : String, host_id : Int64? = nil) : Nil
-        @@calls << Call.new("fire", rule_key, subject, message, host_id)
-      end
-
-      def self.resolve(rule_key : String, subject : String, host_id : Int64? = nil) : Nil
-        @@calls << Call.new("resolve", rule_key, subject, "", host_id)
-      end
-    end
-
-    module Rollup
-      @@hours = [] of Int64
-
-      def self.hours : Array(Int64)
-        @@hours
-      end
-
-      def self.write_hour(hour_start : Int64) : Int32
-        @@hours << hour_start
-        0
-      end
-    end
-  end
-
-  module VMs
-    module Reconciler
-      @@hosts = [] of Int64
-
-      def self.hosts : Array(Int64)
-        @@hosts
-      end
-
-      def self.reconcile_host(host_id : Int64) : Nil
-        @@hosts << host_id
-      end
-    end
-  end
-end
-
 module SpecSupport
   class TestHost < Hotdish::Host
     getter calls = [] of String
@@ -363,9 +277,6 @@ module SpecSupport
       1
     end
   end
-end
-
-class Hotdish::LocalHost < SpecSupport::TestHost
 end
 
 class SpecSupport::DuplexIO < IO

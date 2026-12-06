@@ -51,8 +51,7 @@ describe "html restore redirects" do
     reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=new&name=web01-copy&host_id=1&address_mode=auto&address=192.168.10.99")
     reply.headers["Location"].should eq("/vms/web01-copy")
     BackupSpecSupport.wait_idle
-    Hotdish::VMs::IpPool.reserved.first[2].should be_nil
-    host.restores.first.network.not_nil!.address.should eq("192.168.10.51")
+    host.restores.first.network.not_nil!.address.should eq("192.168.10.2")
   end
 
   it "asks for an address when pick is chosen without one" do
@@ -94,7 +93,7 @@ describe "create backup from the web" do
 
   it "says the backup key is missing" do
     host = RouteSupport.setup
-    Hotdish::Keys.identity_path = "/nonexistent/backup.age.key"
+    File.delete(Hotdish::Keys.age_identity_path)
     BackupSpecSupport.add_vm("web01")
     reply = RouteSupport.call("POST", "/backups/vms/web01/backup", "")
     reply.headers["Location"].should eq("/vms/web01?tab=protect")
@@ -252,7 +251,7 @@ describe "backups presenter" do
   it "reports what is missing" do
     RouteSupport.setup
     Hotdish::Web::BackupsPresenter.readiness(1_i64).ready?.should be_true
-    Hotdish::Keys.identity_path = "/nonexistent/key"
+    File.delete(Hotdish::Keys.age_identity_path)
     Hotdish::Settings.set("s3.bucket", "")
     missing = Hotdish::Web::BackupsPresenter.readiness(1_i64)
     missing.s3.should be_false

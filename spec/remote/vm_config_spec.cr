@@ -32,6 +32,7 @@ private def config_answering(host : Hotdish::Remote::RemoteHost, &reply : Hotdis
       seen.send(request)
       remote.send(reply.call(request).to_json)
     end
+  rescue Hotdish::Remote::Transport::Timeout
   end
   seen
 end

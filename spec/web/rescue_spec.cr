@@ -1,8 +1,6 @@
 require "./support/http"
 require "../../src/hotdish/web/routes/rescue"
 
-Hotdish::Web::Routes::Rescue.draw
-
 class WebRescueHost < VMSpec::StubHost
   def rescue_enter(name : String, spec : RescueSpec, reporter : Hotdish::Jobs::Reporter) : String
     add_domain(name, DomainState::Running)

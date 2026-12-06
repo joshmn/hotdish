@@ -157,7 +157,7 @@ describe "host page" do
   it "lists jobs about the host on its jobs tab" do
     harden = Hotdish::HostHardening.undo(1_i64, "local", Hotdish::Audit::Actor.new("josh", "203.0.113.9"))
     vm_job = Hotdish::Jobs.enqueue("vm.restart", host_id: 1_i64, actor: "josh", vm_name: "web01") { |_| }
-    Hotdish::Jobs.wait_for_idle(5.seconds)
+    SpecSupport.eventually(5.seconds) { [harden, vm_job].all? { |id| Hotdish::Jobs.find(id).try(&.finished?) } }
     job = Hotdish::Jobs.find(harden).not_nil!
     job.subject.should eq(Hotdish::Jobs::Subject.new("host", 1_i64, "local"))
     job.source_ip.should eq("203.0.113.9")

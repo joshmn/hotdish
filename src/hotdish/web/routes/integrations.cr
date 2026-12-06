@@ -248,6 +248,9 @@ module Hotdish
 
         Log = ::Log.for("integrations")
 
+        class_property s3_test : Proc(String) = -> { Hotdish::S3.test }
+        class_property smtp_test : Proc(String) = -> { Hotdish::Mailer.deliver("Hot Dish test email", "This is a test email from Hot Dish. If you can read it, alert email works.") }
+
         CARDS = [
           SettingsForm::Card.new("s3", "S3 backups", "Where backups and the nightly database copy go. Any S3-compatible store works.", [
             SettingsForm::Field.new("s3.provider", "Provider", "select", options: Hotdish::S3::Providers.options.map { |(value, label)| SettingsForm::Option.new(value, label) }, rule: "optional"),
@@ -407,9 +410,9 @@ module Hotdish
         def self.perform_test(card_id : String) : {Bool, String}
           case card_id
           when "s3"
-            {true, Hotdish::S3.test}
+            {true, s3_test.call}
           when "smtp"
-            {true, Hotdish::Mailer.deliver("Hot Dish test email", "This is a test email from Hot Dish. If you can read it, alert email works.")}
+            {true, smtp_test.call}
           when "tailscale"
             Hotdish::Tailscale.check
           when "signoz"

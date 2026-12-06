@@ -381,14 +381,12 @@ describe "Hotdish::LocalHost domains" do
       harness = SpecSupport::Harness.new
       target = Hotdish::HostTypes::S3Target.new("https://s3.example.com", "us-east-1", "bucket", "hotdish", "ak", "sk", false)
       request = Hotdish::HostTypes::BackupRequest.new("web01", "hotdish/web01/1", target, "age1abc", {} of String => String)
-      Hotdish::Backups::LocalPipeline.backup_calls.clear
       result = harness.host.backup(request, harness.reporter)
       result.object_prefix.should eq("hotdish/web01/1")
-      Hotdish::Backups::LocalPipeline.backup_calls.should eq([request])
+      harness.backup_calls.should eq([request])
       restore = Hotdish::HostTypes::RestoreRequest.new(Hotdish::HostTypes::RestoreMode::AsNew, "web01", "web02", "hotdish/web01/1", target, "AGE-SECRET", nil, 2, 2048_i64, "ubuntu24.04", "qemu", "deadbeef", 1024_i64, 2147483648_i64, 1048576_i64)
-      Hotdish::Backups::LocalPipeline.restore_calls.clear
       harness.host.restore(restore, harness.reporter)
-      Hotdish::Backups::LocalPipeline.restore_calls.size.should eq(1)
+      harness.restore_calls.size.should eq(1)
     end
   end
 

@@ -4,7 +4,6 @@ require "../../../src/hotdish/web/auth_handler"
 require "../../../src/hotdish/web/routes/hosts"
 
 Hotdish::Auth.bcrypt_cost = 4
-Hotdish::Web::Routes::Hosts.draw
 
 class HostIntakeBrowser
   record Reply, status : Int32, headers : HTTP::Headers, body : String do

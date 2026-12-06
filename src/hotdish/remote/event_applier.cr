@@ -54,7 +54,7 @@ module Hotdish
         current = Remote.now // 3600 * 3600
         done = @hours.select { |hour| hour < current }
         done.each do |hour|
-          Hooks.rollup_hour(hour)
+          Hooks.rollup_hour.call(hour)
           @hours.delete(hour)
         end
       end

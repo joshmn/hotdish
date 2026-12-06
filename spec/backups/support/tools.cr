@@ -48,6 +48,7 @@ module BackupSpecSupport
     Hotdish::Paths.root = root
     FileUtils.mkdir_p(Hotdish::Paths.host_dirs)
     FileUtils.mkdir_p(Hotdish::Paths.controller_dirs)
+    install_age_key
     root
   end
 

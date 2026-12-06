@@ -261,10 +261,9 @@ describe Hotdish::VMs::Service do
       host = VMSpec.setup
       VMSpec.seed_pool
       vm = make_vm(host)
-      client = Hotdish::Tailscale::Client.new
-      client.devices << Hotdish::Tailscale::Device.new("dev-a", "web01", ["100.1.1.1"], true, nil)
-      client.devices << Hotdish::Tailscale::Device.new("dev-b", "web01", ["100.101.102.103"], true, nil)
-      Hotdish::Tailscale.stub_client = client
+      client = SpecSupport::FakeTailscale.install
+      client.devices << SpecSupport::FakeTailscale.device("dev-a", "web01", ["100.1.1.1"], true)
+      client.devices << SpecSupport::FakeTailscale.device("dev-b", "web01", ["100.101.102.103"], true)
       service.refresh_guest_info(vm)
       Hotdish::VMs::Repo.find!(vm.id).tailscale_device_id.should eq("dev-b")
     end

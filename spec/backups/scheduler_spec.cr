@@ -65,13 +65,13 @@ describe Hotdish::Backups::Scheduler do
     setup
     vm_id = BackupSpecSupport.add_vm("web01", created_at: 1_000_i64)
     Hotdish::Backups::Scheduler.check_overdue(NOW)
-    Hotdish::Monitoring::Alerts.fired("backup_overdue").size.should eq(1)
+    BackupSpecSupport.fired("backup_overdue").size.should eq(1)
     id = Hotdish::Backups::Store.insert_backup(1_i64, vm_id, "web01", "scheduled", "hotdish/web01/20261201T030000Z/")
     Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', started_at = ?, finished_at = ? WHERE id = ?", NOW.to_unix - 3600, NOW.to_unix - 3000, id)
-    Hotdish::Monitoring::Alerts.reset
+    BackupSpecSupport.mark_alerts
     Hotdish::Backups::Scheduler.check_overdue(NOW)
-    Hotdish::Monitoring::Alerts.fired("backup_overdue").should be_empty
-    Hotdish::Monitoring::Alerts.calls.any? { |call| call.kind == "resolve" && call.rule == "backup_overdue" }.should be_true
+    BackupSpecSupport.fired("backup_overdue").should be_empty
+    BackupSpecSupport.resolved?("backup_overdue").should be_true
   end
 
   describe "drills" do
@@ -113,19 +113,19 @@ describe Hotdish::Backups::Scheduler do
       setup
       vm_id = add_backed_up_vm
       Hotdish::Backups::Scheduler.check_overdue(NOW)
-      Hotdish::Monitoring::Alerts.fired("drill_overdue").size.should eq(1)
-      Hotdish::Monitoring::Alerts.reset
+      BackupSpecSupport.fired("drill_overdue").size.should eq(1)
+      BackupSpecSupport.mark_alerts
       Hotdish::Backups::Service.update_schedule(vm_id, "daily", 3, 0, 7, 4, 0, Hotdish::Audit::Actor.system)
       Hotdish::Backups::Scheduler.check_overdue(NOW)
-      Hotdish::Monitoring::Alerts.fired("drill_overdue").should be_empty
-      Hotdish::Monitoring::Alerts.calls.any? { |call| call.kind == "resolve" && call.rule == "drill_overdue" }.should be_true
+      BackupSpecSupport.fired("drill_overdue").should be_empty
+      BackupSpecSupport.resolved?("drill_overdue").should be_true
     end
 
     it "raises drill_overdue when no drill has passed" do
       setup
       add_backed_up_vm
       Hotdish::Backups::Scheduler.check_overdue(NOW)
-      Hotdish::Monitoring::Alerts.fired("drill_overdue").size.should eq(1)
+      BackupSpecSupport.fired("drill_overdue").size.should eq(1)
     end
   end
 
@@ -158,6 +158,7 @@ describe Hotdish::Backups::Scheduler do
     it "still takes a local snapshot when there are no hosts" do
       BackupSpecSupport.reset
       BackupSpecSupport.use_paths
+      Hotdish.db.writer.exec("DELETE FROM subnets")
       Hotdish.db.writer.exec("DELETE FROM hosts")
       Hotdish::Backups::DbBackup.enqueue.should be_nil
       20.times do

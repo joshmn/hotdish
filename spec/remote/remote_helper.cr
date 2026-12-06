@@ -97,6 +97,5 @@ end
 
 Spec.before_each do
   Hotdish::Hosts.clear
-  Hotdish::Monitoring::Alerts.reset!
   Hotdish::Remote::StreamBroker.reset!
 end

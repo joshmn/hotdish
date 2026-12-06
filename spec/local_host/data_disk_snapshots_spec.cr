@@ -1,6 +1,5 @@
 require "../spec_helper"
 require "./support/snapshot_script"
-require "./support/stubs"
 
 describe "LocalHost snapshots with extra disks" do
   it "takes an external overlay of every disk and leaves the cdrom alone" do

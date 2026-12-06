@@ -82,7 +82,7 @@ private def prepare(runner : ScriptedRunner = build_runner) : ScriptedRunner
   Hotdish::Backups::Tools.thaw_retry_delay = 0.seconds
   PanelRecord.reset
   Hotdish::Backups::Hooks.alert = ->(rule_key : String, subject : String, message : String) { Hotdish::Monitoring::Alerts.fire(rule_key, subject, message) }
-  Hotdish::Monitoring::Alerts.reset
+  BackupSpecSupport.mark_alerts
   Hotdish::Shell.runner = runner
   runner
 end
@@ -171,7 +171,7 @@ describe Hotdish::Backups::LocalPipeline do
       expect_raises(Hotdish::Backups::Error, /couldn't thaw web01/) { backup_into(fake) }
       runner.count("virsh", "domfsthaw").should eq(3)
       runner.ran?("virsh", "domjobabort", "web01").should be_true
-      Hotdish::Monitoring::Alerts.fired("backup_failed").first.message.should contain("thaw")
+      BackupSpecSupport.fired("backup_failed").first.message.should contain("thaw")
       fake.objects.should be_empty
       fake.close
     end
@@ -187,7 +187,7 @@ describe Hotdish::Backups::LocalPipeline do
       seen.first[0].should eq("backup_failed")
       seen.first[1].should eq("vm:web01")
       seen.first[2].should contain("thaw")
-      Hotdish::Monitoring::Alerts.fired("backup_failed").should be_empty
+      BackupSpecSupport.fired("backup_failed").should be_empty
       fake.close
     end
 

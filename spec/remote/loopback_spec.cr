@@ -6,7 +6,7 @@ describe "controller and agent over an in-memory transport" do
     rig.start
     rig.settle
     Hotdish::Hosts.get?(rig.host_id).should be_a(Hotdish::Remote::RemoteHost)
-    Hotdish::VMs::Reconciler.hosts.should eq([rig.host_id])
+    rig.reconciled.should eq([rig.host_id])
     SpecSupport.eventually { rig.agent.client.configs.load }
     Hotdish.db.reader.query_one("SELECT agent_version FROM hosts WHERE id = ?", rig.host_id, as: String).should eq(Hotdish::VERSION)
     rig.remote.arch.should eq(Hotdish::Host::COMPILED_ARCH)
@@ -128,8 +128,9 @@ describe "controller and agent over an in-memory transport" do
     client.emit("audit", LProtocol::AuditEvent.new("backup.scheduled", "scheduler", "vm:web01", {"size" => "10"}))
     client.emit("job", LProtocol::JobEvent.new("status", nil, status: "succeeded", kind: "backup", vm_name: "web01", ref: "r1", log: "line one\n", started_at: 10_i64, finished_at: 20_i64))
     SpecSupport.eventually { rig.agent.client.events.pending_count == 0 }
-    Hotdish::Monitoring::Alerts.calls.last.rule_key.should eq("host_disk")
-    Hotdish::Monitoring::Alerts.calls.last.host_id.should eq(rig.host_id)
+    alert = Hotdish::Monitoring::Alerts.firing_for("host_disk").first
+    alert.subject.should eq("host:rack")
+    alert.host_id.should eq(rig.host_id)
     Hotdish.db.reader.query_one("SELECT actor FROM audit_log WHERE action = 'agent.backup.scheduled'", as: String).should eq("agent:rack/scheduler")
     job = Hotdish.db.reader.query_one("SELECT kind, status, actor, vm_name FROM jobs WHERE host_id = ?", rig.host_id, as: {String, String, String, String?})
     job.should eq({"backup", "succeeded", "agent:rack", "web01"})
@@ -159,8 +160,8 @@ describe "controller and agent over an in-memory transport" do
     rig.settle
     SpecSupport.eventually { client.events.pending_count == 0 }
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM metrics_1m WHERE host_id = ?", rig.host_id, as: Int64).should eq(2)
-    Hotdish::Monitoring::Alerts.calls.map(&.rule_key).should contain("libvirtd_down")
-    Hotdish::Monitoring::Rollup.hours.should eq([old_minute // 3600 * 3600])
+    Hotdish::Monitoring::Alerts.firing_for("libvirtd_down").size.should eq(1)
+    rig.rolled_up.should eq([old_minute // 3600 * 3600])
     Hotdish.db.reader.query_one("SELECT behind_events FROM hosts WHERE id = ?", rig.host_id, as: Int64).should eq(0)
   end
 

@@ -146,9 +146,7 @@ describe Hotdish::Monitoring::Sampler do
     MonitoringSpec.insert_vm("web01")
     Hotdish::Monitoring::Sampler.poll_tailscale
     Hotdish::Monitoring.store.tailscale("web01").should be_nil
-    client = Hotdish::Tailscale::Client.new
-    client.devices = [Hotdish::Tailscale::Device.new("d", "web01", [] of String, true, nil)]
-    Hotdish::Tailscale.client = client
+    SpecSupport::FakeTailscale.install([Hotdish::Tailscale::Device.new("d", "web01", [] of String, true, nil)])
     Hotdish::Monitoring::Sampler.poll_tailscale
     Hotdish::Monitoring.store.tailscale("web01").should eq true
   end

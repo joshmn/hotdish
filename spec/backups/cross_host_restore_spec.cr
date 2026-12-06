@@ -75,7 +75,8 @@ describe "restoring a backup as a new vm on another host" do
     network = request.network.not_nil!
     network.bridge.should eq("br9")
     network.address.should start_with("192.168.#{rack.id}0.")
-    Hotdish::VMs::IpPool.reserved.first[0].should eq(rack.id)
+    copy = Hotdish::VMs::Repo.find_by_name?("web01-copy").not_nil!
+    BackupSpecSupport.address_state(network.address).not_nil![1].should eq(copy.id)
     Hotdish::VMs::Repo.find_by_name?("web01-copy").not_nil!.host_id.should eq(rack.id)
     job = Hotdish::Jobs.find(job_id).not_nil!
     job.host_id.should eq(rack.id)
@@ -117,7 +118,7 @@ describe "restoring a backup as a new vm on another host" do
       Hotdish::Backups::Service.restore(backup_id, "new", nil, "web01-copy", CrossHostSupport.actor, rack.id)
     end
     Hotdish::VMs::Repo.find_by_name?("web01-copy").should be_nil
-    Hotdish::VMs::IpPool.reserved.should be_empty
+    BackupSpecSupport.held_addresses.should be_empty
     rack.restores.should be_empty
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE kind = 'restore'", as: Int64).should eq(0)
   end
@@ -150,7 +151,7 @@ describe "restoring a backup as a new vm on another host" do
     picked = "192.168.#{rack.id}0.77"
     Hotdish::Backups::Service.restore(backup_id, "new", nil, "web01-copy", CrossHostSupport.actor, rack.id, picked)
     BackupSpecSupport.wait_idle
-    Hotdish::VMs::IpPool.reserved.first.should eq({rack.id, Hotdish::VMs::Repo.find_by_name?("web01-copy").not_nil!.id, picked})
+    BackupSpecSupport.address_state(picked).not_nil![1].should eq(Hotdish::VMs::Repo.find_by_name?("web01-copy").not_nil!.id)
     rack.restores.first.network.not_nil!.address.should eq(picked)
   end
 
@@ -165,7 +166,7 @@ describe "restoring a backup as a new vm on another host" do
   it "drops the new vm row when the picked address isn't on the target host" do
     _, rack = CrossHostSupport.setup
     backup_id = CrossHostSupport.backup(BackupSpecSupport.add_vm("web01"))
-    expect_raises(Hotdish::VMs::ValidationError, /not in any subnet/) do
+    expect_raises(Hotdish::VMs::ValidationError, /isn't in any subnet/) do
       Hotdish::Backups::Service.restore(backup_id, "new", nil, "web01-copy", CrossHostSupport.actor, rack.id, "192.168.10.5")
     end
     Hotdish::VMs::Repo.find_by_name?("web01-copy").should be_nil
@@ -179,7 +180,7 @@ describe "restoring a backup as a new vm on another host" do
       Hotdish::Backups::Service.restore(backup_id, "new", nil, "web01-copy", CrossHostSupport.actor, rack.id)
     end
     Hotdish::VMs::Repo.find_by_name?("web01-copy").should be_nil
-    Hotdish::VMs::IpPool.reserved.should be_empty
+    BackupSpecSupport.held_addresses.should be_empty
   end
 
   it "falls back to the source host's arch when the image is unknown" do
@@ -227,11 +228,9 @@ describe "restoring a backup as a new vm on another host" do
     local, rack = CrossHostSupport.setup
     Hotdish.db.writer.exec("UPDATE hosts SET bridge = 'br9' WHERE id = ?", rack.id)
     backup_id = CrossHostSupport.backup(BackupSpecSupport.add_vm("web01"))
+    Hotdish::VMs::IpPool.add_subnet(rack.id, "10.9.0.0/29", "10.9.0.1", ["1.1.1.1"], [] of String, Hotdish::Audit::Actor.system, 120)
     held = SpecSupport.hold_slots(rack.id)
-    job_id = Hotdish::Backups::Service.restore(backup_id, "new", nil, "web01-copy", CrossHostSupport.actor, rack.id)
-    copy_id = Hotdish::VMs::Repo.find_by_name?("web01-copy").not_nil!.id
-    subnet_id = Hotdish.db.writer.exec("INSERT INTO subnets (host_id, cidr, gateway, dns, vlan) VALUES (?, '10.9.0.0/29', '10.9.0.1', '[]', 120)", rack.id).last_insert_id
-    Hotdish.db.writer.exec("INSERT INTO ips (subnet_id, address, position, state, vm_id, is_primary) VALUES (?, '10.9.0.2', 1, 'reserved', ?, 1)", subnet_id, copy_id)
+    job_id = Hotdish::Backups::Service.restore(backup_id, "new", nil, "web01-copy", CrossHostSupport.actor, rack.id, "10.9.0.2")
     rack.restores.should be_empty
     SpecSupport.free_slots(held)
     BackupSpecSupport.wait_idle

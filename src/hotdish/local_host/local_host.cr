@@ -53,6 +53,8 @@ module Hotdish
     property script_timeout : Time::Span = 30.minutes
     property kvm_device : String = "/dev/kvm"
     property agent_wait_override : Time::Span? = nil
+    property backup_pipeline : Proc(HostTypes::BackupRequest, Jobs::Reporter, HostTypes::BackupResult) = ->(request : HostTypes::BackupRequest, reporter : Jobs::Reporter) { Backups::LocalPipeline.backup(request, reporter) }
+    property restore_pipeline : Proc(HostTypes::RestoreRequest, Jobs::Reporter, Nil) = ->(request : HostTypes::RestoreRequest, reporter : Jobs::Reporter) { Backups::LocalPipeline.restore(request, reporter) }
     property skip_ip_filter : Bool = ENV["HOTDISH_SKIP_NWFILTER"]? == "1"
     property bridge_filter_switch : String = "/proc/sys/net/bridge/bridge-nf-call-iptables"
     property bridge_filter6_switch : String = "/proc/sys/net/bridge/bridge-nf-call-ip6tables"
@@ -592,12 +594,12 @@ module Hotdish
     end
 
     def backup(request : HostTypes::BackupRequest, reporter : Jobs::Reporter) : HostTypes::BackupResult
-      Backups::LocalPipeline.backup(request, reporter)
+      backup_pipeline.call(request, reporter)
     end
 
     def restore(request : HostTypes::RestoreRequest, reporter : Jobs::Reporter) : Nil
       drop_snapshots_before_restore(request, reporter) if request.mode.in_place?
-      Backups::LocalPipeline.restore(request, reporter)
+      restore_pipeline.call(request, reporter)
     end
 
     def cancel_domain_job(name : String) : Nil

@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "./support/stubs"
 require "../../src/hotdish/local_host/local_host"
 
 private def fx(name : String) : String

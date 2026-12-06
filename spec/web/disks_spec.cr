@@ -1,8 +1,6 @@
 require "./support/http"
 require "../../src/hotdish/web/routes/disks"
 
-Hotdish::Web::Routes::Disks.draw
-
 class WebDiskHost < VMSpec::StubHost
   def add_data_disk(name : String, disk : DataDisk) : DiskAttach
     DiskAttach.new("vdb", true)

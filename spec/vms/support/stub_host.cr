@@ -365,8 +365,7 @@ module VMSpec
   def self.setup(host : StubHost = StubHost.new) : StubHost
     Hotdish::Hosts.clear
     Hotdish::Hosts.register(host)
-    Hotdish::Tailscale.reset_stub!
-    Hotdish::Monitoring::Alerts.reset_stub!
+    Hotdish::Settings.set_secret("tailscale.auth_key", "tskey-auth-spec")
     Hotdish::VMs::ImageRefresher.reset!
     Hotdish::VMs::Locks.reset!
     Hotdish::VMs::Reconciler.boot_at = Time.utc.to_unix + 3600

@@ -21,6 +21,7 @@ module Hotdish
         add_handler AuthHandler.new
         add_handler CsrfHandler.new
         draw_routes
+        draw_error_pages
       end
 
       def self.draw_routes : Nil
@@ -56,6 +57,9 @@ module Hotdish
         Routes::Terminal.draw
         Routes::Agent.draw
         Routes::Join.draw
+      end
+
+      def self.draw_error_pages : Nil
         error 404 do |env|
           ErrorPages.render_for(env, "Page not found", "Nothing lives at this address. The link is old, or whatever was here is gone.", "/", "Go to the dashboard", "not found")
         end

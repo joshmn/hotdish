@@ -143,12 +143,12 @@ describe Hotdish::VMs::Drift do
     VMSpec.seed_pool
     host.add_domain("mystery")
     Hotdish::VMs::Drift.check(host)
-    Hotdish::Monitoring::Alerts.calls.last.kind.should eq("fire")
-    Hotdish::Monitoring::Alerts.calls.last.rule_key.should eq("host_drift")
-    Hotdish::Monitoring::Alerts.calls.last.message.should contain("1 unknown domain")
-    Hotdish::Monitoring::Alerts.calls.last.host_id.should eq(1)
+    alert = Hotdish::Monitoring::Alerts.firing_for("host_drift").first
+    alert.message.should contain("1 unknown domain")
+    alert.host_id.should eq(1)
     host.domains.delete("mystery")
     Hotdish::VMs::Drift.check(host)
-    Hotdish::Monitoring::Alerts.calls.last.kind.should eq("resolve")
+    Hotdish::Monitoring::Alerts.firing_for("host_drift").should be_empty
+    Hotdish::Monitoring::Alerts.find(alert.id).not_nil!.status.should eq("resolved")
   end
 end

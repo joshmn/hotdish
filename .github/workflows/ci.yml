@@ -51,20 +51,52 @@ jobs:
         run: shards install
       - name: format
         run: crystal tool format --check src spec
+      - name: every spec directory runs in a spec group
+        run: |
+          listed=$(grep -E '^ +- dirs: ' .github/workflows/ci.yml | sed -E 's/^ +- dirs: //' | tr ' ' '\n' | sort)
+          present=$(for dir in spec/*/; do ls "$dir"*_spec.cr >/dev/null 2>&1 && basename "$dir"; done | sort)
+          missing=$(comm -13 <(echo "$listed") <(echo "$present"))
+          stale=$(comm -23 <(echo "$listed") <(echo "$present"))
+          [ -z "$missing" ] || { echo "spec directories no spec group runs: $missing"; exit 1; }
+          [ -z "$stale" ] || { echo "spec groups list directories that don't exist: $stale"; exit 1; }
+        shell: bash
       - name: lint (advisory)
         continue-on-error: true
         run: |
           mkdir -p bin
           crystal build lib/ameba/bin/ameba.cr -o bin/ameba
           bin/ameba
-      - name: specs
+
+  specs:
+    runs-on: ubuntu-24.04
+    container: crystallang/crystal:1.19.1
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dirs: remote web
+          - dirs: cli backups
+          - dirs: vms local_host auth
+          - dirs: core system fake_host monitoring realtime private_networks snapshots
+    name: specs (${{ matrix.dirs }})
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: system packages
         run: |
-          failed=""
-          for dir in core auth system vms local_host fake_host backups monitoring realtime remote web cli private_networks; do
-            echo "spec/$dir"
-            crystal spec "spec/$dir" || failed="$failed $dir"
+          apt-get update
+          apt-get install -y libsqlite3-dev libyaml-dev openssh-client age zstd git qemu-utils
+      - name: shards
+        run: shards install
+      - name: specs
+        env:
+          DIRS: ${{ matrix.dirs }}
+        run: |
+          files=""
+          for dir in $DIRS; do
+            files="$files spec/$dir/*_spec.cr"
           done
-          if [ -n "$failed" ]; then
-            echo "failed:$failed"
-            exit 1
-          fi
+          crystal spec $files

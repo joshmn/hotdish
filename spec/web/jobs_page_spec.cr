@@ -2,9 +2,6 @@ require "./support/http"
 require "../../src/hotdish/web/routes/audit"
 require "../../src/hotdish/web/routes/logs"
 
-Hotdish::Web::Routes::Audit.draw
-Hotdish::Web::Routes::Logs.draw
-
 private def waiting_job(kind : String, host_id : Int64 = 1_i64) : Int64
   id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, status, actor) VALUES (?, ?, 'waiting', 'josh')", host_id, kind).last_insert_id
   Hotdish.db.writer.exec("INSERT INTO job_slots (job_id, host_id) VALUES (?, ?)", id, host_id)

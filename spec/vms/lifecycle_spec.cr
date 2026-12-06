@@ -243,10 +243,9 @@ describe Hotdish::VMs::Service do
       host = VMSpec.setup
       VMSpec.seed_pool
       vm = make_vm(host)
-      client = Hotdish::Tailscale::Client.new
-      client.devices << Hotdish::Tailscale::Device.new("dev-1", "web01", ["100.101.102.103"], true, nil)
-      client.devices << Hotdish::Tailscale::Device.new("dev-2", "other", ["100.1.1.1"], true, nil)
-      Hotdish::Tailscale.stub_client = client
+      client = SpecSupport::FakeTailscale.install
+      client.devices << SpecSupport::FakeTailscale.device("dev-1", "web01", ["100.101.102.103"], true)
+      client.devices << SpecSupport::FakeTailscale.device("dev-2", "other", ["100.1.1.1"], true)
       service.delete(vm, "web01", VMSpec.actor)
       VMSpec.wait_idle
       client.deleted.should eq(["dev-1"])
@@ -256,7 +255,7 @@ describe Hotdish::VMs::Service do
       host = VMSpec.setup
       VMSpec.seed_pool
       vm = make_vm(host)
-      Hotdish::Tailscale.stub_client = Hotdish::Tailscale::Client.new
+      SpecSupport::FakeTailscale.install
       service.delete(vm, "web01", VMSpec.actor)
       VMSpec.wait_idle
       Hotdish::VMs::Repo.find?(vm.id).should be_nil
@@ -276,9 +275,8 @@ describe Hotdish::VMs::Service do
     it "deletes the tailscale device by the stored id" do
       host = VMSpec.setup
       VMSpec.seed_pool
-      client = Hotdish::Tailscale::Client.new
-      client.devices << Hotdish::Tailscale::Device.new("dev-9", "renamed-by-tailscale", ["100.101.102.103"], true, nil)
-      Hotdish::Tailscale.stub_client = client
+      client = SpecSupport::FakeTailscale.install
+      client.devices << SpecSupport::FakeTailscale.device("dev-9", "renamed-by-tailscale", ["100.101.102.103"], true)
       vm = make_vm(host)
       Hotdish::VMs::Repo.find!(vm.id).tailscale_device_id.should eq("dev-9")
       service.delete(vm, "web01", VMSpec.actor)
@@ -290,9 +288,8 @@ describe Hotdish::VMs::Service do
       host = VMSpec.setup
       VMSpec.seed_pool
       vm = make_vm(host)
-      client = Hotdish::Tailscale::Client.new
-      client.devices << Hotdish::Tailscale::Device.new("dev-x", "web01", ["100.99.99.99"], true, nil)
-      Hotdish::Tailscale.stub_client = client
+      client = SpecSupport::FakeTailscale.install
+      client.devices << SpecSupport::FakeTailscale.device("dev-x", "web01", ["100.99.99.99"], true)
       service.delete(vm, "web01", VMSpec.actor)
       VMSpec.wait_idle
       client.deleted.should be_empty

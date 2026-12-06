@@ -2,8 +2,6 @@ require "./support/http"
 require "../../src/hotdish/web/routes/isos"
 require "../../src/hotdish/web/routes/images"
 
-Hotdish::Web::Routes::Images.draw
-
 class WebImagesHost < VMSpec::StubHost
   property image_files = [] of Hotdish::HostTypes::ImageFile
   getter deleted_images = [] of String

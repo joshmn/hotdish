@@ -10,34 +10,12 @@ require "../../src/hotdish/web/routes/defaults"
 require "../../src/hotdish/web/routes/tokens"
 require "../../src/hotdish/web/routes/audit"
 
-module Hotdish
-  module S3
-    def self.test : String
-      "put get delete ok"
-    end
-  end
-
-  module Mailer
-    class Error < Exception
-    end
-
-    def self.deliver(subject : String, body : String, recipients : Array(String)? = nil) : String
-      "250 queued"
-    end
-  end
-end
-
 Hotdish::Auth.bcrypt_cost = 4
 Hotdish::Auth::RecoveryCodes.cost = 4
 
-Hotdish::Web::Routes::Auth.draw
-Hotdish::Web::Routes::Account.draw
-Hotdish::Web::Routes::Integrations.draw
-Hotdish::Web::Routes::Defaults.draw
-Hotdish::Web::Routes::Tokens.draw
-Hotdish::Web::Routes::Audit.draw
-
 Spec.before_each do
+  Hotdish::Web::Routes::Integrations.s3_test = -> { "put get delete ok" }
+  Hotdish::Web::Routes::Integrations.smtp_test = -> { "250 queued" }
   Hotdish::Auth.bcrypt_limiter.reset
   Hotdish::Auth::CookieSigner.reset_cache
 end

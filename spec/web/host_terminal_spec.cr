@@ -2,10 +2,6 @@ require "./support/http"
 require "../../src/hotdish/web/routes/host_terminal"
 require "../../src/hotdish/web/routes/terminal"
 
-Hotdish::Web::Routes::HostTerminal.draw
-Hotdish::Web::Routes::Terminal.draw_recordings
-Hotdish::Web::Routes::Terminal.draw_pages
-
 class ShellWebHost < VMSpec::StubHost
   def open_root_shell(cols : Int32, rows : Int32) : Hotdish::Realtime::Backend
     raise Hotdish::Host::Error.new("not in web specs")

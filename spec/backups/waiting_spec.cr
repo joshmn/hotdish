@@ -60,12 +60,12 @@ describe "backups waiting for a heavy job slot" do
     Hotdish::Backups::Service.backup_now(vm, actor, "scheduled")
     sleep 30.milliseconds
     Hotdish::Backups::Scheduler.check_overdue(NOW)
-    Hotdish::Monitoring::Alerts.fired("backup_overdue").should be_empty
+    BackupSpecSupport.fired("backup_overdue").should be_empty
     SpecSupport.free_slots(held)
     BackupSpecSupport.wait_idle
-    Hotdish::Monitoring::Alerts.reset
+    BackupSpecSupport.mark_alerts
     Hotdish::Backups::Scheduler.check_overdue(NOW)
-    Hotdish::Monitoring::Alerts.fired("backup_overdue").should be_empty
+    BackupSpecSupport.fired("backup_overdue").should be_empty
   end
 
   it "doesn't start a drill on a server with no free slot" do

@@ -47,15 +47,13 @@ describe "events from agents are treated as untrusted" do
     client.emit("alert", LProtocol::AlertEvent.new("fire", "backup_failed", "vm:mine", "thaw failed"))
     client.emit("alert", LProtocol::AlertEvent.new("fire", "backup_failed", "vm:theirs", "spoof"))
     SpecSupport.eventually { client.events.pending_count == 0 }
-    calls = Hotdish::Monitoring::Alerts.calls
-    calls.map(&.rule_key).should_not contain("made_up_rule")
-    calls.map { |call| {call.op, call.rule_key, call.subject, call.host_id} }.should eq([
-      {"fire", "host_disk", "host:rack", rig.host_id},
-      {"fire", "host_ram", "host:rack", rig.host_id},
-      {"fire", "host_ram", "vm:mine", rig.host_id},
-      {"resolve", "host_disk", "host:rack", rig.host_id},
-      {"fire", "backup_failed", "vm:mine", rig.host_id},
-      {"fire", "backup_failed", "host:rack", rig.host_id},
+    alerts = Hotdish.db.reader.query_all("SELECT rule_key, subject, host_id, status FROM alerts ORDER BY id", as: {String, String, Int64?, String})
+    alerts.should eq([
+      {"host_disk", "host:rack", rig.host_id, "resolved"},
+      {"host_ram", "host:rack", rig.host_id, "firing"},
+      {"host_ram", "vm:mine", rig.host_id, "firing"},
+      {"backup_failed", "vm:mine", rig.host_id, "firing"},
+      {"backup_failed", "host:rack", rig.host_id, "firing"},
     ])
   end
 
@@ -113,7 +111,7 @@ describe "events from agents are treated as untrusted" do
     payload = LProtocol::AlertEvent.new("fire", "libvirtd_down", "host:rack", "down")
     event = LProtocol::Event.new(7_i64, "alert", JSON.parse(payload.to_json), "ev-7")
     3.times { applier.apply(event) }
-    Hotdish::Monitoring::Alerts.calls.size.should eq(1)
+    Hotdish.db.reader.query_one("SELECT COUNT(*) FROM alerts", as: Int64).should eq(1)
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM remote_applied_events WHERE host_id = ? AND seq = 7", rig.host_id, as: Int64).should eq(1)
     other = Hotdish::Remote::EventApplier.new(rig.host_id + 1, "elsewhere")
     other.applied?(7_i64).should be_false

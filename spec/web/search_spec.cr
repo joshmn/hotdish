@@ -1,8 +1,6 @@
 require "./support/http"
 require "../../src/hotdish/web/routes/search"
 
-Hotdish::Web::Routes::Search.draw
-
 module SearchSpec
   def self.group(reply : WebBrowser::Reply, key : String) : Array(JSON::Any)
     found = reply.json["groups"].as_a.find { |group| group["key"].as_s == key }

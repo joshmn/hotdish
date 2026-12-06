@@ -128,7 +128,7 @@ describe Hotdish::VMs::Service do
     it "skips baseline and the tailscale key when asked" do
       host = VMSpec.setup
       VMSpec.seed_pool
-      Hotdish::Tailscale.stub_key = nil
+      Hotdish::Settings.delete("tailscale.auth_key")
       Hotdish::VMs::Service.create(VMSpec.params("web01", baseline: false), VMSpec.actor)
       VMSpec.wait_idle
       spec = host.provisioned.first

@@ -16,7 +16,6 @@ private def setup_scheduler(scale : Float64 = 0.0) : Hotdish::FakeHost
   scheduler.reset!
   scheduler.poll_interval = 10.milliseconds
   scheduler.job_timeout = 20.seconds
-  Hotdish::Monitoring::Alerts.raised.clear
   host
 end
 
@@ -31,7 +30,7 @@ private def last_run(vm : Hotdish::VMs::VM) : Hotdish::Snapshots::Store::LastRun
 end
 
 private def firing(rule : String, subject : String) : String?
-  Hotdish::Monitoring::Alerts.raised[{rule, subject}]?
+  Hotdish::Monitoring::Alerts.firing_for(rule).find { |alert| alert.subject == subject }.try(&.message)
 end
 
 class LowDiskHost < Hotdish::FakeHost

@@ -8,11 +8,16 @@ module Hotdish
     @@signature : String? = nil
     @@mutex = Mutex.new
 
+    class_property client_override : Client? = nil
+
     def self.oauth_configured? : Bool
       !Settings.string("tailscale.oauth_client_id").empty? && !(Settings.secret("tailscale.oauth_client_secret") || "").empty?
     end
 
     def self.client? : Client?
+      if override = client_override
+        return override
+      end
       client_id = Settings.string("tailscale.oauth_client_id")
       client_secret = Settings.secret("tailscale.oauth_client_secret") || ""
       return if client_id.empty? || client_secret.empty?
