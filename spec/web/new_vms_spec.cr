@@ -48,3 +48,18 @@ describe "hosts that don't take new VMs" do
     vm_count.should eq(0)
   end
 end
+
+describe "suggested vm names" do
+  before_each do
+    WebHttp.setup
+  end
+
+  it "fills in a suggested name on the new vm form and hands out another on request" do
+    html = WebBrowser.session.get("/vms/new").body
+    html.should match(/id="vm_name" name="name"[^>]* value="[a-z]+-[a-z]+"/)
+    html.should contain(%(data-suggest-name="#vm_name"))
+    reply = WebBrowser.session.get("/vms/new/name")
+    reply.status.should eq(200)
+    Hotdish::VMs::Names.valid?(reply.body).should be_true
+  end
+end

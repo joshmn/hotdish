@@ -37,7 +37,10 @@
       <%= csrf_field(env) %>
       <section class="mb-4">
         <label class="form-label" for="vm_name">Name</label>
-        <input class="form-control" id="vm_name" name="name" type="text" maxlength="63" pattern="[a-z][a-z0-9\-]*" autocomplete="off" spellcheck="false" placeholder="web02" value="<%= h(form.name) %>" required data-review-source="name">
+        <div class="input-group">
+          <input class="form-control" id="vm_name" name="name" type="text" maxlength="63" pattern="[a-z][a-z0-9\-]*" autocomplete="off" spellcheck="false" placeholder="web02" value="<%= h(form.name) %>" required data-review-source="name">
+          <button class="btn btn-outline-secondary" type="button" data-suggest-name="#vm_name">Another</button>
+        </div>
         <div class="form-text">Lowercase letters, numbers and hyphens, and it has to start with a letter. Two VMs can't share a name, even on different hosts.</div>
       </section>
 

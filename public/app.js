@@ -287,6 +287,22 @@
     });
   });
 
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest ? event.target.closest("[data-suggest-name]") : null;
+    if (!button) return;
+    const field = document.querySelector(button.dataset.suggestName);
+    if (!field) return;
+    button.disabled = true;
+    fetch("/vms/new/name", { credentials: "same-origin", headers: { Accept: "text/plain" } })
+      .then((response) => (response.ok ? response.text() : Promise.reject(response.status)))
+      .then((name) => {
+        field.value = name.trim();
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      })
+      .catch(() => {})
+      .finally(() => { button.disabled = false; });
+  });
+
   window.addEventListener("online", () => {
     if (!socket && !stopped && handlers.size > 0) {
       if (timer) {

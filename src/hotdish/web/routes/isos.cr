@@ -312,6 +312,7 @@ module Hotdish
           firewalls = Hotdish::Firewalls::Repo.all
           systems = Hotdish::VMs::IsoInstalls::SYSTEMS
           form ||= IsoForm.new(
+            name: Hotdish::VMs::NameIdeas.suggest,
             vcpus: Hotdish::Settings.int("vm.vcpus").to_s,
             ram: Params.mb_label(Hotdish::Settings.int("vm.ram_mb").to_i64),
             disk: Params.gb_label(Hotdish::Settings.int("vm.disk_gb").to_i64)

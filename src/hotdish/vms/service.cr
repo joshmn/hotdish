@@ -1,5 +1,6 @@
 require "./errors"
 require "./names"
+require "./name_ideas"
 require "./vm"
 require "./ip_pool"
 require "./capacity"

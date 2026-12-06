@@ -37,7 +37,13 @@ module Hotdish
           end
 
           get "/vms/new" do |env|
-            new_page(env)
+            new_page(env, CreateForm.defaults.copy_with(name: Hotdish::VMs::NameIdeas.suggest))
+          end
+
+          get "/vms/new/name" do |env|
+            env.response.content_type = "text/plain"
+            env.response.headers["Cache-Control"] = "no-store"
+            Hotdish::VMs::NameIdeas.suggest
           end
 
           post "/vms" do |env|

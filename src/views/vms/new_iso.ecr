@@ -49,7 +49,10 @@
       <input type="hidden" name="host_id" value="<%= chosen.id %>">
       <div class="mb-3">
         <label class="form-label" for="iso_vm_name">Name</label>
-        <input class="form-control" id="iso_vm_name" name="name" type="text" maxlength="63" pattern="[a-z][a-z0-9\-]*" autocomplete="off" spellcheck="false" value="<%= h(form.name) %>" required>
+        <div class="input-group">
+          <input class="form-control" id="iso_vm_name" name="name" type="text" maxlength="63" pattern="[a-z][a-z0-9\-]*" autocomplete="off" spellcheck="false" value="<%= h(form.name) %>" required>
+          <button class="btn btn-outline-secondary" type="button" data-suggest-name="#iso_vm_name">Another</button>
+        </div>
         <div class="form-text">Lowercase letters, numbers and hyphens, and it has to start with a letter. Two VMs can't share a name, even on different hosts.</div>
       </div>
 
