@@ -79,7 +79,7 @@ module Hotdish
           token
         end
 
-        def self.login_page(env : HTTP::Server::Context, error : String? = nil, username : String = "") : String
+        def self.login_page(env : HTTP::Server::Context, error : String? = nil, username : String = "", remember : Bool = false) : String
           error ||= HTTPS_MESSAGE if Web.insecure_sign_in?(env)
           title = "Sign in"
           login_csrf = login_token(env)
@@ -122,8 +122,8 @@ module Hotdish
           end
           name = Hotdish::Auth.normalize_username(username)
           Hotdish::Audit.record("user.create", Hotdish::Audit::Actor.new(name, ip), target: name, details: {via: "first run"})
-          token, _ = Hotdish::Auth::Sessions.create(user_id, ip, env.request.headers["User-Agent"]?)
-          Web.set_session_cookie(env, token)
+          token, session_id = Hotdish::Auth::Sessions.create(user_id, ip, env.request.headers["User-Agent"]?)
+          Web.set_session_cookie(env, token, session_id)
           redirect_to(env, "/account/totp/setup", 303)
         end
 
@@ -136,36 +136,37 @@ module Hotdish
           ip = Web.client_ip(env)
           username = (env.params.body["username"]? || "").strip
           password = env.params.body["password"]? || ""
+          remember = env.params.body["remember"]? == "1"
           submitted = env.params.body["_csrf"]? || ""
           expected = env.request.cookies[LOGIN_COOKIE]?.try(&.value) || ""
           if expected.empty? || !Crypto::Subtle.constant_time_compare(expected, submitted)
             env.response.status_code = 400
-            return login_page(env, "That form expired. Reload the page and try again.", username)
+            return login_page(env, "That form expired. Reload the page and try again.", username, remember)
           end
           if Web.insecure_sign_in?(env)
             env.response.status_code = 403
-            return login_page(env, HTTPS_MESSAGE, username)
+            return login_page(env, HTTPS_MESSAGE, username, remember)
           end
           if Hotdish::Auth::Lockout.locked?(username, ip) || (Web.public_panel? && Hotdish::Auth::Lockout.source_locked?(ip))
             env.response.status_code = 429
-            return login_page(env, LOCKED_MESSAGE, username)
+            return login_page(env, LOCKED_MESSAGE, username, remember)
           end
           unless Hotdish::Auth.bcrypt_limiter.take?
             env.response.status_code = 429
-            return login_page(env, BUSY_MESSAGE, username)
+            return login_page(env, BUSY_MESSAGE, username, remember)
           end
           user = Hotdish::Auth.authenticate(username, password)
           unless user
             who = Hotdish::Audit::Actor.new(Hotdish::Auth::Lockout.key(username).presence || "unknown", ip)
             audit_failure(who, "password", "bad credentials", Hotdish::Auth::Lockout.record_failure(username, ip))
             env.response.status_code = 401
-            return login_page(env, "Wrong username or password.", username)
+            return login_page(env, "Wrong username or password.", username, remember)
           end
           if previous = env.current_user.try(&.session_id)
             Hotdish::Auth::Sessions.destroy_by_id(previous)
           end
-          token, _ = Hotdish::Auth::Sessions.create(user.id, ip, env.request.headers["User-Agent"]?)
-          Web.set_session_cookie(env, token)
+          token, session_id = Hotdish::Auth::Sessions.create(user.id, ip, env.request.headers["User-Agent"]?, remember: remember)
+          Web.set_session_cookie(env, token, session_id)
           redirect_to(env, Hotdish::Auth::TwoFactor.enabled?(user.id) ? "/login/totp" : "/account/totp/setup", 303)
         end
 
@@ -201,7 +202,7 @@ module Hotdish
           Hotdish::Auth::Lockout.clear(user.username)
           session_id = user.session_id
           if session_id
-            Web.set_session_cookie(env, Hotdish::Auth::Sessions.verify_totp(session_id))
+            Web.set_session_cookie(env, Hotdish::Auth::Sessions.verify_totp(session_id), session_id)
           end
           Hotdish::Audit.record("auth.login", who, details: {method: recovery ? "recovery code" : "totp"})
           if recovery

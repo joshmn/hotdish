@@ -12,6 +12,33 @@ describe "sign in flow" do
     reply.body.should contain(%(value="#{cookie.value}"))
   end
 
+  it "keeps a remembered sign in for thirty days through two factor" do
+    user_id = Hotdish::Auth.create_user("admin", "correct horse battery")
+    browser = RouteBrowser.new
+    browser.get("/login").body.should contain(%(name="remember"))
+    reply = browser.sign_in("admin", "correct horse battery", remember: true)
+    reply.location.should eq("/account/totp/setup")
+    expires = reply.cookie("hotdish_session").as(HTTP::Cookie).expires.as(Time)
+    (expires - Time.utc).should be > 29.days
+    Hotdish.db.reader.query_one("SELECT remember FROM sessions WHERE user_id = ?", user_id, as: Int64).should eq(1)
+
+    plain = RouteBrowser.new
+    short = plain.sign_in("admin", "correct horse battery").cookie("hotdish_session").as(HTTP::Cookie).expires.as(Time)
+    (short - Time.utc).should be < 8.days
+  end
+
+  it "keeps the remember choice when the password is wrong" do
+    Hotdish::Auth.create_user("admin", "correct horse battery")
+    reply = RouteBrowser.new.sign_in("admin", "wrong password here", remember: true)
+    reply.status.should eq(401)
+    reply.body.should match(/name="remember" type="checkbox" value="1" checked/)
+  end
+
+  it "shows the logo on the sign in page" do
+    Hotdish::Auth.create_user("admin", "correct horse battery")
+    RouteBrowser.new.get("/login").body.should contain(%(src="/assets/logo.webp"))
+  end
+
   it "rejects a login post without the form token" do
     Hotdish::Auth.create_user("admin", "correct horse battery")
     browser = RouteBrowser.new

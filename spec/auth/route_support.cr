@@ -102,10 +102,12 @@ class RouteBrowser
     html.match(/name="csrf-token" content="([^"]+)"/).try(&.[1]) || raise "no csrf token on page"
   end
 
-  def sign_in(username : String, password : String) : Reply
+  def sign_in(username : String, password : String, remember : Bool = false) : Reply
     page = get("/login")
     token = page.body.match(/name="_csrf" value="([^"]+)"/).try(&.[1]) || raise "no login token"
-    post("/login", {"_csrf" => token, "username" => username, "password" => password})
+    form = {"_csrf" => token, "username" => username, "password" => password}
+    form["remember"] = "1" if remember
+    post("/login", form)
   end
 
   def hidden_csrf(path : String) : String

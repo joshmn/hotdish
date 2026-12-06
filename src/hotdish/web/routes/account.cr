@@ -114,7 +114,7 @@ module Hotdish
           return refuse_password(env, verdict, "password", "That isn't your current password.") unless verdict == :ok
           session_id = current.session_id
           Hotdish::Auth.set_password(current.username, replacement, keep_session_id: session_id)
-          Web.set_session_cookie(env, Hotdish::Auth::Sessions.rotate(session_id, true)) if session_id
+          Web.set_session_cookie(env, Hotdish::Auth::Sessions.rotate(session_id, true), session_id) if session_id
           Hotdish::Audit.record("auth.password_change", actor(env))
           redirect_with(env, "/account", "success", "Password changed. Every other session is signed out.")
         end
@@ -163,7 +163,7 @@ module Hotdish
           Hotdish::Auth::Lockout.clear(current.username)
           codes = Hotdish::Auth::RecoveryCodes.generate(current.user_id)
           token = Hotdish::Auth::Sessions.verify_totp(session_id)
-          Web.set_session_cookie(env, token)
+          Web.set_session_cookie(env, token, session_id)
           if session = Hotdish::Auth::Sessions.find(token)
             env.current_user = CurrentUser.new(session.user_id, session.username, session.id, session.csrf_token, true)
           end

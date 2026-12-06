@@ -8,9 +8,14 @@
     <label class="form-label" for="login_username">Username</label>
     <input class="form-control" id="login_username" name="username" type="text" value="<%= h(username) %>" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
   </div>
-  <div class="mb-4">
+  <div class="mb-3">
     <label class="form-label" for="login_password">Password</label>
     <input class="form-control" id="login_password" name="password" type="password" autocomplete="current-password" required>
+  </div>
+  <div class="form-check mb-4">
+    <input class="form-check-input" id="login_remember" name="remember" type="checkbox" value="1"<%= remember ? " checked" : "" %>>
+    <label class="form-check-label" for="login_remember">Stay signed in on this device for 30 days</label>
+    <div class="form-text">Leave it off on a shared computer.</div>
   </div>
   <button class="btn btn-primary w-100" type="submit">Sign in</button>
 </form>

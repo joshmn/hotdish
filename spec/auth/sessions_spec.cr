@@ -47,6 +47,29 @@ describe Hotdish::Auth::Sessions do
     Hotdish::Auth::Sessions.find(token, start + 7.days + 1.minute).should be_nil
   end
 
+  it "keeps a remembered session through long idle gaps for thirty days" do
+    id = make_user
+    start = Time.utc
+    token, session_id = Hotdish::Auth::Sessions.create(id, remember: true, now: start)
+    Hotdish::Auth::Sessions.expires_at(session_id).should eq(Time.unix((start + 30.days).to_unix))
+    Hotdish::Auth::Sessions.find(token, start + 3.days).as(Hotdish::Auth::Sessions::Session).remember.should be_true
+    Hotdish::Auth::Sessions.find(token, start + 20.days).should_not be_nil
+    Hotdish::Auth::Sessions.find(token, start + 30.days + 1.minute).should be_nil
+  end
+
+  it "purges idle sessions but keeps remembered ones" do
+    id = make_user
+    start = Time.utc
+    plain, _ = Hotdish::Auth::Sessions.create(id, now: start)
+    kept, _ = Hotdish::Auth::Sessions.create(id, remember: true, now: start)
+    Hotdish::Auth::Sessions.purge_expired(start + 2.days)
+    Hotdish::Auth::Sessions.count_for(id).should eq(1)
+    Hotdish::Auth::Sessions.find(kept, start + 2.days).should_not be_nil
+    Hotdish::Auth::Sessions.find(plain, start + 2.days).should be_nil
+    Hotdish::Auth::Sessions.purge_expired(start + 31.days)
+    Hotdish::Auth::Sessions.count_for(id).should eq(0)
+  end
+
   it "touches last_seen at most once a minute" do
     id = make_user
     start = Time.utc

@@ -9,6 +9,7 @@ module Hotdish
 
       IDLE_TIMEOUT      = 12.hours
       ABSOLUTE_LIFETIME = 7.days
+      REMEMBER_LIFETIME = 30.days
       TOUCH_INTERVAL    = 60
 
       record Session,
@@ -17,6 +18,7 @@ module Hotdish
         username : String,
         csrf_token : String,
         totp_verified : Bool,
+        remember : Bool,
         source_ip : String?,
         user_agent : String?,
         created_at : Int64,
@@ -31,14 +33,27 @@ module Hotdish
         Random::Secure.urlsafe_base64(32, padding: false)
       end
 
-      def self.create(user_id : Int64, source_ip : String? = nil, user_agent : String? = nil, totp_verified : Bool = false, now : Time = Time.utc) : {String, Int64}
+      def self.lifetime(remember : Bool) : Time::Span
+        remember ? REMEMBER_LIFETIME : ABSOLUTE_LIFETIME
+      end
+
+      def self.idle_timeout(remember : Bool) : Time::Span
+        remember ? REMEMBER_LIFETIME : IDLE_TIMEOUT
+      end
+
+      def self.create(user_id : Int64, source_ip : String? = nil, user_agent : String? = nil, totp_verified : Bool = false, remember : Bool = false, now : Time = Time.utc) : {String, Int64}
         token = new_token
         stamp = now.to_unix
-        id = Hotdish.db.writer.exec(<<-SQL, hash_token(token), user_id, new_token, totp_verified ? 1 : 0, source_ip, user_agent.try(&.[0, 255]), stamp, stamp, stamp + ABSOLUTE_LIFETIME.total_seconds.to_i64).last_insert_id
-          INSERT INTO sessions (token_hash, user_id, csrf_token, totp_verified, source_ip, user_agent, created_at, last_seen_at, expires_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        expires = stamp + lifetime(remember).total_seconds.to_i64
+        id = Hotdish.db.writer.exec(<<-SQL, hash_token(token), user_id, new_token, totp_verified ? 1 : 0, remember ? 1 : 0, source_ip, user_agent.try(&.[0, 255]), stamp, stamp, expires).last_insert_id
+          INSERT INTO sessions (token_hash, user_id, csrf_token, totp_verified, remember, source_ip, user_agent, created_at, last_seen_at, expires_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           SQL
         {token, id}
+      end
+
+      def self.expires_at(session_id : Int64) : Time?
+        Hotdish.db.reader.query_one?("SELECT expires_at FROM sessions WHERE id = ?", session_id, as: Int64).try { |stamp| Time.unix(stamp) }
       end
 
       @@on_revoke : Proc(Int64, Nil)? = nil
@@ -50,13 +65,13 @@ module Hotdish
       def self.find(token : String, now : Time = Time.utc) : Session?
         digest = hash_token(token)
         session = Hotdish.db.reader.query_one?(<<-SQL, digest) { |row| read(row) }
-          SELECT s.id, s.user_id, u.username, s.csrf_token, s.totp_verified, s.source_ip, s.user_agent, s.created_at, s.last_seen_at, s.expires_at
+          SELECT s.id, s.user_id, u.username, s.csrf_token, s.totp_verified, s.remember, s.source_ip, s.user_agent, s.created_at, s.last_seen_at, s.expires_at
           FROM sessions s JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = ?
           SQL
         return unless session
         stamp = now.to_unix
-        if session.expires_at <= stamp || session.last_seen_at + IDLE_TIMEOUT.total_seconds.to_i64 <= stamp
+        if session.expires_at <= stamp || session.last_seen_at + idle_timeout(session.remember).total_seconds.to_i64 <= stamp
           destroy_by_id(session.id)
           return
         end
@@ -108,8 +123,9 @@ module Hotdish
       def self.purge_expired(now : Time = Time.utc) : Nil
         stamp = now.to_unix
         idle = stamp - IDLE_TIMEOUT.total_seconds.to_i64
-        ids = Hotdish.db.reader.query_all("SELECT id FROM sessions WHERE expires_at <= ? OR last_seen_at <= ?", stamp, idle, as: Int64)
-        Hotdish.db.writer.exec("DELETE FROM sessions WHERE expires_at <= ? OR last_seen_at <= ?", stamp, idle)
+        remembered_idle = stamp - REMEMBER_LIFETIME.total_seconds.to_i64
+        ids = Hotdish.db.reader.query_all("SELECT id FROM sessions WHERE expires_at <= ? OR last_seen_at <= CASE remember WHEN 1 THEN ? ELSE ? END", stamp, remembered_idle, idle, as: Int64)
+        Hotdish.db.writer.exec("DELETE FROM sessions WHERE expires_at <= ? OR last_seen_at <= CASE remember WHEN 1 THEN ? ELSE ? END", stamp, remembered_idle, idle)
         revoked(ids)
       end
 
@@ -128,7 +144,7 @@ module Hotdish
       end
 
       private def self.read(rs : DB::ResultSet) : Session
-        Session.new(rs.read(Int64), rs.read(Int64), rs.read(String), rs.read(String), rs.read(Int64) == 1, rs.read(String?), rs.read(String?), rs.read(Int64), rs.read(Int64), rs.read(Int64))
+        Session.new(rs.read(Int64), rs.read(Int64), rs.read(String), rs.read(String), rs.read(Int64) == 1, rs.read(Int64) == 1, rs.read(String?), rs.read(String?), rs.read(Int64), rs.read(Int64), rs.read(Int64))
       end
     end
   end

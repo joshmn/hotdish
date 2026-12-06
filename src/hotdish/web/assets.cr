@@ -20,6 +20,7 @@ module Hotdish
         ".mjs"   => "text/javascript; charset=utf-8",
         ".svg"   => "image/svg+xml",
         ".png"   => "image/png",
+        ".webp"  => "image/webp",
         ".ico"   => "image/x-icon",
         ".wasm"  => "application/wasm",
         ".map"   => "application/json",

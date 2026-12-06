@@ -33,8 +33,8 @@ module Hotdish
       public_panel? && !https?(env) && !direct_local?(env)
     end
 
-    def self.set_session_cookie(env : HTTP::Server::Context, token : String) : Nil
-      expires = Time.utc + Auth::Sessions::ABSOLUTE_LIFETIME
+    def self.set_session_cookie(env : HTTP::Server::Context, token : String, session_id : Int64) : Nil
+      expires = Auth::Sessions.expires_at(session_id) || Time.utc + Auth::Sessions::ABSOLUTE_LIFETIME
       env.response.cookies << HTTP::Cookie.new(SESSION_COOKIE, Auth::CookieSigner.sign(token), path: "/", expires: expires, secure: secure_cookies?(env), http_only: true, samesite: HTTP::Cookie::SameSite::Lax)
     end
 
