@@ -39,7 +39,6 @@
     { group: "Pages", title: "S3 backups", url: "/system/integrations/s3", keywords: "integrations storage bucket r2 b2 wasabi minio backup" },
     { group: "Pages", title: "Email", url: "/system/integrations/smtp", keywords: "integrations smtp mail alerts" },
     { group: "Pages", title: "Tailscale", url: "/system/integrations/tailscale", keywords: "integrations oauth auth key tailnet" },
-    { group: "Pages", title: "Updates", url: "/system/integrations/github", keywords: "integrations github token releases" },
     { group: "Pages", title: "Dead man's switch", url: "/system/integrations/deadman", keywords: "integrations ping heartbeat healthcheck" },
     { group: "Pages", title: "Defaults", url: "/system/defaults", keywords: "settings preferences new vm" },
     { group: "Pages", title: "Drift", url: "/system/drift", keywords: "changes differences check" },

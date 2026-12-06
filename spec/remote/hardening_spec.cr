@@ -376,11 +376,6 @@ describe "agent self upgrade" do
     Dir.children(dir).should be_empty
   end
 
-  it "needs the github token on the host" do
-    SpecSupport.remote_paths
-    expect_raises(Hotdish::Remote::Error, /github token/) { Hotdish::Remote::Agent::Upgrade::GitHubSource.from_etc }
-  end
-
   it "refuses to start while the dispatcher has running jobs" do
     rig = SpecSupport::AgentRig.new
     rig.host.wait_for_cancel = true

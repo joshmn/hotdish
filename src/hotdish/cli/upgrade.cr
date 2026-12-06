@@ -59,14 +59,6 @@ module Hotdish
         false
       end
 
-      def self.github_token(interactive : Bool = STDIN.tty?) : String
-        value = ENV["GITHUB_TOKEN"]?.presence
-        path = File.join(Paths.etc, "github-token")
-        value ||= File.read(path).strip.presence if File::Info.readable?(path)
-        value ||= Prompt.secret("github token that can read #{REPOSITORY}: ").strip.presence if interactive
-        value || raise Failure.new("no github token found. set GITHUB_TOKEN, or run this with sudo so it can read #{path}")
-      end
-
       def self.helper_command(arguments : Array(String)) : {String, Array(String)}
         if LibC.getuid == 0
           {Paths.helper, arguments}
@@ -76,8 +68,7 @@ module Hotdish
       end
 
       def self.run(options : Args::Upgrade) : Int32
-        token = github_token
-        release = fetch_release(token, options.version)
+        release = fetch_release(options.version)
         assets = pick_assets(release)
         if same_version?(assets.tag) && !options.force
           puts "already on #{assets.tag}, nothing to upgrade"
@@ -93,7 +84,7 @@ module Hotdish
         staging = File.join(Dir.tempdir, "hotdish-upgrade-#{Random::Secure.hex(6)}")
         Dir.mkdir_p(staging, 0o700)
         begin
-          files = download_all(token, assets, staging)
+          files = download_all(assets, staging)
           arguments = ["install-release"]
           arguments << "--allow-downgrade" if options.allow_downgrade
           arguments.concat(files)
@@ -108,29 +99,28 @@ module Hotdish
         0
       end
 
-      def self.download_all(token : String, assets : Assets, staging : String) : Array(String)
+      def self.download_all(assets : Assets, staging : String) : Array(String)
         [assets.binary, assets.signature, assets.deploy, assets.deploy_signature].map do |asset|
           path = File.join(staging, asset.name)
           puts "downloading #{asset.name}"
-          File.open(path, "w", perm: 0o600) { |file| download(token, asset, file) }
+          File.open(path, "w", perm: 0o600) { |file| download(asset, file) }
           path
         end
       end
 
-      def self.fetch_release(token : String, tag : String?) : JSON::Any
+      def self.fetch_release(tag : String?) : JSON::Any
         path = tag ? "/repos/#{REPOSITORY}/releases/tags/#{tag}" : "/repos/#{REPOSITORY}/releases/latest"
-        headers = github_headers(token)
+        headers = github_headers
         headers["Accept"] = "application/vnd.github+json"
         response = HTTP::Client.get("#{API}#{path}", headers)
         unless response.success?
-          hint = response.status_code.in?(401, 403, 404) ? ", check that the token can read the private repo" : ""
-          raise Failure.new("github answered #{response.status_code} when asked for the release#{hint}")
+          raise Failure.new("github answered #{response.status_code} when asked for the release")
         end
         JSON.parse(response.body)
       end
 
-      def self.download(token : String, asset : Asset, io : IO) : Nil
-        headers = github_headers(token)
+      def self.download(asset : Asset, io : IO) : Nil
+        headers = github_headers
         headers["Accept"] = "application/octet-stream"
         url = "#{API}/repos/#{REPOSITORY}/releases/assets/#{asset.id}"
         5.times do
@@ -147,14 +137,12 @@ module Hotdish
             end
           end
           url = redirect || raise Failure.new("github sent a redirect with no location")
-          headers.delete("Authorization")
         end
         raise Failure.new("too many redirects while downloading #{asset.name}")
       end
 
-      private def self.github_headers(token : String) : HTTP::Headers
+      private def self.github_headers : HTTP::Headers
         headers = HTTP::Headers.new
-        headers["Authorization"] = "Bearer #{token}"
         headers["User-Agent"] = "hotdish-upgrade"
         headers["X-GitHub-Api-Version"] = "2022-11-28"
         headers

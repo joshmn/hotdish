@@ -19,13 +19,6 @@ module Hotdish
         File.join(Paths.controller, "releases")
       end
 
-      def self.token : String?
-        from_settings = (Settings.secret("github.token") rescue nil).try(&.strip).presence
-        return from_settings if from_settings
-        path = File.join(Paths.etc, "github-token")
-        File.exists?(path) ? File.read(path).strip.presence : nil
-      end
-
       def self.valid?(tag : String, name : String) : Bool
         TAG.matches?(tag) && NAMES.includes?(name)
       end
@@ -36,8 +29,7 @@ module Hotdish
           folder = File.join(dir, tag)
           path = File.join(folder, name)
           return path if File.exists?(path) && File.size(path) > 0
-          secret = token || raise Error.new("Hot Dish has no GitHub token to fetch that release with. Add one under Integrations, then Updates")
-          source = Agent::Upgrade::GitHubSource.new(secret)
+          source = Agent::Upgrade::GitHubSource.new
           asset = source.find(tag, [name])[name]
           Dir.mkdir_p(folder, 0o750)
           partial = "#{path}.part"

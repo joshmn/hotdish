@@ -31,7 +31,6 @@ IMPORT_FILE=""
 IMPORT_S3=0
 RECOVERY_KIT=""
 BRIDGE=""
-GITHUB_TOKEN="${GITHUB_TOKEN:-}"
 VERSION=""
 BINARY_OVERRIDE=""
 DEPLOY_DIR_OVERRIDE=""
@@ -112,7 +111,6 @@ usage: install.sh [options]
   -h, --help                    this text
 
 secrets never go on the command line. set them in the environment, or wait for the prompt:
-  GITHUB_TOKEN                  github token with read access to the private repo
   TS_AUTHKEY                    tailscale auth key, or leave it out and log in with a browser link
   HOTDISH_ENROLL_TOKEN          agent: the one-time token from the panel
 TEXT
@@ -160,7 +158,7 @@ parse_args() {
       --import-from-s3) IMPORT_S3=1; shift ;;
       --recovery-kit) RECOVERY_KIT=${2:-}; shift 2 ;;
       --bridge) BRIDGE=${2:-}; shift 2 ;;
-      --github-token | --enroll-token | --tailscale-auth-key) die "$1 is gone because secrets on the command line end up in ps and shell history. set GITHUB_TOKEN, HOTDISH_ENROLL_TOKEN or TS_AUTHKEY in the environment, or wait for the prompt" ;;
+      --enroll-token | --tailscale-auth-key) die "$1 is gone because secrets on the command line end up in ps and shell history. set HOTDISH_ENROLL_TOKEN or TS_AUTHKEY in the environment, or wait for the prompt" ;;
       --version) VERSION=${2:-}; shift 2 ;;
       --binary) BINARY_OVERRIDE=${2:-}; shift 2 ;;
       --deploy-dir) DEPLOY_DIR_OVERRIDE=${2:-}; shift 2 ;;
@@ -282,7 +280,7 @@ install_packages() {
 }
 
 gh_curl() {
-  printf 'header = "Authorization: Bearer %s"\n' "$GITHUB_TOKEN" | curl -fsSL -K - -H "X-GitHub-Api-Version: 2022-11-28" "$@"
+  curl -fsSL -H "X-GitHub-Api-Version: 2022-11-28" "$@"
 }
 
 gh_get() {
@@ -293,26 +291,11 @@ gh_download() {
   gh_curl -H "Accept: application/octet-stream" -o "$2" "$API/repos/$REPO/releases/assets/$1"
 }
 
-resolve_token() {
-  if [ -z "$GITHUB_TOKEN" ] && [ -s "$ETC_DIR/github-token" ]; then
-    GITHUB_TOKEN=$(tr -d '[:space:]' <"$ETC_DIR/github-token")
+remove_old_token() {
+  if [ -e "$ETC_DIR/github-token" ] || [ -L "$ETC_DIR/github-token" ]; then
+    rm -f "$ETC_DIR/github-token"
+    log "removed the old github token at $ETC_DIR/github-token, hotdish doesn't need one anymore"
   fi
-  if [ -z "$GITHUB_TOKEN" ]; then
-    ask_secret GITHUB_TOKEN "github token with read access to $REPO (typing is hidden)"
-  fi
-  [ -n "$GITHUB_TOKEN" ] || die "no github token, and the release is private. make one with read access to $REPO, then run: GITHUB_TOKEN=yourtoken sudo -E ./install.sh"
-  [[ "$GITHUB_TOKEN" =~ ^[A-Za-z0-9_.-]+$ ]] || die "that doesn't look like a github token, it has characters a token never does"
-}
-
-save_token() {
-  [ -n "$GITHUB_TOKEN" ] || return 0
-  refuse_symlink "$ETC_DIR/github-token"
-  if [ ! -f "$ETC_DIR/github-token" ] || [ "$(cat "$ETC_DIR/github-token")" != "$GITHUB_TOKEN" ]; then
-    (umask 077 && printf '%s\n' "$GITHUB_TOKEN" >"$ETC_DIR/github-token")
-    log "saved the github token to $ETC_DIR/github-token so upgrades can reuse it"
-  fi
-  chmod 0600 "$ETC_DIR/github-token"
-  chown -h root:root "$ETC_DIR/github-token"
 }
 
 verify_signature() {
@@ -355,14 +338,13 @@ fetch_release() {
     return
   fi
 
-  resolve_token
   local release tag path asset id
   if [ -n "$VERSION" ]; then
     path="/repos/$REPO/releases/tags/$VERSION"
   else
     path="/repos/$REPO/releases/latest"
   fi
-  release=$(gh_get "$path") || die "github wouldn't give up the release. check that the token can read $REPO"
+  release=$(gh_get "$path") || die "github wouldn't give up the release. check that this machine can reach api.github.com"
   tag=$(printf '%s' "$release" | jq -r '.tag_name')
   log "release $tag"
 
@@ -1415,7 +1397,7 @@ main() {
   fi
   create_user_and_dirs
   keep_tailscale_ssh_choice
-  save_token
+  remove_old_token
   if runs_host; then
     install_helper
     make_kernels_readable

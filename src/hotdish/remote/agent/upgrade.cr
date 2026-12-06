@@ -23,17 +23,6 @@ module Hotdish
         end
 
         class GitHubSource < Source
-          def initialize(@token : String)
-          end
-
-          def self.from_etc : GitHubSource
-            path = File.join(Paths.etc, "github-token")
-            raise Error.new("this host has no github token at #{path}") unless File.exists?(path)
-            token = File.read(path).strip
-            raise Error.new("the github token at #{path} is empty") if token.empty?
-            new(token)
-          end
-
           def find(tag : String, names : Array(String)) : Hash(String, Asset)
             headers = base_headers
             headers["Accept"] = "application/vnd.github+json"
@@ -81,7 +70,6 @@ module Hotdish
                 client.close
               end
               url = URI.parse(url).resolve(redirect || raise Error.new("github redirected without a location")).to_s
-              headers.delete("Authorization")
             end
             raise Error.new("too many redirects downloading #{asset.name}")
           end
@@ -99,7 +87,6 @@ module Hotdish
 
           private def base_headers : HTTP::Headers
             headers = HTTP::Headers.new
-            headers["Authorization"] = "Bearer #{@token}"
             headers["User-Agent"] = "hotdish-agent"
             headers["X-GitHub-Api-Version"] = "2022-11-28"
             headers
@@ -169,7 +156,7 @@ module Hotdish
           File.join(Paths.host, "staging")
         end
 
-        def self.stage(version : String, source : Source = GitHubSource.from_etc, arch : String = self.arch, dir : String = staging_dir) : Staged
+        def self.stage(version : String, source : Source = GitHubSource.new, arch : String = self.arch, dir : String = staging_dir) : Staged
           raise Error.new("#{version} isn't a version number") unless valid_version?(version)
           raise Error.new("unknown architecture #{arch}") unless arch.in?("amd64", "arm64")
           tag = "v#{version}"

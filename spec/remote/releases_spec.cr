@@ -15,10 +15,4 @@ describe Hotdish::Remote::Releases do
     File.write(File.join(folder, "hotdish-linux-amd64"), "binary")
     Hotdish::Remote::Releases.fetch("v9.9.9", "hotdish-linux-amd64").should eq(File.join(folder, "hotdish-linux-amd64"))
   end
-
-  it "says plainly when the panel has no token" do
-    expect_raises(Hotdish::Remote::Error, /no GitHub token/) do
-      Hotdish::Remote::Releases.fetch("v9.9.8", "hotdish-linux-amd64")
-    end
-  end
 end

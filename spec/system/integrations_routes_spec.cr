@@ -109,7 +109,7 @@ describe "integrations page" do
   it "lists the integrations with their state and links to each page" do
     browser = signed_in_browser
     body = browser.get("/system/integrations").body
-    ["s3", "smtp", "tailscale", "github", "deadman"].each { |card| body.should contain(%(href="/system/integrations/#{card}")) }
+    ["s3", "smtp", "tailscale", "deadman"].each { |card| body.should contain(%(href="/system/integrations/#{card}")) }
     body.should contain("Not set up")
     browser.get("/system/integrations/nope").status.should eq(404)
   end

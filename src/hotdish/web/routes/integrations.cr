@@ -275,9 +275,6 @@ module Hotdish
             SettingsForm::Field.new("tailscale.tags", "Tags", "text", help: "Put on the keys Hot Dish makes. Separate them with commas.", rule: "tags"),
             SettingsForm::Field.new("tailscale.auth_key", "Static auth key", "secret", help: "Only used when there's no OAuth client."),
           ], "Test Tailscale"),
-          SettingsForm::Card.new("github", "Updates", "The panel uses this token to download new Hot Dish versions from GitHub and hands them to your hosts, so the hosts never need a token. A fine-grained token with read access to the repository's contents is enough.", [
-            SettingsForm::Field.new("github.token", "GitHub token", "secret"),
-          ]),
           SettingsForm::Card.new("deadman", "Dead man's switch", "The panel pings this URL every interval, as long as it's running and every host is checking in. If the panel goes down or a host goes quiet, the pings stop, and the service watching this URL can tell you.", [
             SettingsForm::Field.new("deadman.url", "Ping URL", "text", help: "Only the panel sends these pings. A host you turned off on purpose stops them too, until you remove it from Hosts or it comes back.", rule: "url"),
             SettingsForm::Field.new("deadman.interval_seconds", "Interval (seconds)", "int", min: 10, max: 86400),

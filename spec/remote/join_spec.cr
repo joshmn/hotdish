@@ -15,7 +15,7 @@ module JoinSpec
     binary = File.join(SpecSupport.tmpdir, "hotdish")
     File.write(binary, "pretend binary #{Random::Secure.hex(4)}")
     Hotdish::Remote::Join::Artifacts.binary_override = binary
-    Hotdish::Remote::Join::Artifacts.release_fetcher = ->(_tag : String, _name : String) { raise "no github token" }
+    Hotdish::Remote::Join::Artifacts.release_fetcher = ->(_tag : String, _name : String) { raise "github is down" }
     Hotdish::Settings.set("agent.connect", "public") if public
     binary
   end
@@ -223,7 +223,7 @@ describe Hotdish::Remote::Join::Endpoints do
     reply = JoinSpec.start(created.token, arch: other)
     reply.status.should eq(409)
     reply.body.should contain("this panel is #{Hotdish::Remote::Join::Artifacts.panel_arch}")
-    reply.body.should contain("no github token")
+    reply.body.should contain("github is down")
     reply.body.should contain("The manual route")
     JoinSpec.start(created.token, arch: "riscv64").body.should contain("amd64 and arm64")
   end

@@ -77,7 +77,7 @@ module Hotdish
         if connector = @@connector
           Upgrade::PanelSource.new(connector.current_url, connector.context)
         else
-          Upgrade::GitHubSource.from_etc
+          Upgrade::GitHubSource.new
         end
       end
 
@@ -112,9 +112,9 @@ module Hotdish
           staged = begin
             Upgrade.stage(version, source || release_source)
           rescue error : Error
-            raise error if source || !File.exists?(File.join(Paths.etc, "github-token"))
+            raise error if source
             Log.warn { "couldn't get #{version} from the panel (#{error.message}), trying github" }
-            Upgrade.stage(version, Upgrade::GitHubSource.from_etc)
+            Upgrade.stage(version, Upgrade::GitHubSource.new)
           end
           spawn(name: "remote-agent-upgrade") do
             sleep 1.second

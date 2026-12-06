@@ -1,6 +1,6 @@
 # Hot Dish
 
-Hot Dish is a single-binary (Crystal and SQLite) all-in-one thingie for managing KVM-based virtual machines on your own hardware: a web panel and an agent. Think of it as the golden age of managing VMs from one of the major providers who have succomb to chasing enterprise contracts because that $5 for 512MB is just not that cool anymore.
+Hot Dish is a single-binary (Crystal and SQLite) all-in-one thingie for managing KVM-based virtual machines on your own hardware: a web panel and an agent. Think of it as the golden age of managing VMs from one of the major providers who have succumbed to chasing enterprise contracts because that $5 for 512MB is just not that cool anymore.
 
 Hot Dish does everything 99% of developers actually need (see: not K8S). The most lovely of flows:
 
@@ -10,7 +10,7 @@ Hot Dish does everything 99% of developers actually need (see: not K8S). The mos
 
 Out of the box: support for SSH keys, different ISOs, backups to S3, snapshots, restore, Tailscale, logs, web-based SSH/noVNC, basic monitoring and alerts via Slack-compatible endpoints and email, IP pools, private networks, firewalls, a good-enough API.
 
-What it doesn't support: multiple users, or anything that a web hosting company would want.
+What it doesn't support: users with different permissions (you can make more than one account, but every account can do everything), or anything that a web hosting company would want.
 
 It's one static Crystal binary. The web UI, the migrations and the install files are baked in, and the panel keeps everything in one SQLite file. No Postgres, no Redis, no Node to babysit. The same binary is the panel, the agent on each host and the command-line client. Your hosts still need libvirt and QEMU (the installer puts them on for you).
 
@@ -48,7 +48,7 @@ And most of that half hour is the host installing packages while you contemplate
 ### What you need
 
 * A machine running Ubuntu 24.04 or newer, amd64 or arm64, with root. I like PureVoltage; they don't even know I exist. You may like them too! 
-  - if you're wondering my opinions on dedicated server companies, you can view them in docs/DEDICATED_HOSTING_COMPANIES.md
+  - if you're wondering my opinions on dedicated server companies, you can view them in [DEDICATED_SERVER_PROVDERS.md](DEDICATED_SERVER_PROVDERS.md)
 * `/dev/kvm` on any machine that'll run VMs (most dedicated servers have it; a lot of cheap cloud VMs don't)
 * A network bridge on that machine for the VMs to sit on, like `br0`. Note: the installer won't make one for you because changing a host's networking over SSH is how people lose hosts. Adding a host from the panel can make one, with an undo timer.
 * Tailscale is ideal if you're a spaz like me. It's optional, but it's the easy safe setup: the panel and SSH never face the internet and it's one less thing that you're responsible for being vulnerable to in this era of internet.
@@ -58,8 +58,11 @@ And most of that half hour is the host installing packages while you contemplate
 Grab `install.sh` from the latest release and run it:
 
 ```bash
-UPDATE THIS FOR THE PUBLIC REPO
+curl -fsSLO https://github.com/joshmn/hotdish/releases/latest/download/install.sh
+sudo bash install.sh --role all
 ```
+
+It checks the release's checksum and minisign signature before it installs anything, and running it again later is how you upgrade.
 
 `--role all` puts the panel and the hypervisor on the same machine which is the easiest way to start. `--role panel` is the panel by itself (no `/dev/kvm` or bridge needed), and `--role agent` is a host that runs VMs and dials out to a panel somewhere else.
 
@@ -121,7 +124,11 @@ You're done. That's a VM with your key on it, an address Hot Dish will remember 
 If you'd rather keep the panel off your hosts, it runs fine in a container. 
 
 ```bash
-UPDATE THIS
+docker run -d --name hotdish --init \
+  -v hotdish-data:/var/lib/hotdish/controller \
+  -p 127.0.0.1:8040:8040 \
+  -p 100.x.y.z:8041:8041 \
+  ghcr.io/joshmn/hotdish:latest serve --role controller
 ```
 
 Port 8040 is the panel and on loopback only. Port 8041 is where your hosts' agents connect; swap `100.x.y.z` for the Docker machine's Tailscale address (`tailscale ip -4` prints it). Everything lives in that volume, keys included, so back it up.
@@ -132,14 +139,14 @@ Your hosts then get installed with `--role agent`. On the panel's Hosts page, Ad
 
 Hot Dish also...
 
-* Backs VMs up to any S3-compatible bucket encrypted on the host. Between full copies it only uploads what changed and it runs a restore drill every 30 days by default so you find out a backup is bad before you need it. This uses `libvirt whatever FIX`
+* Backs VMs up to any S3-compatible bucket encrypted on the host. Between full copies it only uploads what changed and it runs a restore drill every 30 days by default so you find out a backup is bad before you need it. Under the covers it's libvirt's own backup API (`virsh backup-begin` with checkpoints, so QEMU tracks which blocks changed), compressed with zstd and encrypted with age before anything leaves the host.
 * Restores as a new VM or over the old one, on the same host or a different one
 * Takes snapshots, by click or on a schedule, for a quick rollback on the same host
 * Moves VMs between your hosts, snapshots and all
 * Installs Windows, FreeBSD or anything else with an ISO. Hot Dish makes the VM and you click through the installer on the VNC console. I have not tested this a lot and Debian has its own quirks so these may also have some quirks
 * Does IPv6, one address per VM, next to IPv4 or on its own
 * Adds extra disks, and puts speed limits on a VM's disk and network so one noisy VM can't drag the rest down
-* Keeps n-days (n=90 by default) of CPU, memory, disk and network charts, plus daily and monthly bandwidth per VM
+* Keeps 90 days of CPU, memory, disk and network charts (hourly points past the first week), plus daily and monthly bandwidth per VM
 * Alerts you when a host goes quiet, a disk fills up or a backup fails, by email, Slack, Discord, ntfy or a plain JSON webhook
 * Runs per-VM firewalls on the host, so nothing inside the VM can switch them off, plus private networks between VMs and VLANs if your provider gives you one
 * Has a terminal and a VNC console in the browser for the day SSH stops answering, and a rescue mode for the day the VM won't boot at all
@@ -174,6 +181,8 @@ Hot Dish is small on purpose. If it doesn't fit, one of these might:
 * [Proxmox VE](https://www.proxmox.com/en/proxmox-virtual-environment), a whole Debian-based distribution with clustering, live migration and containers
 * [Incus](https://linuxcontainers.org/incus/), for containers and VMs side by side, with clustering
 * [Cockpit](https://cockpit-project.org/) with its virtual machines page, if you just want a web UI over libvirt on one box
+* [Virtualizor](https://www.virtualizor.com/) caters to web hosting companies and does a whole lot but it hijacks your node.
+* [SolusVM](https://www.solus.io/) see above.
 
 ## Feedback
 

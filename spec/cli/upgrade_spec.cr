@@ -49,20 +49,4 @@ describe Hotdish::CLI::Upgrade do
       arguments.first(3).should eq(["-n", Hotdish::Paths.helper, "install-release"])
     end
   end
-
-  it "reads the github token from the env, then the file" do
-    original = Hotdish::Paths.etc
-    Hotdish::Paths.etc = SpecSupport.tmpdir
-    begin
-      ENV.delete("GITHUB_TOKEN")
-      expect_raises(Hotdish::CLI::Failure, /no github token/) { Hotdish::CLI::Upgrade.github_token(false) }
-      File.write(File.join(Hotdish::Paths.etc, "github-token"), "fromfile\n")
-      Hotdish::CLI::Upgrade.github_token(false).should eq("fromfile")
-      ENV["GITHUB_TOKEN"] = "fromenv"
-      Hotdish::CLI::Upgrade.github_token(false).should eq("fromenv")
-    ensure
-      ENV.delete("GITHUB_TOKEN")
-      Hotdish::Paths.etc = original
-    end
-  end
 end
