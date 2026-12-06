@@ -29,3 +29,37 @@ describe "hotdish admin reset-2fa" do
     end
   end
 end
+
+private class BackupKeyRunner < SpecSupport::FakeRunner
+  def run(command : String, args : Array(String), input : String?, env : Hash(String, String)?) : Hotdish::Shell::Result
+    if command == "age-keygen" && args.first? == "-o"
+      File.write(args[1], "# created: 2026-12-06T00:00:00Z\n# public key: age1newkey\nAGE-SECRET-KEY-1NEW\n", perm: 0o600)
+      return Hotdish::Shell::Result.new(command, args, "", "", 0, 0.seconds)
+    end
+    super
+  end
+end
+
+describe "hotdish admin reset-backup-key" do
+  it "makes a new key, keeps the old one, reopens the download, forces full copies and records it" do
+    Hotdish::Paths.root = SpecSupport.tmpdir
+    Hotdish::Shell.runner = BackupKeyRunner.new
+    Dir.mkdir_p(Hotdish::Paths.keys)
+    File.write(Hotdish::Keys.age_identity_path, "# public key: age1oldkey\nAGE-SECRET-KEY-1OLD\n", perm: 0o600)
+    Hotdish::Settings.set("backup.age_key_confirmed", "true")
+    vm_id = Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, mac, image_id, vcpus, ram_mb, disk_gb, status) VALUES (1, 'web01', '52:54:00:00:00:01', 1, 2, 2048, 20, 'ready')").last_insert_id
+
+    code, output = CLISupport.capture { Hotdish::CLI::ServerCommands.reset_backup_key(true, Hotdish::Audit::Actor.new("cli")) }
+
+    code.should eq(0)
+    output.should contain("its public key is age1newkey")
+    output.should contain("the next backup of 1 vm will be a full copy")
+    Hotdish::Keys.age_recipient.should eq("age1newkey")
+    retired = Dir.children(Hotdish::Paths.keys).find(&.includes?("retired")).not_nil!
+    File.read(File.join(Hotdish::Paths.keys, retired)).should contain("AGE-SECRET-KEY-1OLD")
+    output.should contain(retired)
+    Hotdish::Settings.bool("backup.age_key_confirmed").should be_false
+    Hotdish::Backups::Chain.reset_at(vm_id).not_nil![1].should eq("the backup key was reset")
+    Hotdish.db.reader.query_one("SELECT actor || ' ' || target FROM audit_log WHERE action = 'backup.key_reset'", as: String).should eq("cli backup-key")
+  end
+end

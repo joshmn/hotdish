@@ -30,6 +30,13 @@ describe Hotdish::CLI::Args do
     A.admin(["passwd"]).username.should eq("admin")
     A.admin(["reset-2fa", "josh"]).action.should eq("reset-2fa")
     expect_raises(Hotdish::CLI::UsageError, /--password-stdin doesn't go with reset-2fa/) { A.admin(["reset-2fa", "josh", "--password-stdin"]) }
+    reset = A.admin(["reset-backup-key", "--yes"])
+    reset.action.should eq("reset-backup-key")
+    reset.yes.should be_true
+    A.admin(["reset-backup-key"]).yes.should be_false
+    expect_raises(Hotdish::CLI::UsageError, /takes no username/) { A.admin(["reset-backup-key", "josh"]) }
+    expect_raises(Hotdish::CLI::UsageError, /--password-stdin doesn't go with reset-backup-key/) { A.admin(["reset-backup-key", "--password-stdin"]) }
+    expect_raises(Hotdish::CLI::UsageError, /--yes is only for reset-backup-key/) { A.admin(["passwd", "josh", "--yes"]) }
     expect_raises(Hotdish::CLI::UsageError) { A.admin(["delete"]) }
     expect_raises(Hotdish::CLI::UsageError) { A.admin([] of String) }
   end

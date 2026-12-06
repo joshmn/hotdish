@@ -121,6 +121,39 @@ describe Hotdish::Keys do
     expect_raises(Hotdish::Kit::WrongPassphrase) { Hotdish::Kit.open(kit, "nope") }
   end
 
+  it "moves the backup key aside and makes a new one" do
+    with_paths
+    Hotdish::Shell.runner = KeygenRunner.new
+    Hotdish::Keys.ensure!
+    File.write(Hotdish::Keys.age_identity_path, "OLD KEY\n", perm: 0o600)
+    first = Hotdish::Keys.reset_age_key.not_nil!
+    second = Hotdish::Keys.reset_age_key.not_nil!
+    first.should_not eq(second)
+    File.read(first).should eq("OLD KEY\n")
+    File.info(first).permissions.value.should eq(0o600)
+    File.read(second).should contain("AGE-SECRET-KEY")
+    Hotdish::Keys.age_identity.should contain("AGE-SECRET-KEY")
+    File.info(Hotdish::Keys.age_identity_path).permissions.value.should eq(0o600)
+  end
+
+  it "makes a backup key when there isn't one to move aside" do
+    with_paths
+    Hotdish::Shell.runner = KeygenRunner.new
+    Hotdish::Keys.reset_age_key.should be_nil
+    Hotdish::Keys.age_recipient.should start_with("age1")
+  end
+
+  it "puts the old backup key back when making the new one fails" do
+    with_paths
+    Hotdish::Shell.runner = KeygenRunner.new
+    Hotdish::Keys.ensure!
+    File.write(Hotdish::Keys.age_identity_path, "OLD KEY\n", perm: 0o600)
+    Hotdish::Shell.runner = SpecSupport::FakeRunner.new
+    expect_raises(Exception) { Hotdish::Keys.reset_age_key }
+    File.read(Hotdish::Keys.age_identity_path).should eq("OLD KEY\n")
+    Dir.children(Hotdish::Paths.keys).none?(&.includes?("retired")).should be_true
+  end
+
   it "raises a clear error when keys are missing" do
     with_paths
     expect_raises(Hotdish::Keys::Error, /doesn't exist/) { Hotdish::Keys.ssh_public_key }

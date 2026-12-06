@@ -56,6 +56,38 @@ module Hotdish
       result.stdout.strip
     end
 
+    def self.reset_age_key : String?
+      Dir.mkdir_p(Paths.keys, 0o700)
+      retired = nil
+      if File.exists?(age_identity_path)
+        path = retired_age_key_path
+        File.rename(age_identity_path, path)
+        retired = path
+      end
+      begin
+        generate_age_key
+      rescue error
+        if retired
+          File.delete?(age_identity_path)
+          File.rename(retired, age_identity_path)
+        end
+        raise error
+      end
+      File.chmod(age_identity_path, 0o600)
+      retired
+    end
+
+    private def self.retired_age_key_path : String
+      base = "#{age_identity_path}.retired-#{Time.utc.to_s("%Y%m%d%H%M%S")}"
+      path = base
+      count = 1
+      while File.exists?(path)
+        count += 1
+        path = "#{base}-#{count}"
+      end
+      path
+    end
+
     def self.recovery_kit(passphrase : String) : Bytes
       payload = {
         "version"         => 1,

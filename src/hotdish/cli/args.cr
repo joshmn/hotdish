@@ -11,7 +11,7 @@ module Hotdish
       SINCE_PATTERN = /\A\d+[smhdw]\z/
 
       record Serve, role : Role?, host_driver : String?, config_path : String?
-      record Admin, action : String, username : String, password_stdin : Bool
+      record Admin, action : String, username : String, password_stdin : Bool, yes : Bool = false
       record Enroll, token : String?, panel : String, token_stdin : Bool
       record Repoint, url : String, restart : Bool
       record Export, path : String, passphrase_stdin : Bool
@@ -100,13 +100,20 @@ module Hotdish
 
       def self.admin(argv : Array(String)) : Admin
         stdin = false
-        banner = "admin create|passwd|reset-2fa [username] [--password-stdin]"
+        yes = false
+        banner = "admin create|passwd|reset-2fa [username] [--password-stdin] | admin reset-backup-key [--yes]"
         parsed = scan(argv, banner) do |parser|
           parser.on("--password-stdin", "take the password from the first line of stdin instead of asking") { stdin = true }
+          parser.on("--yes", "skip the confirmation prompt (reset-backup-key only)") { yes = true }
         end
         action = parsed.positional[0]?
-        raise UsageError.new("usage: hotdish #{banner}") unless action && action.in?("create", "passwd", "reset-2fa") && parsed.positional.size <= 2 && parsed.after.empty?
-        raise UsageError.new("reset-2fa doesn't take a password") if action == "reset-2fa" && stdin
+        raise UsageError.new("usage: hotdish #{banner}") unless action && action.in?("create", "passwd", "reset-2fa", "reset-backup-key") && parsed.positional.size <= 2 && parsed.after.empty?
+        raise UsageError.new("--password-stdin doesn't go with #{action}") if action.in?("reset-2fa", "reset-backup-key") && stdin
+        if action == "reset-backup-key"
+          raise UsageError.new("reset-backup-key covers the whole panel, so it takes no username") if parsed.positional.size > 1
+          return Admin.new(action, "", false, yes)
+        end
+        raise UsageError.new("--yes is only for reset-backup-key") if yes
         Admin.new(action, parsed.positional[1]? || "admin", stdin)
       end
 
@@ -344,7 +351,7 @@ module Hotdish
 
       def self.on_off!(value : String, flag : String) : Bool
         case value.downcase
-        when "on", "yes", "true"   then true
+        when "on", "yes", "true"  then true
         when "off", "no", "false" then false
         else                           raise UsageError.new("--#{flag} takes on or off")
         end
