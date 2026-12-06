@@ -49,4 +49,27 @@ describe Hotdish::Doctor do
       end
     end
   end
+
+  it "reports the zfs dataset vm storage lives on" do
+    runner = Hotdish::Shell.runner.as(SpecSupport::FakeRunner)
+    runner.on("zfs", ["list"], stdout: "tank\t/tank\tyes\tlz4\t128K\ntank/hotdish\t/var/lib/hotdish/host\tyes\tlz4\t64K\n")
+    result = Hotdish::Doctor.zfs_check("/var/lib/hotdish/host").not_nil!
+    result.level.should eq(Hotdish::Doctor::Level::Ok)
+    result.detail.should eq("tank/hotdish, compression lz4, record size 64K")
+  end
+
+  it "fails when the vm storage dataset isn't mounted" do
+    runner = Hotdish::Shell.runner.as(SpecSupport::FakeRunner)
+    runner.on("zfs", ["list"], stdout: "tank/hotdish\t/var/lib/hotdish/host\tno\tlz4\t64K\n")
+    result = Hotdish::Doctor.zfs_check("/var/lib/hotdish/host").not_nil!
+    result.level.should eq(Hotdish::Doctor::Level::Fail)
+    result.detail.to_s.should contain("sudo zfs mount tank/hotdish")
+  end
+
+  it "says nothing about zfs when vm storage isn't on it or zfs isn't installed" do
+    runner = Hotdish::Shell.runner.as(SpecSupport::FakeRunner)
+    Hotdish::Doctor.zfs_check("/var/lib/hotdish/host").should be_nil
+    runner.on("zfs", ["list"], stdout: "tank\t/tank\tyes\tlz4\t128K\n")
+    Hotdish::Doctor.zfs_check("/var/lib/hotdish/host").should be_nil
+  end
 end

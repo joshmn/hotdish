@@ -132,18 +132,29 @@ module Hotdish
       percent >= 10 ? Result.new(Level::Ok, "#{name} disk", detail) : Result.new(Level::Fail, "#{name} disk", detail)
     end
 
+    def self.zfs_check(path : String = Paths.host) : Result?
+      output = Shell.run("zfs", ["list", "-H", "-t", "filesystem", "-o", "name,mountpoint,mounted,compression,recordsize"])
+      return nil unless output.success?
+      row = output.stdout.lines.map(&.split('\t')).find { |columns| columns[1]? == path }
+      return nil unless row
+      name, _, mounted, compression, recordsize = row[0], row[1], row[2]?, row[3]?, row[4]?
+      return Result.new(Level::Fail, "zfs storage", "#{name} isn't mounted, so vm disks would land on the disk underneath #{path} instead. mount it with: sudo zfs mount #{name}") unless mounted == "yes"
+      Result.new(Level::Ok, "zfs storage", "#{name}, compression #{compression || "unknown"}, record size #{recordsize || "unknown"}")
+    end
+
     def self.gigabytes(kilobytes : Int64) : String
       (kilobytes / 1024.0 / 1024.0).round(1).to_s
     end
 
     def self.tools_check(tools : Array(String)) : Result
       missing = tools.reject { |tool| Process.find_executable(tool) }
-      missing.empty? ? Result.new(Level::Ok, "required tools", tools.join(" ")) : Result.new(Level::Fail, "required tools", "hotdish isn't in these groups: #{missing.join(" ")}. add it with: sudo usermod -aG #{missing.join(" ")}")
+      missing.empty? ? Result.new(Level::Ok, "required tools", tools.join(" ")) : Result.new(Level::Fail, "required tools", "missing #{missing.join(" ")}, install it with: sudo apt install #{missing.join(" ")}")
     end
 
     def self.host_checks(config : Config) : Array(Result)
       results = [] of Result
       results << disk_check("host storage", Paths.host)
+      zfs_check.try { |result| results << result }
       if config.host_driver == "fake"
         results << Result.new(Level::Info, "host driver", "using the fake driver, so the libvirt and helper checks are skipped")
       else

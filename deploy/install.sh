@@ -47,6 +47,8 @@ TAILSCALE_SSH=1
 AUTO_UPDATES=1
 TIME_SYNC=1
 GUESTS_SHUTDOWN=1
+ZFS_TARGET=""
+ZFS_ARC_CONF=/etc/modprobe.d/hotdish-zfs.conf
 if [ "${HOTDISH_NO_TAILSCALE:-0}" = 1 ]; then
   USE_TAILSCALE=0
 fi
@@ -95,6 +97,9 @@ usage: install.sh [options]
   --no-auto-updates             don't turn on automatic security updates
   --no-time-sync                don't install or turn on chrony
   --no-libvirt-guests           don't change how vms shut down when the host reboots
+  --zfs pool|dataset            put vm storage on this zfs pool (as pool/hotdish) or dataset
+                                without it, a host with one zfs pool uses that pool (it asks first at a terminal)
+  --no-zfs                      leave vm storage where it is, even if the host has a zfs pool
   --import file                 panel: restore a hotdish export
   --import-from-s3              panel: restore the latest nightly database backup
   --recovery-kit file           recovery kit for --import-from-s3
@@ -149,6 +154,8 @@ parse_args() {
       --no-auto-updates) AUTO_UPDATES=0; shift ;;
       --no-time-sync) TIME_SYNC=0; shift ;;
       --no-libvirt-guests) GUESTS_SHUTDOWN=0; shift ;;
+      --zfs) ZFS_TARGET=${2:-}; [ -n "$ZFS_TARGET" ] || die "--zfs needs a pool or dataset name"; shift 2 ;;
+      --no-zfs) ZFS_TARGET=none; shift ;;
       --import) IMPORT_FILE=${2:-}; shift 2 ;;
       --import-from-s3) IMPORT_S3=1; shift ;;
       --recovery-kit) RECOVERY_KIT=${2:-}; shift 2 ;;
@@ -189,6 +196,10 @@ parse_args() {
   fi
   if [ -n "$DEPLOY_DIR_OVERRIDE" ] && [ ! -d "$DEPLOY_DIR_OVERRIDE" ]; then
     die "$DEPLOY_DIR_OVERRIDE isn't a directory"
+  fi
+  if [ -n "$ZFS_TARGET" ] && [ "$ZFS_TARGET" != none ]; then
+    [ "$ROLE" != controller ] || die "--zfs is for hosts that run vms, and a panel-only install doesn't"
+    [[ "$ZFS_TARGET" =~ ^[A-Za-z0-9][A-Za-z0-9_.:/-]*$ ]] && [[ "$ZFS_TARGET" != */ ]] || die "$ZFS_TARGET doesn't look like a zfs pool or dataset name"
   fi
 }
 
@@ -405,6 +416,103 @@ ensure_dir() {
   local mode=$1 owner=$2 path=$3
   refuse_symlink "$path"
   install -d -m "$mode" -o "${owner%%:*}" -g "${owner##*:}" "$path"
+}
+
+zfs_dataset_at() {
+  { zfs list -H -t filesystem -o name,mountpoint 2>/dev/null || true; } | awk -F'\t' -v dir="$1" '$2 == dir { print $1; exit }'
+}
+
+zfs_pools() {
+  zpool list -H -o name 2>/dev/null | grep -vx -e bpool -e '' || true
+}
+
+dir_has_files() {
+  [ -d "$1" ] && [ -n "$(find "$1" -mindepth 1 -print -quit 2>/dev/null)" ]
+}
+
+limit_zfs_arc() {
+  if [ -f "$ZFS_ARC_CONF" ]; then
+    log "leaving the zfs cache limit in $ZFS_ARC_CONF alone"
+    return 0
+  fi
+  if grep -Eqs '^[[:space:]]*options[[:space:]]+zfs[[:space:]].*zfs_arc_max=' /etc/modprobe.d/*.conf; then
+    log "zfs_arc_max is already set in /etc/modprobe.d, leaving the zfs cache size alone"
+    return 0
+  fi
+  local total_kb bytes
+  total_kb=$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)
+  bytes=$((total_kb * 1024 / 10))
+  [ "$bytes" -le $((16 * 1024 * 1024 * 1024)) ] || bytes=$((16 * 1024 * 1024 * 1024))
+  [ "$bytes" -ge $((1024 * 1024 * 1024)) ] || bytes=$((1024 * 1024 * 1024))
+  write_if_changed "$ZFS_ARC_CONF" "options zfs zfs_arc_max=$bytes" || true
+  if [ -w /sys/module/zfs/parameters/zfs_arc_max ]; then
+    printf '%s\n' "$bytes" >/sys/module/zfs/parameters/zfs_arc_max || warn "couldn't lower the zfs cache limit on the running system, it takes effect after a reboot"
+  fi
+  if [ "$(findmnt -no FSTYPE / 2>/dev/null || true)" = zfs ]; then
+    update-initramfs -u -k all >/dev/null 2>&1 || warn "update-initramfs failed. run it yourself, or the zfs cache limit won't survive a reboot"
+  fi
+  log "capped the zfs cache at $((bytes / 1024 / 1024)) mb to leave the memory for vms. it's set in $ZFS_ARC_CONF if you want a different number"
+}
+
+setup_zfs() {
+  [ "$ZFS_TARGET" != none ] || return 0
+  if ! command -v zfs >/dev/null 2>&1 || ! command -v zpool >/dev/null 2>&1; then
+    [ -z "$ZFS_TARGET" ] || die "--zfs needs zfs installed. install zfsutils-linux and create a pool first"
+    return 0
+  fi
+  local existing
+  existing=$(zfs_dataset_at "$HOST_DIR")
+  if [ -n "$existing" ]; then
+    log "vm storage is on the zfs dataset $existing"
+    limit_zfs_arc
+    return 0
+  fi
+  local -a pools=()
+  mapfile -t pools < <(zfs_pools)
+  local dataset="" pool="" reply=""
+  if [ -n "$ZFS_TARGET" ]; then
+    pool=${ZFS_TARGET%%/*}
+    printf '%s\n' "${pools[@]}" | grep -qx -- "$pool" || die "there's no zfs pool called $pool, found: ${pools[*]:-none}"
+    dataset=$ZFS_TARGET
+    [ "$dataset" != "$pool" ] || dataset="$pool/hotdish"
+  else
+    [ "${#pools[@]}" -gt 0 ] || return 0
+    if dir_has_files "$HOST_DIR"; then
+      log "$HOST_DIR already has files in it, so vm storage stays put. the docs cover moving it onto zfs"
+      return 0
+    fi
+    if [ "${#pools[@]}" -gt 1 ]; then
+      if ! have_tty; then
+        warn "found zfs pools ${pools[*]}, vm storage stays on $(findmnt -no TARGET --target "$STATE_DIR" 2>/dev/null || echo /). pass --zfs name to pick one"
+        return 0
+      fi
+      ask reply "found zfs pools ${pools[*]}. which one should hold vm storage, or none" none
+      [ "$reply" != none ] || return 0
+      printf '%s\n' "${pools[@]}" | grep -qx -- "$reply" || die "there's no zfs pool called $reply"
+      pool=$reply
+    else
+      pool=${pools[0]}
+      ask reply "found the zfs pool $pool, put vm storage on it as $pool/hotdish (y/n)" y
+      case "$reply" in
+        y | Y | yes) ;;
+        *) log "leaving vm storage off zfs"; return 0 ;;
+      esac
+    fi
+    dataset="$pool/hotdish"
+  fi
+  if dir_has_files "$HOST_DIR"; then
+    die "$HOST_DIR already has files in it and mounting zfs there would hide them. the docs cover moving it onto zfs"
+  fi
+  if zfs list -H -o name "$dataset" >/dev/null 2>&1; then
+    local current
+    current=$(zfs get -H -o value mountpoint "$dataset")
+    die "the zfs dataset $dataset already exists (mounted at $current). point it at $HOST_DIR yourself or pick another with --zfs"
+  fi
+  log "creating the zfs dataset $dataset for vm storage"
+  zfs create -p -o mountpoint="$HOST_DIR" -o compression=lz4 -o recordsize=64K -o atime=off -o xattr=sa -o hotdish:managed=yes "$dataset" ||
+    die "couldn't create the zfs dataset $dataset, the error is above"
+  log "vm storage is on $dataset, with lz4 compression and a 64K record size to suit qcow2"
+  limit_zfs_arc
 }
 
 create_user_and_dirs() {
@@ -1302,6 +1410,9 @@ main() {
   preflight
   install_packages
   fetch_release
+  if runs_host; then
+    setup_zfs
+  fi
   create_user_and_dirs
   keep_tailscale_ssh_choice
   save_token

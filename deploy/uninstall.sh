@@ -150,6 +150,23 @@ if [ "$sysctl_changed" -eq 1 ] && systemctl is-active --quiet docker.service; th
   systemctl restart docker.service >/dev/null 2>&1 && log "restarted docker so its networking comes back"
 fi
 
+zfs_dataset=""
+if command -v zfs >/dev/null 2>&1; then
+  zfs_dataset=$({ zfs list -H -t filesystem -o name,mountpoint 2>/dev/null || true; } | awk -F'\t' -v dir="$STATE_DIR/host" '$2 == dir { print $1; exit }')
+fi
+if [ -n "$zfs_dataset" ] && [ "$(zfs get -H -o value hotdish:managed "$zfs_dataset" 2>/dev/null)" = yes ]; then
+  if zfs destroy -r "$zfs_dataset"; then
+    log "destroyed the zfs dataset $zfs_dataset"
+  else
+    log "couldn't destroy the zfs dataset $zfs_dataset. do it yourself with: zfs destroy -r $zfs_dataset"
+  fi
+  rm -f /etc/modprobe.d/hotdish-zfs.conf
+elif [ -n "$zfs_dataset" ]; then
+  rm -rf "${STATE_DIR:?}/host/"* "${STATE_DIR:?}/host/".[!.]* 2>/dev/null
+  zfs unmount "$zfs_dataset" >/dev/null 2>&1 || true
+  log "emptied the zfs dataset $zfs_dataset but kept the dataset itself, since hotdish didn't create it"
+fi
+
 rm -f "$BIN_PATH"
 rm -rf "$ETC_DIR" "$STATE_DIR"
 if id hotdish >/dev/null 2>&1; then
