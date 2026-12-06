@@ -18,7 +18,7 @@ module Hotdish
 
       on the panel or a host
         serve --role all|panel|agent [--host-driver local|fake] [--config path]
-        admin create|passwd [username] [--password-stdin]
+        admin create|passwd|reset-2fa [username] [--password-stdin]
         agent enroll --token-stdin --panel <url>
         agent repoint <panel-url>
         agent make-bridge [--existing]

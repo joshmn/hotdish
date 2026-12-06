@@ -97,12 +97,13 @@ module Hotdish
 
       def self.admin(argv : Array(String)) : Admin
         stdin = false
-        banner = "admin create|passwd [username] [--password-stdin]"
+        banner = "admin create|passwd|reset-2fa [username] [--password-stdin]"
         parsed = scan(argv, banner) do |parser|
           parser.on("--password-stdin", "take the password from the first line of stdin instead of asking") { stdin = true }
         end
         action = parsed.positional[0]?
-        raise UsageError.new("usage: hotdish #{banner}") unless action && action.in?("create", "passwd") && parsed.positional.size <= 2 && parsed.after.empty?
+        raise UsageError.new("usage: hotdish #{banner}") unless action && action.in?("create", "passwd", "reset-2fa") && parsed.positional.size <= 2 && parsed.after.empty?
+        raise UsageError.new("reset-2fa doesn't take a password") if action == "reset-2fa" && stdin
         Admin.new(action, parsed.positional[1]? || "admin", stdin)
       end
 

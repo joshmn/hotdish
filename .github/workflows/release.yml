@@ -26,6 +26,26 @@ jobs:
           version=$(awk '/^version:/ {print $2}' shard.yml)
           test "v$version" = "$GITHUB_REF_NAME"
 
+  gate:
+    needs: guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      statuses: read
+    steps:
+      - name: wait for script/release to report the local check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while true; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/statuses" --jq '[.[] | select(.context == "release/check")][0].state // "missing"')
+            case "$state" in
+              success) echo "local check passed"; exit 0 ;;
+              failure|error) echo "the local check failed, so nothing gets published"; exit 1 ;;
+            esac
+            sleep 3
+          done
+
   build:
     needs: guard
     strategy:
@@ -47,7 +67,7 @@ jobs:
           docker run --rm -v "$PWD:/src" -w /src crystallang/crystal:1.19.1-alpine sh -ec '
             apk add --no-cache sqlite-static openssl-dev openssl-libs-static zlib-static yaml-static
             shards install --production
-            shards build hotdish --production --release --static --no-debug
+            shards build hotdish --production -O3 --static --no-debug
           '
           mkdir -p dist
           cp bin/hotdish dist/hotdish-linux-${{ matrix.arch }}
@@ -59,7 +79,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [build, gate]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -122,7 +142,7 @@ jobs:
           path: dist
 
   image:
-    needs: build
+    needs: [build, gate]
     runs-on: ubuntu-24.04
     permissions:
       contents: read

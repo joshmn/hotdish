@@ -3,7 +3,7 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.."
 root=$(pwd)
-jobs=${CHECK_JOBS:-5}
+jobs=${CHECK_JOBS:-14}
 cache_root=${CHECK_CACHE:-$HOME/.cache/hotdish-check/$(printf %s "$root" | shasum | cut -c1-12)}
 out=$(mktemp -d "${TMPDIR:-/tmp}/hotdish-check.XXXXXX")
 mkdir -p "$cache_root"

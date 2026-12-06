@@ -37,8 +37,9 @@ module Hotdish
 
       def self.admin(options : Args::Admin) : Int32
         Server.open_controller_database
-        password = options.password_stdin ? Prompt.stdin_line : Prompt.confirmed_secret("password: ")
         actor = Audit::Actor.new("cli")
+        return reset_two_factor(options.username, actor) if options.action == "reset-2fa"
+        password = options.password_stdin ? Prompt.stdin_line : Prompt.confirmed_secret("password: ")
         if options.action == "create"
           Auth.create_user(options.username, password)
           Audit.record("user.create", actor, target: options.username)
@@ -51,6 +52,15 @@ module Hotdish
         0
       ensure
         Hotdish.db?.try(&.close)
+      end
+
+      def self.reset_two_factor(username : String, actor : Audit::Actor) : Int32
+        user = Auth.find_user(username) || raise Failure.new("hotdish: no user named #{username}")
+        Auth::TwoFactor.reset(user.id)
+        Audit.record("user.totp_reset", actor, target: user.username)
+        puts "reset two factor for #{user.username}, their recovery codes are gone and their sessions are signed out"
+        puts "they'll set up a new authenticator at their next sign-in"
+        0
       end
 
       def self.enroll(options : Args::Enroll) : Int32

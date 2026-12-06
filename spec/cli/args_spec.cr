@@ -28,6 +28,8 @@ describe Hotdish::CLI::Args do
     options.username.should eq("josh")
     options.password_stdin.should be_true
     A.admin(["passwd"]).username.should eq("admin")
+    A.admin(["reset-2fa", "josh"]).action.should eq("reset-2fa")
+    expect_raises(Hotdish::CLI::UsageError, /--password-stdin doesn't go with reset-2fa/) { A.admin(["reset-2fa", "josh", "--password-stdin"]) }
     expect_raises(Hotdish::CLI::UsageError) { A.admin(["delete"]) }
     expect_raises(Hotdish::CLI::UsageError) { A.admin([] of String) }
   end
