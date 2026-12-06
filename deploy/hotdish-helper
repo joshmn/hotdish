@@ -285,11 +285,11 @@ forward6_drops() {
 }
 
 check_bridge_filtering() {
-  local name value bad="" reason label="VM firewalls can work" names="net.bridge.bridge-nf-call-ip6tables net.bridge.bridge-nf-call-arptables"
+  local name value bad="" reason label="VM firewalls can work" sysctls="net.bridge.bridge-nf-call-ip6tables net.bridge.bridge-nf-call-arptables"
   if vm_firewall_ipv6; then
-    names="net.bridge.bridge-nf-call-arptables"
+    sysctls="net.bridge.bridge-nf-call-arptables"
   fi
-  for name in $names; do
+  for name in $sysctls; do
     value=$(sysctl_value "$name")
     if [ "$value" = "1" ]; then
       bad="$bad $name"
