@@ -70,7 +70,7 @@
   <% end %>
 </section>
 
-<section class="border-top pt-4" id="vm-setup">
+<section class="border-top pt-4 mb-5" id="vm-setup">
   <h2 class="h5 mb-1">Features</h2>
   <p class="text-body-secondary">New VMs get all of these. A VM made with an older Hot Dish can get them here.</p>
   <% if features = page.features %>
@@ -100,3 +100,5 @@
   <p class="text-body-secondary mb-0">Shows up once the VM is ready.</p>
   <% end %>
 </section>
+
+<%= render "src/views/vms/_integrations.ecr" %>

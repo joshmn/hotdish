@@ -1,0 +1,48 @@
+<% vm = page.vm %>
+<section class="border-top pt-4" id="integrations">
+  <h2 class="h5 mb-1">Integrations</h2>
+  <p class="text-body-secondary">Outside services this VM can send data to. Installing or updating one is a job that runs inside the VM through the guest agent, so the VM has to be running.</p>
+  <ul class="list-group list-group-flush border-top">
+    <% page.integrations.each do |row| %>
+    <% integration = row.integration %>
+    <% tone, label = Hotdish::Web::VMPresenter.integration_status(row) %>
+    <li class="list-group-item px-0">
+      <div class="d-flex flex-wrap align-items-start gap-3">
+        <div class="flex-grow-1">
+          <div class="fw-medium"><%= h(integration.title) %></div>
+          <div class="text-body-secondary"><%= h(integration.summary) %></div>
+          <% if state = row.state %>
+          <div class="form-text">Installed <%= h(timestamp(state.installed_at)) %>, version <%= h(state.version) %>.</div>
+          <% end %>
+          <% if row.status.outdated? %>
+          <div class="form-text">The <%= h(integration.title) %> settings or the version Hot Dish installs have changed since it was installed. Update to apply them.</div>
+          <% elsif row.status.not_configured? %>
+          <div class="form-text">Set its endpoint under <a href="<%= h(integration.settings_path) %>">Settings, Integrations, <%= h(integration.title) %></a> first.</div>
+          <% elsif row.status.unavailable? %>
+          <div class="form-text"><%= h(Hotdish::Web::VMPresenter.sentence(row.reason)) %></div>
+          <% end %>
+        </div>
+        <%= status_dot(tone, label) %>
+      </div>
+      <% if row.status.not_installed? || row.status.installed? || row.status.outdated? %>
+      <div class="d-flex flex-wrap gap-2 mt-2">
+        <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/integrations/<%= h(integration.id) %>/install">
+          <%= csrf_field(env) %>
+          <input type="hidden" name="tab" value="settings">
+          <input type="hidden" name="section" value="setup">
+          <button class="btn btn-sm btn-outline-secondary" type="submit"><%= row.status.outdated? ? "Update" : (row.status.installed? ? "Install again" : "Install") %></button>
+        </form>
+        <% if row.state %>
+        <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/integrations/<%= h(integration.id) %>/remove">
+          <%= csrf_field(env) %>
+          <input type="hidden" name="tab" value="settings">
+          <input type="hidden" name="section" value="setup">
+          <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
+        </form>
+        <% end %>
+      </div>
+      <% end %>
+    </li>
+    <% end %>
+  </ul>
+</section>

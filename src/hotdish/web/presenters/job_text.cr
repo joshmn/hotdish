@@ -24,6 +24,8 @@ module Hotdish
         "vm.resize"              => "Resizing VM",
         "vm.restart"             => "Restarting VM",
         "vm.run_scripts"         => "Running scripts",
+        "vm.integration_install" => "Installing integration",
+        "vm.integration_remove"  => "Removing integration",
         "backup"                 => "Backup",
         "db_backup"              => "Database backup",
         "restore"                => "Restore",

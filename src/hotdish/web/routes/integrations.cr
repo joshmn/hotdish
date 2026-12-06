@@ -5,6 +5,7 @@ require "../auth_handler"
 require "../../host_hardening/policy"
 require "../../remote/remote"
 require "../../s3/providers"
+require "../../guest_integrations"
 
 module Hotdish
   module Web
@@ -281,6 +282,10 @@ module Hotdish
             SettingsForm::Field.new("deadman.url", "Ping URL", "text", help: "Only the panel sends these pings. A host you turned off on purpose stops them too, until you remove it from Hosts or it comes back.", rule: "url"),
             SettingsForm::Field.new("deadman.interval_seconds", "Interval (seconds)", "int", min: 10, max: 86400),
           ]),
+          SettingsForm::Card.new("signoz", "SigNoz", "Where VMs send their metrics and logs once you install SigNoz on them. You install it from each VM's Settings tab, under VM setup.", [
+            SettingsForm::Field.new("signoz.endpoint", "Endpoint", "text", help: "SigNoz Cloud: https://ingest.<region>.signoz.cloud:443, with your region (us, eu or in). Your own SigNoz: its OTLP HTTP address, like http://signoz.example.com:4318.", rule: "url", placeholder: "https://ingest.us.signoz.cloud:443"),
+            SettingsForm::Field.new("signoz.ingestion_key", "Ingestion key", "secret", help: "Get it from SigNoz Cloud under Settings, Ingestion. For your own SigNoz, leave it empty unless something in front of it asks for one."),
+          ], "Test SigNoz", notes: ["VMs that already have SigNoz installed keep the old endpoint and key until you press Update on each one."]),
         ]
 
         def self.draw : Nil
@@ -410,6 +415,8 @@ module Hotdish
             {true, Hotdish::Mailer.deliver("Hot Dish test email", "This is a test email from Hot Dish. If you can read it, alert email works.")}
           when "tailscale"
             Hotdish::Tailscale.check
+          when "signoz"
+            Hotdish::GuestIntegrations::Signoz.test
           else
             {false, "there's no test for this card"}
           end

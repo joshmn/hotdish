@@ -19,6 +19,9 @@
       </ul>
     </div>
     <% end %>
+    <% card.notes.each do |note| %>
+    <p class="text-body-secondary"><%= h(note) %></p>
+    <% end %>
     <form method="post" action="<%= h(Hotdish::Web::Routes::Integrations.path(card)) %>" data-integration-form>
       <%= csrf_field(env) %>
       <% if card.id == "s3" %>

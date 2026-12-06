@@ -3,6 +3,7 @@ require "../service"
 require "../disks"
 require "./guest"
 require "../../backups/chain_reset"
+require "../../guest_integrations"
 require "../../private_networks/repo"
 require "../../private_networks/netplan"
 require "../../private_networks/guest_config"
@@ -118,6 +119,7 @@ module Hotdish
           commit_reinstall(plan)
           wiped = true
           Passwords.forget(vm.id)
+          GuestIntegrations.forget_all(vm.id)
           reporter.phase("removing the old disk")
           Backups::ChainReset.mark(vm.id, "reinstalled")
           begin

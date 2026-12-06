@@ -13,6 +13,7 @@ require "../../vms/service"
 require "../../vms/service/guest"
 require "../../vms/service/resize"
 require "../../vms/service/run_scripts"
+require "../../vms/service/integrations"
 require "../../vms/service/reinstall"
 require "../../vms/move"
 require "../../vms/service/password"
@@ -97,6 +98,14 @@ module Hotdish
 
           post "/vms/:name/run-scripts" do |env|
             run_scripts(env)
+          end
+
+          post "/vms/:name/integrations/:integration/install" do |env|
+            integration(env, install: true)
+          end
+
+          post "/vms/:name/integrations/:integration/remove" do |env|
+            integration(env, install: false)
           end
 
           post "/vms/:name/firewalls" do |env|
@@ -318,6 +327,28 @@ module Hotdish
               command = Params.command(Params.from_request(env))
               result = Hotdish::VMs::Service.run_command(vm, command, actor(env))
               {exit_code: result.exit_code, stdout: result.stdout, stderr: result.stderr, timed_out: result.timed_out}.to_json
+            end
+          end
+
+          get "/api/v1/vms/:name/integrations" do |env|
+            Api.vm(env) do |vm|
+              {integrations: Hotdish::GuestIntegrations.rows(vm).map { |row| VMPresenter.integration_json(row) }}.to_json
+            end
+          end
+
+          post "/api/v1/vms/:name/integrations/:integration/install" do |env|
+            Api.vm(env) do |vm|
+              job_id = Hotdish::VMs::Service.install_integration(vm, env.params.url["integration"], actor(env))
+              env.response.status_code = 202
+              {job_id: job_id}.to_json
+            end
+          end
+
+          post "/api/v1/vms/:name/integrations/:integration/remove" do |env|
+            Api.vm(env) do |vm|
+              job_id = Hotdish::VMs::Service.remove_integration(vm, env.params.url["integration"], actor(env))
+              env.response.status_code = 202
+              {job_id: job_id}.to_json
             end
           end
 
@@ -654,6 +685,20 @@ module Hotdish
           with_vm(env) do |vm|
             job_id = Hotdish::VMs::Service.run_scripts(vm, Params.script_ids(Params.from_form(env.params.body)), actor(env))
             redirect_with(env, "/jobs/#{job_id}", "success", "Running scripts on #{vm.name}.")
+          end
+        end
+
+        def self.integration(env : HTTP::Server::Context, install : Bool) : String
+          with_vm(env) do |vm|
+            id = env.params.url["integration"]
+            title = Hotdish::GuestIntegrations.find!(id).title
+            if install
+              job_id = Hotdish::VMs::Service.install_integration(vm, id, actor(env))
+              redirect_with(env, "/jobs/#{job_id}", "success", "Installing #{title} on #{vm.name}.")
+            else
+              job_id = Hotdish::VMs::Service.remove_integration(vm, id, actor(env))
+              redirect_with(env, "/jobs/#{job_id}", "success", "Removing #{title} from #{vm.name}.")
+            end
           end
         end
 

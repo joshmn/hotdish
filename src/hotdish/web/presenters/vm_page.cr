@@ -10,6 +10,7 @@ require "../../vms/rescue"
 require "../../vms/disks"
 require "../../vms/pending"
 require "../../vms/restarts"
+require "../../guest_integrations"
 
 module Hotdish
   module Web
@@ -67,6 +68,7 @@ module Hotdish
       property features_error : String? = nil
       property config : HostTypes::VmConfig? = nil
       property config_error : String? = nil
+      property integrations : Array(Hotdish::GuestIntegrations::Row) = [] of Hotdish::GuestIntegrations::Row
       property pending : Hotdish::VMs::Pending::State? = nil
       property restart : Hotdish::VMs::Restarts::Scheduled? = nil
       property dns_override : Array(String)? = nil

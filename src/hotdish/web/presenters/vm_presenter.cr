@@ -421,6 +421,28 @@ module Hotdish
         page.features_error = sentence(error.message)
       end
 
+      def self.integration_status(row : Hotdish::GuestIntegrations::Row) : {String, String}
+        case row.status
+        in .installed?      then {"success", "Installed"}
+        in .outdated?       then {"warning", "Needs an update"}
+        in .not_installed?  then {"secondary", "Not installed"}
+        in .not_configured? then {"secondary", "Not set up"}
+        in .unavailable?    then {"secondary", "Not available"}
+        end
+      end
+
+      def self.integration_json(row : Hotdish::GuestIntegrations::Row) : NamedTuple
+        {
+          id:           row.integration.id,
+          title:        row.integration.title,
+          status:       row.status.to_s.underscore,
+          version:      row.integration.version,
+          installed:    row.state.try { |state| {at: state.installed_at, version: state.version} },
+          reason:       row.reason,
+          settings_url: row.integration.settings_path,
+        }
+      end
+
       DATETIME_FORMAT = "%Y-%m-%dT%H:%M"
 
       def self.default_restart_at(now : Time = Time.local) : Int64
@@ -562,7 +584,7 @@ module Hotdish
             page.saved_scripts = Hotdish::VMs::Scripts.all
             load_features(page, vm)
             load_config(page, vm)
-            page.saved_scripts = Hotdish::VMs::Scripts.all
+            page.integrations = Hotdish::GuestIntegrations.rows(vm)
           when "manage"
             page.ssh_keys = Hotdish::SSHKeys.all
             page.images = Hotdish::VMs::Images.enabled

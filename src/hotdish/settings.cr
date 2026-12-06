@@ -48,6 +48,7 @@ module Hotdish
       "tailscale.oauth_client_id"         => "",
       "deadman.url"                       => "",
       "deadman.interval_seconds"          => "60",
+      "signoz.endpoint"                   => "",
       "backup.age_public_key"             => "",
       "backup.age_key_confirmed"          => "false",
       "backup.window_start_hour"          => "1",
@@ -104,6 +105,7 @@ module Hotdish
       "tailscale.oauth_client_secret",
       "auth.cookie_key",
       "github.token",
+      "signoz.ingestion_key",
     }
 
     @@overrides = {} of Fiber => Hash(String, String)
