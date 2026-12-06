@@ -11,7 +11,9 @@ module Hotdish
 
       def self.enable_features(vm : VM, actor : Audit::Actor) : HostTypes::VmFeatures
         guarded(vm, actor, "vm.features") do |current|
-          host_for(current).enable_vm_features(current.name)
+          features = host_for(current).enable_vm_features(current.name)
+          Pending.refresh(current)
+          features
         end
       end
     end

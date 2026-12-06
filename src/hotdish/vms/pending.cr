@@ -1,0 +1,129 @@
+require "json"
+require "../host"
+require "../hosts"
+require "./vm"
+require "./disks"
+
+module Hotdish
+  module VMs
+    module Pending
+      STALE_AFTER = 5.minutes
+
+      CPU_LABELS = {
+        "host-model"       => "Like the server's CPU",
+        "host-passthrough" => "Exactly the server's CPU",
+        "maximum"          => "QEMU's max CPU",
+        "default"          => "QEMU's default CPU",
+      }
+
+      record Change, key : String, label : String, before : String, after : String do
+        include JSON::Serializable
+      end
+
+      record State, changes : Array(Change), checked_at : Int64 do
+        def waiting? : Bool
+          !changes.empty?
+        end
+      end
+
+      def self.diff(config : HostTypes::VmConfig, disk_names : Hash(String, String) = {} of String => String) : Array(Change)
+        running = config.running
+        return [] of Change unless running
+        saved = config.saved
+        rows = [] of Change
+        rows << Change.new("vcpus", "vCPUs", running.vcpus.to_s, saved.vcpus.to_s) unless running.vcpus == saved.vcpus
+        rows << Change.new("ram_mb", "Memory", ram_text(running.ram_mb), ram_text(saved.ram_mb)) unless running.ram_mb == saved.ram_mb
+        unless running.passthrough? == saved.passthrough?
+          rows << Change.new("cpu_mode", "CPU model", cpu_label(running), cpu_label(saved))
+        end
+        rows << Change.new("watchdog", "Restart the VM if it freezes", on_off(running.watchdog), on_off(saved.watchdog)) unless running.watchdog == saved.watchdog
+        rows << Change.new("rng", "Random numbers from the host", on_off(running.rng), on_off(saved.rng)) if saved.rng && !running.rng
+        rows << Change.new("discard", "Give freed disk space back to the host", on_off(running.discard), on_off(saved.discard)) if saved.discard && !running.discard
+        rows << Change.new("crash_recovery", "Crash recovery", on_off(running.crash_recovery), on_off(saved.crash_recovery)) if saved.crash_recovery && !running.crash_recovery
+        unless running.disks == saved.disks
+          rows << Change.new("disks", "Disks", disks_text(running.disks, disk_names), disks_text(saved.disks, disk_names))
+        end
+        rows
+      end
+
+      def self.cpu_label(setup : HostTypes::VmSetup) : String
+        mode = setup.cpu_mode
+        return CPU_LABELS[mode]? || mode unless mode == "custom"
+        model = setup.cpu_model
+        return CPU_LABELS["maximum"] if model == "max"
+        model ? "#{CPU_LABELS["host-model"]} (#{model})" : CPU_LABELS["host-model"]
+      end
+
+      def self.cpu_mode_label(mode : String) : String
+        CPU_LABELS[mode]? || mode
+      end
+
+      def self.ram_text(mb : Int64) : String
+        mb >= 1024 && mb % 1024 == 0 ? "#{mb // 1024} GB" : "#{mb} MB"
+      end
+
+      def self.on_off(value : Bool) : String
+        value ? "On" : "Off"
+      end
+
+      def self.disks_text(targets : Array(String), names : Hash(String, String)) : String
+        return "None" if targets.empty?
+        targets.map { |target| names[target]? || target }.join(", ")
+      end
+
+      def self.disk_names(vm_id : Int64) : Hash(String, String)
+        names = {"vda" => "system disk"}
+        Disks.list(vm_id).each do |disk|
+          names[disk.target] = disk.name
+        end
+        names
+      end
+
+      def self.refresh(vm : VM) : State?
+        return nil unless vm.ready?
+        host = Hosts.get?(vm.host_id)
+        return nil unless host && host.online?
+        config = host.vm_config(vm.name)
+        record(vm, config)
+      rescue Host::Error
+        nil
+      end
+
+      def self.record(vm : VM, config : HostTypes::VmConfig) : State
+        changes = diff(config, disk_names(vm.id))
+        now = Time.utc.to_unix
+        before = cached(vm.id)
+        Hotdish.db.writer.exec(
+          "INSERT INTO vm_pending (vm_id, changes, checked_at) VALUES (?, ?, ?) ON CONFLICT (vm_id) DO UPDATE SET changes = excluded.changes, checked_at = excluded.checked_at",
+          vm.id, changes.to_json, now
+        )
+        Hotdish.db.writer.exec("UPDATE vms SET autostart = ? WHERE id = ? AND autostart != ?", config.autostart ? 1 : 0, vm.id, config.autostart ? 1 : 0)
+        state = State.new(changes, now)
+        Repo.publish_state(vm.id) unless before.try(&.changes) == changes
+        state
+      end
+
+      def self.cached(vm_id : Int64) : State?
+        row = Hotdish.db.reader.query_one?("SELECT changes, checked_at FROM vm_pending WHERE vm_id = ?", vm_id, as: {String, Int64})
+        return nil unless row
+        State.new(Array(Change).from_json(row[0]), row[1])
+      rescue JSON::ParseException
+        nil
+      end
+
+      def self.current(vm : VM, now : Time = Time.utc) : State?
+        found = cached(vm.id)
+        return found if found && now.to_unix - found.checked_at < STALE_AFTER.total_seconds.to_i64
+        refresh(vm) || found
+      end
+
+      def self.waiting_ids : Set(Int64)
+        Hotdish.db.reader.query_all("SELECT vm_id FROM vm_pending WHERE changes != '[]'", as: Int64).to_set
+      end
+
+      def self.forget(vm_id : Int64) : Nil
+        Hotdish.db.writer.exec("DELETE FROM vm_pending WHERE vm_id = ?", vm_id)
+      end
+    end
+  end
+end

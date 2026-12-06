@@ -28,7 +28,7 @@ module Hotdish
         args.concat([
           "--osinfo", spec.osinfo,
           "--virt-type", virt_type,
-          "--cpu", VirtInstall.cpu_mode(virt_type),
+          "--cpu", VirtInstall.cpu_mode(virt_type, spec.cpu_mode),
         ])
         if arm || spec.firmware == "uefi"
           secure = spec.windows && !arm

@@ -4,6 +4,7 @@ require "socket"
 require "../host"
 require "../os_profiles"
 require "../data_disk_names"
+require "../guest_watchdog"
 
 module Hotdish
   class LocalHost < Host
@@ -53,38 +54,9 @@ module Hotdish
         getter unlock_guest_agent : Bool
         getter data_mounts : Array(String)
 
-        WATCHDOG_CONFIG = "[Manager]\nRuntimeWatchdogSec=30s\nRebootWatchdogSec=2min\n"
-
-        WATCHDOG_SCRIPT = <<-SH
-          #!/bin/sh
-          modprobe i6300esb 2>/dev/null && exit 0
-          os_id=
-          if [ -r /etc/os-release ]; then os_id=$(. /etc/os-release && echo "$ID"); fi
-          if [ "$os_id" = ubuntu ] && command -v apt-get >/dev/null 2>&1; then
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=600 "linux-modules-extra-$(uname -r)" || true
-          elif command -v dnf >/dev/null 2>&1; then
-            dnf install -y -q "kernel-modules-$(uname -r)" || true
-          fi
-          modprobe i6300esb 2>/dev/null || true
-          exit 0
-
-          SH
-
-        WATCHDOG_UNIT = <<-UNIT
-          [Unit]
-          Description=Hot Dish watchdog driver
-          Wants=network-online.target
-          After=network-online.target
-
-          [Service]
-          Type=oneshot
-          ExecStart=/usr/local/sbin/hotdish-watchdog
-          TimeoutStartSec=15min
-
-          [Install]
-          WantedBy=multi-user.target
-
-          UNIT
+        WATCHDOG_CONFIG = GuestWatchdog::CONFIG
+        WATCHDOG_SCRIPT = GuestWatchdog::SCRIPT
+        WATCHDOG_UNIT   = GuestWatchdog::UNIT
 
         def initialize(@name : String, @username : String, @ssh_keys : Array(String), @guest_agent_package : String, @password_hash : String? = nil, @ssh_password : Bool = false, @watchdog : Bool = false,
                        @guest_agent_service : String = "qemu-guest-agent", @admin_group : String = "sudo", @unlock_guest_agent : Bool = false,

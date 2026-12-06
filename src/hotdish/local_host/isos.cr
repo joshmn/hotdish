@@ -176,6 +176,7 @@ module Hotdish
         raise Error.new("#{@name} can't give VMs a TPM because swtpm isn't installed, run apt install swtpm swtpm-tools on #{@name}") unless Process.find_executable("swtpm")
       end
       virt_type = resolve_virt_type(spec.virt_type)
+      VirtInstall.cpu_mode(virt_type, spec.cpu_mode)
       osinfo = iso_osinfo(spec.osinfo, reporter)
       Dir.mkdir_p(Paths.disks)
       Dir.mkdir_p(Paths.console_logs)

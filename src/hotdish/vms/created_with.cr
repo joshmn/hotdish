@@ -14,6 +14,7 @@ module Hotdish
         "vm.dns"                         => "DNS servers",
         "vm.baseline_default"            => "Apply the guest baseline by default",
         "vm.watchdog"                    => "Restart the VM if it freezes",
+        "vm.cpu_mode"                    => "CPU model",
         "vm.limit_disk_read_mbps"        => "Disk read speed limit (MB/s)",
         "vm.limit_disk_write_mbps"       => "Disk write speed limit (MB/s)",
         "vm.limit_disk_read_iops"        => "Disk read limit (reads per second)",

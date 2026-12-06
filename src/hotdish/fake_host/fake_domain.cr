@@ -22,6 +22,14 @@ module Hotdish
       property setup_pending : Bool = false
       property limits : HostTypes::VmLimits = HostTypes::VmLimits.new
       property crash : {Int64, String}? = nil
+      property cpu_mode : String = "host-model"
+      property watchdog : Bool = false
+      property running_setup : HostTypes::VmSetup? = nil
+
+      def saved_setup(disks : Array(String)) : HostTypes::VmSetup
+        on = !older_setup
+        HostTypes::VmSetup.new(vcpus: vcpus, ram_mb: ram_mb, cpu_mode: cpu_mode, watchdog: watchdog, rng: on, discard: on, crash_recovery: on, disks: (["vda"] + disks).sort)
+      end
 
       def filter_address : String?
         filter_addresses.first?

@@ -81,6 +81,7 @@ module Hotdish
             current.id, clean, attach.target, size, attach.live ? 0 : 1
           )
           Backups::ChainReset.mark(current.id, "extra disk added")
+          Pending.refresh(current)
           disk = find?(current.id, clean).not_nil!
           Repo.publish_state(current.id)
           message = if attach.live
@@ -131,6 +132,7 @@ module Hotdish
           host.remove_data_disk(current.name, HostTypes::DataDisk.new(name, disk.size_gb, disk.target))
           Hotdish.db.writer.exec("DELETE FROM vm_disks WHERE id = ?", disk.id)
           Backups::ChainReset.mark(current.id, "extra disk removed")
+          Pending.refresh(current)
           Repo.publish_state(current.id)
         end
       end

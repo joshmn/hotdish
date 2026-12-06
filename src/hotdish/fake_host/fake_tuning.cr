@@ -49,6 +49,28 @@ module Hotdish
       end
     end
 
+    def vm_config(name : String) : HostTypes::VmConfig
+      domain = fetch(name)
+      saved = fake_saved_setup(name, domain)
+      HostTypes::VmConfig.new(saved: saved, running: domain.up? ? (domain.running_setup || saved) : nil, autostart: domain.autostart, kvm: true)
+    end
+
+    def change_vm_config(name : String, change : HostTypes::VmConfigChange) : HostTypes::VmConfig
+      domain = fetch(name)
+      change.cpu_mode.try do |mode|
+        raise Error.new("the cpu mode has to be host-model or host-passthrough") unless HostTypes::CPU_MODES.includes?(mode)
+        domain.cpu_mode = mode
+      end
+      change.watchdog.try { |on| domain.watchdog = on }
+      change.autostart.try { |on| domain.autostart = on }
+      vm_config(name)
+    end
+
+    def fake_saved_setup(name : String, domain : FakeDomain) : HostTypes::VmSetup
+      targets = @mutex.synchronize { @data_disks[name]?.try(&.values.map(&.target)) || [] of String }
+      domain.saved_setup(targets)
+    end
+
     def make_older_setup(name : String) : Nil
       fetch(name).older_setup = true
     end

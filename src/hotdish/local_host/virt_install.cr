@@ -10,8 +10,11 @@ module Hotdish
         ARM_ARCHITECTURES.includes?(arch.downcase)
       end
 
-      def self.cpu_mode(virt_type : String) : String
-        virt_type == "kvm" ? "host-model" : "max"
+      CPU_MODES = HostTypes::CPU_MODES
+
+      def self.cpu_mode(virt_type : String, requested : String) : String
+        raise Error.new("the cpu mode is #{requested.inspect}, but it has to be host-model or host-passthrough") unless CPU_MODES.includes?(requested)
+        virt_type == "kvm" ? requested : "max"
       end
 
       def self.panic_model(arch : String) : String
@@ -30,7 +33,7 @@ module Hotdish
           "--disk", "path=#{seed_path},device=cdrom,bus=scsi",
           "--osinfo", spec.image.osinfo,
           "--virt-type", virt_type,
-          "--cpu", cpu_mode(virt_type),
+          "--cpu", cpu_mode(virt_type, spec.cpu_mode),
         ]
         spec.data_disks.each do |disk|
           args.concat(["--disk", "path=#{Paths.data_disk(spec.name, disk.name)},format=qcow2,bus=virtio,discard=unmap,target.dev=#{disk.target},serial=#{disk.name}"])

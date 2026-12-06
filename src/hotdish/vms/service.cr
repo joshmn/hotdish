@@ -13,6 +13,7 @@ require "./locks"
 require "./vlans"
 require "./limits"
 require "./networking"
+require "./pending"
 require "../private_networks"
 require "../ssh_keys"
 require "../keys"
@@ -195,6 +196,7 @@ module Hotdish
             raise error
           end
           Hotdish.db.writer.exec("UPDATE vm_disks SET pending_start = 0 WHERE vm_id = ?", current.id) if power_action.start?
+          Pending.refresh(current) if power_action.start? || power_action.force_off?
         end
       end
 
@@ -518,7 +520,8 @@ module Hotdish
           virt_type: Settings.string("host.virt_type"),
           firewall_rules: Firewalls::Repo.rules_for(firewalls.map(&.id)).try { |rules| rules.map(&.to_host).uniq },
           limits: limits.none? ? nil : limits,
-          watchdog: Settings.bool("vm.watchdog")
+          watchdog: Settings.bool("vm.watchdog"),
+          cpu_mode: Settings.string("vm.cpu_mode")
         )
       end
 

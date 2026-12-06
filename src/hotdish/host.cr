@@ -216,6 +216,14 @@ module Hotdish
       raise Error.new("update #{@name} first, its agent is too old to set speed limits")
     end
 
+    def vm_config(name : String) : VmConfig
+      raise Error.new("update #{@name} first, its agent is too old to check this VM's settings")
+    end
+
+    def change_vm_config(name : String, change : VmConfigChange) : VmConfig
+      raise Error.new("update #{@name} first, its agent is too old to change this VM's settings")
+    end
+
     def sets_vm_limits? : Bool
       false
     end

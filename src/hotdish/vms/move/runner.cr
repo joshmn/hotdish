@@ -1,5 +1,6 @@
 require "../move"
 require "../limits"
+require "../service/config"
 
 module Hotdish
   module VMs
@@ -126,7 +127,7 @@ module Hotdish
           if kind != OsProfiles::NETPLAN && !@target.supports?("os_profiles")
             raise Error.new("update #{@target.name} first, its agent is too old to set up anything but Ubuntu and Debian networking. Then move #{name}")
           end
-          {kind, GuestOs.render_main(profile, @mac, [@address] + (@address6.try { |extra| [extra] } || [] of IpPool::Address))}
+          {kind, GuestOs.render_main(profile, @mac, [@address] + (@address6.try { |extra| [extra] } || [] of IpPool::Address), VmDns.for(@vm.id))}
         end
 
         def manual_settings : String
@@ -322,6 +323,7 @@ module Hotdish
           @firewall.try { |rules| Firewalls::Repo.record_applied(@vm.id, rules) }
           Backups::ChainReset.mark(@vm.id, "moved")
           Limits.reapply(@target, @vm.id, @reporter) unless Limits.for(@vm.id).none?
+          Service.reapply_autostart(@target, @vm.id, @reporter)
           @reporter.log("#{name} now runs on #{@target.name} at #{address_words}")
           @reporter.log(manual_settings) if @manual
           Audit.record("vm.moved", @actor, name, details)

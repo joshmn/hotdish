@@ -264,6 +264,11 @@ module Hotdish
             p = params(request, Protocol::Params::VmLimits)
             @host.set_vm_limits(p[:name], p[:mac], p[:limits])
             "null"
+          when "vm_config"
+            @host.vm_config(params(request, Protocol::Params::Name)[:name]).to_json
+          when "change_vm_config"
+            p = params(request, Protocol::Params::ChangeVmConfig)
+            @host.change_vm_config(p[:name], p[:change]).to_json
           when "vm_limits_ready"
             "true"
           when "vm_shaping"

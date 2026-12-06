@@ -1,5 +1,6 @@
 require "../service"
 require "../../backups/chain_reset"
+require "../pending"
 
 module Hotdish
   module VMs
@@ -57,7 +58,8 @@ module Hotdish
           Hotdish.db.writer.exec("UPDATE vms SET disk_gb = ?, updated_at = unixepoch() WHERE id = ?", new_disk, current.id)
         end
         Repo.publish_state(current.id)
-        restart ? enqueue_restart(host, current, actor) : nil
+        Pending.refresh(Repo.find!(current.id))
+        restart ? enqueue_restart(host, current, actor, "resize") : nil
       end
 
       private def self.reject_snapshots!(host : Host, vm : VM) : Nil
@@ -69,13 +71,19 @@ module Hotdish
         raise Error.new("delete #{vm.name}'s snapshots first, then grow the disk") unless snapshots.empty?
       end
 
-      private def self.enqueue_restart(host : Host, vm : VM, actor : Audit::Actor) : Int64
-        enqueue_claimed("vm.restart", host, vm.id, vm.name, actor, {"reason" => "resize"}) do |reporter|
+      def self.enqueue_restart(host : Host, vm : VM, actor : Audit::Actor, reason : String, extra : Hash(String, String) = {} of String => String) : Int64
+        details = {"reason" => reason}.merge(extra)
+        enqueue_claimed("vm.restart", host, vm.id, vm.name, actor, details) do |reporter|
           begin
-            restart_domain(host, Repo.find!(vm.id), reporter)
-            Audit.record("vm.restart", actor, vm.name, {"reason" => "resize"})
+            current = Repo.find!(vm.id)
+            restart_domain(host, current, reporter)
+            Hotdish.db.writer.exec("DELETE FROM vm_restarts WHERE vm_id = ?", vm.id)
+            if state = Pending.refresh(current)
+              reporter.log(state.waiting? ? "#{vm.name} still has #{state.changes.size} #{state.changes.size == 1 ? "change" : "changes"} waiting: #{state.changes.map(&.label).join(", ")}" : "#{vm.name} runs with all its saved settings")
+            end
+            Audit.record("vm.restart", actor, vm.name, details)
           rescue error
-            Audit.record("vm.restart", actor, vm.name, {"reason" => "resize", "error" => error.message.to_s}, Audit::Result::Failed)
+            Audit.record("vm.restart", actor, vm.name, details.merge({"error" => error.message.to_s}), Audit::Result::Failed)
             raise error
           end
         end
@@ -84,7 +92,7 @@ module Hotdish
       private def self.restart_domain(host : Host, vm : VM, reporter : Jobs::Reporter) : Nil
         info = host.domain(vm.name)
         unless info && info.state.up?
-          reporter.log("#{vm.name} isn't running, the new size applies when it next starts")
+          reporter.log("#{vm.name} isn't running, so it wasn't restarted. Its saved settings apply when it next starts")
           return
         end
         reporter.phase("shutting down #{vm.name}")
@@ -99,6 +107,7 @@ module Hotdish
         end
         reporter.phase("starting #{vm.name}")
         host.power(vm.name, HostTypes::PowerAction::Start)
+        Hotdish.db.writer.exec("UPDATE vm_disks SET pending_start = 0, updated_at = unixepoch() WHERE vm_id = ?", vm.id)
       end
 
       private def self.wait_for_shut_off(host : Host, name : String, timeout : Time::Span) : Bool

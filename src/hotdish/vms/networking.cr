@@ -1,4 +1,5 @@
 require "./ip_pool"
+require "./vm_dns"
 require "../host"
 require "../jobs/reporter"
 
@@ -16,6 +17,7 @@ module Hotdish
           subnets = Hotdish.db.reader.query_all("SELECT id FROM subnets WHERE host_id = ?", host_id, as: Int64).to_set
           held = held.select { |entry| subnets.includes?(entry.subnet_id) }
         end
+        held = VmDns.apply(held, VmDns.for(vm_id))
         main = held.find(&.is_primary) || held.find { |entry| !entry.ipv6? } || held.first?
         return nil unless main
         network_spec(bridge, mac, main, held.find { |entry| entry.ipv6? && entry.id != main.id })

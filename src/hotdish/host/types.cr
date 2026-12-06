@@ -301,7 +301,8 @@ module Hotdish
       ssh_password : Bool = false,
       limits : VmLimits? = nil,
       watchdog : Bool = false,
-      data_disks : Array(DataDisk) = [] of DataDisk do
+      data_disks : Array(DataDisk) = [] of DataDisk,
+      cpu_mode : String = "host-model" do
       include JSON::Serializable
     end
 
@@ -509,6 +510,44 @@ module Hotdish
 
       def complete? : Bool
         discard && rng && cpu_weight && crash_recovery
+      end
+    end
+
+    CPU_MODES = {"host-model", "host-passthrough"}
+
+    record VmSetup,
+      vcpus : Int32,
+      ram_mb : Int64,
+      cpu_mode : String,
+      cpu_model : String? = nil,
+      watchdog : Bool = false,
+      rng : Bool = false,
+      discard : Bool = false,
+      crash_recovery : Bool = false,
+      disks : Array(String) = [] of String do
+      include JSON::Serializable
+
+      def passthrough? : Bool
+        cpu_mode == "host-passthrough"
+      end
+    end
+
+    record VmConfig,
+      saved : VmSetup,
+      running : VmSetup?,
+      autostart : Bool,
+      kvm : Bool do
+      include JSON::Serializable
+    end
+
+    record VmConfigChange,
+      cpu_mode : String? = nil,
+      watchdog : Bool? = nil,
+      autostart : Bool? = nil do
+      include JSON::Serializable
+
+      def empty? : Bool
+        cpu_mode.nil? && watchdog.nil? && autostart.nil?
       end
     end
   end

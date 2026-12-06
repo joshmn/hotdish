@@ -21,6 +21,9 @@ module Hotdish
         target = ("b".."z").map { |letter| "vd#{letter}" }.find { |candidate| !taken.includes?(candidate) } || raise Error.new("#{name} has no free disk slots left (it can have at most #{LocalHost::DATA_DISK_TARGETS.size} extra disks)")
         live = domain.up? && hot_add_works
         disks[disk.name] = FakeDataDisk.new(target, disk.size_gb, live)
+        if live && (running = domain.running_setup)
+          domain.running_setup = running.copy_with(disks: (running.disks + [target]).sort)
+        end
         HostTypes::DiskAttach.new(target, live)
       end
     end
@@ -41,7 +44,12 @@ module Hotdish
       domain = fetch(name)
       raise Error.new("#{name} has snapshots, so delete them before removing a disk") unless domain.snapshots.empty?
       forget_checkpoint(name)
-      @mutex.synchronize { @data_disks[name]?.try(&.delete(disk.name)) }
+      @mutex.synchronize do
+        removed = @data_disks[name]?.try(&.delete(disk.name))
+        if removed && (running = domain.running_setup)
+          domain.running_setup = running.copy_with(disks: running.disks - [removed.target])
+        end
+      end
     end
 
     def data_disks_ready? : Bool

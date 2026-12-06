@@ -815,6 +815,24 @@ module Hotdish
         raise error
       end
 
+      def vm_config(name : String) : VmConfig
+        call("vm_config", Protocol::Params::Name.new(name: name), VmConfig, 15.seconds)
+      rescue error : Host::Error
+        raise OutdatedAgent.new(too_old_for_vm_config) if old_agent?(error)
+        raise error
+      end
+
+      def change_vm_config(name : String, change : VmConfigChange) : VmConfig
+        call("change_vm_config", Protocol::Params::ChangeVmConfig.new(name: name, change: change), VmConfig)
+      rescue error : Host::Error
+        raise OutdatedAgent.new(too_old_for_vm_config) if old_agent?(error)
+        raise error
+      end
+
+      def too_old_for_vm_config : String
+        "update #{@name} first, its agent is too old to change a VM's CPU model, watchdog or whether it starts with the host"
+      end
+
       def sets_vm_limits? : Bool
         call("vm_limits_ready", nil, Bool, 15.seconds)
       rescue error : Host::Error

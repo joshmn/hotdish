@@ -4,6 +4,7 @@ require "./errors"
 require "./vm"
 require "./images"
 require "./netplan"
+require "./vm_dns"
 
 module Hotdish
   module VMs
@@ -52,7 +53,8 @@ module Hotdish
         profile.network_manager? ? GuestNet::Keyfile.main_path : Netplan::PATH
       end
 
-      def self.render_main(profile : OsProfiles::Profile, mac : String, addresses : Array(IpPool::Address)) : String
+      def self.render_main(profile : OsProfiles::Profile, mac : String, addresses : Array(IpPool::Address), dns : Array(String)? = nil) : String
+        addresses = VmDns.apply(addresses, dns)
         return Netplan.render_for(mac, addresses) unless profile.network_manager?
         v4 = addresses.reject(&.ipv6?)
         v6 = addresses.select(&.ipv6?)
@@ -68,8 +70,8 @@ module Hotdish
         raise ValidationError.new(error.message.to_s)
       end
 
-      def self.write_main(host : Host, vm : VM, profile : OsProfiles::Profile, addresses : Array(IpPool::Address)) : Nil
-        content = render_main(profile, vm.mac, addresses)
+      def self.write_main(host : Host, vm : VM, profile : OsProfiles::Profile, addresses : Array(IpPool::Address), dns : Array(String)? = VmDns.for(vm.id)) : Nil
+        content = render_main(profile, vm.mac, addresses, dns)
         host.exec(vm.name, ["/bin/bash", "-c", DEMOTE_CLOUD_INIT_NETPLAN], timeout: 20.seconds) unless profile.network_manager?
         host.write_file(vm.name, config_path(profile), content, 0o600)
       end

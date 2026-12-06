@@ -81,7 +81,10 @@ module Hotdish
         )
         scripts = startup_scripts(create_params)
         keys = resolve_keys(params.ssh_key_ids)
-        spec = build_spec(vm.name, create_params, host, image, address, vm.mac, keys, scripts, Firewalls::Repo.for_vm(vm.id), IpPool.ipv6_for(vm.id))
+        own_dns = VmDns.for(vm.id)
+        spec_address = VmDns.apply([address], own_dns).first
+        spec_ipv6 = IpPool.ipv6_for(vm.id).try { |entry| VmDns.apply([entry], own_dns).first }
+        spec = build_spec(vm.name, create_params, host, image, spec_address, vm.mac, keys, scripts, Firewalls::Repo.for_vm(vm.id), spec_ipv6)
         raise ValidationError.new(host.ipv6_update_message) if spec.network.uses_ipv6? && !host.ipv6?
         disks = Disks.list(vm.id)
         keep = !params.delete_disks && !disks.empty?

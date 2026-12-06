@@ -37,7 +37,8 @@ module Hotdish
       windows : Bool,
       tpm : Bool,
       virt_type : String,
-      firewall_rules : Array(FirewallRule)? = nil do
+      firewall_rules : Array(FirewallRule)? = nil,
+      cpu_mode : String = "host-model" do
       include JSON::Serializable
     end
   end

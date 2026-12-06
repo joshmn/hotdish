@@ -166,7 +166,8 @@ module Hotdish
             windows: system.windows,
             tpm: tpm,
             virt_type: Settings.string("host.virt_type"),
-            firewall_rules: Firewalls::Repo.rules_for(firewalls.map(&.id)).try { |rules| rules.map(&.to_host).uniq }
+            firewall_rules: Firewalls::Repo.rules_for(firewalls.map(&.id)).try { |rules| rules.map(&.to_host).uniq },
+            cpu_mode: Settings.string("vm.cpu_mode")
           )
           job_params = {"source" => "iso", "iso" => iso.name, "address" => address.address, "vcpus" => params.vcpus.to_s, "ram_mb" => params.ram_mb.to_s, "disk_gb" => params.disk_gb.to_s, "firmware" => firmware, "system" => system.id}
           ipv6.try { |entry| job_params["ipv6"] = entry.address }

@@ -19,6 +19,7 @@ require "./isos"
 require "./images"
 require "./nwfilter"
 require "./tuning"
+require "./vm_config"
 require "./crash_watch"
 require "./traffic_control"
 require "./rescue"
@@ -125,6 +126,7 @@ module Hotdish
       name = spec.name
       spec = with_known_osinfo(spec, reporter)
       virt_type = resolve_virt_type(spec.virt_type)
+      VirtInstall.cpu_mode(virt_type, spec.cpu_mode)
       rendered = CloudInit.render(spec)
       raise Error.new("#{@name} already has a VM named #{name}") if domain(name)
       disk = Paths.disk(name)

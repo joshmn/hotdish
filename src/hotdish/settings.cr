@@ -11,6 +11,7 @@ module Hotdish
       "vm.baseline_default"               => "true",
       "vm.move_port"                      => "8042",
       "vm.watchdog"                       => "false",
+      "vm.cpu_mode"                       => "host-model",
       "vm.limit_disk_read_mbps"           => "0",
       "vm.limit_disk_write_mbps"          => "0",
       "vm.limit_disk_read_iops"           => "0",

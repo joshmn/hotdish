@@ -19,6 +19,7 @@ require "../vms/created_with"
 require "../vms/intake"
 require "../vms/moving"
 require "../vms/limits"
+require "../vms/service/config"
 
 module Hotdish
   module Backups
@@ -499,6 +500,7 @@ module Hotdish
           Hotdish.db.writer.exec("UPDATE vm_iso_installs SET ejected_at = unixepoch() WHERE vm_id = ? AND ejected_at IS NULL", vm.id)
         end
         used.try { |host| VMs::Limits.reapply(host, id, reporter) }
+        used.try { |host| VMs::Service.reapply_autostart(host, id, reporter) }
       end
 
       def self.settle_restore_in_place(vm_id : Int64, vm_name : String, backup_id : Int64, actor : Audit::Actor, &) : Nil

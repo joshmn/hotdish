@@ -103,7 +103,7 @@ module Hotdish
         "list_snapshots", "tailscale_ssh", "set_tailscale_ssh", "harden", "call_status", "hardening_with", "harden_with", "set_panel_url", "restore_urls_ready", "prepare_ipv6",
         "move_info", "move_source",
         "vm_passwords_ready", "backup_chains_ready", "data_disks_ready",
-        "vm_features", "vm_limits_ready", "vm_shaping",
+        "vm_features", "vm_limits_ready", "vm_shaping", "vm_config",
         "features", "iso_folder", "iso_upload_chunk", "list_images",
       }
 
@@ -165,6 +165,8 @@ module Hotdish
         "vm_features"          => 1.minute,
         "enable_vm_features"   => 2.minutes,
         "set_vm_limits"        => 1.minute,
+        "vm_config"            => 1.minute,
+        "change_vm_config"     => 2.minutes,
         "pending_updates"      => 1.minute,
         "replay"               => 30.minutes,
         "self_upgrade"         => 10.minutes,
@@ -243,6 +245,7 @@ module Hotdish
         alias MoveDiscard = NamedTuple(name: String, domain: Bool, files: Array(String)?)
         alias SetUserPassword = NamedTuple(name: String, user: String, password_hash: String?)
         alias VmLimits = NamedTuple(name: String, mac: String, limits: HostTypes::VmLimits)
+        alias ChangeVmConfig = NamedTuple(name: String, change: HostTypes::VmConfigChange)
         alias Rescue = NamedTuple(job_id: Int64, name: String, spec: HostTypes::RescueSpec)
         alias RescueLeave = NamedTuple(job_id: Int64, name: String, domain_xml: String?, start: Bool)
         alias DataDiskCall = NamedTuple(name: String, disk: HostTypes::DataDisk)

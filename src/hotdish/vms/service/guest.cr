@@ -333,7 +333,7 @@ module Hotdish
       private def self.restore_network(host : Host, vm : VM, addresses : Array(IpPool::Address), reporter : Jobs::Reporter) : Nil
         return if addresses.empty?
         profile = GuestOs.require!(vm, "put its network settings back")
-        host.write_file(vm.name, GuestOs.config_path(profile), GuestOs.render_main(profile, vm.mac, addresses), 0o600)
+        host.write_file(vm.name, GuestOs.config_path(profile), GuestOs.render_main(profile, vm.mac, addresses, VmDns.for(vm.id)), 0o600)
         GuestOs.apply_main(host, vm, profile, netplan_timeout)
         host.set_ip_filter(vm.name, vm.mac, addresses.map(&.address))
         reporter.log("restored the previous network config on #{vm.name}")

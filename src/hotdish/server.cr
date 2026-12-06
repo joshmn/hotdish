@@ -2,6 +2,7 @@ require "./converge"
 require "./core"
 require "./doctor"
 require "./host_hardening"
+require "./vms/restarts"
 
 module Hotdish
   module Server
@@ -90,6 +91,7 @@ module Hotdish
       Backups::Scheduler.start
       Jobs::Slots.resume_on_boot
       Snapshots::Scheduler.start
+      VMs::Restarts.start
       VMs::ImageRefresher.start
       VMs::Drift.start
       Realtime.start

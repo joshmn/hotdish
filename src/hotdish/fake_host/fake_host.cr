@@ -75,6 +75,9 @@ module Hotdish
 
       reporter.phase("creating the VM on #{spec.virt_type == "kvm" ? "kvm" : "qemu"}")
       domain = FakeDomain.new(name, new_uuid, HostTypes::DomainState::Running, spec.vcpus, spec.ram_mb, spec.disk_gb, spec.network.mac.downcase, spec.network.address)
+      domain.cpu_mode = spec.cpu_mode
+      domain.watchdog = spec.watchdog
+      domain.running_setup = domain.saved_setup(spec.data_disks.compact_map(&.target))
       spec.limits.try { |limits| domain.limits = limits }
       domain.console << boot_banner(name)
       spec.password_hash.presence.try { |hash| domain.passwords[spec.username] = hash }
@@ -143,10 +146,12 @@ module Hotdish
       case action
       in .start?
         domain.setup_pending = false unless domain.up?
+        domain.running_setup = fake_saved_setup(name, domain) unless domain.up?
         domain.state = HostTypes::DomainState::Running
         domain.console << boot_banner(name)
       in .shutdown?, .force_off?
         domain.state = HostTypes::DomainState::ShutOff
+        domain.running_setup = nil
         domain.console << "[  310.118201] systemd[1]: Reached target poweroff.target\r\n"
       in .reboot?
         raise Error.new("#{name} isn't running") unless domain.up?
