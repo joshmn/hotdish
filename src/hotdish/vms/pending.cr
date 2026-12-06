@@ -10,8 +10,8 @@ module Hotdish
       STALE_AFTER = 5.minutes
 
       CPU_LABELS = {
-        "host-model"       => "Like the server's CPU",
-        "host-passthrough" => "Exactly the server's CPU",
+        "host-model"       => "Like the host's CPU (host-model)",
+        "host-passthrough" => "Exactly the host's CPU (host-passthrough)",
         "maximum"          => "QEMU's max CPU",
         "default"          => "QEMU's default CPU",
       }
@@ -51,7 +51,7 @@ module Hotdish
         return CPU_LABELS[mode]? || mode unless mode == "custom"
         model = setup.cpu_model
         return CPU_LABELS["maximum"] if model == "max"
-        model ? "#{CPU_LABELS["host-model"]} (#{model})" : CPU_LABELS["host-model"]
+        model ? "Like the host's CPU (host-model, #{model})" : CPU_LABELS["host-model"]
       end
 
       def self.cpu_mode_label(mode : String) : String

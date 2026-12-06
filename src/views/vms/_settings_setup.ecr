@@ -32,8 +32,8 @@
         <% unless Hotdish::HostTypes::CPU_MODES.includes?(config.saved.cpu_mode) %>
         <option value="" selected><%= h(Hotdish::VMs::Pending.cpu_label(config.saved)) %> (set outside Hot Dish)</option>
         <% end %>
-        <option value="host-model"<%= selected(config.saved.cpu_mode == "host-model") %>>Like the server's CPU (recommended)</option>
-        <option value="host-passthrough"<%= selected(config.saved.cpu_mode == "host-passthrough") %>>Exactly the server's CPU</option>
+        <option value="host-model"<%= selected(config.saved.cpu_mode == "host-model") %>>Like the host's CPU, host-model (recommended)</option>
+        <option value="host-passthrough"<%= selected(config.saved.cpu_mode == "host-passthrough") %>>Exactly the host's CPU, host-passthrough</option>
       </select>
       <div class="form-text">host-model gives the VM a standard CPU model close to the host's. host-passthrough hands it every feature the host's CPU has, which some software needs. Move a VM to a host with an older CPU and it can lose features it was using, and software built for them can stop working.</div>
       <% else %>

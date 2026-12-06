@@ -51,14 +51,14 @@ private def web_config_vm(host : WebConfigHost) : Hotdish::VMs::VM
 end
 
 describe "the restart banner" do
-  cpu = Hotdish::VMs::Pending::Change.new("cpu_mode", "CPU model", "Like the server's CPU (EPYC)", "Exactly the server's CPU")
+  cpu = Hotdish::VMs::Pending::Change.new("cpu_mode", "CPU model", "Like the server's CPU (host-model, EPYC)", "Exactly the server's CPU (host-passthrough)")
 
   it "shows each waiting change with before and after, and both ways to restart" do
     html = WebSpec.render_vm_show(pending_page([cpu]))
     html.should contain(%(id="pending-restart"))
     html.should contain("1 change needs a restart")
-    html.should contain("Like the server&#39;s CPU (EPYC)")
-    html.should contain("Exactly the server&#39;s CPU")
+    html.should contain("Like the server&#39;s CPU (host-model, EPYC)")
+    html.should contain("Exactly the server&#39;s CPU (host-passthrough)")
     html.should contain(%(action="/vms/web01/restart"))
     html.should contain(%(action="/vms/web01/restart/schedule"))
     html.should contain(%(type="datetime-local"))
@@ -94,7 +94,7 @@ describe "the CPU and startup form" do
   it "shows the saved choices" do
     html = WebSpec.render_vm_show(config_page(Hotdish::HostTypes::VmConfig.new(saved: saved, running: saved, autostart: false, kvm: true)))
     html.should contain(%(id="vm-config"))
-    html.should contain(%(<option value="host-passthrough" selected>))
+    html.should contain(%(<option value="host-passthrough" selected>Exactly the host's CPU, host-passthrough</option>))
     html.should contain(%(id="config_watchdog" name="watchdog" value="true" checked))
     html.should contain(%(id="config_autostart" name="autostart" value="true">))
     html.should contain(%(name="watchdog_shown"))

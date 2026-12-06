@@ -27,8 +27,8 @@ module Hotdish
         FIREWALL_OPTIONS = HostHardening::Policy::FIREWALL_LABELS.map { |value, label| SettingsForm::Option.new(value, label) }
 
         CPU_MODE_OPTIONS = [
-          SettingsForm::Option.new("host-model", "Like the server's CPU (recommended)"),
-          SettingsForm::Option.new("host-passthrough", "Exactly the server's CPU"),
+          SettingsForm::Option.new("host-model", "Like the host's CPU, host-model (recommended)"),
+          SettingsForm::Option.new("host-passthrough", "Exactly the host's CPU, host-passthrough"),
         ]
 
         def self.groups : Array(SettingsForm::Card)
