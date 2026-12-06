@@ -76,6 +76,8 @@ module Hotdish
         ssl, address = connect(request, context, reporter)
         begin
           request.probe? ? send_probe(ssl, address, request, reporter) : send_disks(ssl, address, request, reporter)
+        rescue error : IO::Error | OpenSSL::Error
+          raise Failure.new("lost the connection to the other host at #{address} (#{error.message})")
         ensure
           ssl.close rescue nil
         end
