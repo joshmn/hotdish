@@ -126,7 +126,10 @@ describe Hotdish::Runtime do
       ticks << Time.instant
       gap = 10.milliseconds if ticks.size == 2
     end
-    sleep 400.milliseconds
+    deadline = Time.instant + 5.seconds
+    until ticks.size >= 10 || Time.instant > deadline
+      sleep 10.milliseconds
+    end
     Hotdish::Runtime.stop!
     sleep 30.milliseconds
     Hotdish::Runtime.reset!
