@@ -40,4 +40,3 @@ describe "install.sh hardening" do
     head.index("modprobe br_netfilter").not_nil!.should be > head.index(%(if [ -e "$VM_FIREWALL_SYSCTL" ])).not_nil!
   end
 end
-
