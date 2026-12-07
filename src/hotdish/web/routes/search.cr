@@ -101,7 +101,7 @@ module Hotdish
         end
 
         def self.host_path(id : Int64, tab : String? = nil) : String
-          tab ? "/hosts/#{id}?tab=#{tab}" : "/hosts/#{id}"
+          tab ? "/hosts/#{id}/#{tab}" : "/hosts/#{id}"
         end
 
         def self.vm_actions(name : String) : Array(Link)
@@ -109,7 +109,7 @@ module Hotdish
             Link.new("Open", vm_path(name)),
             Link.new("Terminal", "#{vm_path(name)}/terminal"),
             Link.new("VNC console", "#{vm_path(name)}/vnc"),
-            Link.new("Backups", "#{vm_path(name)}?tab=protect"),
+            Link.new("Backups", "#{vm_path(name)}/protect"),
           ]
         end
 

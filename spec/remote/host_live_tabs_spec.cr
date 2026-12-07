@@ -33,11 +33,11 @@ private def live_host(name : String) : {Int64, LiveTabHost}
 end
 
 private def tab_page(id : Int64, tab : String) : String
-  HostIntakeBrowser.session.get("/hosts/#{id}?tab=#{tab}").body
+  HostIntakeBrowser.session.get("/hosts/#{id}/#{tab}").body
 end
 
 private def fresh(id : Int64, tab : String) : HostIntakeBrowser::Reply
-  HostIntakeBrowser.session.get("/hosts/#{id}/tab/#{tab}/fresh")
+  HostIntakeBrowser.session.get("/hosts/#{id}/#{tab}/fresh")
 end
 
 describe "host tabs that read from the host" do
@@ -45,7 +45,7 @@ describe "host tabs that read from the host" do
     id, host = live_host("disks")
     html = tab_page(id, "storage")
     host.smart_reads.should eq(0)
-    html.should contain(%(data-host-live-url="/hosts/#{id}/tab/storage/fresh"))
+    html.should contain(%(data-host-live-url="/hosts/#{id}/storage/fresh"))
     html.should contain("</span>Checking</span>")
     html.should contain("Not checked yet.")
     html.should contain(%(src="/assets/js/hosts.js"))
@@ -95,7 +95,7 @@ describe "host tabs that read from the host" do
     empty.should contain("Not checked yet.")
     empty.should contain(%(<button class="btn btn-outline-secondary" type="submit" disabled>Run full upgrade</button>))
     empty.should contain(%(id="modal_reboot"))
-    empty.should contain(%(data-host-live-url="/hosts/#{id}/tab/updates/fresh"))
+    empty.should contain(%(data-host-live-url="/hosts/#{id}/updates/fresh"))
     fresh_reply = fresh(id, "updates")
     fresh_reply.body.should contain("3 updates pending, 1 security fix.")
     fresh_reply.body.should contain("Reboot required")
@@ -127,7 +127,7 @@ describe "host tabs that read from the host" do
     fresh(id, "agent").status.should eq(404)
     fresh(id, "overview").status.should eq(404)
     fresh(999_i64, "storage").status.should eq(404)
-    HostIntakeBrowser.new.get("/hosts/#{id}/tab/storage/fresh").status.should_not eq(200)
+    HostIntakeBrowser.new.get("/hosts/#{id}/storage/fresh").status.should_not eq(200)
   ensure
     Hotdish::Hosts.unregister(id) if id
   end
@@ -164,29 +164,50 @@ describe "host tabs that read from the host" do
 end
 
 describe "moved host settings and old tab urls" do
-  it "sends the old hardware and bandwidth tabs to their new sections" do
+  it "sends old tab urls and moved tabs to their paths for good" do
     browser = HostIntakeBrowser.session
-    reply = browser.get("/hosts/1?tab=hardware")
-    reply.status.should eq(302)
-    reply.headers["Location"].should eq("/hosts/1#hardware")
-    bandwidth = browser.get("/hosts/1?tab=bandwidth&month=2026-11")
-    bandwidth.status.should eq(302)
-    bandwidth.headers["Location"].should eq("/hosts/1?tab=charts&month=2026-11#bandwidth")
-    charts = browser.get("/hosts/1?tab=charts")
+    {
+      "/hosts/1?tab=hardware"                => "/hosts/1#hardware",
+      "/hosts/1/hardware"                    => "/hosts/1#hardware",
+      "/hosts/1?tab=bandwidth&month=2026-11" => "/hosts/1/charts?month=2026-11#bandwidth",
+      "/hosts/1/bandwidth?month=2026-11"     => "/hosts/1/charts?month=2026-11#bandwidth",
+      "/hosts/1?tab=charts&range=6h"         => "/hosts/1/charts?range=6h",
+      "/hosts/1?tab=maintenance"             => "/hosts/1/security",
+      "/hosts/1/maintenance"                 => "/hosts/1/security",
+      "/hosts/1?tab=updates"                 => "/hosts/1/updates",
+      "/hosts/1?tab=settings"                => "/hosts/1/settings",
+      "/hosts/1?tab=overview"                => "/hosts/1",
+      "/hosts/1/overview"                    => "/hosts/1",
+      "/hosts/1?tab=nope"                    => "/hosts/1",
+    }.each do |from, to|
+      reply = browser.get(from)
+      reply.status.should eq(301)
+      reply.headers["Location"].should eq(to)
+    end
+    charts = browser.get("/hosts/1/charts")
     charts.status.should eq(200)
     charts.body.should contain(%(<section id="bandwidth">))
     charts.body.should contain("data-bandwidth-chart")
     charts.body.should contain("js/monitoring.js")
+    charts.body.should contain(%(action="/hosts/1/charts"))
+    charts.body.should_not contain(%(name="tab"))
     charts.body.should_not contain(">Bandwidth</a>")
-    browser.get("/hosts/1?tab=agent").status.should eq(200)
-    browser.get("/hosts/1?tab=nope").body.should contain(%(href="/hosts/1" aria-current="page">Overview</a>))
+    browser.get("/hosts/1/agent").status.should eq(200)
+    missing = browser.get("/hosts/1/nope")
+    missing.status.should eq(404)
+    missing.body.should contain("have that page")
+    browser.get("/hosts/1/storage/fresh").status.should eq(200)
+    browser.get("/hosts/1/agent/fresh").status.should eq(404)
+    ["/hosts/1/terminal", "/hosts/1/bring-in"].each do |path|
+      browser.get(path).body.should_not contain("have that page")
+    end
   end
 
   it "comes back to the Settings tab after saving the S3 key from the host page" do
     id = SpecSupport.add_remote_host("bucket", "aa" * 32, "online")
     reply = HostIntakeBrowser.session.post("/hosts/#{id}/s3", {"back" => "host", "s3_prefix" => "bucket"})
     reply.status.should eq(302)
-    reply.headers["Location"].should eq("/hosts/#{id}?tab=settings")
+    reply.headers["Location"].should eq("/hosts/#{id}/settings")
     listed = HostIntakeBrowser.session.post("/hosts/#{id}/s3", {"s3_prefix" => "bucket"})
     listed.headers["Location"].should eq("/hosts")
   end
@@ -194,7 +215,7 @@ describe "moved host settings and old tab urls" do
   it "shows the No new VMs badge on the hosts list and the host page" do
     Hotdish.db.writer.exec("UPDATE hosts SET accepts_new_vms = 0 WHERE id = 1")
     browser = HostIntakeBrowser.session
-    browser.get("/hosts").body.should contain(%(href="/hosts/1?tab=settings">No new VMs</a>))
+    browser.get("/hosts").body.should contain(%(href="/hosts/1/settings">No new VMs</a>))
     browser.get("/hosts/1").body.should contain(%(>No new VMs</span>))
   end
 end

@@ -1,4 +1,4 @@
-<% tab_path = Hotdish::Web::VMPresenter.path(vm.name, "?tab=protect") %>
+<% tab_path = Hotdish::Web::VMPresenter.path(vm.name, "/protect") %>
 <% schedule_path = Hotdish::Web::SnapshotsPresenter.schedule_path(vm.name) %>
 <% defaults = plan.defaults %>
 <% chosen = submitted || plan.override.values %>

@@ -56,7 +56,7 @@ describe "vm speed limits on the web" do
       "net_in_mbit" => "200", "net_in_burst_mb" => "20", "net_out_mbit" => "0", "net_out_burst_mb" => "0",
     })
     reply.status.should eq(302)
-    reply.location.should eq("/vms/web01?tab=settings#speed-limits")
+    reply.location.should eq("/vms/web01/settings#speed-limits")
     host.limit_calls.last.should eq(Hotdish::HostTypes::VmLimits.new(disk_read_mbps: 80, net_in_mbit: 200, net_in_burst_mb: 20))
     Hotdish::VMs::Limits.for(vm.id).net_in_mbit.should eq(200)
   end

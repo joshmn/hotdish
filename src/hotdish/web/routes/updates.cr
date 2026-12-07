@@ -32,12 +32,12 @@ module Hotdish
 
         def self.page(env : HTTP::Server::Context) : String
           local = Hotdish.db.reader.query_one?("SELECT id FROM hosts WHERE kind = 'local' ORDER BY id LIMIT 1", as: Int64) || 1_i64
-          env.redirect("/hosts/#{local}?tab=updates")
+          env.redirect("/hosts/#{local}/updates")
           ""
         end
 
         def self.updates_path(host_id : Int64) : String
-          "/hosts/#{host_id}?tab=updates"
+          "/hosts/#{host_id}/updates"
         end
 
         def self.host_for(env : HTTP::Server::Context) : Hotdish::Host?

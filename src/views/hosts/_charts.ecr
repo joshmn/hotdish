@@ -1,4 +1,4 @@
-<% period_action = "/hosts/#{row.id}" %>
+<% period_action = Hotdish::Web::HostPresenter.path(row.id, "charts") %>
 <%= render "src/views/monitoring/_period.ecr" %>
 <% headline = page.charts.reject(&.detail).partition { |candidate| candidate.unit != "celsius" } %>
 <% details = page.charts.select(&.detail) %>

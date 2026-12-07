@@ -113,7 +113,7 @@
 <% v6_hosts = [row] %>
 <% v6_form = Hotdish::Web::Ipv6Form.defaults %>
 <% v6_error = nil %>
-<% v6_back = "/hosts/#{row.id}?tab=ips#ipv6" %>
+<% v6_back = "#{Hotdish::Web::HostPresenter.path(row.id, "ips")}#ipv6" %>
 <% v6_vm_names = page.vm_names %>
 <%= render "src/views/network/_ipv6.ecr" %>
 </div>

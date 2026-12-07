@@ -88,7 +88,7 @@ module Hotdish
           if kind == "database"
             {id, "/backups"}
           elsif vm_name
-            {id, "/vms/#{URI.encode_path_segment(vm_name)}?tab=protect"}
+            {id, "/vms/#{URI.encode_path_segment(vm_name)}/protect"}
           end
         end
       end
@@ -110,7 +110,7 @@ module Hotdish
       register(Hotdish::Jobs::Subject::ISO) do |ids|
         rows("SELECT id, host_id FROM isos WHERE id IN (%s)", ids) do |rs|
           id = rs.read(Int64)
-          {id, "/hosts/#{rs.read(Int64)}?tab=isos"}
+          {id, "/hosts/#{rs.read(Int64)}/isos"}
         end
       end
 

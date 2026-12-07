@@ -75,10 +75,12 @@ describe "hosts page" do
 end
 
 def host_tab_context(tab : String, headers : HTTP::Headers = HTTP::Headers{"Host" => "panel.tailnet.ts.net"}) : HTTP::Server::Context
-  request = HTTP::Request.new("GET", "/hosts/1?tab=#{tab}", headers)
+  name, _, query = tab.partition('&')
+  request = HTTP::Request.new("GET", "/hosts/1/#{name}#{query.empty? ? "" : "?#{query}"}", headers)
   response = HTTP::Server::Response.new(IO::Memory.new)
   context = HTTP::Server::Context.new(request, response)
   context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "josh", nil, "csrf-token", true)
+  context.params.url["tab"] = name
   context
 end
 
@@ -99,7 +101,7 @@ describe "host page" do
     html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("charts&range=6h"), row)
     html.should contain(%(class="btn btn-sm btn-outline-secondary active" type="submit" name="range" value="6h"))
     html.should contain(%(name="range" value="custom"))
-    html.should contain(%(action="/hosts/#{row.id}"))
+    html.should contain(%(action="/hosts/#{row.id}/charts"))
     html.should contain("range=6h")
     html.should contain(%(data-monitoring="host" data-host-id="#{row.id}" data-range="6h">))
     now = Time.utc.to_unix
@@ -136,14 +138,14 @@ describe "host page" do
     SpecSupport.add_remote_host("rack", "aa" * 32, "online")
     row = Hotdish::Web::Routes::Hosts.rows.last
     html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("settings"), row)
-    html.should contain(%(<a class="nav-link active" href="/hosts/#{row.id}?tab=settings" aria-current="page">Settings</a>))
+    html.should contain(%(<a class="nav-link active" href="/hosts/#{row.id}/settings" aria-current="page">Settings</a>))
     html.should contain(%(action="/hosts/#{row.id}/new-vms"))
     html.should contain("Accept new VMs")
     html.should contain(%(action="/hosts/#{row.id}/s3"))
     html.should contain(%(<input type="hidden" name="back" value="host">))
-    html.should contain(%(<a class="nav-link active" href="/hosts/#{row.id}?tab=settings" aria-current="page">General</a>))
-    html.should contain(%(href="/hosts/#{row.id}?tab=storage">Storage</a>))
-    html.should contain(%(href="/hosts/#{row.id}?tab=isos">ISOs</a>))
+    html.should contain(%(<a class="nav-link active" href="/hosts/#{row.id}/settings" aria-current="page">General</a>))
+    html.should contain(%(href="/hosts/#{row.id}/storage">Storage</a>))
+    html.should contain(%(href="/hosts/#{row.id}/isos">ISOs</a>))
     html.should contain(%(action="/hosts/#{row.id}/remove"))
     html.should contain(%(src="/assets/js/system.js"))
     html.should contain("csrf-token")
@@ -174,29 +176,42 @@ describe "host page" do
     html.should contain(%(id="hardware"))
     html.should contain("Temperatures")
     html.should contain("Network interfaces")
-    html.should_not contain("?tab=hardware")
+    html.should_not contain("/hosts/1/hardware")
     Hotdish::Web::HostPresenter.moved_path(4_i64, "hardware").should eq("/hosts/4#hardware")
-    Hotdish::Web::HostPresenter.moved_path(4_i64, "bandwidth").should eq("/hosts/4?tab=charts#bandwidth")
-    Hotdish::Web::HostPresenter.moved_path(4_i64, "bandwidth", "2026-11").should eq("/hosts/4?tab=charts&month=2026-11#bandwidth")
+    Hotdish::Web::HostPresenter.moved_path(4_i64, "bandwidth").should eq("/hosts/4/charts#bandwidth")
+    Hotdish::Web::HostPresenter.moved_path(4_i64, "bandwidth", "2026-11").should eq("/hosts/4/charts?month=2026-11#bandwidth")
     Hotdish::Web::HostPresenter.moved_path(4_i64, "hardware", "2026-11").should eq("/hosts/4#hardware")
-    Hotdish::Web::VMPresenter.moved_path("web 1", "bandwidth").should eq("/vms/web%201?tab=monitoring#bandwidth")
-    Hotdish::Web::VMPresenter.moved_path("web1", "bandwidth", "2026-11").should eq("/vms/web1?tab=monitoring&month=2026-11#bandwidth")
+    Hotdish::Web::VMPresenter.moved_path("web 1", "bandwidth").should eq("/vms/web%201/monitoring#bandwidth")
+    Hotdish::Web::VMPresenter.moved_path("web1", "bandwidth", "2026-11").should eq("/vms/web1/monitoring?month=2026-11#bandwidth")
     Hotdish::Web::VMPresenter.moved_path("web1", "charts").should be_nil
     Hotdish::Web::HostPresenter.moved_path(4_i64, "agent").should be_nil
   end
 
-  it "shows security, updates, the agent, reboot and jobs on Maintenance, and keeps the old tab urls working" do
+  it "splits Maintenance into security, updates, agent and jobs sections" do
     row = Hotdish::Web::Routes::Hosts.rows.first
-    ["maintenance", "security", "updates", "agent", "jobs"].each do |key|
+    expected = {
+      "maintenance" => {"security", ["security", "hardening-choices"]},
+      "security"    => {"security", ["security", "hardening-choices"]},
+      "updates"     => {"updates", ["updates", "reboot"]},
+      "agent"       => {"agent", ["agent"]},
+      "jobs"        => {"jobs", ["jobs"]},
+    }
+    all_ids = ["security", "hardening-choices", "updates", "reboot", "agent", "jobs"]
+    expected.each do |key, (section, ids)|
       html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context(key), row)
-      html.should contain(%(<a class="nav-link active" href="/hosts/1?tab=maintenance" aria-current="page">Maintenance</a>))
-      ["security", "hardening-choices", "updates", "agent", "reboot", "jobs"].each { |id| html.should contain(%(id="#{id}")) }
-      html.should contain(%(id="modal_reboot"))
-      html.should contain(%(src="/assets/js/hosts.js"))
+      html.should contain(%(<a class="nav-link active" href="/hosts/1/security" aria-current="page">Maintenance</a>))
+      html.should contain(%(<a class="nav-link active" href="/hosts/1/#{section}" aria-current="page">))
+      ["security", "updates", "agent", "jobs"].each { |item| html.should contain(%(href="/hosts/1/#{item}")) }
+      ids.each { |id| html.should contain(%(id="#{id}")) }
+      (all_ids - ids).each { |id| html.should_not contain(%(id="#{id}")) }
+    end
+    Hotdish::Web::Routes::Hosts.host_page(host_tab_context("updates"), row).should contain(%(id="modal_reboot"))
+    ["security", "updates"].each do |key|
+      Hotdish::Web::Routes::Hosts.host_page(host_tab_context(key), row).should contain(%(src="/assets/js/hosts.js"))
     end
     Hotdish::Web::HostPresenter.group("storage").should eq("settings")
     Hotdish::Web::HostPresenter.group("isos").should eq("settings")
-    Hotdish::Web::HostPresenter.group("security").should eq("maintenance")
+    ["maintenance", "security", "updates", "agent", "jobs"].each { |key| Hotdish::Web::HostPresenter.group(key).should eq("maintenance") }
     Hotdish::Web::HostPresenter.group("ips").should eq("ips")
   end
 
@@ -204,8 +219,8 @@ describe "host page" do
     row = Hotdish::Web::Routes::Hosts.rows.first
     ["storage", "isos"].each do |key|
       html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context(key), row)
-      html.should contain(%(<a class="nav-link active" href="/hosts/1?tab=settings" aria-current="page">Settings</a>))
-      html.should contain(%(<a class="nav-link active" href="/hosts/1?tab=#{key}" aria-current="page">))
+      html.should contain(%(<a class="nav-link active" href="/hosts/1/settings" aria-current="page">Settings</a>))
+      html.should contain(%(<a class="nav-link active" href="/hosts/1/#{key}" aria-current="page">))
     end
   end
 
@@ -217,7 +232,7 @@ describe "host page" do
     items = Hotdish::Web::HostPresenter.attention(row.call("0.1.0", true, true, true))
     items.map(&.title).should eq(["Not hardened", "Agent 0.1.0 is older than the panel"])
     items.map(&.action).should eq(["link", "upgrade"])
-    items[0].path.should eq("/hosts/2?tab=maintenance#security")
+    items[0].path.should eq("/hosts/2/security")
     items[1].detail.should contain("hardening choices")
     Hotdish::Web::HostPresenter.attention(row.call("0.1.0", false, false, false)).map(&.action).should eq(["none"])
   end
@@ -331,7 +346,7 @@ describe "the outdated agent badge" do
       SpecSupport.eventually(10.seconds) { Hotdish::Remote::Controller.registry.remote?(rig.host_id).try(&.online?) }
       Hotdish.db.writer.exec("UPDATE hosts SET agent_version = '0.1.0' WHERE id = ?", rig.host_id)
       html = Hotdish::Web::Routes::Hosts.page(host_context)
-      html.should contain(%(<a class="text-warning-emphasis" href="/hosts/#{rig.host_id}?tab=agent">Behind the panel</a>))
+      html.should contain(%(<a class="text-warning-emphasis" href="/hosts/#{rig.host_id}/agent">Behind the panel</a>))
       html.should contain(%(action="/hosts/#{rig.host_id}/upgrade"))
       html.scan(%(action="/hosts/#{rig.host_id}/upgrade")).size.should eq(1)
       html.scan(">Upgrade agent</button>").size.should eq(1)

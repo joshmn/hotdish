@@ -40,15 +40,11 @@ module Hotdish
           reporter.phase("setting up #{name}")
           reporter.log("the join command started on #{row.source_ip || "a host"} (#{row.arch || "unknown"}), and the host will be called #{name}")
           reporter.log("the rest happens on the host itself. this log follows along as it reports in")
-          seen = nil
           loop do
             reporter.check_cancelled!
             raise Installer::Failure.new("the panel is shutting down") if Runtime.stopping?
             row = Join.find(id) || raise Installer::Failure.new("the join was cancelled on the Hosts page")
-            if row.step != seen
-              seen = row.step
-              row.step_text.try { |text| reporter.log(text) }
-            end
+            note_progress(row)
             if host_id = online_host
               connected(host_id, row)
               return host_id
@@ -62,6 +58,22 @@ module Hotdish
               raise Installer::Failure.new("the join command expired before #{name} finished setting up. Make a new one on the Hosts page and run it on the host")
             end
             sleep Join.poll_interval
+          end
+        end
+
+        @seen : String? = nil
+        @heard : Time::Instant = Time.instant
+        @warned = false
+
+        def note_progress(row : Row) : Nil
+          if row.step != @seen
+            @seen = row.step
+            @heard = Time.instant
+            @warned = false
+            row.step_text.try { |text| reporter.log(text) }
+          elsif !@warned && Time.instant - @heard >= Join.quiet_after
+            @warned = true
+            reporter.log(Join.quiet_text(row.step, Join.quiet_after))
           end
         end
 

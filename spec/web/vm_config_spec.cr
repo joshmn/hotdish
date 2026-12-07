@@ -117,7 +117,7 @@ describe "VM config routes" do
     vm = web_config_vm(host)
     reply = WebBrowser.session.post("/vms/web01/config", {"tab" => "settings", "section" => "setup", "cpu_mode" => "host-passthrough", "watchdog_shown" => "1", "autostart_shown" => "1", "autostart" => "true"})
     reply.status.should eq(302)
-    reply.location.should eq("/vms/web01?tab=settings&section=setup#vm-config")
+    reply.location.should eq("/vms/web01/settings/setup#vm-config")
     host.saved.cpu_mode.should eq("host-passthrough")
     host.saved.watchdog.should be_false
     Hotdish::VMs::Pending.waiting_ids.should contain(vm.id)
@@ -181,7 +181,7 @@ describe "VM config routes" do
     host.exec_timeout_on_netplan = false
     vm = web_config_vm(host)
     Hotdish.db.writer.exec("UPDATE ips SET vm_id = ?, state = 'used', is_primary = 1 WHERE id = (SELECT MIN(id) FROM ips WHERE state = 'free')", vm.id)
-    page = WebBrowser.session.get("/vms/web01?tab=network")
+    page = WebBrowser.session.get("/vms/web01/network")
     page.body.should contain(%(id="dns"))
     page.body.should contain("1.1.1.1, 9.9.9.9")
     reply = WebBrowser.session.post("/vms/web01/dns", {"tab" => "network", "dns" => "8.8.8.8"})

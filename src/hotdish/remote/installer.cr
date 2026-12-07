@@ -309,7 +309,7 @@ module Hotdish
         loop do
           attempts += 1
           reporter.check_cancelled!
-          result = ssh.exec(Network.verify_command, timeout: 25.seconds)
+          result = ssh.exec(Network.verify_command(state.nic), timeout: 25.seconds)
           if result.success?
             problem = Network.verify(state, result.stdout)
             if problem.nil?

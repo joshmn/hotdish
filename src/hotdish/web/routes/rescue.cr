@@ -67,7 +67,7 @@ module Hotdish
         end
 
         def self.overview(vm : Hotdish::VMs::VM) : String
-          VMPresenter.path(vm.name, "?tab=protect#rescue")
+          VMPresenter.path(vm.name, "/protect#rescue")
         end
 
         def self.json(vm : Hotdish::VMs::VM) : NamedTuple(active: Bool, phase: String?, error: String?, started_at: Int64?, started_by: String?, username: String, password: String?, disk: String, partition: String?, filesystem: String?, mount: String?)

@@ -22,7 +22,7 @@
       <tbody>
         <% row.members.each_with_index do |item, index| %>
         <tr>
-          <td class="fw-medium"><a href="/vms/<%= h(URI.encode_path_segment(item.vm_name)) %>?tab=network"><%= h(item.vm_name) %></a></td>
+          <td class="fw-medium"><a href="/vms/<%= h(URI.encode_path_segment(item.vm_name)) %>/network"><%= h(item.vm_name) %></a></td>
           <td class="font-monospace"><%= h(item.member.address) %></td>
           <td class="text-body-secondary text-nowrap"><%= h(timestamp(item.member.created_at)) %></td>
           <td class="text-end">

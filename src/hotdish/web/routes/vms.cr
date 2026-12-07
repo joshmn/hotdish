@@ -52,10 +52,14 @@ module Hotdish
           end
 
           get "/vms/:name" do |env|
-            if moved = VMPresenter.moved_path(env.params.url["name"], env.params.query["tab"]? || "", env.params.query["month"]?)
-              env.redirect(moved)
-              next ""
-            end
+            show(env)
+          end
+
+          get "/vms/:name/:tab" do |env|
+            show(env)
+          end
+
+          get "/vms/:name/settings/:section" do |env|
             show(env)
           end
 
@@ -608,7 +612,18 @@ module Hotdish
           name = env.params.url["name"]
           vm = Hotdish::VMs::Repo.find_by_name?(name)
           return vm_not_found(env, name) unless vm
-          page = VMPresenter.page(vm, forced_tab || env.params.query["tab"]? || "overview", env.params.query["range"]? || "", env.params.query["month"]?, env.params.query["from"]?, env.params.query["to"]?, env.params.query["section"]?)
+          section = env.params.url["section"]?
+          tab = section ? "settings" : env.params.url["tab"]?
+          unless forced_tab
+            if target = VMPresenter.redirect_for(vm.name, tab, section, env.request.query_params)
+              env.redirect(target, 301)
+              return ""
+            end
+            unless VMPresenter.page_exists?(tab, section)
+              return Pages.not_found(env, "vms", "Page not found", "#{vm.name} doesn't have that page.", VMPresenter.path(vm.name), "Back to #{vm.name}")
+            end
+          end
+          page = VMPresenter.page(vm, forced_tab || tab || "overview", env.params.query["range"]? || "", env.params.query["month"]?, env.params.query["from"]?, env.params.query["to"]?, section)
           page.error = error
           page.agent_dead = agent_dead
           title = vm.name
@@ -722,14 +737,14 @@ module Hotdish
             ids = Params.firewall_ids(Params.from_form(env.params.body))
             job_id = Hotdish::Firewalls::Service.assign(vm, ids, actor(env))
             message = ids.empty? ? "Taking the firewall off #{vm.name} (job #{job_id})." : "Updating the firewall on #{vm.name} (job #{job_id})."
-            redirect_with(env, VMPresenter.path(vm.name, "?tab=network#firewall"), "success", message)
+            redirect_with(env, VMPresenter.path(vm.name, "/network#firewall"), "success", message)
           end
         end
 
         def self.retry_firewalls(env : HTTP::Server::Context) : String
           with_vm(env) do |vm|
             job_id = Hotdish::Firewalls::Service.retry(vm, actor(env))
-            redirect_with(env, VMPresenter.path(vm.name, "?tab=network#firewall"), "success", "Retrying the firewall on #{vm.name} (job #{job_id}).")
+            redirect_with(env, VMPresenter.path(vm.name, "/network#firewall"), "success", "Retrying the firewall on #{vm.name} (job #{job_id}).")
           end
         end
 

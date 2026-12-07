@@ -29,7 +29,7 @@ end
 describe "rescue on the web" do
   it "offers rescue on the protect tab and says what will happen" do
     rescue_setup
-    body = WebBrowser.session.get("/vms/web01?tab=protect").body
+    body = WebBrowser.session.get("/vms/web01/protect").body
     body.should contain("Boot into rescue")
     body.should contain("id=\"modal_rescue\"")
     body.should contain("attach web01's own disk to it as <span class=\"font-monospace\">/dev/vdb</span>, without changing anything on it")
@@ -53,10 +53,10 @@ describe "rescue on the web" do
     browser = WebBrowser.session
     reply = browser.post("/vms/web01/rescue", {"stop" => "true"})
     reply.status.should eq(302)
-    reply.location.to_s.should eq("/vms/web01?tab=protect#rescue")
+    reply.location.to_s.should eq("/vms/web01/protect#rescue")
     VMSpec.wait_idle
     password = Hotdish::VMs::Rescue.password(Hotdish::VMs::Repo.find_by_name!("web01").id).not_nil!
-    body = browser.get("/vms/web01?tab=protect").body
+    body = browser.get("/vms/web01/protect").body
     body.should contain("Rescue mode")
     body.should contain(password)
     body.should contain("sudo mount /dev/vdb1 /mnt")
@@ -65,8 +65,8 @@ describe "rescue on the web" do
     body.should contain("/vms/web01/terminal?mode=serial")
     body.should contain("<span class=\"dot bg-primary\"></span>Rescue")
     body.should_not contain(">Power</h2>")
-    browser.get("/vms/web01?tab=protect").body.should contain("web01 is in rescue mode, so backups and snapshots are paused until you leave rescue.")
-    browser.get("/vms/web01").body.should contain(%(href="/vms/web01?tab=protect#rescue"))
+    browser.get("/vms/web01/protect").body.should contain("web01 is in rescue mode, so backups and snapshots are paused until you leave rescue.")
+    browser.get("/vms/web01").body.should contain(%(href="/vms/web01/protect#rescue"))
   end
 
   it "answers the rescue state over the api and leaves through it" do
@@ -102,7 +102,7 @@ describe "rescue on the web" do
     rescue_setup
     Hotdish.db.writer.exec("UPDATE vms SET image_id = (SELECT id FROM images WHERE name = 'rocky-9'), username = 'rocky' WHERE name = 'web01'")
     in_rescue
-    body = WebBrowser.session.get("/vms/web01?tab=protect").body
+    body = WebBrowser.session.get("/vms/web01/protect").body
     body.should contain("sudo mount /dev/vdb4 /mnt")
     body.should contain("Rocky Linux 9 keeps its system on <span class=\"font-monospace\">/dev/vdb4</span>, the biggest partition, as XFS.")
     body.should contain("sudo vgchange -ay")
@@ -118,7 +118,7 @@ describe "rescue on the web" do
     vm = Hotdish::VMs::Repo.find_by_name!("web01")
     Hotdish.db.writer.exec("UPDATE vms SET image_id = (SELECT id FROM images WHERE name = 'iso'), username = '' WHERE id = ?", vm.id)
     Hotdish.db.writer.exec("INSERT INTO vm_iso_installs (vm_id, iso_id, iso_name, firmware, windows, tpm, osinfo) VALUES (?, NULL, 'win.iso', 'uefi', 1, 1, 'win11')", vm.id)
-    body = WebBrowser.session.get("/vms/web01?tab=protect").body
+    body = WebBrowser.session.get("/vms/web01/protect").body
     body.should contain(%(<button class="btn btn-outline-secondary" type="button" disabled>Boot the rescue system</button>))
     body.should contain("web01 runs Windows, and the rescue system is Linux, which can&#39;t repair a Windows disk.")
     body.should_not contain(%(id="modal_rescue"))

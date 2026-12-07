@@ -477,6 +477,50 @@ describe Hotdish::Remote::Installer::Network do
     Network.verify(state, network_fixture("verify_ok.txt")).should be_nil
     Network.verify(state, network_fixture("verify_early.txt")).should eq("br0 doesn't have the address 104.218.100.19")
   end
+
+  it "fails the check when the card never joined the bridge, even though the bridge has the address and route" do
+    state = Network.read("eth0", network_fixture("static_onlink.txt"))
+    Network.verify(state, network_fixture("verify_empty_bridge.txt")).should eq("eth0 isn't part of br0")
+    Network.verify(state, network_fixture("verify_no_carrier.txt")).should eq("br0 has no link")
+  end
+
+  it "accepts a gateway that drops ping but answers arp, and fails one that answers neither" do
+    state = Network.read("eth0", network_fixture("static_onlink.txt"))
+    Network.verify(state, network_fixture("verify_ping_blocked.txt")).should be_nil
+    Network.verify(state, network_fixture("verify_gateway_silent.txt")).should eq("the gateway 104.218.100.1 doesn't answer on br0")
+  end
+
+  it "checks the card's membership, the bridge's link and the gateway in the verify script" do
+    script = Network.verify_script("eth0")
+    script.should contain("ip -j link show dev eth0")
+    script.should contain("ip -j link show dev br0")
+    script.should contain("ping -c1 -W2 -I br0")
+    script.should contain("ip -j neigh show")
+    expect_raises(Hotdish::Remote::Installer::Failure) { Network.verify_script("eth0; reboot") }
+    output = IO::Memory.new
+    Process.run("sh", ["-n"], input: IO::Memory.new(script), output: output, error: output).success?.should be_true
+  end
+
+  it "refuses a card that macvtap interfaces or direct VMs are using, before changing anything" do
+    error = expect_raises(Hotdish::Remote::Installer::Failure) { Network.read("eth0", network_fixture("static_macvtap.txt")) }
+    message = error.message.not_nil!
+    message.should contain("macvtap5 (macvtap), macvtap8 (macvtap) sit on it")
+    message.should contain("the VMs stox, sentry are set up to use it directly")
+    message.should contain("Nothing was changed")
+    message.should_not contain("virbr0")
+    expect_raises(Hotdish::Remote::Installer::Failure, /the VM stox is set up to use it directly/) { Network.read("eth0", network_fixture("static_direct_vm.txt")) }
+    expect_raises(Hotdish::Remote::Installer::Failure, /eth0 is already part of br5/) { Network.read("eth0", network_fixture("static_enslaved.txt")) }
+  end
+
+  it "asks the host about stacked links and direct VMs before the netplan files" do
+    script = Network.read_script("eth0")
+    script.should contain("ip -j -d link show")
+    script.should contain("virsh -c qemu:///system list --all --name")
+    script.index!("@@links").should be < script.index!("@@netplan")
+    script.index!("@@direct").should be < script.index!("@@netplan")
+    output = IO::Memory.new
+    Process.run("sh", ["-n"], input: IO::Memory.new(script), output: output, error: output).success?.should be_true
+  end
 end
 
 def bridge_job(runner : SequenceRunner, verify_replies : Array({String, Int32}), username : String = "root") : {Hotdish::Remote::Installer, Hotdish::Jobs::MemoryReporter}

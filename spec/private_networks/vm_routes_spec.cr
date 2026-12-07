@@ -17,7 +17,7 @@ describe "private networks from the vm page" do
     browser.post("/vms/web01/private-networks", [{"network_id", network.id.to_s}], with_csrf: false).status.should eq(403)
     joined = browser.post("/vms/web01/private-networks", [{"network_id", network.id.to_s}])
     joined.status.should eq(302)
-    joined.location.should eq("/vms/web01?tab=network")
+    joined.location.should eq("/vms/web01/network")
     vm_flash(joined).should contain("Adding web01 to backend")
     PrivateNetworkSpec.wait_idle
     Hotdish::PrivateNetworks::Repo.member?(network.id, vm.id).should_not be_nil
@@ -30,7 +30,7 @@ describe "private networks from the vm page" do
 
     left = browser.post("/vms/web01/private-networks/#{network.id}/remove")
     left.status.should eq(302)
-    left.location.should eq("/vms/web01?tab=network")
+    left.location.should eq("/vms/web01/network")
     vm_flash(left).should contain("Taking web01 off backend")
     PrivateNetworkSpec.wait_idle
     Hotdish::PrivateNetworks::Repo.member?(network.id, vm.id).should be_nil
@@ -61,7 +61,7 @@ describe "private networks from the vm page" do
     PrivateNetworkSpec.vm("web01")
     network = Hotdish::PrivateNetworks::Service.create(1_i64, "backend", PrivateNetworkSpec.actor)
     reply = PrivateNetworkBrowser.session.post("/vms/web01/private-networks", [{"network_id", network.id.to_s}])
-    reply.location.should eq("/vms/web01?tab=network")
+    reply.location.should eq("/vms/web01/network")
     vm_flash(reply).should contain("Start web01 first")
     host.nics.should be_empty
   end

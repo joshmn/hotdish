@@ -27,7 +27,7 @@
           <% if row.vms.empty? %>
           <span class="text-body-secondary">No VMs</span>
           <% else %>
-          <% row.vms.each_with_index do |vm, index| %><%= index == 0 ? "" : ", " %><a href="/vms/<%= h(URI.encode_path_segment(vm.name)) %>?tab=network"><%= h(vm.name) %></a><% end %>
+          <% row.vms.each_with_index do |vm, index| %><%= index == 0 ? "" : ", " %><a href="/vms/<%= h(URI.encode_path_segment(vm.name)) %>/network"><%= h(vm.name) %></a><% end %>
           <% end %>
         </td>
         <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="/network/firewalls/<%= row.firewall.id %>">Edit</a></td>

@@ -9,7 +9,7 @@
 <% end %>
 
 <% if row.choices_blocked && summary.try(&.current) %>
-<div class="alert alert-warning" role="alert">Update this host to apply your hardening choices. Its agent is older than the panel and only knows the standard hardening, so Hot Dish won't harden it with your choices until it's updated. Press Upgrade agent in the Agent section below.</div>
+<div class="alert alert-warning" role="alert">Update this host to apply your hardening choices. Its agent is older than the panel and only knows the standard hardening, so Hot Dish won't harden it with your choices until it's updated. Upgrade it from <a class="alert-link" href="<%= Hotdish::Web::HostPresenter.path(row.id, "agent") %>">Agent</a>.</div>
 <% end %>
 
 <% can_run = connected && running.nil? %>
@@ -18,7 +18,7 @@
 <% if !summary.current %>
 <div class="alert alert-warning" role="alert">
   <div class="fw-medium">Update the agent first</div>
-  Its agent is older than the panel, so it can't run the newer checks or Harden. Press Upgrade agent in the Agent section below, then come back here. If automatic hardening is on under Defaults and this host has never been hardened, Hot Dish hardens it once by itself after the update.
+  Its agent is older than the panel, so it can't run the newer checks or Harden. Upgrade it from <a class="alert-link" href="<%= Hotdish::Web::HostPresenter.path(row.id, "agent") %>">Agent</a>, then come back here. If automatic hardening is on under Defaults and this host has never been hardened, Hot Dish hardens it once by itself after the update.
 </div>
 <% else %>
 <% can_harden = can_run && (!summary.fixes.empty? || page.choices_changed) %>

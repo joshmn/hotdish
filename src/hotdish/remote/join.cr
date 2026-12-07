@@ -95,6 +95,17 @@ module Hotdish
 
       class_property poll_interval : Time::Span = 2.seconds
       class_property connect_limit : Time::Span = 10.minutes
+      class_property quiet_after : Time::Span = 5.minutes
+
+      def self.quiet_text(step : String?, span : Time::Span) : String
+        minutes = {span.total_minutes.round.to_i, 1}.max
+        waited = minutes == 1 ? "a minute" : "#{minutes} minutes"
+        if step == "bridge"
+          "no word from the host for #{waited} since it started moving its network onto the bridge. If the bridge didn't work, the host puts its old network back by itself within 3 minutes and the command stops there. If you still can't reach the host, use your provider's console and read /var/log/hotdish-join.log on it"
+        else
+          "no word from the host for #{waited}. The command may still be working, or it may have stopped or lost its connection to the panel. /var/log/hotdish-join.log on the host says which"
+        end
+      end
 
       def self.row_from(values) : Row
         id, digest, name, tailscale, bridge, agent, base, trusted, status, step, error, ip, arch, job, expires, created = values

@@ -51,7 +51,7 @@
           <% if row.members.empty? %>
           <span class="text-body-secondary">No VMs yet.</span> <a href="/network/private/<%= row.network.id %>">Add VMs</a>
           <% else %>
-          <% row.members.each do |item| %><span class="me-3"><a href="/vms/<%= h(URI.encode_path_segment(item.vm_name)) %>?tab=network"><%= h(item.vm_name) %></a> <span class="font-monospace text-body-secondary"><%= h(item.member.address) %></span></span><% end %>
+          <% row.members.each do |item| %><span class="me-3"><a href="/vms/<%= h(URI.encode_path_segment(item.vm_name)) %>/network"><%= h(item.vm_name) %></a> <span class="font-monospace text-body-secondary"><%= h(item.member.address) %></span></span><% end %>
           <% end %>
         </td>
         <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="/network/private/<%= row.network.id %>">Manage</a></td>

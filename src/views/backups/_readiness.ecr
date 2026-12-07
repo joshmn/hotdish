@@ -1,7 +1,7 @@
 <% if !readiness.s3 && readiness.s3_unreadable && (host_id = readiness.host_id) %>
 <div class="alert alert-warning d-flex flex-wrap align-items-center gap-3" role="alert" data-backups-missing="s3">
   <div class="flex-grow-1"><strong>Backups can't run: this host's saved S3 keys can't be read.</strong> Enter them again on the host's Settings tab.</div>
-  <a class="btn btn-sm btn-outline-secondary" href="/hosts/<%= h(host_id) %>?tab=settings#s3">Host settings</a>
+  <a class="btn btn-sm btn-outline-secondary" href="/hosts/<%= h(host_id) %>/settings#s3">Host settings</a>
 </div>
 <% elsif !readiness.s3 %>
 <div class="alert alert-warning d-flex flex-wrap align-items-center gap-3" role="alert" data-backups-missing="s3">

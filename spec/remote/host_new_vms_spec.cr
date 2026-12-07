@@ -5,10 +5,10 @@ describe "the take new VMs switch on a host" do
     browser = HostIntakeBrowser.session
     reply = browser.post("/hosts/1/new-vms", {"on" => "0"})
     reply.status.should eq(302)
-    reply.headers["Location"].should start_with("/hosts/1?tab=settings")
+    reply.headers["Location"].should start_with("/hosts/1/settings")
     Hotdish::VMs::Intake.accepts?(1_i64).should be_false
     browser.get("/hosts").body.should contain("No new VMs")
-    page = browser.get("/hosts/1?tab=settings").body
+    page = browser.get("/hosts/1/settings").body
     page.should contain("No new VMs")
     page.should contain("Accept new VMs")
     page.should contain(%(<input type="hidden" name="on" value="1">))

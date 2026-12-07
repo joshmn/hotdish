@@ -244,7 +244,7 @@ module Hotdish
         end
 
         def self.host_path(host_id : Int64, tab : String) : String
-          "/hosts/#{host_id}?tab=#{tab}"
+          "/hosts/#{host_id}/#{tab}"
         end
 
         def self.isos_path(host_id : Int64) : String

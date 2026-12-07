@@ -67,7 +67,7 @@ module Hotdish
           deadline = Time.instant + limit
           problem = nil
           loop do
-            result = Shell.run("sh", ["-c", Network.verify_script], timeout: 25.seconds)
+            result = Shell.run("sh", ["-c", Network.verify_script(state.nic)], timeout: 25.seconds)
             if result.success?
               problem = Network.verify(state, result.stdout)
               return if problem.nil?

@@ -4,3 +4,11 @@
 [{"dst":"default","gateway":"104.218.100.1","dev":"br0","protocol":"static","flags":["onlink"]}]
 @@route6
 []
+@@port
+[{"ifindex":2,"ifname":"eth0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"master":"br0","operstate":"UP","link_type":"ether","address":"52:54:00:ab:cd:ef"}]
+@@bridge
+[{"ifindex":3,"ifname":"br0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"operstate":"UP","link_type":"ether","address":"52:54:00:ab:cd:ef"}]
+@@gateway
+gw 104.218.100.1
+ping-ok
+[{"dst":"104.218.100.1","dev":"br0","lladdr":"00:1c:73:00:00:99","state":["REACHABLE"]}]

@@ -82,9 +82,10 @@ def wait_for_job(id : Int64) : Hotdish::Jobs::Job
 end
 
 def security_context(id : Int64) : HTTP::Server::Context
-  request = HTTP::Request.new("GET", "/hosts/#{id}?tab=security", HTTP::Headers{"Host" => "panel.tailnet.ts.net"})
+  request = HTTP::Request.new("GET", "/hosts/#{id}/security", HTTP::Headers{"Host" => "panel.tailnet.ts.net"})
   context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
   context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "josh", nil, "csrf-token", true)
+  context.params.url["tab"] = "security"
   context
 end
 
@@ -317,7 +318,7 @@ describe "not hardened badge and security tab" do
     id, host = scripted_host("badge")
     Hotdish::HostHardening.refresh(id, host)
     html = Hotdish::Web::Routes::Hosts.page(security_context(id))
-    html.should contain(%(href="/hosts/#{id}?tab=security">Not hardened</a>))
+    html.should contain(%(href="/hosts/#{id}/security">Not hardened</a>))
     row = Hotdish::Web::Routes::Hosts.rows.find { |entry| entry.id == id }.not_nil!
     Hotdish::Web::Routes::Hosts.host_page(security_context(id), row).should contain("Not hardened")
     fixed = real_host_checks.map { |check| HardeningCheck.new(check.key, check.label, check.fix == "harden" ? true : check.ok, check.detail, check.fix) }
@@ -353,7 +354,7 @@ describe "not hardened badge and security tab" do
     id, host = scripted_host("cached")
     row = Hotdish::Web::Routes::Hosts.rows.find { |entry| entry.id == id }.not_nil!
     empty = Hotdish::Web::Routes::Hosts.host_page(security_context(id), row)
-    empty.should contain(%(data-host-live-url="/hosts/#{id}/tab/security/fresh"))
+    empty.should contain(%(data-host-live-url="/hosts/#{id}/security/fresh"))
     empty.should contain("</span>Checking</span>")
     empty.should contain("Not checked yet.")
     empty.should_not contain("Harden this host")

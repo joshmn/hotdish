@@ -68,9 +68,9 @@ describe "IPv6 on the Network page" do
   end
 
   it "only sends people back to a host's IP tab or the Network page" do
-    Hotdish::Web::Routes::Network.back_path(fields({"back" => "/hosts/3?tab=ips#ipv6"})).should eq("/hosts/3?tab=ips#ipv6")
+    Hotdish::Web::Routes::Network.back_path(fields({"back" => "/hosts/3/ips#ipv6"})).should eq("/hosts/3/ips#ipv6")
     Hotdish::Web::Routes::Network.back_path(fields({"back" => "https://evil.example/"})).should eq("/system/network#ipv6")
-    Hotdish::Web::Routes::Network.back_path(fields({"back" => "/hosts/3?tab=ips\nx"})).should eq("/system/network#ipv6")
+    Hotdish::Web::Routes::Network.back_path(fields({"back" => "/hosts/3/ips\nx"})).should eq("/system/network#ipv6")
   end
 end
 

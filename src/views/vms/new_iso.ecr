@@ -68,7 +68,7 @@
           <option value="<%= iso.id %>"<%= selected(form.iso_id == iso.id) %>><%= h(iso.name) %></option>
           <% end %>
         </select>
-        <div class="form-text">The VM boots from this first. Add more under <a href="/hosts/<%= chosen.id %>?tab=isos">ISOs</a> on the Settings tab for <%= h(chosen.name) %>.</div>
+        <div class="form-text">The VM boots from this first. Add more under <a href="/hosts/<%= chosen.id %>/isos">ISOs</a> on the Settings tab for <%= h(chosen.name) %>.</div>
       </div>
 
       <div class="mb-3">

@@ -75,6 +75,14 @@ module Hotdish
             resolvectl dns #{quoted} 2>/dev/null
             echo "@@resolv"
             cat /run/systemd/resolve/resolv.conf 2>/dev/null
+            echo "@@links"
+            ip -j -d link show
+            echo "@@direct"
+            if command -v virsh >/dev/null 2>&1; then
+              for d in $($S virsh -c qemu:///system list --all --name 2>/dev/null); do
+                $S virsh -c qemu:///system dumpxml --inactive "$d" 2>/dev/null | grep -Eq "<source dev=['\\"]#{nic}['\\"]" && echo "$d"
+              done
+            fi
             echo "@@netplan"
             for f in /etc/netplan/*.yaml; do
               [ -f "$f" ] || continue
@@ -138,6 +146,7 @@ module Hotdish
           if kind = link["linkinfo"]?.try(&.["info_kind"]?).try(&.as_s?)
             raise Failure.new("#{nic} is a #{kind} device, not a plain network card. Hot Dish can't move it onto a bridge safely. Create the bridge yourself")
           end
+          check_in_use(nic, link, parts)
           infos = link["addr_info"]?.try(&.as_a?) || [] of JSON::Any
           addresses = [] of String
           infos.each do |info|
@@ -161,6 +170,38 @@ module Hotdish
           end
           nameservers, search = dhcp4 ? {[] of String, [] of String} : dns(parts)
           State.new(nic, mac, dhcp4, plan.dhcp6, plan.dhcp_identifier, original_ip, addresses, routes, nameservers, search, plan.files)
+        end
+
+        STACKED_KINDS = {"macvtap", "macvlan", "ipvlan", "ipvtap", "vlan"}
+
+        def self.check_in_use(nic : String, link : JSON::Any, parts : Hash(String, String)) : Nil
+          if master = link["master"]?.try(&.as_s?)
+            raise Failure.new("#{nic} is already part of #{master}. Hot Dish can't change that safely")
+          end
+          stacked = stacked_on(nic, parts["links"]? || "")
+          domains = direct_domains(parts["direct"]? || "")
+          return if stacked.empty? && domains.empty?
+          reasons = [] of String
+          unless stacked.empty?
+            reasons << "#{stacked.map { |(name, kind)| "#{name} (#{kind})" }.join(", ")} #{stacked.size == 1 ? "sits" : "sit"} on it"
+          end
+          unless domains.empty?
+            reasons << "the VM#{domains.size == 1 ? "" : "s"} #{domains.join(", ")} #{domains.size == 1 ? "is" : "are"} set up to use it directly"
+          end
+          raise Failure.new("#{nic} is in use: #{reasons.join(", and ")}. A network card can't join a bridge while something else holds it, so moving it would cut this host off the network. Nothing was changed. Move those VMs onto a bridge first, or create the bridge yourself")
+        end
+
+        def self.stacked_on(nic : String, text : String) : Array({String, String})
+          parse_array(text, "the host's network links").compact_map do |entry|
+            next unless entry["link"]?.try(&.as_s?) == nic
+            kind = entry["linkinfo"]?.try(&.["info_kind"]?).try(&.as_s?)
+            name = entry["ifname"]?.try(&.as_s?)
+            {name, kind} if name && kind && STACKED_KINDS.includes?(kind)
+          end
+        end
+
+        def self.direct_domains(text : String) : Array(String)
+          text.lines.map(&.strip).reject(&.empty?).select(&.matches?(/\A[A-Za-z0-9_.+:-]+\z/))
         end
 
         record Plan, dhcp4 : Bool?, dhcp6 : Bool, dhcp_identifier : String?, files : Array(String)
@@ -407,12 +448,23 @@ module Hotdish
           "systemctl stop #{ROLLBACK_UNIT}.timer 2>/dev/null; systemctl stop #{ROLLBACK_UNIT}.service 2>/dev/null; rm -f #{ROLLBACK_PATH} && ! systemctl is-active --quiet #{ROLLBACK_UNIT}.timer"
         end
 
-        def self.verify_command(bridge : String = BRIDGE_NAME) : String
-          "sh -c #{Process.quote_posix(verify_script(bridge))}"
+        def self.verify_command(nic : String, bridge : String = BRIDGE_NAME) : String
+          "sh -c #{Process.quote_posix(verify_script(nic, bridge))}"
         end
 
-        def self.verify_script(bridge : String = BRIDGE_NAME) : String
-          "echo @@addr; ip -j addr show dev #{bridge}; echo @@route4; ip -j -4 route show default; echo @@route6; ip -j -6 route show default; exit 0"
+        def self.verify_script(nic : String, bridge : String = BRIDGE_NAME) : String
+          raise Failure.new("the network card has an odd name (#{nic}), stopping") unless nic.matches?(NIC_FORMAT)
+          [
+            "echo @@addr; ip -j addr show dev #{bridge}",
+            "echo @@route4; ip -j -4 route show default",
+            "echo @@route6; ip -j -6 route show default",
+            "echo @@port; ip -j link show dev #{nic}",
+            "echo @@bridge; ip -j link show dev #{bridge}",
+            "echo @@gateway",
+            "gw=$(ip -4 route show default dev #{bridge} | awk '{print $3; exit}')",
+            "if [ -n \"$gw\" ]; then echo \"gw $gw\"; if command -v ping >/dev/null 2>&1; then ping -c1 -W2 -I #{bridge} \"$gw\" >/dev/null 2>&1 && echo ping-ok || echo ping-failed; else echo ping-missing; fi; ip -j neigh show \"$gw\" dev #{bridge}; fi",
+            "exit 0",
+          ].join("; ")
         end
 
         def self.verify(state : State, output : String, bridge : String = BRIDGE_NAME) : String?
@@ -429,7 +481,32 @@ module Hotdish
           unless routes.any? { |route| route["dev"]?.try(&.as_s?) == bridge }
             return "#{bridge} doesn't carry the default route"
           end
+          link_problem(state, parts, bridge) || gateway_problem(parts["gateway"]? || "", bridge)
+        end
+
+        def self.link_problem(state : State, parts : Hash(String, String), bridge : String) : String?
+          port = parse_array(parts["port"]? || "", "the network card's state").first?
+          return "couldn't read #{state.nic}'s state" unless port
+          return "#{state.nic} isn't part of #{bridge}" unless port["master"]?.try(&.as_s?) == bridge
+          link = parse_array(parts["bridge"]? || "", "the bridge's state").first?
+          return "couldn't read #{bridge}'s state" unless link
+          flags = link["flags"]?.try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String
+          return "#{bridge} has no link" unless flags.includes?("LOWER_UP")
           nil
+        end
+
+        def self.gateway_problem(text : String, bridge : String) : String?
+          lines = text.lines.map(&.strip).reject(&.empty?)
+          gateway = lines.find(&.starts_with?("gw ")).try(&.lchop("gw ").strip)
+          return unless gateway
+          return if lines.includes?("ping-ok") || lines.includes?("ping-missing")
+          json = lines.reject { |line| line.starts_with?("gw ") || line.starts_with?("ping-") }.join
+          neighbors = parse_array(json, "the gateway's neighbor entry")
+          resolved = neighbors.any? do |entry|
+            states = entry["state"]?.try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String
+            entry["lladdr"]?.try(&.as_s?) && (states & ["FAILED", "INCOMPLETE"]).empty?
+          end
+          resolved ? nil : "the gateway #{gateway} doesn't answer on #{bridge}"
         end
       end
     end

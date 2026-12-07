@@ -38,16 +38,23 @@ show_reply() {
 }
 
 report() {
-  local step=$1
+  local step=$1 tries=${2:-3} try
   [ "$STEP_SENT" = "$step" ] && return 0
-  STEP_SENT=$step
-  panel /progress "$WORK/progress" --data-urlencode "step=$step" >/dev/null 2>&1 || true
+  for ((try = 1; try <= tries; try++)); do
+    if panel /progress "$WORK/progress" --data-urlencode "step=$step" --connect-timeout 5 --max-time 15 --retry 0 >/dev/null 2>&1; then
+      STEP_SENT=$step
+      return 0
+    fi
+    [ "$try" -lt "$tries" ] && sleep 5
+  done
+  say "couldn't tell the panel about this step ($step), carrying on. the panel's log may lag behind until it hears from this host again"
+  return 0
 }
 
 stop() {
   say "$*"
   if [ -n "$WORK" ] && [ -d "$WORK" ]; then
-    report failed
+    report failed 6
   fi
   say "fix that, then run the same command again on this host. it keeps working until the host is added or an hour passes"
   exit 1
@@ -152,7 +159,7 @@ main() {
   if [ "$HD_CREATE_BRIDGE" = 1 ]; then
     report bridge
     bridge=$("$WORK/hotdish" agent make-bridge) || stop "couldn't set up the network bridge, the reason is above"
-    report bridge_done
+    report bridge_done 12
   else
     bridge=$("$WORK/hotdish" agent make-bridge --existing) || stop "this host has no network bridge yet. make a new command on the panel with Create a network bridge ticked, or create br0 yourself"
   fi

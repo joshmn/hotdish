@@ -22,7 +22,7 @@
 
 <% if page.tab == "charts" %>
 <%= render "src/views/hosts/_charts.ecr" %>
-<% elsif page.tab == "maintenance" %>
+<% elsif page.group == "maintenance" %>
 <%= render "src/views/hosts/_maintenance.ecr" %>
 <% elsif page.tab == "ips" %>
 <%= render "src/views/hosts/_ips.ecr" %>

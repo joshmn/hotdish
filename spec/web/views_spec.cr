@@ -230,13 +230,13 @@ describe "vm page" do
     ["Overview", "Monitoring", "Console", "Network", "Protect", "Settings"].each { |label| html.should contain(">#{label}</a>") }
     html.should_not contain(">History</a>")
     html.should_not contain(">Run command</a>")
-    html.should contain(%(href="/vms/web01?tab=protect"))
+    html.should contain(%(href="/vms/web01/protect"))
     {"charts" => "monitoring", "backups" => "protect", "snapshots" => "protect", "history" => "overview", "run" => "settings"}.each do |old, current|
       Hotdish::Web::VmPage.new(WebSpec.vm, old).tab.should eq(current)
     end
     Hotdish::Web::VmPage.new(WebSpec.vm, "run").section.should eq("setup")
-    Hotdish::Web::VMPresenter.tab_path("web01", "snapshots").should eq("/vms/web01?tab=protect")
-    Hotdish::Web::VMPresenter.tab_path("web01", "run").should eq("/vms/web01?tab=settings&section=setup")
+    Hotdish::Web::VMPresenter.tab_path("web01", "snapshots").should eq("/vms/web01/protect")
+    Hotdish::Web::VMPresenter.tab_path("web01", "run").should eq("/vms/web01/settings/setup")
     Hotdish::Web::VMPresenter.tab_path("web01", "history").should eq("/vms/web01")
     Hotdish::Web::VMPresenter.tab_path("web01", "bogus").should eq("/vms/web01")
   end
@@ -267,7 +267,7 @@ describe "vm page" do
   it "points rescue mode at the protect tab and puts the steps there" do
     vm = WebSpec.vm(status: "rescue")
     html = WebSpec.render_vm_show(page(vm, "overview", "rescue"))
-    html.should contain(%(href="/vms/web01?tab=protect#rescue"))
+    html.should contain(%(href="/vms/web01/protect#rescue"))
     html.should_not contain(">Power</button>")
   end
 
@@ -320,7 +320,7 @@ describe "vm page" do
     html.should contain(%(name="range" value="90d" data-chart-range="90d">Last 90 days</button>))
     html.should contain(%(name="range" value="5m" data-chart-range="5m">Last 5 minutes</button>))
     html.should contain(%(name="range" value="custom" aria-pressed="false" data-chart-range="custom">Custom</button>))
-    html.should contain(%(action="/vms/web01"))
+    html.should contain(%(action="/vms/web01/monitoring"))
     html.should contain("data-chart-period-form")
     html.should contain(%(type="datetime-local" id="chart_from"))
     html.should contain(%(type="datetime-local" id="chart_to"))
@@ -372,10 +372,10 @@ describe "vm page" do
     html.should contain("data-bandwidth-chart")
     html.should contain(%(<section id="bandwidth">))
     html.should contain(%(<h2 class="h5 mb-3">Bandwidth</h2>))
-    html.should contain(%(action="/vms/web01#bandwidth"))
+    html.should contain(%(action="/vms/web01/monitoring#bandwidth"))
     html.should contain(%(<input type="hidden" name="range" value="6h">))
     html.should_not contain(%(value="bandwidth"))
-    html.should_not contain("?tab=bandwidth")
+    html.should_not contain("/vms/web01/bandwidth")
     html.index("data-vm-charts").not_nil!.should be < html.index(%(id="bandwidth")).not_nil!
   end
 
@@ -531,10 +531,10 @@ describe "vm page" do
 
   it "splits the settings tab into sections with their own links" do
     html = WebSpec.render_vm_show(page(WebSpec.vm, "settings"))
-    html.should contain(%(<a class="nav-link active" href="/vms/web01?tab=settings" aria-current="page">Resources</a>))
-    html.should contain(%(href="/vms/web01?tab=settings&amp;section=access">Access</a>))
-    html.should contain(%(href="/vms/web01?tab=settings&amp;section=setup">VM setup</a>))
-    html.should contain(%(href="/vms/web01?tab=settings&amp;section=manage">Move, reinstall, delete</a>))
+    html.should contain(%(<a class="nav-link active" href="/vms/web01/settings" aria-current="page">Resources</a>))
+    html.should contain(%(href="/vms/web01/settings/access">Access</a>))
+    html.should contain(%(href="/vms/web01/settings/setup">VM setup</a>))
+    html.should contain(%(href="/vms/web01/settings/manage">Move, reinstall, delete</a>))
   end
 
   it "renders the keys and password on the access section" do
@@ -542,7 +542,7 @@ describe "vm page" do
     pg.section = "access"
     pg.ssh_keys = [WebSpec.key]
     html = WebSpec.render_vm_show(pg)
-    html.should contain(%(<a class="nav-link active" href="/vms/web01?tab=settings&amp;section=access" aria-current="page">Access</a>))
+    html.should contain(%(<a class="nav-link active" href="/vms/web01/settings/access" aria-current="page">Access</a>))
     html.should contain(%(action="/vms/web01/ssh-keys/1/push"))
     html.should contain(%(action="/vms/web01/ssh-keys/1/revoke"))
     html.should contain(%(action="/vms/web01/password"))
@@ -569,7 +569,7 @@ describe "vm page" do
 
   it "has a network tab" do
     html = WebSpec.render_vm_show(page(WebSpec.vm, "overview"))
-    html.should contain(%(href="/vms/web01?tab=network"))
+    html.should contain(%(href="/vms/web01/network"))
   end
 
   it "lists every address with a remove button for extras, an add form and private networks on the network tab" do
@@ -706,7 +706,7 @@ describe "dashboard" do
   it "lists what needs attention with one action each" do
     items = [
       Hotdish::Web::DashboardPresenter::Attention.new("danger", "db01 failed its last backup", "6h ago.", "/backups/vms/db01", "Open backups"),
-      Hotdish::Web::DashboardPresenter::Attention.new("warning", "pv1 isn't hardened", "Review it.", "/hosts/2?tab=security", "Review"),
+      Hotdish::Web::DashboardPresenter::Attention.new("warning", "pv1 isn't hardened", "Review it.", "/hosts/2/security", "Review"),
     ]
     html = WebSpec.render_dashboard([WebSpec.host], [] of Hotdish::Web::VmRow, items)
     html.should contain("Needs attention")

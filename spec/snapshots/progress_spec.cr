@@ -15,7 +15,7 @@ module SnapshotProgressSpec
   end
 
   def self.tab : String
-    WebBrowser.session.get("/vms/web01?tab=protect").body
+    WebBrowser.session.get("/vms/web01/protect").body
   end
 
   def self.row(body : String, name : String) : String

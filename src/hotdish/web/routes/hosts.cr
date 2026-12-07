@@ -151,7 +151,11 @@ module Hotdish
             show(env)
           end
 
-          get "/hosts/:id/tab/:tab/fresh" do |env|
+          get "/hosts/:id/:tab" do |env|
+            show(env)
+          end
+
+          get "/hosts/:id/:tab/fresh" do |env|
             fresh_tab(env)
           end
 
@@ -285,9 +289,13 @@ module Hotdish
         def self.show(env : HTTP::Server::Context, error : String? = nil, form : HostIpForm? = nil) : String
           row = find(env)
           return Pages.not_found(env, "hosts", "Host not found", "That host doesn't exist.", "/hosts", "Back to hosts") unless row
-          if moved = HostPresenter.moved_path(row.id, env.params.query["tab"]? || "", env.params.query["month"]?)
-            env.redirect(moved)
+          tab = env.params.url["tab"]?
+          if target = HostPresenter.redirect_for(row.id, tab, env.request.query_params)
+            env.redirect(target, 301)
             return ""
+          end
+          if tab && !HostPresenter.page_keys.includes?(tab)
+            return Pages.not_found(env, "hosts", "Page not found", "#{row.name} doesn't have that page.", HostPresenter.path(row.id), "Back to #{row.name}")
           end
           host_page(env, row, error, form)
         end
@@ -305,7 +313,7 @@ module Hotdish
         end
 
         def self.host_page(env : HTTP::Server::Context, row : Row, error : String? = nil, form : HostIpForm? = nil) : String
-          page = HostPresenter.page(row, env.params.query["tab"]? || "overview", env.params.query["range"]? || "", env.params.query["month"]?, env.params.query["from"]?, env.params.query["to"]?)
+          page = HostPresenter.page(row, env.params.url["tab"]? || "overview", env.params.query["range"]? || "", env.params.query["month"]?, env.params.query["from"]?, env.params.query["to"]?)
           page.error = error
           page.form = form if form
           title = row.name
@@ -321,7 +329,7 @@ module Hotdish
             env.set "styles", "vendor/uplot/uPlot.min.css"
           when "storage"
             env.set "scripts", "js/hosts.js"
-          when "maintenance"
+          when "security", "updates"
             env.set "scripts", "js/system.js js/hosts.js"
           when "settings"
             env.set "scripts", "js/system.js"
@@ -354,7 +362,7 @@ module Hotdish
             redirect_with(env, HostPresenter.path(row.id, "ips"), "success", "Added #{added} #{added == 1 ? "address" : "addresses"} to #{row.name}'s IP pool.")
           rescue error : Hotdish::VMs::Error
             env.response.status_code = 422
-            env.params.query["tab"] = "ips"
+            env.params.url["tab"] = "ips"
             host_page(env, row, VMPresenter.sentence(error.message), HostIpForm.from_fields(fields))
           end
         end

@@ -84,7 +84,7 @@ module Hotdish
 
         def self.back_path(fields : Params::Fields) : String
           back = Params.text(fields, "back") || ""
-          back.matches?(/\A\/hosts\/\d+\?tab=ips(#ipv6)?\z/) ? back : "/system/network#ipv6"
+          back.matches?(/\A\/hosts\/\d+\/ips(#ipv6)?\z/) ? back : "/system/network#ipv6"
         end
 
         def self.page(env : HTTP::Server::Context, form : SubnetForm = SubnetForm.defaults, error : String? = nil, v6_form : Ipv6Form = Ipv6Form.defaults, v6_error : String? = nil) : String

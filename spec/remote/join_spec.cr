@@ -282,6 +282,42 @@ describe Hotdish::Remote::Join::Script do
     flagged_script.should contain("HD_INSECURE=0")
   end
 
+  it "counts a step as sent only once the panel takes it, and retries before giving up" do
+    JoinSpec.setup
+    created = JoinSpec.create("rack2")
+    script = Hotdish::Remote::Join::Script.render(Hotdish::Remote::Join::Script.settings(created.row, created.token))
+    script.should contain("report bridge_done 12")
+    script.should contain("report failed 6")
+    body = script.sub(/^main "\$@"\s*\z/m, "")
+    body.should_not contain("main \"$@\"")
+    harness = body + <<-SH
+      WORK=$(mktemp -d)
+      LOG=/dev/null
+      sleep() { :; }
+      calls=0
+      panel() { calls=$((calls + 1)); [ "$calls" -gt 4 ]; }
+      report bridge_done 12
+      echo "first sent=$STEP_SENT calls=$calls"
+      calls=0
+      report bridge_done 12
+      echo "again calls=$calls"
+      panel() { calls=$((calls + 1)); return 1; }
+      report installing
+      echo "lost sent=$STEP_SENT calls=$calls"
+      rm -rf "$WORK"
+      SH
+    path = File.join(SpecSupport.tmpdir, "report.sh")
+    File.write(path, harness)
+    output = IO::Memory.new
+    status = Process.run("bash", [path], output: output, error: output)
+    fail(output.to_s) unless status.success?
+    text = output.to_s
+    text.should contain("first sent=bridge_done calls=5")
+    text.should contain("again calls=0")
+    text.should contain("lost sent=bridge_done calls=3")
+    text.should contain("couldn't tell the panel about this step (installing)")
+  end
+
   it "is valid bash, passes shellcheck when it's installed, and refuses to run without root" do
     JoinSpec.setup
     created = JoinSpec.create("rack2")
@@ -339,6 +375,29 @@ describe Hotdish::Remote::Join::Watcher do
       Hotdish::Remote::Join.poll_interval = 2.seconds
       rig.finish
     end
+  end
+
+  it "says so when the host goes quiet, with bridge advice while it's moving its network" do
+    JoinSpec.setup
+    Hotdish::Remote::Join.poll_interval = 20.milliseconds
+    Hotdish::Remote::Join.quiet_after = 100.milliseconds
+    begin
+      created = JoinSpec.create("quiet", now: Time.utc - 59.minutes - 58.seconds)
+      Hotdish.db.writer.exec("UPDATE host_joins SET status = 'running', step = 'bridge' WHERE id = ?", created.row.id)
+      job_id = Hotdish::Remote::Join::Watcher.start(created.row.id, "quiet", Hotdish::Audit::Actor.new("josh"))
+      SpecSupport.eventually(5.seconds) { Hotdish.db.reader.query_one("SELECT status FROM jobs WHERE id = ?", job_id, as: String) == "failed" }
+      log = Hotdish.db.reader.query_one("SELECT log FROM jobs WHERE id = ?", job_id, as: String)
+      log.should contain("no word from the host")
+      log.should contain("puts its old network back by itself within 3 minutes")
+    ensure
+      Hotdish::Remote::Join.poll_interval = 2.seconds
+      Hotdish::Remote::Join.quiet_after = 5.minutes
+    end
+  end
+
+  it "words the quiet note for the other steps" do
+    Hotdish::Remote::Join.quiet_text("installing", 5.minutes).should eq("no word from the host for 5 minutes. The command may still be working, or it may have stopped or lost its connection to the panel. /var/log/hotdish-join.log on the host says which")
+    Hotdish::Remote::Join.quiet_text(nil, 30.seconds).should start_with("no word from the host for a minute.")
   end
 
   it "fails the join when the command expires before the server enrolls" do
@@ -463,7 +522,7 @@ describe Hotdish::Remote::Installer::LocalBridge do
     runner.on("sh", [] of String, stdout: Hotdish::Remote::Installer::Network::SCHEDULED_MARKER)
     runner.on("ip", ["-j", "route", "show", "default"], stdout: network_fixture("default_route.json"))
     runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.read_script("eth0")], stdout: network_fixture("static_onlink.txt"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.verify_script], stdout: network_fixture("verify_ok.txt"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.verify_script("eth0")], stdout: network_fixture("verify_ok.txt"))
     runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.stop_rollback_command])
     output = IO::Memory.new
     bridge = Hotdish::Remote::Installer::LocalBridge.new(output)
@@ -483,7 +542,7 @@ describe Hotdish::Remote::Installer::LocalBridge do
     runner.on("sh", [] of String, stdout: Hotdish::Remote::Installer::Network::SCHEDULED_MARKER)
     runner.on("ip", ["-j", "route", "show", "default"], stdout: network_fixture("default_route.json"))
     runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.read_script("eth0")], stdout: network_fixture("static_onlink.txt"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.verify_script], stdout: network_fixture("verify_early.txt"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.verify_script("eth0")], stdout: network_fixture("verify_early.txt"))
     bridge = Hotdish::Remote::Installer::LocalBridge.new(IO::Memory.new)
     bridge.net_dir = SpecSupport.tmpdir
     bridge.stage_root = SpecSupport.tmpdir
@@ -492,6 +551,35 @@ describe Hotdish::Remote::Installer::LocalBridge do
     bridge.limit = 30.milliseconds
     expect_raises(Hotdish::Remote::Installer::Failure, /comes back by itself within 3 minutes/) { bridge.run }
     runner.ran?("sh", "-c", Hotdish::Remote::Installer::Network.stop_rollback_command).should be_false
+  end
+
+  it "keeps the undo armed when the bridge has the address and route but the card never joined it" do
+    runner = SpecSupport::FakeRunner.new
+    Hotdish::Shell.runner = runner
+    runner.on("sh", [] of String, stdout: Hotdish::Remote::Installer::Network::SCHEDULED_MARKER)
+    runner.on("ip", ["-j", "route", "show", "default"], stdout: network_fixture("default_route.json"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.read_script("eth0")], stdout: network_fixture("static_onlink.txt"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.verify_script("eth0")], stdout: network_fixture("verify_empty_bridge.txt"))
+    bridge = Hotdish::Remote::Installer::LocalBridge.new(IO::Memory.new)
+    bridge.net_dir = SpecSupport.tmpdir
+    bridge.stage_root = SpecSupport.tmpdir
+    bridge.settle = 0.seconds
+    bridge.interval = 10.milliseconds
+    bridge.limit = 30.milliseconds
+    expect_raises(Hotdish::Remote::Installer::Failure, /eth0 isn't part of br0/) { bridge.run }
+    runner.ran?("sh", "-c", Hotdish::Remote::Installer::Network.stop_rollback_command).should be_false
+  end
+
+  it "refuses to move a card that VMs use through macvtap, without scheduling anything" do
+    runner = SpecSupport::FakeRunner.new
+    Hotdish::Shell.runner = runner
+    runner.on("ip", ["-j", "route", "show", "default"], stdout: network_fixture("default_route.json"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.read_script("eth0")], stdout: network_fixture("static_macvtap.txt"))
+    bridge = Hotdish::Remote::Installer::LocalBridge.new(IO::Memory.new)
+    bridge.net_dir = SpecSupport.tmpdir
+    bridge.stage_root = SpecSupport.tmpdir
+    expect_raises(Hotdish::Remote::Installer::Failure, /eth0 is in use/) { bridge.run }
+    runner.calls.none? { |call| call.command == "sh" && call.args.first?.try(&.ends_with?("apply.sh")) }.should be_true
   end
 end
 

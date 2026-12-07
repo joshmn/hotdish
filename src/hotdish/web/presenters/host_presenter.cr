@@ -64,7 +64,7 @@ module Hotdish
       end
 
       def live_tab? : Bool
-        HostPresenter::LIVE_TABS.includes?(tab) || tab == "maintenance"
+        HostPresenter::LIVE_TABS.includes?(tab)
       end
 
       def checked_for(key : String) : Int64?
@@ -114,11 +114,12 @@ module Hotdish
       TABS = [
         {"overview", "Overview"}, {"charts", "Monitoring"}, {"maintenance", "Maintenance"}, {"ips", "Network"}, {"settings", "Settings"},
       ]
-      SETTINGS_SECTIONS = [{"settings", "General"}, {"storage", "Storage"}, {"isos", "ISOs"}]
-      ALIASES           = {"security" => "maintenance", "updates" => "maintenance", "agent" => "maintenance", "jobs" => "maintenance"}
-      LIVE_TABS         = ["storage", "security", "updates"]
-      MOVED             = {"hardware" => {"overview", "hardware"}, "bandwidth" => {"charts", "bandwidth"}}
-      CHARTS            = [
+      SETTINGS_SECTIONS    = [{"settings", "General"}, {"storage", "Storage"}, {"isos", "ISOs"}]
+      MAINTENANCE_SECTIONS = [{"security", "Security"}, {"updates", "Updates"}, {"agent", "Agent"}, {"jobs", "Jobs"}]
+      ALIASES              = {"maintenance" => "security"}
+      LIVE_TABS            = ["storage", "security", "updates"]
+      MOVED                = {"hardware" => {"overview", "hardware"}, "bandwidth" => {"charts", "bandwidth"}}
+      CHARTS               = [
         {"CPU usage", "percent", [{"CPU", "cpu"}]},
         {"Memory usage", "percent", [{"Memory", "mem"}]},
         {"Network", "bytes_per_second", [{"In", "net_rx"}, {"Out", "net_tx"}]},
@@ -127,7 +128,29 @@ module Hotdish
       ]
 
       def self.path(id : Int64, tab : String = "overview") : String
-        tab == "overview" ? "/hosts/#{id}" : "/hosts/#{id}?tab=#{tab}"
+        tab = ALIASES.fetch(tab, tab)
+        tab == "overview" ? "/hosts/#{id}" : "/hosts/#{id}/#{tab}"
+      end
+
+      def self.redirect_for(id : Int64, tab : String?, query : URI::Params) : String?
+        if tab.nil?
+          legacy = query["tab"]? || return nil
+          return canonical_path(id, legacy, query) || path(id)
+        end
+        return nil unless tab == "overview" || ALIASES.has_key?(tab) || MOVED.has_key?(tab)
+        canonical_path(id, tab, query) || path(id)
+      end
+
+      def self.canonical_path(id : Int64, tab : String, query : URI::Params) : String?
+        rest = URI::Params.new
+        query.each { |key, value| rest.add(key, value) unless key == "tab" || (key == "month" && MOVED.has_key?(tab)) }
+        if moved = moved_path(id, tab, query["month"]?)
+          base, hash, anchor = moved.partition('#')
+          return rest.empty? ? moved : "#{base}#{base.includes?('?') ? '&' : '?'}#{rest}#{hash}#{anchor}"
+        end
+        return nil unless page_keys.includes?(tab)
+        base = path(id, tab)
+        rest.empty? ? base : "#{base}?#{rest}"
       end
 
       def self.tab_keys : Array(String)
@@ -135,15 +158,21 @@ module Hotdish
       end
 
       def self.page_keys : Array(String)
-        tab_keys + SETTINGS_SECTIONS.map(&.[0]) + ALIASES.keys
+        tab_keys + SETTINGS_SECTIONS.map(&.[0]) + MAINTENANCE_SECTIONS.map(&.[0]) + ALIASES.keys
       end
 
       def self.group(tab : String) : String
-        SETTINGS_SECTIONS.any? { |(key, _)| key == tab } ? "settings" : ALIASES.fetch(tab, tab)
+        return "settings" if SETTINGS_SECTIONS.any? { |(key, _)| key == tab }
+        return "maintenance" if MAINTENANCE_SECTIONS.any? { |(key, _)| key == tab } || tab == "maintenance"
+        tab
       end
 
       def self.settings_items(id : Int64) : Array({String, String, String})
         SETTINGS_SECTIONS.map { |(key, label)| {key, label, path(id, key)} }
+      end
+
+      def self.maintenance_items(id : Int64) : Array({String, String, String})
+        MAINTENANCE_SECTIONS.map { |(key, label)| {key, label, path(id, key)} }
       end
 
       def self.temperature_chips(sensors : Array(HostTypes::Temperature)) : Array(ChipTemps)
@@ -156,7 +185,7 @@ module Hotdish
       def self.attention(row : Routes::Hosts::Row) : Array(HostAttention)
         items = [] of HostAttention
         if row.needs_hardening
-          items << HostAttention.new("Not hardened", "Harden locks down SSH and adds a firewall. Have another way in first, like IPMI or a rescue console, in case it locks you out.", "link", "Harden", "#{path(row.id, "maintenance")}#security")
+          items << HostAttention.new("Not hardened", "Harden locks down SSH and adds a firewall. Have another way in first, like IPMI or a rescue console, in case it locks you out.", "link", "Harden", path(row.id, "security"))
         end
         if row.too_old?
           items << HostAttention.new("Agent #{row.agent_version || "unknown"} is too old to connect", "Upgrading restarts the agent, not your VMs.", row.connected ? "upgrade" : "none", "Upgrade agent", "/hosts/#{row.id}/upgrade")
@@ -168,7 +197,7 @@ module Hotdish
       end
 
       def self.fresh_path(id : Int64, tab : String) : String
-        "/hosts/#{id}/tab/#{tab}/fresh"
+        "/hosts/#{id}/#{tab}/fresh"
       end
 
       def self.moved_path(id : Int64, tab : String, month : String? = nil) : String?
@@ -204,19 +233,15 @@ module Hotdish
           page.bandwidth = BandwidthPresenter.view(row.id, nil, month)
         when "storage"
           load_smart(page, live)
-        when "maintenance"
-          load_hardening(page, live)
-          load_tailscale_ssh(page, live)
-          page.checked_at = page.hardening_checked_at
-          load_updates(page, live, machines)
-          page.jobs = Hotdish::Jobs.for_subject(Hotdish::Jobs::Subject::HOST, row.id, 50)
-          page.job_paths = JobSubjects.paths_for(page.jobs)
         when "security"
           load_hardening(page, live)
           load_tailscale_ssh(page, live)
           page.checked_at = page.hardening_checked_at
         when "updates"
           load_updates(page, live, machines)
+        when "jobs"
+          page.jobs = Hotdish::Jobs.for_subject(Hotdish::Jobs::Subject::HOST, row.id, 50)
+          page.job_paths = JobSubjects.paths_for(page.jobs)
         when "ips"
           page.blocks = Hotdish::VMs::IpPool.subnets(row.id).map { |subnet| SubnetBlock.new(subnet, Hotdish::VMs::IpPool.addresses(subnet.id)) }
           page.vm_names = machines.to_h { |machine| {machine.id, machine.name} }

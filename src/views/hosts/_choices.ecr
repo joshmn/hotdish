@@ -9,7 +9,7 @@
   <p class="text-body-secondary">This host isn't on Tailscale. If the panel default for SSH is Tailscale only, this host uses Anywhere instead, and SSH keys only still applies. Pick an SSH option here to override that.</p>
   <% end %>
   <% unless editable %>
-  <div class="alert alert-warning" role="alert"><%= connected ? "Update this host to change these. Its agent is older than the panel and only knows the standard hardening. Press Upgrade agent in the Agent section below." : "This host isn't connected, so you can't change these right now." %></div>
+  <div class="alert alert-warning" role="alert"><% if connected %>Update this host to change these. Its agent is older than the panel and only knows the standard hardening. Upgrade it from <a class="alert-link" href="<%= Hotdish::Web::HostPresenter.path(row.id, "agent") %>">Agent</a>.<% else %>This host isn't connected, so you can't change these right now.<% end %></div>
   <% end %>
   <form method="post" action="/hosts/<%= row.id %>/hardening-choices">
     <%= csrf_field(env) %>

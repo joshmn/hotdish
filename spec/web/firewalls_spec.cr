@@ -24,11 +24,11 @@ describe "firewalls over HTTP" do
     Hotdish.db.transaction { |conn| Hotdish::Firewalls::Repo.assign(conn, vm.id, [web.id]) }
     browser = WebBrowser.session
     html = browser.get("/network/firewalls").body
-    html.should contain(%(href="/vms/web01?tab=network"))
+    html.should contain(%(href="/vms/web01/network"))
     html.should_not contain("tab=settings")
     html.should contain(%(aria-label="Network sections"))
     edit = browser.get("/network/firewalls/#{web.id}").body
-    edit.should contain(%(href="/vms/web01?tab=network"))
+    edit.should contain(%(href="/vms/web01/network"))
     edit.should contain(%(aria-label="breadcrumb"))
   end
 
@@ -126,7 +126,7 @@ describe "firewalls over HTTP" do
   it "shows the firewall section on the vm network tab" do
     vm = WebHttp.vm("web01")
     Hotdish.db.transaction { |conn| Hotdish::Firewalls::Repo.assign(conn, vm.id, [starter("Web").id]) }
-    html = WebBrowser.session.get("/vms/web01?tab=network").body
+    html = WebBrowser.session.get("/vms/web01/network").body
     html.should contain(%(action="/vms/web01/firewalls"))
     html.should contain(%(name="firewall_ids[]" value="#{starter("Web").id}" checked))
     html.should contain("TCP 443 from anywhere")

@@ -331,7 +331,7 @@ module Hotdish
       end
 
       def self.vm_tab_path(name : String) : String
-        "/vms/#{URI.encode_path_segment(name)}?tab=protect"
+        "/vms/#{URI.encode_path_segment(name)}/protect"
       end
 
       def self.schedule_path(name : String) : String

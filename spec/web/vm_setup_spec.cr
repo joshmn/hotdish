@@ -51,7 +51,7 @@ describe "vm setup on the settings tab" do
     WebHttp.vm("web01")
     reply = WebBrowser.session.post("/vms/web01/features", {"tab" => "settings"})
     reply.status.should eq(302)
-    reply.location.should eq("/vms/web01?tab=settings&section=setup#vm-setup")
+    reply.location.should eq("/vms/web01/settings/setup#vm-setup")
     host.discard.should be_true
     api = WebBrowser.token.post_json("/api/v1/vms/web01/features", "{}")
     api.status.should eq(200)

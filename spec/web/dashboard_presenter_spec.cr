@@ -55,8 +55,8 @@ describe Hotdish::Web::DashboardPresenter do
     ])
     items.first.kind.should eq("danger")
     items.first.detail.should contain("4m ago")
-    items[1].href.should eq("/hosts/3?tab=agent")
-    items[2].href.should eq("/hosts/3?tab=security")
+    items[1].href.should eq("/hosts/3/agent")
+    items[2].href.should eq("/hosts/3/security")
   end
 
   it "flags a VM whose last backup failed, but not one that succeeded after" do

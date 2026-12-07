@@ -17,7 +17,7 @@
       <% in_use = block.count("used") + block.count("reserved") %>
       <tr>
         <td class="fw-medium font-monospace"><%= h(block.subnet.cidr) %><% if vlan = block.subnet.vlan %> <%= label_badge("VLAN #{vlan}") %><% end %></td>
-        <td><a href="/hosts/<%= host.id %>?tab=ips"><%= h(host.name) %></a></td>
+        <td><a href="/hosts/<%= host.id %>/ips"><%= h(host.name) %></a></td>
         <td class="font-monospace"><%= h(block.subnet.gateway) %></td>
         <td class="font-monospace"><%= h(block.subnet.dns.join(", ")) %></td>
         <td class="text-body-secondary"><%= h(block.subnet.excluded.join(", ")) %></td>

@@ -69,7 +69,32 @@ module Hotdish
         return settings_path(name, "setup") if tab == "run"
         tab = VmPage::TAB_ALIASES.fetch(tab, tab)
         return settings_path(name, section) if tab == "settings"
-        tab == "overview" ? path(name) : path(name, "?tab=#{tab}")
+        tab == "overview" ? path(name) : path(name, "/#{tab}")
+      end
+
+      def self.redirect_for(name : String, tab : String?, section : String?, query : URI::Params) : String?
+        if tab.nil?
+          legacy = query["tab"]? || return nil
+          return path(name) unless tab?(legacy) || MOVED.has_key?(legacy)
+          return canonical_path(name, legacy, query["section"]?, query)
+        end
+        return nil unless tab == "overview" || VmPage::TAB_ALIASES.has_key?(tab) || MOVED.has_key?(tab) || section == SETTINGS_SECTIONS.first[0]
+        canonical_path(name, tab, section, query)
+      end
+
+      def self.page_exists?(tab : String?, section : String?) : Bool
+        (tab.nil? || tab_keys.includes?(tab)) && (section.nil? || section_keys.includes?(section))
+      end
+
+      def self.canonical_path(name : String, tab : String, section : String?, query : URI::Params) : String
+        rest = URI::Params.new
+        query.each { |key, value| rest.add(key, value) unless key == "tab" || key == "section" || (key == "month" && MOVED.has_key?(tab)) }
+        if moved = moved_path(name, tab, query["month"]?)
+          base, hash, anchor = moved.partition('#')
+          return rest.empty? ? moved : "#{base}#{base.includes?('?') ? '&' : '?'}#{rest}#{hash}#{anchor}"
+        end
+        base = tab_path(name, tab, section)
+        rest.empty? ? base : "#{base}?#{rest}"
       end
 
       def self.size_preset(vcpus : String, ram : String, disk : String) : String
@@ -108,15 +133,14 @@ module Hotdish
 
       def self.settings_path(name : String, section : String? = nil, anchor : String? = nil) : String
         section = settings_section(section)
-        query = section == SETTINGS_SECTIONS.first[0] ? "?tab=settings" : "?tab=settings&section=#{section}"
-        path(name, anchor ? "#{query}##{anchor}" : query)
+        suffix = section == SETTINGS_SECTIONS.first[0] ? "/settings" : "/settings/#{section}"
+        path(name, anchor ? "#{suffix}##{anchor}" : suffix)
       end
 
       def self.moved_path(name : String, tab : String, month : String? = nil) : String?
         target = MOVED[tab]? || return nil
-        query = {"tab" => target[0]}
-        query["month"] = month if month
-        path(name, "?#{HTTP::Params.encode(query)}##{target[1]}")
+        query = month ? "?#{HTTP::Params.encode({"month" => month})}" : ""
+        path(name, "/#{target[0]}#{query}##{target[1]}")
       end
 
       def self.sentence(message : String?) : String

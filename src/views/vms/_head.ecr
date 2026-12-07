@@ -87,6 +87,6 @@
 </dl>
 <ul class="nav nav-underline border-bottom mb-4 flex-nowrap overflow-x-auto text-nowrap tabs-scroll" data-tabs-scroll aria-label="VM sections">
   <% Hotdish::Web::VMPresenter::TABS.each do |(key, label)| %>
-  <%= tab_link(label, key == "overview" ? path : Hotdish::Web::VMPresenter.path(vm.name, "?tab=#{key}"), page.tab == key) %>
+  <%= tab_link(label, Hotdish::Web::VMPresenter.tab_path(vm.name, key), page.tab == key) %>
   <% end %>
 </ul>

@@ -59,7 +59,7 @@
   <% if users.empty? %>
   <p class="text-body-secondary mb-0">No VMs use it yet. Pick it on a VM's Network tab.</p>
   <% else %>
-  <p class="mb-2"><% users.each_with_index do |vm, index| %><%= index == 0 ? "" : ", " %><a class="d-inline-block py-1" href="/vms/<%= h(URI.encode_path_segment(vm.name)) %>?tab=network"><%= h(vm.name) %></a><% end %></p>
+  <p class="mb-2"><% users.each_with_index do |vm, index| %><%= index == 0 ? "" : ", " %><a class="d-inline-block py-1" href="/vms/<%= h(URI.encode_path_segment(vm.name)) %>/network"><%= h(vm.name) %></a><% end %></p>
   <p class="form-text mb-0">Saving pushes the new rules to these VMs. To add or remove a VM, use its Network tab.</p>
   <% end %>
 </section>

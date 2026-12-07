@@ -2,6 +2,6 @@
 <ul class="nav nav-pills gap-1 mb-3" aria-label="Console">
   <%= tab_link("Terminal", "#{console_base}/terminal#{console_serial ? "?mode=serial" : ""}", console_current == "terminal") %>
   <%= tab_link("VNC", "#{console_base}/vnc", console_current == "vnc") %>
-  <%= tab_link("Boot log", "#{console_base}?tab=console", console_current == "log") %>
+  <%= tab_link("Boot log", "#{console_base}/console", console_current == "log") %>
   <%= tab_link("Run command", Hotdish::Web::VMPresenter.settings_path(console_name, "setup", "run-command"), false) %>
 </ul>

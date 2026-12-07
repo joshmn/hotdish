@@ -195,7 +195,7 @@ module Hotdish
         end
 
         def self.vm_path(vm : Hotdish::VMs::VM) : String
-          "/vms/#{URI.encode_path_segment(vm.name)}?tab=network"
+          "/vms/#{URI.encode_path_segment(vm.name)}/network"
         end
 
         def self.vm_join(env : HTTP::Server::Context) : String

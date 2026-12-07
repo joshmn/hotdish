@@ -1,5 +1,28 @@
 <div class="row g-5">
+  <div class="col-lg-3">
+    <%= side_nav(Hotdish::Web::HostPresenter.maintenance_items(row.id), page.tab, "Host maintenance sections") %>
+  </div>
   <div class="col-lg-9">
+    <% if page.tab == "updates" %>
+    <section class="mb-5" id="updates">
+      <h2 class="h5 mb-1">Updates</h2>
+      <% live_key = "updates" %>
+      <%= render "src/views/hosts/_live.ecr" %>
+    </section>
+    <div class="border-top pt-4">
+      <%= render "src/views/hosts/_reboot.ecr" %>
+    </div>
+    <% elsif page.tab == "agent" %>
+    <section id="agent">
+      <h2 class="h5 mb-1">Agent</h2>
+      <%= render "src/views/hosts/_agent.ecr" %>
+    </section>
+    <% elsif page.tab == "jobs" %>
+    <section id="jobs">
+      <h2 class="h5 mb-3">Recent jobs</h2>
+      <%= render "src/views/hosts/_jobs.ecr" %>
+    </section>
+    <% else %>
     <section class="mb-5" id="security">
       <h2 class="h5 mb-1">Security</h2>
       <p class="text-body-secondary">Hardening changes how you can reach this host. Run it only once you have another way in, like IPMI or a rescue console.</p>
@@ -7,21 +30,6 @@
       <%= render "src/views/hosts/_live.ecr" %>
     </section>
     <%= render "src/views/hosts/_choices.ecr" %>
-    <section class="border-top pt-4 mb-5" id="updates">
-      <h2 class="h5 mb-1">Updates</h2>
-      <% live_key = "updates" %>
-      <%= render "src/views/hosts/_live.ecr" %>
-    </section>
-    <section class="border-top pt-4 mb-5" id="agent">
-      <h2 class="h5 mb-1">Agent</h2>
-      <%= render "src/views/hosts/_agent.ecr" %>
-    </section>
-    <div class="border-top pt-4 mb-5">
-      <%= render "src/views/hosts/_reboot.ecr" %>
-    </div>
-    <section class="border-top pt-4" id="jobs">
-      <h2 class="h5 mb-3">Recent jobs</h2>
-      <%= render "src/views/hosts/_jobs.ecr" %>
-    </section>
+    <% end %>
   </div>
 </div>

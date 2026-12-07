@@ -28,8 +28,8 @@ describe "extra disks on the web" do
     browser = WebBrowser.session
     reply = browser.post("/vms/web01/disks", {"name" => "data", "size" => "50G"})
     reply.status.should eq(302)
-    reply.location.to_s.should eq("/vms/web01?tab=settings#disks")
-    settings = browser.get("/vms/web01?tab=settings").body
+    reply.location.to_s.should eq("/vms/web01/settings#disks")
+    settings = browser.get("/vms/web01/settings").body
     settings.should contain("Extra disks")
     settings.should contain("/dev/disk/by-id/virtio-data")
     settings.should contain("id=\"modal_disk_remove_data\"")
@@ -62,6 +62,6 @@ describe "extra disks on the web" do
 
   it "says what the reinstall does to extra disks" do
     disk_setup
-    WebBrowser.session.get("/vms/web01?tab=settings&section=manage").body.should contain("and so do extra disks unless you choose to delete them.")
+    WebBrowser.session.get("/vms/web01/settings/manage").body.should contain("and so do extra disks unless you choose to delete them.")
   end
 end

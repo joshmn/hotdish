@@ -47,7 +47,7 @@ describe "search endpoint" do
     results = SearchSpec.group(reply, "vms")
     results.map(&.["title"].as_s).should eq(["web01"])
     urls = results.first["actions"].as_a.map(&.["url"].as_s)
-    urls.should eq(["/vms/web01", "/vms/web01/terminal", "/vms/web01/vnc", "/vms/web01?tab=protect"])
+    urls.should eq(["/vms/web01", "/vms/web01/terminal", "/vms/web01/vnc", "/vms/web01/protect"])
     results.first["related"][0]["rows"][0]["url"].as_s.should eq("/hosts/1")
   end
 
@@ -67,7 +67,7 @@ describe "search endpoint" do
   it "sends a free address to its host's IP tab" do
     reply = SearchSpec.search("10.0.0.7")
     ip = SearchSpec.group(reply, "ips").first
-    ip["url"].as_s.should eq("/hosts/1?tab=ips")
+    ip["url"].as_s.should eq("/hosts/1/ips")
     ip["detail"].as_s.should contain("Free")
   end
 
@@ -76,7 +76,7 @@ describe "search endpoint" do
     reply = SearchSpec.search("loc")
     host = SearchSpec.group(reply, "hosts").first
     host["title"].as_s.should eq("local")
-    host["actions"].as_a.map(&.["url"].as_s).should eq(["/hosts/1", "/hosts/1?tab=ips", "/hosts/1?tab=updates"])
+    host["actions"].as_a.map(&.["url"].as_s).should eq(["/hosts/1", "/hosts/1/ips", "/hosts/1/updates"])
     host["related"][0]["rows"][0]["title"].as_s.should eq("web01")
   end
 

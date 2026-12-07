@@ -73,7 +73,7 @@ describe "VM password pages" do
     VMSpec.wait_idle
     hash = host.provisioned.first.password_hash.not_nil!
     Hotdish::VMs::Password.crypt(password, hash).should eq(hash)
-    page = WebBrowser.session.get("/vms/web01?tab=settings&section=access").body
+    page = WebBrowser.session.get("/vms/web01/settings/access").body
     page.should_not contain(password)
     page.should contain("Password last set on")
     stored = secrets_stored
@@ -133,13 +133,13 @@ describe "VM password pages" do
   it "has a password section on the settings tab and a pointer on the console tab" do
     host = password_web
     running_vm(host)
-    settings = WebBrowser.session.get("/vms/web01?tab=settings&section=access").body
+    settings = WebBrowser.session.get("/vms/web01/settings/access").body
     settings.should contain(%(id="password"))
     settings.should contain(%(action="/vms/web01/password"))
     settings.should contain(%(action="/vms/web01/password/remove"))
     settings.should contain("Remove password")
-    console = WebBrowser.session.get("/vms/web01?tab=console").body
-    console.should contain(%(href="/vms/web01?tab=settings&amp;section=access#password"))
+    console = WebBrowser.session.get("/vms/web01/console").body
+    console.should contain(%(href="/vms/web01/settings/access#password"))
   end
 
   it "resets with my own password, generates one shown once, and removes it" do
@@ -148,7 +148,7 @@ describe "VM password pages" do
     browser = WebBrowser.session
     reply = browser.post("/vms/web01/password", {"tab" => "settings", "password_mode" => "set", "password" => "brand new pass", "password_confirm" => "brand new pass"})
     reply.status.should eq(302)
-    reply.location.should eq("/vms/web01?tab=settings&section=access#password")
+    reply.location.should eq("/vms/web01/settings/access#password")
     hash = host.set_passwords.last[2].not_nil!
     Hotdish::VMs::Password.crypt("brand new pass", hash).should eq(hash)
     reply = browser.post("/vms/web01/password", {"tab" => "settings", "password_mode" => "generate"})
@@ -156,11 +156,11 @@ describe "VM password pages" do
     reply.headers["Cache-Control"].should eq("no-store")
     generated = reply.body.match(/readonly value="([^"]+)"/).not_nil![1]
     Hotdish::VMs::Password.crypt(generated, host.set_passwords.last[2].not_nil!).should eq(host.set_passwords.last[2])
-    reply.body.should contain(%(href="/vms/web01?tab=settings&amp;section=access"))
+    reply.body.should contain(%(href="/vms/web01/settings/access"))
     reply = browser.post("/vms/web01/password/remove", {"tab" => "settings"})
     reply.status.should eq(302)
     host.set_passwords.last[2].should be_nil
-    browser.get("/vms/web01?tab=settings&section=access").body.should contain("Password removed on")
+    browser.get("/vms/web01/settings/access").body.should contain("Password removed on")
     stored = secrets_stored
     ["brand new pass", generated, hash].each { |secret| stored.should_not contain(secret) }
   end
@@ -172,7 +172,7 @@ describe "VM password pages" do
     browser = WebBrowser.session
     reply = browser.post("/vms/web01/password", {"tab" => "settings", "section" => "access", "password_mode" => "generate"})
     reply.status.should eq(302)
-    reply.location.should eq("/vms/web01?tab=settings&section=access")
+    reply.location.should eq("/vms/web01/settings/access")
     browser.cookie.should_not be_nil
     reply.headers.get?("Set-Cookie").to_s.should contain("isn%27t+running")
     host.power("web01", Hotdish::HostTypes::PowerAction::Start)

@@ -31,9 +31,9 @@ module Hotdish
           get "/monitoring/host" do |env|
             requested = env.params.query["host"]?.try(&.to_i64?)
             host_id = requested || Hotdish.db.reader.query_one?("SELECT id FROM hosts ORDER BY id LIMIT 1", as: Int64) || 1_i64
-            forwarded = {"tab" => "charts"}
+            forwarded = {} of String => String
             {"range", "from", "to"}.each { |key| env.params.query[key]?.try { |value| forwarded[key] = value } }
-            env.redirect("/hosts/#{host_id}?#{HTTP::Params.encode(forwarded)}")
+            env.redirect(forwarded.empty? ? "/hosts/#{host_id}/charts" : "/hosts/#{host_id}/charts?#{HTTP::Params.encode(forwarded)}")
             ""
           end
         end

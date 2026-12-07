@@ -25,7 +25,7 @@ describe "html restore redirects" do
   it "sends a restore as new to the new vm, which shows the job log" do
     host = RouteSupport.setup
     backup_id = RouteSupport.good_backup(BackupSpecSupport.add_vm("web01"))
-    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=new&name=Web01-Copy&return=/vms/web01?tab=protect")
+    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=new&name=Web01-Copy&return=/vms/web01/protect")
     reply.status.should eq(302)
     reply.headers["Location"].should eq("/vms/web01-copy")
     RouteSupport.flash(reply).should contain("a new VM named web01-copy")
@@ -37,7 +37,7 @@ describe "html restore redirects" do
     local = RouteSupport.setup
     rack = RouteSupport.rack
     backup_id = RouteSupport.good_backup(BackupSpecSupport.add_vm("web01"))
-    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=new&name=web01-copy&host_id=#{rack.id}&address_mode=pick&address=192.168.#{rack.id}0.33&return=/vms/web01?tab=protect")
+    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=new&name=web01-copy&host_id=#{rack.id}&address_mode=pick&address=192.168.#{rack.id}0.33&return=/vms/web01/protect")
     reply.headers["Location"].should eq("/vms/web01-copy")
     BackupSpecSupport.wait_idle
     local.restores.should be_empty
@@ -57,10 +57,10 @@ describe "html restore redirects" do
   it "asks for an address when pick is chosen without one" do
     host = RouteSupport.setup
     backup_id = RouteSupport.good_backup(BackupSpecSupport.add_vm("web01"))
-    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=new&name=web01-copy&host_id=1&address_mode=pick&return=/vms/web01?tab=protect")
-    reply.headers["Location"].should eq("/vms/web01?tab=protect")
+    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=new&name=web01-copy&host_id=1&address_mode=pick&return=/vms/web01/protect")
+    reply.headers["Location"].should eq("/vms/web01/protect")
     RouteSupport.flash(reply).should contain("Choose an address, or let it use the next free one.")
-    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=new&name=web01-copy&host_id=ghost&return=/vms/web01?tab=protect")
+    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=new&name=web01-copy&host_id=ghost&return=/vms/web01/protect")
     RouteSupport.flash(reply).should contain("No host named ghost.")
     host.restores.should be_empty
     Hotdish::VMs::Repo.find_by_name?("web01-copy").should be_nil
@@ -70,11 +70,11 @@ describe "html restore redirects" do
     host = RouteSupport.setup
     BackupSpecSupport.add_vm("web02")
     backup_id = RouteSupport.good_backup(BackupSpecSupport.add_vm("web01"))
-    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=new&name=web02&return=/vms/web01?tab=protect")
-    reply.headers["Location"].should eq("/vms/web01?tab=protect")
+    reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=new&name=web02&return=/vms/web01/protect")
+    reply.headers["Location"].should eq("/vms/web01/protect")
     RouteSupport.flash(reply).should contain("A VM named web02 already exists.")
     reply = RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=in_place&typed_name=nope&return=https://evil.example/")
-    reply.headers["Location"].should eq("/vms/web01?tab=protect")
+    reply.headers["Location"].should eq("/vms/web01/protect")
     host.restores.should be_empty
   end
 end
@@ -84,9 +84,9 @@ describe "create backup from the web" do
     host = RouteSupport.setup
     Hotdish::Settings.set("s3.bucket", "")
     BackupSpecSupport.add_vm("web01")
-    reply = RouteSupport.call("POST", "/backups/vms/web01/backup", "return=/vms/web01?tab=protect")
+    reply = RouteSupport.call("POST", "/backups/vms/web01/backup", "return=/vms/web01/protect")
     reply.status.should eq(302)
-    reply.headers["Location"].should eq("/vms/web01?tab=protect")
+    reply.headers["Location"].should eq("/vms/web01/protect")
     RouteSupport.flash(reply).should eq(%([["danger","Backups can't run: S3 isn't set up."]]))
     host.backups.should be_empty
   end
@@ -96,7 +96,7 @@ describe "create backup from the web" do
     File.delete(Hotdish::Keys.age_identity_path)
     BackupSpecSupport.add_vm("web01")
     reply = RouteSupport.call("POST", "/backups/vms/web01/backup", "")
-    reply.headers["Location"].should eq("/vms/web01?tab=protect")
+    reply.headers["Location"].should eq("/vms/web01/protect")
     RouteSupport.flash(reply).should contain("the backup key is missing")
     host.backups.should be_empty
   end
@@ -139,9 +139,9 @@ describe "backup delete" do
     prefix = Hotdish::Backups::Store.backup(backup_id).not_nil!.object_prefix
     fake.objects["#{prefix}disk.qcow2.zst.age"] = Bytes.new(10)
     fake.objects["#{prefix}manifest.json"] = "{}".to_slice
-    reply = RouteSupport.call("POST", "/backups/#{backup_id}/delete", "return=/vms/web01?tab=protect")
+    reply = RouteSupport.call("POST", "/backups/#{backup_id}/delete", "return=/vms/web01/protect")
     reply.status.should eq(302)
-    reply.headers["Location"].should eq("/vms/web01?tab=protect")
+    reply.headers["Location"].should eq("/vms/web01/protect")
     BackupSpecSupport.wait_idle
     RouteSupport.objects_for(fake, backup_id).should be_empty
     Hotdish::Backups::Store.backup(backup_id).not_nil!.status.should eq("pruned")
@@ -170,7 +170,7 @@ end
 
 describe "backup return paths" do
   it "only goes back inside the panel" do
-    Hotdish::Web::Routes::Backups.safe_return("/vms/web01?tab=protect").should eq("/vms/web01?tab=protect")
+    Hotdish::Web::Routes::Backups.safe_return("/vms/web01/protect").should eq("/vms/web01/protect")
     Hotdish::Web::Routes::Backups.safe_return("/backups").should eq("/backups")
     Hotdish::Web::Routes::Backups.safe_return("//evil.example").should eq("/backups")
     Hotdish::Web::Routes::Backups.safe_return("https://evil.example/").should eq("/backups")

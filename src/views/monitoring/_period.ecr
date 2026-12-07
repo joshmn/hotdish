@@ -4,7 +4,6 @@
 <% export_singles = page.charts.reject(&.detail) %>
 <% export_details = page.charts.select(&.detail) %>
 <form class="d-flex flex-wrap align-items-end gap-2 mb-3" method="get" action="<%= h(period_action) %>" data-chart-period-form>
-  <input type="hidden" name="tab" value="charts">
   <% if (period_bw = page.bandwidth) && period_bw.month != Hotdish::Web::BandwidthPresenter.month_key(Time.utc) %>
   <input type="hidden" name="month" value="<%= h(period_bw.month) %>">
   <% end %>

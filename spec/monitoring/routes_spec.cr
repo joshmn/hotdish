@@ -212,9 +212,9 @@ describe Hotdish::Web::Routes::Monitoring do
     it "sends the old host tab to the host page charts" do
       response = call_route("GET", "/monitoring/host")
       response.status.should eq 302
-      response.location.should eq "/hosts/1?tab=charts"
-      call_route("GET", "/monitoring/host?range=6h").location.should eq "/hosts/1?tab=charts&range=6h"
-      call_route("GET", "/monitoring/host?host=2&from=100&to=200").location.should eq "/hosts/2?tab=charts&from=100&to=200"
+      response.location.should eq "/hosts/1/charts"
+      call_route("GET", "/monitoring/host?range=6h").location.should eq "/hosts/1/charts?range=6h"
+      call_route("GET", "/monitoring/host?host=2&from=100&to=200").location.should eq "/hosts/2/charts?from=100&to=200"
     end
   end
 end

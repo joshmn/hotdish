@@ -105,7 +105,7 @@ describe "vm web over HTTP" do
     browser = WebBrowser.session
     reply = browser.post("/vms/web01/run", {"command" => "uptime", "tab" => "settings", "section" => "setup"})
     reply.status.should eq(302)
-    reply.location.should eq("/vms/web01?tab=settings&section=setup#run-command")
+    reply.location.should eq("/vms/web01/settings/setup#run-command")
   end
 
   it "starts a job for saved scripts and sends the browser to it" do
@@ -122,14 +122,14 @@ describe "vm web over HTTP" do
     job.kind.should eq("vm.run_scripts")
     job.status.should eq("succeeded")
     browser.get("/jobs/#{job.id}").status.should eq(200)
-    browser.get("/vms/web01?tab=settings&section=setup").body.should contain("rails")
+    browser.get("/vms/web01/settings/setup").body.should contain("rails")
   end
 
   it "sends the browser back to the setup section when no script is picked" do
     WebHttp.vm("web01")
     reply = WebBrowser.session.post("/vms/web01/run-scripts", {"tab" => "settings", "section" => "setup"})
     reply.status.should eq(302)
-    reply.location.should eq("/vms/web01?tab=settings&section=setup")
+    reply.location.should eq("/vms/web01/settings/setup")
     Hotdish::Jobs.recent(1).should be_empty
   end
 
@@ -146,13 +146,43 @@ describe "vm web over HTTP" do
     WebBrowser.token.post_json("/api/v1/vms/web01/run-scripts", %({"script_ids": ["rails"]})).status.should eq(409)
   end
 
-  it "sends the old bandwidth tab to the bandwidth section on the monitoring tab" do
+  it "sends old tab urls, aliases and moved tabs to their paths for good" do
     WebHttp.vm("web01")
     browser = WebBrowser.session
-    reply = browser.get("/vms/web01?tab=bandwidth&month=2026-11")
-    reply.status.should eq(302)
-    reply.headers["Location"].should eq("/vms/web01?tab=monitoring&month=2026-11#bandwidth")
-    charts = browser.get("/vms/web01?tab=monitoring")
+    {
+      "/vms/web01?tab=bandwidth&month=2026-11" => "/vms/web01/monitoring?month=2026-11#bandwidth",
+      "/vms/web01/bandwidth?month=2026-11"     => "/vms/web01/monitoring?month=2026-11#bandwidth",
+      "/vms/web01?tab=charts&range=6h"         => "/vms/web01/monitoring?range=6h",
+      "/vms/web01/charts?range=6h"             => "/vms/web01/monitoring?range=6h",
+      "/vms/web01?tab=monitoring"              => "/vms/web01/monitoring",
+      "/vms/web01?tab=backups"                 => "/vms/web01/protect",
+      "/vms/web01/snapshots"                   => "/vms/web01/protect",
+      "/vms/web01/history"                     => "/vms/web01",
+      "/vms/web01/overview"                    => "/vms/web01",
+      "/vms/web01?tab=run"                     => "/vms/web01/settings/setup",
+      "/vms/web01/run"                         => "/vms/web01/settings/setup",
+      "/vms/web01?tab=settings"                => "/vms/web01/settings",
+      "/vms/web01?tab=settings&section=access" => "/vms/web01/settings/access",
+      "/vms/web01/settings/resources"          => "/vms/web01/settings",
+      "/vms/web01?tab=nope"                    => "/vms/web01",
+    }.each do |from, to|
+      reply = browser.get(from)
+      reply.status.should eq(301)
+      reply.headers["Location"].should eq(to)
+    end
+    ["/vms/web01/nope", "/vms/web01/settings/nope"].each do |path|
+      missing = browser.get(path)
+      missing.status.should eq(404)
+      missing.body.should contain("have that page")
+    end
+    access = browser.get("/vms/web01/settings/access")
+    access.status.should eq(200)
+    access.body.should contain(%(<a class="nav-link active" href="/vms/web01/settings/access" aria-current="page">Access</a>))
+    access.body.should contain(%(<a class="nav-link active" href="/vms/web01/settings" aria-current="page">Settings</a>))
+    ["/vms/web01/terminal", "/vms/web01/vnc", "/vms/web01/move", "/vms/web01/snapshot-schedule"].each do |path|
+      browser.get(path).body.should_not contain("have that page")
+    end
+    charts = browser.get("/vms/web01/monitoring")
     charts.status.should eq(200)
     charts.body.should contain(%(<section id="bandwidth">))
     charts.body.should contain("data-bandwidth-chart")
@@ -164,8 +194,8 @@ describe "vm web over HTTP" do
     WebHttp.vm("web01")
     browser = WebBrowser.session
     before = WebHttp.table_counts
-    ["/", "/vms", "/vms/new", "/vms/web01", "/vms/web01?tab=monitoring", "/vms/web01?tab=console", "/vms/web01?tab=run",
-     "/vms/web01?tab=protect", "/vms/web01?tab=settings", "/vms/web01?tab=history", "/jobs", "/scripts", "/scripts/new",
+    ["/", "/vms", "/vms/new", "/vms/web01", "/vms/web01/monitoring", "/vms/web01/console", "/vms/web01/settings/setup",
+     "/vms/web01/protect", "/vms/web01/settings", "/vms/web01/settings/access", "/vms/web01/network", "/jobs", "/scripts", "/scripts/new",
      "/system/network", "/system/drift", "/api/v1/vms", "/api/v1/vms/web01", "/api/v1/ips", "/api/v1/scripts", "/api/v1/drift", "/api/v1/jobs"].each do |path|
       browser.get(path).status.should eq(200)
     end
@@ -186,6 +216,6 @@ describe "vm web over HTTP" do
 
   it "encodes VM names in links" do
     Hotdish::Web::VMPresenter.path("a b/c").should eq("/vms/a%20b%2Fc")
-    Hotdish::Web::VMPresenter.path("web01", "?tab=run").should eq("/vms/web01?tab=run")
+    Hotdish::Web::VMPresenter.path("web01", "/run").should eq("/vms/web01/run")
   end
 end
