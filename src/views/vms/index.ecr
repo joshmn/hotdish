@@ -93,3 +93,6 @@
 <p class="text-body-secondary">Showing <%= rows.size %> of <%= counts["all"]? || rows.size %> VMs.</p>
 <% end %>
 <% end %>
+<% unless filtered %>
+<%= render "src/views/vms/_outside.ecr" %>
+<% end %>

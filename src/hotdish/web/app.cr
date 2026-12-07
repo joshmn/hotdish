@@ -48,6 +48,7 @@ module Hotdish
         Routes::Tokens.draw
         Routes::Updates.draw
         Routes::Drift.draw
+        Routes::BringIn.draw
         Routes::Logs.draw
         Routes::Audit.draw
         Routes::Backups.draw

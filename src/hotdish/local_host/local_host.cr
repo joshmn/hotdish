@@ -28,6 +28,7 @@ require "../runtime"
 require "../realtime/backend"
 require "../realtime/root_shell"
 require "./move"
+require "./import"
 
 module Hotdish
   class LocalHost < Host

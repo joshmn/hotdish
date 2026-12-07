@@ -435,6 +435,21 @@ module Hotdish
         call("adopt_info", Protocol::Params::Name.new(name: name), DomainInfo)
       end
 
+      def import_survey(names : Array(String)) : ImportSurvey
+        raise Host::Error.new(import_refusal) unless supports?("import")
+        call("import_survey", Protocol::Params::ImportSurvey.new(names: names), ImportSurvey)
+      end
+
+      def import_domain(spec : ImportSpec, reporter : Jobs::Reporter) : String
+        raise Host::Error.new(import_refusal) unless supports?("import")
+        job_call(reporter, "import_domain", String) { |job_id| Protocol::Params::ImportDomain.new(job_id: job_id, spec: spec) }
+      end
+
+      def import_revert(name : String, xml : String) : Nil
+        raise Host::Error.new(import_refusal) unless supports?("import")
+        call("import_revert", Protocol::Params::ImportRevert.new(name: name, xml: xml), Nil)
+      end
+
       def agent_ping(name : String) : Bool
         call("agent_ping", Protocol::Params::Name.new(name: name), Bool)
       end

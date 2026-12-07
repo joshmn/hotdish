@@ -91,6 +91,9 @@ module Hotdish
 
       def self.record(vm : VM, config : HostTypes::VmConfig) : State
         changes = diff(config, disk_names(vm.id))
+        if Hotdish.db.reader.query_one?("SELECT 1 FROM vms WHERE id = ? AND import_fallback IS NOT NULL", vm.id, as: Int32)
+          changes.unshift(Change.new("import", "Setup", "The one it came with", "Hot Dish's, with its console and watchdog"))
+        end
         now = Time.utc.to_unix
         before = cached(vm.id)
         Hotdish.db.writer.exec(

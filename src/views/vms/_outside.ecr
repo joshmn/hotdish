@@ -1,0 +1,66 @@
+<% unless outside.empty? && left_alone.empty? %>
+<section class="border-top border-dark pt-3 mt-5">
+  <h2 class="h4">On your hosts, not in Hot Dish</h2>
+  <% if outside.empty? %>
+  <p class="text-body-secondary">Nothing right now. Hot Dish checks every few minutes.</p>
+  <% else %>
+  <p class="text-body-secondary">Hot Dish can see these but doesn't manage them. Bring them in, or leave them alone and Hot Dish stops listing them and raising drift alerts about them.</p>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small text-body-secondary">
+        <tr><th class="ps-0">Name</th><th>State</th><th class="d-none d-md-table-cell">Host</th><th class="d-none d-lg-table-cell">Size</th><th class="pe-0"><span class="visually-hidden">Actions</span></th></tr>
+      </thead>
+      <tbody>
+        <% outside.each do |(host, domain)| %>
+        <tr>
+          <td class="ps-0 fw-medium"><%= h(domain.name) %></td>
+          <td><%= state_badge(domain.state.to_s.underscore) %></td>
+          <td class="d-none d-md-table-cell"><%= h(host.name) %></td>
+          <td class="d-none d-lg-table-cell text-nowrap"><%= domain.vcpus %> vCPU, <%= h(bytes(domain.max_memory_kb * 1024)) %></td>
+          <td class="pe-0 text-end text-nowrap">
+            <div class="d-inline-flex gap-2">
+              <a class="btn btn-sm btn-outline-secondary" href="/hosts/<%= host.id %>/bring-in">Bring in</a>
+              <form method="post" action="/hosts/<%= host.id %>/outside/ignore">
+                <%= csrf_field(env) %>
+                <input type="hidden" name="name" value="<%= h(domain.name) %>">
+                <input type="hidden" name="back" value="vms">
+                <button class="btn btn-sm btn-outline-secondary" type="submit">Leave alone</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% end %>
+  <% unless left_alone.empty? %>
+  <h3 class="h6 mt-4 mb-2">Left alone</h3>
+  <p class="text-body-secondary small">Hot Dish recognises these by UUID, so renaming one in libvirt doesn't bring it back.</p>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead class="small text-body-secondary">
+        <tr><th class="ps-0">Name</th><th class="d-none d-md-table-cell">Host</th><th>Left alone</th><th class="pe-0"><span class="visually-hidden">Actions</span></th></tr>
+      </thead>
+      <tbody>
+        <% left_alone.each do |entry| %>
+        <tr>
+          <td class="ps-0 fw-medium"><%= h(entry.name) %></td>
+          <td class="d-none d-md-table-cell"><%= h(host_names[entry.host_id]? || "") %></td>
+          <td class="text-body-secondary">By <%= h(entry.ignored_by) %>, <%= h(time_ago(entry.created_at)) %></td>
+          <td class="pe-0 text-end">
+            <form method="post" action="/hosts/<%= entry.host_id %>/outside/unignore">
+              <%= csrf_field(env) %>
+              <input type="hidden" name="uuid" value="<%= h(entry.uuid) %>">
+              <input type="hidden" name="back" value="vms">
+              <button class="btn btn-sm btn-outline-secondary" type="submit">List it again</button>
+            </form>
+          </td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% end %>
+</section>
+<% end %>

@@ -53,33 +53,10 @@
     <% else %>
     <% unless report.unknown_domains.empty? %>
     <section class="mb-5">
-      <h3 class="h6 mb-2">VMs on the host that Hot Dish doesn't know about</h3>
-      <div class="table-responsive">
-        <table class="table align-middle">
-          <thead>
-            <tr><th>VM</th><th class="d-none d-md-table-cell">Host</th><th>State</th><th class="d-none d-md-table-cell">Size</th><th><span class="visually-hidden">Actions</span></th></tr>
-          </thead>
-          <tbody>
-            <% report.unknown_domains.each do |domain| %>
-            <tr>
-              <td class="fw-medium"><%= h(domain.name) %></td>
-              <td class="d-none d-md-table-cell"><%= h(drift.host.name) %></td>
-              <td><%= state_badge(domain.state.to_s.underscore) %></td>
-              <td class="d-none d-md-table-cell"><%= domain.vcpus %> vCPU, <%= h(bytes(domain.max_memory_kb * 1024)) %></td>
-              <td class="text-end">
-                <form method="post" action="/system/drift/adopt">
-                  <%= csrf_field(env) %>
-                  <input type="hidden" name="host_id" value="<%= drift.host.id %>">
-                  <input type="hidden" name="name" value="<%= h(domain.name) %>">
-                  <button class="btn btn-sm btn-outline-secondary" type="submit">Adopt</button>
-                </form>
-              </td>
-            </tr>
-            <% end %>
-          </tbody>
-        </table>
-      </div>
-      <p class="form-text">Adopting adds the VM to Hot Dish's list. Nothing on the VM changes.</p>
+      <h3 class="h6 mb-2">VMs on the host that Hot Dish doesn't manage</h3>
+      <p class="mb-2"><%= report.unknown_domains.size %> on <%= h(drift.host.name) %>: <%= h(report.unknown_domains.map(&.name).join(", ")) %>.</p>
+      <a class="btn btn-sm btn-outline-secondary" href="/hosts/<%= drift.host.id %>/bring-in">Bring them in</a>
+      <p class="form-text">Or leave them alone from the VMs page, so Hot Dish stops listing them here.</p>
     </section>
     <% end %>
 

@@ -2,6 +2,7 @@ require "./host/types"
 require "./host/move_types"
 require "./host/iso_types"
 require "./host/image_types"
+require "./host/import_types"
 require "./host_hardening/choices"
 require "./jobs/reporter"
 
@@ -309,6 +310,22 @@ module Hotdish
     end
 
     abstract def adopt_info(name : String) : DomainInfo
+
+    def import_survey(names : Array(String)) : ImportSurvey
+      raise Error.new(import_refusal)
+    end
+
+    def import_domain(spec : ImportSpec, reporter : Jobs::Reporter) : String
+      raise Error.new(import_refusal)
+    end
+
+    def import_revert(name : String, xml : String) : Nil
+      raise Error.new(import_refusal)
+    end
+
+    def import_refusal : String
+      "update #{@name} first, its agent is too old to bring in VMs"
+    end
 
     abstract def agent_ping(name : String) : Bool
     abstract def exec(name : String, argv : Array(String), input : String? = nil, timeout : Time::Span = 60.seconds) : ExecResult

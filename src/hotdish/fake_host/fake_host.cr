@@ -13,6 +13,7 @@ require "./fake_tuning"
 require "./fake_rescue"
 require "./fake_disks"
 require "./fake_images"
+require "./fake_import"
 require "../rescue_state"
 
 module Hotdish

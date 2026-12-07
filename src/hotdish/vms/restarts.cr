@@ -40,13 +40,17 @@ module Hotdish
         Service.guarded(vm, actor, "vm.restart_scheduled", details) do |current|
           raise ValidationError.new("pick a time in the future") if at <= now
           raise ValidationError.new("pick a time within the next #{MAX_AHEAD.days} days") if at > now + MAX_AHEAD
-          Hotdish.db.writer.exec(
-            "INSERT INTO vm_restarts (vm_id, run_at, actor, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (vm_id) DO UPDATE SET run_at = excluded.run_at, actor = excluded.actor, created_at = excluded.created_at, last_error = NULL",
-            current.id, at.to_unix, actor.name, now.to_unix
-          )
-          Repo.publish_state(current.id)
-          find?(current.id).not_nil!
+          store(current.id, at, actor, now)
         end
+      end
+
+      def self.store(vm_id : Int64, at : Time, actor : Audit::Actor, now : Time = Time.utc) : Scheduled
+        Hotdish.db.writer.exec(
+          "INSERT INTO vm_restarts (vm_id, run_at, actor, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (vm_id) DO UPDATE SET run_at = excluded.run_at, actor = excluded.actor, created_at = excluded.created_at, last_error = NULL",
+          vm_id, at.to_unix, actor.name, now.to_unix
+        )
+        Repo.publish_state(vm_id)
+        find?(vm_id).not_nil!
       end
 
       def self.cancel(vm : VM, actor : Audit::Actor) : Nil

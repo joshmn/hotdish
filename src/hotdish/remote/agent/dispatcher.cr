@@ -115,7 +115,15 @@ module Hotdish
             p = params(request, Protocol::Params::RescueLeave)
             job(p[:job_id], "rescue_leave", p[:name]) { |reporter| @host.rescue_leave(p[:name], p[:domain_xml], p[:start], reporter) }
             "null"
-          when "adopt_info" then @host.adopt_info(params(request, Protocol::Params::Name)[:name]).to_json
+          when "adopt_info"    then @host.adopt_info(params(request, Protocol::Params::Name)[:name]).to_json
+          when "import_survey" then @host.import_survey(params(request, Protocol::Params::ImportSurvey)[:names]).to_json
+          when "import_revert"
+            p = params(request, Protocol::Params::ImportRevert)
+            @host.import_revert(p[:name], p[:xml])
+            "null"
+          when "import_domain"
+            p = params(request, Protocol::Params::ImportDomain)
+            job(p[:job_id], "import", p[:spec].name) { |reporter| @host.import_domain(p[:spec], reporter) }.to_json
           when "agent_ping" then @host.agent_ping(params(request, Protocol::Params::Name)[:name]).to_json
           when "exec"
             p = params(request, Protocol::Params::Exec)

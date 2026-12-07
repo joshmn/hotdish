@@ -1,6 +1,7 @@
 require "../service"
 require "../../backups/chain_reset"
 require "../pending"
+require "./import"
 
 module Hotdish
   module VMs
@@ -76,7 +77,11 @@ module Hotdish
         enqueue_claimed("vm.restart", host, vm.id, vm.name, actor, details) do |reporter|
           begin
             current = Repo.find!(vm.id)
-            restart_domain(host, current, reporter)
+            if fallback = import_fallback(vm.id)
+              finish_import(host, current, fallback, reporter)
+            else
+              restart_domain(host, current, reporter)
+            end
             Hotdish.db.writer.exec("DELETE FROM vm_restarts WHERE vm_id = ?", vm.id)
             if state = Pending.refresh(current)
               reporter.log(state.waiting? ? "#{vm.name} still has #{state.changes.size} #{state.changes.size == 1 ? "change" : "changes"} waiting: #{state.changes.map(&.label).join(", ")}" : "#{vm.name} runs with all its saved settings")

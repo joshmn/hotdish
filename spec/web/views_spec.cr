@@ -78,6 +78,17 @@ describe "vm list" do
     clean(html)
   end
 
+  it "lists VMs on the hosts that hot dish doesn't manage, escaped" do
+    domain = Hotdish::HostTypes::DomainInfo.new(XSS, "uuid-x", Hotdish::HostTypes::DomainState::Running, 2, 4194304_i64, 4194304_i64, true, true)
+    left = Hotdish::VMs::Import::Ignored.new(1_i64, "uuid-w", "windows", "josh", 1_700_000_000_i64)
+    html = WebSpec.render_vms_index([WebSpec.row(WebSpec.vm)], outside: [{WebSpec.host, domain}], left_alone: [left])
+    html.should contain("On your hosts, not in Hot Dish")
+    html.should contain("/hosts/1/bring-in")
+    html.should contain("Leave alone")
+    html.should contain("List it again")
+    clean(html)
+  end
+
   it "says so when there are no VMs" do
     WebSpec.render_vms_index([] of Hotdish::Web::VmRow).should contain("No VMs yet")
   end
@@ -796,12 +807,12 @@ describe "network" do
 end
 
 describe "drift" do
-  it "renders unknown domains with adopt buttons, orphans, mismatches and missing domains" do
+  it "points unknown domains at the bring in page and renders orphans, mismatches and missing domains" do
     domain = Hotdish::HostTypes::DomainInfo.new(XSS, "u", Hotdish::HostTypes::DomainState::Running, 2, 2_097_152_i64, 2_097_152_i64, true, true)
     report = Hotdish::VMs::Drift::Report.new(1_i64, [domain], [Hotdish::VMs::Drift::OrphanIp.new("10.0.0.7", "used", "10.0.0.0/24")], [Hotdish::VMs::Drift::IpMismatch.new("web01", "10.0.0.5", ["10.0.0.6"])], ["gone01"])
     html = WebSpec.render_drift([Hotdish::Web::HostDrift.new(WebSpec.host, report, 1_699_999_900_i64, nil)])
-    html.should contain(%(action="/system/drift/adopt"))
-    html.should contain("Adopt")
+    html.should contain(%(href="/hosts/1/bring-in"))
+    html.should_not contain("/system/drift/adopt")
     html.should contain("10.0.0.7")
     html.should contain("10.0.0.6")
     html.should contain("gone01")

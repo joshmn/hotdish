@@ -10,6 +10,7 @@ require "../presenters/vm_presenter"
 require "../presenters/api"
 require "../presenters/pages"
 require "../../vms/service"
+require "../../vms/import"
 require "../../vms/service/guest"
 require "../../vms/service/resize"
 require "../../vms/service/run_scripts"
@@ -554,6 +555,14 @@ module Hotdish
               VMPresenter.view_match?(row, view) && VMPresenter.query_match?(row, query)
           end
           filtered = !state_filter.empty? || !host_filter.nil? || !query.empty? || view != "all"
+          left_alone = Hotdish::VMs::Import.ignored
+          skipped = left_alone.map(&.uuid).to_set
+          outside = hosts.flat_map do |host|
+            report = Hotdish::VMs::Drift.last_report(host.id).try(&.[0])
+            domains = report ? report.unknown_domains.reject { |domain| skipped.includes?(domain.uuid) } : [] of Hotdish::HostTypes::DomainInfo
+            domains.map { |domain| {host, domain} }
+          end
+          host_names = hosts.to_h { |host| {host.id, host.name} }
           env.set "scripts", "js/vms.js"
           render "src/views/vms/index.ecr", "src/views/layout.ecr"
         end

@@ -240,6 +240,31 @@ module VMSpec
       @domains[name]? || raise Hotdish::Host::NotFound.new("no domain #{name}")
     end
 
+    property import_looks = {} of String => ImportLook
+    property import_notes = [] of String
+    getter imported = [] of ImportSpec
+    property import_error : String? = nil
+
+    def import_survey(names : Array(String)) : ImportSurvey
+      ImportSurvey.new(names.compact_map { |name| @import_looks[name]? }, @import_notes)
+    end
+
+    def import_domain(spec : ImportSpec, reporter : Hotdish::Jobs::Reporter) : String
+      @calls << "import_domain #{spec.name}"
+      if message = @import_error
+        raise Hotdish::Host::Error.new(message)
+      end
+      @imported << spec
+      "<domain><name>#{spec.name}</name><uuid>#{spec.uuid}</uuid></domain>"
+    end
+
+    getter reverted = [] of {String, String}
+
+    def import_revert(name : String, xml : String) : Nil
+      @calls << "import_revert #{name}"
+      @reverted << {name, xml}
+    end
+
     def agent_ping(name : String) : Bool
       @agent_alive
     end

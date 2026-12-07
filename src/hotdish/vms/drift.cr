@@ -3,6 +3,7 @@ require "./vm"
 require "./ip_pool"
 require "./images"
 require "./service"
+require "./import"
 
 module Hotdish
   module VMs
@@ -46,7 +47,8 @@ module Hotdish
         known_names = known.map(&.name).to_set
         domain_names = domains.map(&.name).to_set
 
-        unknown = domains.reject { |domain| known_names.includes?(domain.name) || domain.name.starts_with?(DRILL_PREFIX) || Moving.arriving?(host_id, domain.name) }
+        ignored = Import.ignored_uuids(host_id)
+        unknown = domains.reject { |domain| known_names.includes?(domain.name) || ignored.includes?(domain.uuid) || domain.name.starts_with?(DRILL_PREFIX) || Moving.arriving?(host_id, domain.name) }
         missing = known.select { |vm| vm.ready? && !domain_names.includes?(vm.name) }.map(&.name)
         Report.new(host_id, unknown, orphan_ips(host_id), ip_mismatches(host, known, domains), missing)
       end
@@ -89,8 +91,8 @@ module Hotdish
           end
           mac ||= Service.unique_mac(conn)
           id = conn.exec(<<-SQL, host_id, name, info.uuid, mac, image.id, info.vcpus, info.max_memory_kb // 1024, desired, Images.username_for(image)).last_insert_id
-            INSERT INTO vms (host_id, name, uuid, mac, image_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, username)
-            VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?, 0, ?, 'ready', ?)
+            INSERT INTO vms (host_id, name, uuid, mac, image_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, username, origin)
+            VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?, 0, ?, 'ready', ?, 'adopted')
             SQL
           conn.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", id)
           id
@@ -123,10 +125,17 @@ module Hotdish
         end
       end
 
+      CHECK_EVERY = 5.minutes
+
       def self.start : Nil
-        Runtime.every(5.minutes, "drift") do
-          Hosts.all.each { |host| check(host) }
+        Runtime.every(30.seconds, "drift") do
+          Hosts.all.each { |host| check(host) if due?(host.id) }
         end
+      end
+
+      def self.due?(host_id : Int64, now : Int64 = Time.utc.to_unix) : Bool
+        stamp = last_report(host_id).try(&.[1])
+        stamp.nil? || now - stamp >= CHECK_EVERY.total_seconds.to_i
       end
 
       def self.check(host : Host) : Report?

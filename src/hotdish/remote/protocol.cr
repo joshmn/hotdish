@@ -104,18 +104,21 @@ module Hotdish
         "move_info", "move_source",
         "vm_passwords_ready", "backup_chains_ready", "data_disks_ready",
         "vm_features", "vm_limits_ready", "vm_shaping", "vm_config",
-        "features", "iso_folder", "iso_upload_chunk", "list_images",
+        "features", "iso_folder", "iso_upload_chunk", "list_images", "import_survey",
       }
 
-      AGENT_FEATURES = %w(os_profiles isos move_disks reinstall_keeps_disks iso_ipv6 images)
+      AGENT_FEATURES = %w(os_profiles isos move_disks reinstall_keeps_disks iso_ipv6 images import)
 
       AGENT_RESTARTED = "agent_restarted"
       UPGRADE_BUSY    = "an update is already in progress on this host"
 
-      LONG = Set{"provision", "download_iso", "provision_iso", "backup", "restore", "restore_urls", "restore_chain", "refresh_image", "fetch_image", "apt_upgrade", "revert_snapshot", "delete_snapshot", "delete_all_snapshots", "move_receive", "move_send", "rescue_enter", "rescue_boot", "rescue_leave"}
+      LONG = Set{"provision", "download_iso", "provision_iso", "backup", "restore", "restore_urls", "restore_chain", "refresh_image", "fetch_image", "apt_upgrade", "revert_snapshot", "delete_snapshot", "delete_all_snapshots", "move_receive", "move_send", "rescue_enter", "rescue_boot", "rescue_leave", "import_domain"}
 
       TIMEOUTS = {
         "provision"            => 4.hours,
+        "import_domain"        => 48.hours,
+        "import_survey"        => 5.minutes,
+        "import_revert"        => 5.minutes,
         "backup"               => 24.hours,
         "restore"              => 24.hours,
         "restore_urls"         => 24.hours,
@@ -203,6 +206,9 @@ module Hotdish
       module Params
         alias Name = NamedTuple(name: String)
         alias Provision = NamedTuple(job_id: Int64, spec: HostTypes::ProvisionSpec)
+        alias ImportDomain = NamedTuple(job_id: Int64, spec: HostTypes::ImportSpec)
+        alias ImportSurvey = NamedTuple(names: Array(String))
+        alias ImportRevert = NamedTuple(name: String, xml: String)
         alias Power = NamedTuple(name: String, action: HostTypes::PowerAction)
         alias SetResources = NamedTuple(name: String, vcpus: Int32?, ram_mb: Int64?)
         alias GrowDisk = NamedTuple(name: String, disk_gb: Int64)
