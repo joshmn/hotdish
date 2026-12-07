@@ -38,6 +38,19 @@ describe Hotdish::Realtime::SocketSession do
     session.close
   end
 
+  it "delivers join status so the add-a-host page can follow a command" do
+    hub = Hotdish::Events::Hub.new
+    sink = RealtimeSpec::FakeSink.new
+    session, _ = build(hub, sink)
+    subscribe(session, "join:42")
+    hub.publish("join:42", "status", {status: "running", job_id: 9})
+    RealtimeSpec.eventually { sink.texts.size == 1 }.should be_true
+    JSON.parse(sink.texts.first)["data"]["job_id"].as_i.should eq(9)
+    session.topics.should contain("join:42")
+    Hotdish::Realtime::SocketSession::TOPIC_PATTERN.matches?("join:").should be_false
+    session.close
+  end
+
   it "stops delivering after unsubscribe" do
     hub = Hotdish::Events::Hub.new
     sink = RealtimeSpec::FakeSink.new

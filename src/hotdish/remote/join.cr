@@ -90,6 +90,20 @@ module Hotdish
 
       record Started, name : String, arch : String, binary_sha : String
 
+      record View, status : String, job_id : Int64?, error : String?, step : String?, minutes_left : Int64 do
+        include JSON::Serializable
+      end
+
+      def self.view(row : Row?, now : Int64 = Time.utc.to_unix) : View
+        return View.new("gone", nil, nil, nil, 0_i64) unless row
+        status = row.status == "waiting" && row.expired?(now) ? "expired" : row.status
+        View.new(status, row.job_id, row.error, row.step_text, row.minutes_left(now))
+      end
+
+      def self.announce(id : Int64) : Nil
+        Events.publish("join:#{id}", "status", view(find(id)))
+      end
+
       COLUMNS = "id, token_hash, name, tailscale, create_bridge, agent_url, base_url, trusted, status, step, error, source_ip, arch, job_id, expires_at, created_at"
       TYPES   = {Int64, String, String?, Int64, Int64, String, String, Int64, String, String?, String?, String?, String?, Int64?, Int64, Int64}
 
@@ -212,6 +226,7 @@ module Hotdish
           conn.exec("DELETE FROM host_joins WHERE id = ?", id)
         end
         Audit.record("host.join_cancel", actor, target: "join:#{id}", details: {"name" => row.name || ""})
+        announce(id)
         row
       end
 
@@ -248,6 +263,7 @@ module Hotdish
         raise Error.new("this command can't be used any more. Make a new one on the panel's Hosts page") unless claimed
         Audit.record("host.join_start", Audit::Actor.new("join", source_ip: ip), target: "join:#{row.id}", details: {"name" => name, "arch" => arch})
         Watcher.start(row.id, name, Audit::Actor.new(row_creator(row.id), source_ip: ip))
+        announce(row.id)
         Started.new(name, arch, sha)
       end
 
@@ -269,6 +285,7 @@ module Hotdish
         raise Error.new("unknown step") unless STEPS.has_key?(step)
         raise Error.new("this command hasn't started yet") unless row.running?
         Hotdish.db.writer.exec("UPDATE host_joins SET step = ?, updated_at = unixepoch() WHERE id = ?", step, row.id)
+        announce(row.id)
       end
 
       def self.tailscale_key(row : Row, ip : String?) : String
@@ -298,10 +315,12 @@ module Hotdish
       def self.failed(id : Int64, message : String) : Nil
         Hotdish.db.writer.exec("UPDATE host_joins SET status = 'failed', error = ?, updated_at = unixepoch() WHERE id = ?", message[0, 1000], id)
         Hotdish.db.writer.exec("DELETE FROM enrollment_tokens WHERE used_at IS NULL AND token_hash IN (SELECT token_hash FROM host_joins WHERE id = ?)", id)
+        announce(id)
       end
 
       def self.connected(id : Int64) : Nil
         Hotdish.db.writer.exec("UPDATE host_joins SET status = 'connected', step = NULL, updated_at = unixepoch() WHERE id = ?", id)
+        announce(id)
       end
 
       def self.consumed_at(row : Row) : Int64?

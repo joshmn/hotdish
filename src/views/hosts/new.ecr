@@ -112,6 +112,34 @@
   <% if note = Hotdish::Remote::Join.note(created.row.trusted) %>
   <p class="small text-body-secondary mb-3"><%= h(note) %></p>
   <% end %>
+  <div class="mb-4" data-join-watch="<%= created.row.id %>" role="status" aria-live="polite">
+    <div class="alert alert-secondary d-flex align-items-center gap-3 mb-0" data-join-state="waiting">
+      <span class="spinner-border spinner-border-sm flex-shrink-0" aria-hidden="true"></span>
+      <div>
+        <div class="fw-medium">Waiting for the host to run the command</div>
+        <div class="small">This page opens the install log as soon as the host picks it up. You can leave, it also shows on the Hosts page. <span data-join-expiry>It expires in <%= created.row.minutes_left %> minutes.</span></div>
+      </div>
+    </div>
+    <div class="alert alert-info d-flex align-items-center gap-3 mb-0" data-join-state="running" hidden>
+      <span class="spinner-border spinner-border-sm flex-shrink-0" aria-hidden="true"></span>
+      <div>
+        <div class="fw-medium">The host picked up the command</div>
+        <div class="small">Opening the install log. <a class="alert-link" href="/hosts" data-join-log>Open it yourself</a> if nothing happens.</div>
+      </div>
+    </div>
+    <div class="alert alert-danger mb-0" data-join-state="failed" hidden>
+      <div class="fw-medium">The command stopped on the host</div>
+      <div class="small" data-join-error></div>
+    </div>
+    <div class="alert alert-warning mb-0" data-join-state="expired" hidden>
+      <div class="fw-medium">The command expired</div>
+      <div class="small">No host ran it within the hour. <a class="alert-link" href="/hosts/new?via=command">Make a new one</a>.</div>
+    </div>
+    <div class="alert alert-warning mb-0" data-join-state="gone" hidden>
+      <div class="fw-medium">This command was cancelled</div>
+      <div class="small">It can't be used any more. <a class="alert-link" href="/hosts/new?via=command">Make a new one</a>.</div>
+    </div>
+  </div>
   <p class="mb-2">Log in to the host, paste the command and press Enter. It checks that the host runs Ubuntu 24.04 or newer and has <code>/dev/kvm</code>, downloads Hot Dish from this panel and verifies it, <%= created.row.create_bridge ? "moves the network onto a bridge if the host has none, " : "" %>installs it and connects the host to this panel. After that the host shows up on the Hosts page, and the panel hardens it if automatic hardening is on under Defaults.</p>
   <p class="mb-2">The command works once and expires in an hour. Anyone who gets it in that hour can add a host to this panel, so keep it private. It's only shown this once.</p>
   <p class="mb-3">The host has to be able to reach <code><%= h(created.row.base_url) %></code><% if created.row.agent_url != created.row.base_url %> and <code><%= h(created.row.agent_url) %></code><% end %>.<% if created.row.tailscale %> Over Tailscale, that means the host is already on your tailnet<% if public_mode %>, or reaches this panel's public address<% end %>.<% else %> That's this panel's public address, so check your firewall lets it through.<% end %></p>

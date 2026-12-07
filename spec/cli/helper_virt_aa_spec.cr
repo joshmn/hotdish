@@ -34,6 +34,6 @@ describe "hotdish-helper update step 006-virt-aa-helper-disks" do
   end
 
   it "is in the list of update steps" do
-    File.read(HelperVirtAaSpec::HELPER).should match(/^CONVERGE_STEPS=\(\n(?:  [^\n]*\n)*  006-virt-aa-helper-disks\n\)/m)
+    File.read(HelperVirtAaSpec::HELPER).should match(/^CONVERGE_STEPS=\(\n(?:  [^\n]*\n)*  006-virt-aa-helper-disks\n(?:  [^\n]*\n)*\)/m)
   end
 end

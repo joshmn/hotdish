@@ -29,8 +29,14 @@ module Hotdish
       found = @mutex.synchronize { @domains[spec.name]? } || raise NotFound.new("no VM named #{spec.name} on #{@name}")
       raise Error.new("#{spec.name} changed since you looked at it, look again") unless found.uuid == spec.uuid
       spec.disks.each do |disk|
-        reporter.phase("copying #{disk.target} while #{spec.name} keeps running")
-        nap(2.0)
+        label = "copying #{disk.target} while #{spec.name} keeps running"
+        reporter.phase(label)
+        total = {disk.bytes, 1_i64}.max
+        4.times do |step|
+          nap(0.5)
+          reporter.progress(label, bytes_done: total * (step + 1) // 4, bytes_total: total, rate: total // 2)
+        end
+        reporter.log("#{disk.target} is copied, switching #{spec.name} over to the copy")
       end
       @mutex.synchronize { found.autostart = true }
       "<domain type='kvm'><name>#{spec.name}</name><uuid>#{spec.uuid}</uuid></domain>"

@@ -1030,12 +1030,15 @@ hotdish_sysctl() {
 }
 
 harden_sysctl_and_logs() {
-  modprobe br_netfilter 2>/dev/null || warn "couldn't load br_netfilter, the bridge sysctls will apply once it loads"
-  write_if_changed /etc/modules-load.d/hotdish.conf "br_netfilter" || true
-  local bridge_nf=1 reason forward=0 rp=1 prefs
-  if reason=$(forward_drops); then
-    bridge_nf=0
-    warn "vm firewalls stay off on this host because ${reason}. turning on bridge filtering would cut every vm off the network"
+  local bridge_nf=0 reason forward=0 rp=1 prefs
+  if [ -e "$VM_FIREWALL_SYSCTL" ]; then
+    if reason=$(forward_drops); then
+      warn "vm firewalls stay off on this host because ${reason}. turning on bridge filtering would cut every vm off the network"
+    else
+      bridge_nf=1
+      modprobe br_netfilter 2>/dev/null || warn "couldn't load br_netfilter, vm firewalls start working once it loads"
+      write_if_changed /etc/modules-load.d/hotdish.conf "br_netfilter" || true
+    fi
   fi
   if reason=$(forwarding_needed); then
     forward=1
@@ -1050,7 +1053,7 @@ harden_sysctl_and_logs() {
   if write_if_changed /etc/sysctl.d/90-hotdish.conf "$sysctl_content"; then
     log "wrote /etc/sysctl.d/90-hotdish.conf"
   fi
-  sysctl -q -p /etc/sysctl.d/90-hotdish.conf >/dev/null || warn "some sysctl values didn't apply"
+  sysctl -q -e -p /etc/sysctl.d/90-hotdish.conf >/dev/null || warn "some sysctl values didn't apply"
   if [ "$bridge_nf" = 1 ] && grep -qx 'net.bridge.bridge-nf-call-ip6tables = 1' "$VM_FIREWALL_SYSCTL" 2>/dev/null; then
     sysctl -q -w net.bridge.bridge-nf-call-ip6tables=1 >/dev/null || warn "couldn't turn on ipv6 bridge filtering, vm firewalls won't cover ipv6 until the next reboot"
   fi

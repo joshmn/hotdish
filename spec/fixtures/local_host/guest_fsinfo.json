@@ -1,0 +1,7 @@
+{"return":[
+{"name":"vda1","mountpoint":"/","type":"ext4","used-bytes":15246819328,"total-bytes":20629221376,"disk":[{"bus-type":"virtio","bus":0,"unit":0,"target":0,"dev":"/dev/vda1"}]},
+{"name":"vda15","mountpoint":"/boot/efi","type":"vfat","used-bytes":6334464,"total-bytes":109422592,"disk":[{"bus-type":"virtio","bus":0,"unit":0,"target":0,"dev":"/dev/vda15"}]},
+{"name":"loop0","mountpoint":"/snap/core22/1612","type":"squashfs","used-bytes":77594624,"total-bytes":77594624,"disk":[]},
+{"name":"vda1","mountpoint":"/var/lib/docker/overlay-bind","type":"ext4","used-bytes":15246819328,"total-bytes":20629221376,"disk":[]},
+{"name":"vdb","mountpoint":"/srv/data","type":"xfs","used-bytes":96636764160,"total-bytes":107321753600,"disk":[]}
+]}

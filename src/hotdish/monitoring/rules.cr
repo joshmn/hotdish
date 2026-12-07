@@ -18,6 +18,7 @@ module Hotdish
 
       UNITS = {
         "host_disk"         => "percent",
+        "vm_disk"           => "percent",
         "host_ram"          => "percent",
         "check_failing"     => "failures",
         "backup_overdue"    => "hours",

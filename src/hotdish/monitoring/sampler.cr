@@ -9,6 +9,7 @@ module Hotdish
 
       class_property stats_timeout : Time::Span = 5.seconds
       class_property agent_timeout : Time::Span = 5.seconds
+      class_property disk_timeout : Time::Span = 30.seconds
 
       @@inflight = Set(Int64).new
       @@agent_inflight = Set(Int64).new
@@ -116,6 +117,7 @@ module Hotdish
         (names - running).each { |name| Monitoring.store.clear_agent(host.id, name) }
         slots = Channel(Nil).new(AGENT_CONCURRENCY)
         WaitGroup.wait do |group|
+          group.spawn { sample_host_disks(host, now) }
           running.each do |name|
             key = "ping:#{host.id}:#{name}"
             next if Monitoring.in_flight?(key)
@@ -124,6 +126,7 @@ module Hotdish
               begin
                 answered = Monitoring.with_timeout(agent_timeout, key) { host.agent_ping(name) } || false
                 Monitoring.store.observe_agent(host.id, name, answered, now)
+                sample_guest_disks(host, name, now) if answered
                 VMs::IsoAgent.answered(host.id, name) if answered && awaiting.includes?(name)
               ensure
                 slots.receive
@@ -131,6 +134,16 @@ module Hotdish
             end
           end
         end
+      end
+
+      def self.sample_host_disks(host : Host, now : Int64) : Nil
+        usage = Monitoring.with_timeout(disk_timeout, "disks:#{host.id}") { host.vm_disk_usage }
+        Monitoring.store.store_host_disks(host.id, usage, now) if usage
+      end
+
+      def self.sample_guest_disks(host : Host, name : String, now : Int64) : Nil
+        found = Monitoring.with_timeout(agent_timeout, "fs:#{host.id}:#{name}") { {host.guest_filesystems(name)} }
+        Monitoring.store.store_guest_disks(host.id, name, found[0], now) if found
       end
 
       def self.poll_tailscale : Nil

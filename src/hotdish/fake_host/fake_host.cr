@@ -333,6 +333,26 @@ module Hotdish
       @mutex.synchronize { @domains[name]?.try(&.filter_address) }
     end
 
+    def guest_filesystems(name : String) : Array(HostTypes::GuestFilesystem)?
+      domain = require_agent(name)
+      total = domain.disk_gb * 1024 * 1024 * 1024
+      boot = 1024_i64 * 1024 * 1024
+      root = total - boot
+      [
+        HostTypes::GuestFilesystem.new("/", "ext4", root, (root * domain.fill).to_i64),
+        HostTypes::GuestFilesystem.new("/boot", "ext4", boot, boot // 9),
+      ]
+    end
+
+    def vm_disk_usage : Array(HostTypes::VmDiskUsage)
+      @mutex.synchronize do
+        @domains.values.map do |domain|
+          data = @data_disks[domain.name]?.try(&.values.sum(0_i64, &.size_gb)) || 0_i64
+          HostTypes::VmDiskUsage.new(domain.name, ((domain.disk_gb * domain.fill + data * 0.1) * 1024 * 1024 * 1024).to_i64 + 512_i64 * 1024 * 1024)
+        end
+      end
+    end
+
     def guest_interfaces(name : String) : Array(HostTypes::GuestInterface)
       domain = require_agent(name)
       interfaces = [
@@ -620,6 +640,7 @@ module Hotdish
     end
 
     @tailscale_ssh = "off"
+    property vm_firewall_state : String = "off"
     @hardened = false
 
     def harden(action : String) : String
@@ -658,6 +679,15 @@ module Hotdish
 
     def set_tailscale_ssh(on : Bool) : String
       @tailscale_ssh = on ? "on" : "off"
+    end
+
+    def vm_firewalls : String
+      @vm_firewall_state
+    end
+
+    def set_vm_firewalls(on : Bool) : String
+      raise Error.new("VM firewalls can't be turned on here because #{@vm_firewall_state.lchop("blocked:")}") if on && @vm_firewall_state.starts_with?("blocked:")
+      @vm_firewall_state = on ? "on" : "off"
     end
 
     def hardening : Array(HostTypes::HardeningCheck)

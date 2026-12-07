@@ -213,6 +213,74 @@ describe Hotdish::Monitoring::Engine do
     end
   end
 
+  describe "vm_disk" do
+    it "fires for a filesystem inside a vm over the limit and resolves when it's cleaned up" do
+      MonitoringSpec.insert_vm("web01")
+      host.domains = [MonitoringSpec.domain_stats("web01")]
+      gb = 1024_i64 * 1024 * 1024
+      host.filesystems["web01"] = [
+        Hotdish::HostTypes::GuestFilesystem.new("/", "ext4", 20_i64 * gb, 19_i64 * gb),
+        Hotdish::HostTypes::GuestFilesystem.new("/boot", "ext4", gb, gb // 10),
+      ]
+      sample(host, clock)
+      Hotdish::Monitoring::Sampler.check_agents(host, clock.now)
+      Hotdish::Monitoring::Engine.run
+      firing_subjects("vm_disk").should eq ["vm:web01:/"]
+      Hotdish::Monitoring::Alerts.firing_for("vm_disk").first.message.should eq "/ inside web01 is 95% full, 1 GB left (limit 90%)"
+      host.filesystems["web01"] = [Hotdish::HostTypes::GuestFilesystem.new("/", "ext4", 20_i64 * gb, 10_i64 * gb)]
+      3.times do
+        clock.advance(60)
+        sample(host, clock)
+        Hotdish::Monitoring::Sampler.check_agents(host, clock.now)
+        Hotdish::Monitoring::Engine.run
+      end
+      firing_subjects("vm_disk").should be_empty
+    end
+
+    it "holds a firing alert while the agent stops answering instead of resolving it" do
+      MonitoringSpec.insert_vm("web01")
+      host.domains = [MonitoringSpec.domain_stats("web01")]
+      host.filesystems["web01"] = [Hotdish::HostTypes::GuestFilesystem.new("/", "ext4", 100_i64, 95_i64)]
+      sample(host, clock)
+      Hotdish::Monitoring::Sampler.check_agents(host, clock.now)
+      Hotdish::Monitoring::Engine.run
+      host.pings["web01"] = false
+      5.times do
+        clock.advance(120)
+        sample(host, clock)
+        Hotdish::Monitoring::Sampler.check_agents(host, clock.now)
+        Hotdish::Monitoring::Engine.run
+      end
+      firing_subjects("vm_disk").should eq ["vm:web01:/"]
+    end
+
+    it "honors an edited threshold and ignores agents that don't report sizes" do
+      MonitoringSpec.set_rule("vm_disk", threshold: 96.0)
+      MonitoringSpec.insert_vm("web01")
+      MonitoringSpec.insert_vm("old01")
+      host.domains = [MonitoringSpec.domain_stats("web01"), MonitoringSpec.domain_stats("old01")]
+      host.filesystems["web01"] = [Hotdish::HostTypes::GuestFilesystem.new("/", "ext4", 100_i64, 95_i64)]
+      host.filesystems["old01"] = nil
+      sample(host, clock)
+      Hotdish::Monitoring::Sampler.check_agents(host, clock.now)
+      Hotdish::Monitoring::Engine.run
+      firing_subjects("vm_disk").should be_empty
+      Hotdish::Monitoring.store.guest_disks(host.id, "old01").not_nil!.filesystems.should be_nil
+    end
+
+    it "keeps what each vm takes on the host" do
+      MonitoringSpec.insert_vm("web01")
+      host.domains = [MonitoringSpec.domain_stats("web01")]
+      host.disk_usage = [Hotdish::HostTypes::VmDiskUsage.new("web01", 4096_i64)]
+      sample(host, clock)
+      Hotdish::Monitoring::Sampler.check_agents(host, clock.now)
+      Hotdish::Monitoring.store.host_disk(host.id, "web01").not_nil!.bytes.should eq 4096_i64
+      host.disk_usage = [] of Hotdish::HostTypes::VmDiskUsage
+      Hotdish::Monitoring::Sampler.check_agents(host, clock.now)
+      Hotdish::Monitoring.store.host_disk(host.id, "web01").should be_nil
+    end
+  end
+
   describe "agent_unresponsive" do
     it "fires after five minutes without an answer and resolves when it answers" do
       MonitoringSpec.insert_vm("web01")

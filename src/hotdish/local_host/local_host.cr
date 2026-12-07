@@ -462,7 +462,7 @@ module Hotdish
 
     private def check_bridge_filtering!(addresses : Array(String) = [] of String) : Nil
       unless switch_on?(bridge_filter_switch)
-        raise Error.new("#{@name} can't enforce firewalls because bridge filtering is off. Update hotdish on #{@name} first. If it's already up to date, Docker or a host firewall that drops forwarded traffic is installed, and turning bridge filtering on would cut every VM off the network")
+        raise Error.new("VM firewalls are off on #{@name}. Turn them on under Hosts, #{@name}, Security first. They send every VM's traffic on #{@name} through the host firewall, which is why they're off until you ask for them")
       end
       return unless addresses.any?(&.includes?(':'))
       return if switch_on?(bridge_filter6_switch)
@@ -531,6 +531,23 @@ module Hotdish
 
     def exec(name : String, argv : Array(String), input : String? = nil, timeout : Time::Span = 60.seconds) : HostTypes::ExecResult
       agent.exec(name, argv, input, timeout)
+    end
+
+    def guest_filesystems(name : String) : Array(HostTypes::GuestFilesystem)?
+      agent.filesystems(name)
+    end
+
+    def vm_disk_usage : Array(HostTypes::VmDiskUsage)
+      names = Parsers::DomainList.parse(Virsh.run!(["list", "--all", "--name"], timeout: Virsh::QUICK).stdout)
+      files = names.to_h { |name| {name, vm_files(name)} }
+      paths = files.values.flatten
+      return [] of HostTypes::VmDiskUsage if paths.empty?
+      sizes = Parsers::Du.parse(Shell.run("du", ["-B1", "--"] + paths, env: {"LC_ALL" => "C"}, timeout: 30.seconds).stdout)
+      files.compact_map do |name, owned|
+        known = owned.compact_map { |path| sizes[path]? }
+        next if known.empty?
+        HostTypes::VmDiskUsage.new(name, known.sum)
+      end
     end
 
     def write_file(name : String, path : String, content : String, mode : Int32 = 0o644) : Nil
@@ -713,6 +730,21 @@ module Hotdish
       raise Error.new(error.message || "those hardening choices don't work together")
     rescue error : File::Error
       raise Error.new("couldn't save the hardening choices for the helper: #{error.message}")
+    end
+
+    def vm_firewalls : String
+      vm_firewalls_helper("status")
+    end
+
+    def set_vm_firewalls(on : Bool) : String
+      vm_firewalls_helper(on ? "on" : "off")
+    end
+
+    private def vm_firewalls_helper(action : String) : String
+      command, args = privileged(["vm-firewalls", action])
+      result = Shell.run(command, args, timeout: HELPER_TIMEOUT)
+      raise Error.new(result.stderr.strip.lines.last?.try(&.lchop("hotdish-helper: ")).presence || "VM firewalls couldn't be changed") unless result.success?
+      result.stdout.strip.lines.last? || ""
     end
 
     private def tailscale_ssh_helper(action : String) : String
@@ -1083,6 +1115,10 @@ module Hotdish
       args << "--force-share" if force
       args << path
       Parsers::QemuImg.virtual_size(Shell.run!("qemu-img", args, timeout: Virsh::QUICK).stdout)
+    end
+
+    private def vm_files(name : String) : Array(String)
+      (Dir.glob(File.join(Paths.disks, "#{name}.qcow2*")) + Dir.glob(File.join(Paths.disks, "#{name}_*.qcow2*"))).uniq.sort!
     end
 
     private def allocated_virtual_bytes(name : String) : Int64

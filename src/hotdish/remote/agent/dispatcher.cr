@@ -132,10 +132,12 @@ module Hotdish
             p = params(request, Protocol::Params::WriteFile)
             @host.write_file(p[:name], p[:path], p[:content], p[:mode])
             "null"
-          when "guest_interfaces" then @host.guest_interfaces(params(request, Protocol::Params::Name)[:name]).to_json
-          when "host_stats"       then @host.host_stats.to_json
-          when "domain_stats"     then @host.domain_stats.to_json
-          when "capacity"         then @host.capacity.to_json
+          when "guest_interfaces"  then @host.guest_interfaces(params(request, Protocol::Params::Name)[:name]).to_json
+          when "guest_filesystems" then @host.guest_filesystems(params(request, Protocol::Params::Name)[:name]).to_json
+          when "vm_disk_usage"     then @host.vm_disk_usage.to_json
+          when "host_stats"        then @host.host_stats.to_json
+          when "domain_stats"      then @host.domain_stats.to_json
+          when "capacity"          then @host.capacity.to_json
           when "backup"
             p = params(request, Protocol::Params::Backup)
             job(p[:job_id], "backup", p[:request].vm_name) { |reporter| @host.backup(p[:request], reporter) }.to_json
@@ -254,6 +256,9 @@ module Hotdish
             @host.hardening(params(request, Protocol::Params::HardeningWith)[:choices]).to_json
           when "set_tailscale_ssh"
             @host.set_tailscale_ssh(params(request, Protocol::Params::TailscaleSsh)[:on]).to_json
+          when "vm_firewalls" then @host.vm_firewalls.to_json
+          when "set_vm_firewalls"
+            @host.set_vm_firewalls(params(request, Protocol::Params::TailscaleSsh)[:on]).to_json
           when "ensure_vlan_bridge"
             p = params(request, Protocol::Params::VlanBridge)
             @host.ensure_vlan_bridge(p[:bridge], p[:vlan]).to_json

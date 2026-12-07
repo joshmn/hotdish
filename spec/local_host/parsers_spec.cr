@@ -451,4 +451,43 @@ describe Hotdish::LocalHost::Parsers::BlockJob do
     Hotdish::LocalHost::Parsers::BlockJob.percent("Block Commit: [ 42.50 %]").should eq(42)
     Hotdish::LocalHost::Parsers::BlockJob.percent("No current block job for vda").should be_nil
   end
+
+  it "reads the bytes copied from the raw output" do
+    raw = " type=Block Copy\n bandwidth=0\n cur=5368709120\n end=21474836480\n"
+    Hotdish::LocalHost::Parsers::BlockJob.bytes(raw).should eq({5368709120_i64, 21474836480_i64})
+    Hotdish::LocalHost::Parsers::BlockJob.bytes("Block Copy: [ 25 %]").should be_nil
+    Hotdish::LocalHost::Parsers::BlockJob.bytes("No current block job for vda").should be_nil
+  end
+end
+
+describe Hotdish::LocalHost::Parsers::GuestFs do
+  it "keeps real filesystems once each and drops snaps and bind mounts" do
+    reply = Hotdish::LocalHost::Parsers::QemuAgent.reply(SpecSupport.fixture("local_host/guest_fsinfo.json"))
+    filesystems = Hotdish::LocalHost::Parsers::GuestFs.parse(reply).not_nil!
+    filesystems.map(&.mount).should eq(["/", "/boot/efi", "/srv/data"])
+    root = filesystems.first
+    root.type.should eq("ext4")
+    root.used_bytes.should eq(15246819328_i64)
+    root.percent.should eq(73.9)
+  end
+
+  it "says nothing about sizes when the agent is too old to report them" do
+    reply = JSON.parse(%([{"name":"vda1","mountpoint":"/","type":"ext4","disk":[]}]))
+    Hotdish::LocalHost::Parsers::GuestFs.parse(reply).should be_nil
+  end
+
+  it "returns an empty list when only skipped filesystems have sizes" do
+    reply = JSON.parse(%([{"name":"loop0","mountpoint":"/snap/lxd/1","type":"squashfs","used-bytes":5,"total-bytes":5}]))
+    Hotdish::LocalHost::Parsers::GuestFs.parse(reply).should eq([] of Hotdish::HostTypes::GuestFilesystem)
+  end
+end
+
+describe Hotdish::LocalHost::Parsers::Du do
+  it "reads bytes per path" do
+    text = "9663676416\t/var/lib/hotdish/host/disks/web-01.qcow2\n1048576\t/var/lib/hotdish/host/disks/web-01_data.qcow2\nnot a line\n"
+    Hotdish::LocalHost::Parsers::Du.parse(text).should eq({
+      "/var/lib/hotdish/host/disks/web-01.qcow2"      => 9663676416_i64,
+      "/var/lib/hotdish/host/disks/web-01_data.qcow2" => 1048576_i64,
+    })
+  end
 end

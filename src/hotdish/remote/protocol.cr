@@ -105,9 +105,10 @@ module Hotdish
         "vm_passwords_ready", "backup_chains_ready", "data_disks_ready",
         "vm_features", "vm_limits_ready", "vm_shaping", "vm_config",
         "features", "iso_folder", "iso_upload_chunk", "list_images", "import_survey",
+        "guest_filesystems", "vm_disk_usage", "vm_firewalls",
       }
 
-      AGENT_FEATURES = %w(os_profiles isos move_disks reinstall_keeps_disks iso_ipv6 images import)
+      AGENT_FEATURES = %w(os_profiles isos move_disks reinstall_keeps_disks iso_ipv6 images import disk_usage vm_firewall_switch)
 
       AGENT_RESTARTED = "agent_restarted"
       UPGRADE_BUSY    = "an update is already in progress on this host"
@@ -160,6 +161,8 @@ module Hotdish
         "harden_with"          => 12.minutes,
         "hardening_with"       => 1.minute,
         "set_tailscale_ssh"    => 1.minute,
+        "vm_firewalls"         => 1.minute,
+        "set_vm_firewalls"     => 1.minute,
         "ensure_vlan_bridge"   => 4.minutes,
         "remove_vlan_bridge"   => 4.minutes,
         "prepare_ipv6"         => 2.minutes,
@@ -176,6 +179,8 @@ module Hotdish
         "host_stats"           => 15.seconds,
         "domain_stats"         => 15.seconds,
         "agent_ping"           => 20.seconds,
+        "guest_filesystems"    => 20.seconds,
+        "vm_disk_usage"        => 1.minute,
         "stream_open"          => 20.seconds,
         "cancel_job"           => 10.seconds,
         "config_sync"          => 30.seconds,

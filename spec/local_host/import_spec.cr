@@ -17,8 +17,16 @@ private def converted : XML::Node
   XML.parse(Hotdish::LocalHost::ImportXml.convert(foreign_xml, import_disks, "/var/lib/hotdish/host/console/web-01.log", true))
 end
 
-private def import_harness(blockcopy_fails : Bool = false) : SpecSupport::Harness
+private def raw_job(done : Int64, total : Int64) : String
+  " type=Block Copy\n bandwidth=0\n cur=#{done}\n end=#{total}\n"
+end
+
+private def import_harness(blockcopy_fails : Bool = false, pivot_busy : Int32 = 0, vanishes : Bool = false) : SpecSupport::Harness
   harness = SpecSupport::Harness.new("running")
+  harness.host.import_poll_interval = 0.seconds
+  total = 10_i64 * 1024 * 1024 * 1024
+  polls = Hash(String, Int32).new(0)
+  busy = pivot_busy
   harness.runner.handle do |command, args, _|
     next unless command == "virsh"
     case args[2]?
@@ -28,6 +36,19 @@ private def import_harness(blockcopy_fails : Bool = false) : SpecSupport::Harnes
       SpecSupport::ScriptedRunner.result(foreign_xml)
     when "blockcopy"
       blockcopy_fails && args[4]? == "vdb" ? SpecSupport::ScriptedRunner.result("", "error: no space left on device", 1) : SpecSupport::ScriptedRunner.result
+    when "blockjob"
+      target = args[4]? || ""
+      if args.includes?("--raw")
+        next SpecSupport::ScriptedRunner.result("No current block job for #{target}\n") if vanishes && polls[target] >= 1
+        step = polls[target]
+        polls[target] += 1
+        SpecSupport::ScriptedRunner.result(raw_job({total * step // 4, total}.min, total))
+      elsif args.includes?("--pivot") && busy > 0
+        busy -= 1
+        SpecSupport::ScriptedRunner.result("", "error: block copy still active: disk '#{target}' not ready for pivot yet", 1)
+      else
+        SpecSupport::ScriptedRunner.result
+      end
     end
   end
   harness.runner.handle do |command, args, _|
@@ -139,11 +160,45 @@ describe "Hotdish::LocalHost#import_domain" do
     copies = harness.runner.calls.select { |call| call.args.includes?("blockcopy") }
     copies.size.should eq(2)
     copies.first.args.should contain("--transient-job")
-    copies.first.args.should contain("--pivot")
+    copies.first.args.should_not contain("--wait")
+    pivots = harness.runner.calls.select { |call| call.args.includes?("blockjob") && call.args.includes?("--pivot") }
+    pivots.map(&.args[4]).should eq(["vda", "vdb"])
     XML.parse(defined(harness).first).xpath_node("/domain/devices/graphics").not_nil!["type"].should eq("vnc")
     harness.runner.ran?("virsh", "-c", "qemu:///system", "shutdown").should be_false
     harness.runner.ran?("virsh", "-c", "qemu:///system", "destroy").should be_false
     harness.runner.ran?("virsh", "-c", "qemu:///system", "autostart", "web-01").should be_true
+  end
+
+  it "reports how far each copy is while it runs, instead of going quiet" do
+    harness = import_harness
+    harness.host.import_domain(spec_for(harness), harness.reporter)
+    copying = harness.reporter.updates.select { |update| update.phase == "copying vda while web-01 keeps running" && update.bytes_total }
+    copying.map(&.percent).should eq([0.0, 25.0, 50.0, 75.0, 100.0])
+    copying.last.bytes_done.should eq(10_i64 * 1024 * 1024 * 1024)
+    lines = harness.reporter.lines
+    lines.should contain("vda: 20% copied, 2.5 GB of 10.0 GB")
+    lines.should contain("vda: 50% copied, 5.0 GB of 10.0 GB")
+    lines.should contain("vda is copied, switching web-01 over to the copy")
+    lines.count(&.starts_with?("vdb: ")).should eq(3)
+    lines.none?(&.includes?("100% copied")).should be_true
+  end
+
+  it "keeps trying the switch while libvirt says the copy isn't ready yet" do
+    harness = import_harness(pivot_busy: 2)
+    harness.host.import_domain(spec_for(harness), harness.reporter)
+    pivots = harness.runner.calls.select { |call| call.args.includes?("blockjob") && call.args.includes?("--pivot") }
+    pivots.map(&.args[4]).should eq(["vda", "vda", "vda", "vdb"])
+    harness.reporter.lines.count(&.includes?("vda is copied")).should eq(1)
+  end
+
+  it "fails, aborts and removes the partial copy when the copy job disappears" do
+    harness = import_harness(vanishes: true)
+    expect_raises(Hotdish::Host::Error, /the copy of vda on web-01 stopped before it finished/) do
+      harness.host.import_domain(spec_for(harness), harness.reporter)
+    end
+    harness.runner.calls.any? { |call| call.args.includes?("--abort") && call.args.includes?("vda") }.should be_true
+    File.exists?(Hotdish::Paths.disk("web-01")).should be_false
+    harness.runner.calls.none? { |call| call.args.includes?("blockcopy") && call.args.includes?("vdb") }.should be_true
   end
 
   it "puts the setup it came with back and starts it again" do

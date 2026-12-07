@@ -181,6 +181,14 @@ module Hotdish
       raise Error.new("#{@name} can't change Tailscale SSH")
     end
 
+    def vm_firewalls : String
+      raise Error.new("update #{@name} first, its agent is too old to switch VM firewalls on or off")
+    end
+
+    def set_vm_firewalls(on : Bool) : String
+      raise Error.new("update #{@name} first, its agent is too old to switch VM firewalls on or off")
+    end
+
     def ensure_vlan_bridge(bridge : String, vlan : Int32) : String
       raise Error.new("update #{@name} first, its agent is too old to put VMs on a VLAN")
     end
@@ -325,6 +333,14 @@ module Hotdish
 
     def import_refusal : String
       "update #{@name} first, its agent is too old to bring in VMs"
+    end
+
+    def guest_filesystems(name : String) : Array(GuestFilesystem)?
+      nil
+    end
+
+    def vm_disk_usage : Array(VmDiskUsage)
+      [] of VmDiskUsage
     end
 
     abstract def agent_ping(name : String) : Bool

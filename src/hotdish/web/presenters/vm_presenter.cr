@@ -6,6 +6,7 @@ require "./job_text"
 require "./job_subjects"
 require "./snapshots_presenter"
 require "./bandwidth_presenter"
+require "./disk_use_presenter"
 require "../../vms/service"
 require "../../vms/systems"
 require "../../vms/service/setup"
@@ -587,6 +588,7 @@ module Hotdish
           page.history = history(vm.name, vm.created_at)
           page.jobs = Hotdish::Jobs.for_vm(vm.id, 20)
           page.activity = activity(page.history, page.jobs)
+          page.disk_use = DiskUsePresenter.for(vm, vm.disk_gb + page.data_disk_gb, page.state == "running")
         when "monitoring"
           page.charts = charts(vm, range, range_from, range_to)
           page.bandwidth = BandwidthPresenter.view(vm.host_id, "vm:#{vm.name}", month)

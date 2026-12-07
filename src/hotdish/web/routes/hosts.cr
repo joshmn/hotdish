@@ -112,6 +112,10 @@ module Hotdish
             create_join(env)
           end
 
+          get "/hosts/joins/:id" do |env|
+            join_state(env)
+          end
+
           post "/hosts/joins/:id/cancel" do |env|
             id = env.params.url["id"].to_i64?
             row = id ? Remote::Join.cancel(id, actor(env)) : nil
@@ -181,6 +185,10 @@ module Hotdish
 
           post "/hosts/:id/tailscale-ssh" do |env|
             tailscale_ssh(env)
+          end
+
+          post "/hosts/:id/vm-firewalls" do |env|
+            vm_firewalls(env)
           end
 
           post "/hosts/:id/harden" do |env|
@@ -402,7 +410,7 @@ module Hotdish
           title = "Add a host"
           nav = "hosts"
           via = via || (env.params.query["via"]? == "command" ? "command" : "ssh")
-          env.set "scripts", "js/system.js"
+          env.set "scripts", created ? "js/system.js js/join.js" : "js/system.js"
           address = Remote::Installer::Request.field(fields, "address")
           port = Remote::Installer::Request.field(fields, "port").presence || "22"
           username = Remote::Installer::Request.field(fields, "username")
@@ -449,6 +457,13 @@ module Hotdish
           agent = install_panel_url(env) || raise Remote::Join::Error.new("the panel doesn't know what address hosts should use to reach it. Set Public address under Settings, Defaults, like 203.0.113.10 or panel.your-tailnet.ts.net")
           web = Remote::Join.web_base(env.request.headers["Host"]?, Web.https?(env), Remote.public?)
           Remote::Join.create(name, tailscale, bridge, agent, web, actor(env))
+        end
+
+        def self.join_state(env : HTTP::Server::Context) : String
+          env.response.content_type = "application/json"
+          env.response.headers["Cache-Control"] = "no-store"
+          id = env.params.url["id"]?.try(&.to_i64?)
+          Remote::Join.view(id ? Remote::Join.find(id) : nil).to_json
         end
 
         def self.create_join(env : HTTP::Server::Context) : String
@@ -667,6 +682,21 @@ module Hotdish
           redirect_with(env, path, "success", message)
         rescue error : Host::Error | Remote::Error
           redirect_with(env, row ? HostPresenter.path(row.id, "security") : "/hosts", "error", VMPresenter.sentence(error.message || "couldn't change Tailscale SSH"))
+        end
+
+        def self.vm_firewalls(env : HTTP::Server::Context) : String?
+          row = find(env)
+          return redirect_with(env, "/hosts", "error", "That host doesn't exist.") unless row
+          path = HostPresenter.path(row.id, "security")
+          live = Hotdish::Hosts.get?(row.id)
+          return redirect_with(env, path, "error", "#{row.name} isn't connected right now.") unless live
+          turn_on = env.params.body["on"]? == "1"
+          state = live.set_vm_firewalls(turn_on)
+          Hotdish::Audit.record("host.vm_firewalls", actor(env), target: row.name, details: {"on" => turn_on.to_s})
+          message = state == "on" ? "VM firewalls are on for #{row.name}. Every VM's traffic on #{row.name} now goes through its firewall. Watch your VMs for a few minutes, and turn this off if any of them stop answering." : "VM firewalls are off for #{row.name}. VM traffic no longer goes through its firewall."
+          redirect_with(env, path, "success", message)
+        rescue error : Host::Error | Remote::Error
+          redirect_with(env, row ? HostPresenter.path(row.id, "security") : "/hosts", "error", VMPresenter.sentence(error.message || "couldn't change VM firewalls"))
         end
 
         def self.upgrade(env : HTTP::Server::Context) : String?

@@ -14,6 +14,8 @@ module Hotdish
       record VMState, up : Bool, since : Int64
       record AgentState, responsive : Bool, since : Int64
       record SmartCache, reports : Array(HostTypes::SmartReport)?, next_at : Int64
+      record GuestDisks, filesystems : Array(HostTypes::GuestFilesystem)?, at : Int64
+      record HostDisk, bytes : Int64, at : Int64
 
       @rings = {} of Key => RingBuffer
       @hosts = {} of Int64 => LatestHost
@@ -22,6 +24,8 @@ module Hotdish
       @agents = {} of {Int64, String} => AgentState
       @smart = {} of Int64 => SmartCache
       @tailscale = {} of String => Bool
+      @guest_disks = {} of {Int64, String} => GuestDisks
+      @host_disks = {} of {Int64, String} => HostDisk
       @sampled = Set(Int64).new
       @mutex = Mutex.new
 
@@ -79,6 +83,8 @@ module Hotdish
         @mutex.synchronize do
           @vm_states.reject! { |(id, name), _| id == host_id && !names.includes?(name) }
           @agents.reject! { |(id, name), _| id == host_id && !names.includes?(name) }
+          @guest_disks.reject! { |(id, name), _| id == host_id && !names.includes?(name) }
+          @host_disks.reject! { |(id, name), _| id == host_id && !names.includes?(name) }
         end
       end
 
@@ -173,6 +179,31 @@ module Hotdish
         state && !state.responsive ? state.since : nil
       end
 
+      def store_guest_disks(host_id : Int64, name : String, filesystems : Array(HostTypes::GuestFilesystem)?, now : Int64) : Nil
+        @mutex.synchronize { @guest_disks[{host_id, name}] = GuestDisks.new(filesystems, now) }
+      end
+
+      def guest_disks(host_id : Int64, name : String) : GuestDisks?
+        @mutex.synchronize { @guest_disks[{host_id, name}]? }
+      end
+
+      def guest_disks_for(host_id : Int64) : Hash(String, GuestDisks)
+        @mutex.synchronize do
+          @guest_disks.each_with_object({} of String => GuestDisks) { |((id, name), disks), found| found[name] = disks if id == host_id }
+        end
+      end
+
+      def store_host_disks(host_id : Int64, usages : Array(HostTypes::VmDiskUsage), now : Int64) : Nil
+        @mutex.synchronize do
+          @host_disks.reject! { |(id, _), _| id == host_id }
+          usages.each { |usage| @host_disks[{host_id, usage.name}] = HostDisk.new(usage.host_bytes, now) }
+        end
+      end
+
+      def host_disk(host_id : Int64, name : String) : HostDisk?
+        @mutex.synchronize { @host_disks[{host_id, name}]? }
+      end
+
       def smart(host_id : Int64) : SmartCache?
         @mutex.synchronize { @smart[host_id]? }
       end
@@ -199,6 +230,8 @@ module Hotdish
             stale
           end
           @vms.reject! { |_, latest| latest.received_at < now - older_than }
+          @guest_disks.reject! { |_, disks| disks.at < now - older_than }
+          @host_disks.reject! { |_, disk| disk.at < now - older_than }
         end
         removed
       end
@@ -212,6 +245,8 @@ module Hotdish
           @agents.clear
           @smart.clear
           @tailscale.clear
+          @guest_disks.clear
+          @host_disks.clear
           @sampled.clear
         end
       end

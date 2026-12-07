@@ -193,6 +193,24 @@
     }
   };
 
+  const formatDuration = (value) => {
+    const total = Math.max(0, Math.floor(Number(value)));
+    if (total < 60) return `${total}s`;
+    if (total < 3600) return total % 60 === 0 ? `${Math.floor(total / 60)}m` : `${Math.floor(total / 60)}m ${total % 60}s`;
+    const minutes = Math.floor((total % 3600) / 60);
+    return minutes === 0 ? `${Math.floor(total / 3600)}h` : `${Math.floor(total / 3600)}h ${minutes}m`;
+  };
+
+  const known = (value) => value !== null && value !== undefined && Number.isFinite(Number(value));
+
+  const jobDetail = (data) => {
+    if (!known(data.bytes_total)) return "";
+    let text = `. ${formatBytes(known(data.bytes_done) ? data.bytes_done : 0)} of ${formatBytes(data.bytes_total)}`;
+    if (known(data.rate)) text += ` at ${formatBytes(data.rate)}/s`;
+    if (known(data.eta_seconds)) text += `. About ${formatDuration(data.eta_seconds)} left`;
+    return `${text}.`;
+  };
+
   const FINISHED = new Set(["succeeded", "failed", "cancelled", "canceled"]);
 
   const wireJob = (element) => {
@@ -206,15 +224,17 @@
     const status = element.querySelector("[data-job-status]");
     const phase = element.querySelector("[data-job-phase]");
     const percentText = element.querySelector("[data-job-percent]");
+    const detail = element.querySelector("[data-job-detail]");
     const handler = (message) => {
       const data = message.data || {};
       if (message.type === "log" && log && typeof data.line === "string") {
         appendLog(log, data.line);
       } else if (message.type === "progress") {
-        const known = data.percent !== null && data.percent !== undefined && Number.isFinite(Number(data.percent));
-        if (progress && known) setProgress(progress, data.percent);
-        if (percentText && known) percentText.textContent = formatValue(Math.max(0, Math.min(100, Number(data.percent))), "percent");
+        const hasPercent = known(data.percent);
+        if (progress && hasPercent) setProgress(progress, data.percent);
+        if (percentText && hasPercent) percentText.textContent = formatValue(Math.max(0, Math.min(100, Number(data.percent))), "percent");
         if (phase && data.phase) phase.textContent = data.phase;
+        if (detail) detail.textContent = jobDetail(data);
       } else if (message.type === "status") {
         const value = String(data.status || "");
         if (status) status.textContent = value.replace(/_/g, " ");

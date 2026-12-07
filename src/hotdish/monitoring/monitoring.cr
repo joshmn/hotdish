@@ -69,6 +69,17 @@ module Hotdish
       end
     end
 
+    def self.bytes_text(value : Int64) : String
+      units = ["B", "KB", "MB", "GB", "TB", "PB"]
+      size = value.to_f
+      unit = 0
+      while size >= 1024 && unit < units.size - 1
+        size /= 1024
+        unit += 1
+      end
+      unit == 0 ? "#{value} B" : "#{size.round(size < 10 ? 1 : 0).to_s.chomp(".0")} #{units[unit]}"
+    end
+
     def self.finite?(*values : Float64) : Bool
       values.all?(&.finite?)
     end

@@ -202,11 +202,11 @@ describe "Hotdish::LocalHost#set_firewall" do
     XML.parse(update.input.not_nil!).xpath_node("/interface/filterref/parameter").not_nil!["value"].should eq("10.77.0.10")
   end
 
-  it "refuses to pretend when bridge filtering is off" do
+  it "refuses to pretend when VM firewalls are off and says where to turn them on" do
     harness = SpecSupport::Harness.new(domain_state: "running")
     bridge_switch(harness, "0")
     with_filter(harness, "clean-traffic")
-    expect_raises(Hotdish::Host::Error, /bridge filtering is off/) do
+    expect_raises(Hotdish::Host::Error, /VM firewalls are off on local. Turn them on under Hosts, local, Security first/) do
       harness.host.set_firewall("web01", "52:54:00:aa:bb:10", ["10.77.0.10"], [rule("tcp", 22)])
     end
     harness.runner.ran?("virsh", host_args("nwfilter-define")).should be_false
@@ -340,6 +340,21 @@ describe "Hotdish::LocalHost#set_firewall" do
     filter.xpath_node("/filter").not_nil!["name"].should eq("hotdish-fw-web01")
     filter.xpath_node("/filter/filterref").not_nil!["filter"].should eq("hotdish-clean-traffic")
     filter.xpath_node("/filter/rule/tcp-ipv6").not_nil!["dstportstart"].should eq("22")
+  end
+
+  it "switches VM firewalls through the helper and reports the state it ends in" do
+    harness = SpecSupport::Harness.new
+    harness.runner.on("sudo", stdout: "on\n")
+    harness.host.set_vm_firewalls(true).should eq("on")
+    harness.runner.calls.find(&.args.includes?("vm-firewalls")).not_nil!.args.last(2).should eq(["vm-firewalls", "on"])
+  end
+
+  it "passes on why the helper won't turn VM firewalls on" do
+    harness = SpecSupport::Harness.new
+    harness.runner.on("sudo", stderr: "hotdish-helper: VM firewalls can't be turned on here because docker is installed\n", exit_code: 1)
+    expect_raises(Hotdish::Host::Error, "VM firewalls can't be turned on here because docker is installed") do
+      harness.host.set_vm_firewalls(true)
+    end
   end
 
   it "asks the helper to route IPv6 only for routed addresses" do

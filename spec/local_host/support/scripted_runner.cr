@@ -99,6 +99,7 @@ module SpecSupport
     property exec_results : Hash(String, {Int32, String, String}) = {} of String => {Int32, String, String}
     property pending_polls : Int32 = 0
     property never_exits : Bool = false
+    property fsinfo : String? = nil
 
     @next_pid = 100_i64
     @next_handle = 7_i64
@@ -122,6 +123,8 @@ module SpecSupport
       case name
       when "guest-ping"
         %({"return":{}})
+      when "guest-get-fsinfo"
+        fsinfo || %({"error":{"class":"CommandNotFound","desc":"the command guest-get-fsinfo has not been found"}})
       when "guest-exec"
         pid = @next_pid
         @next_pid += 1

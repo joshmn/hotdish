@@ -3,18 +3,20 @@ require "./monitoring"
 module Hotdish
   module Monitoring
     module Engine
-      LOCAL_RULES = %w(host_disk host_ram smart_failure vm_stopped agent_unresponsive check_failing ip_pool_low libvirtd_down mdraid_degraded host_offline vm_crashed)
+      LOCAL_RULES = %w(host_disk vm_disk host_ram smart_failure vm_stopped agent_unresponsive check_failing ip_pool_low libvirtd_down mdraid_degraded host_offline vm_crashed)
 
       FRESH_SECONDS        =   30_i64
       SAMPLE_SLOP          =    4_i64
       SMART_REFRESH        = 3600_i64
       SMART_RETRY          =  300_i64
       SMART_TIMEOUT        = 30.seconds
-      PERCENT_BAND         =  2.0
-      DEFAULT_DISK_PERCENT = 85.0
-      DEFAULT_RAM_PERCENT  = 90.0
-      DEFAULT_CHECK_RUNS   =  3.0
-      DEFAULT_POOL_FREE    =  2.0
+      PERCENT_BAND         =     2.0
+      DEFAULT_DISK_PERCENT =    85.0
+      DEFAULT_VM_DISK      =    90.0
+      GUEST_DISK_FRESH     = 300_i64
+      DEFAULT_RAM_PERCENT  =    90.0
+      DEFAULT_CHECK_RUNS   =     3.0
+      DEFAULT_POOL_FREE    =     2.0
       DEFAULT_OFFLINE      = Checkins::OFFLINE_DEFAULT.to_f
 
       class Findings
@@ -75,18 +77,18 @@ module Hotdish
 
       def self.evaluate(rule : Rule, now : Int64) : Findings
         case rule.key
-        when "host_disk"          then host_disk(rule)
-        when "host_ram"           then host_ram(rule, now)
-        when "smart_failure"      then smart_failure(now)
-        when "vm_stopped"         then vm_stopped(rule, now)
-        when "agent_unresponsive" then agent_unresponsive(rule, now)
-        when "check_failing"      then check_failing(rule)
-        when "ip_pool_low"        then ip_pool_low(rule)
-        when "libvirtd_down"      then libvirtd_down
-        when "mdraid_degraded"    then mdraid_degraded
-        when "host_offline"       then host_offline(rule, now)
-        when "vm_crashed"         then Crashes.findings(now)
-        else                           Findings.new(Set(Int64).new)
+        when "host_disk", "vm_disk" then disk(rule, now)
+        when "host_ram"             then host_ram(rule, now)
+        when "smart_failure"        then smart_failure(now)
+        when "vm_stopped"           then vm_stopped(rule, now)
+        when "agent_unresponsive"   then agent_unresponsive(rule, now)
+        when "check_failing"        then check_failing(rule)
+        when "ip_pool_low"          then ip_pool_low(rule)
+        when "libvirtd_down"        then libvirtd_down
+        when "mdraid_degraded"      then mdraid_degraded
+        when "host_offline"         then host_offline(rule, now)
+        when "vm_crashed"           then Crashes.findings(now)
+        else                             Findings.new(Set(Int64).new)
         end
       end
 
@@ -148,6 +150,32 @@ module Hotdish
           end
         end
         findings
+      end
+
+      def self.disk(rule : Rule, now : Int64) : Findings
+        rule.key == "vm_disk" ? vm_disk(rule, now) : host_disk(rule)
+      end
+
+      def self.vm_disk(rule : Rule, now : Int64) : Findings
+        threshold = rule.threshold || DEFAULT_VM_DISK
+        scope = scope_of(observed(now))
+        findings = Findings.new(scope)
+        vm_rows("status = 'ready' AND #{NOT_MOVING}").each do |(host_id, name)|
+          next unless scope.includes?(host_id)
+          disks = Monitoring.store.guest_disks(host_id, name) || next
+          filesystems = disks.filesystems || next
+          fresh = now - disks.at <= GUEST_DISK_FRESH
+          filesystems.each { |filesystem| judge_vm_disk(findings, host_id, name, filesystem, threshold, fresh) }
+        end
+        findings
+      end
+
+      def self.judge_vm_disk(findings : Findings, host_id : Int64, name : String, filesystem : HostTypes::GuestFilesystem, threshold : Float64, fresh : Bool) : Nil
+        subject = "vm:#{name}:#{filesystem.mount}"
+        findings.keep(subject) if !fresh || filesystem.percent > threshold - PERCENT_BAND
+        return unless fresh && filesystem.percent > threshold
+        left = Monitoring.bytes_text(filesystem.total_bytes - filesystem.used_bytes)
+        findings.add(subject, "#{filesystem.mount} inside #{name} is #{Monitoring.number_text(filesystem.percent)}% full, #{left} left (limit #{Monitoring.number_text(threshold)}%)", host_id)
       end
 
       def self.host_ram(rule : Rule, now : Int64) : Findings

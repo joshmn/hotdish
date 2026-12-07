@@ -467,6 +467,16 @@ module Hotdish
         call("guest_interfaces", Protocol::Params::Name.new(name: name), Array(GuestInterface))
       end
 
+      def guest_filesystems(name : String) : Array(GuestFilesystem)?
+        return unless supports?("disk_usage")
+        call("guest_filesystems", Protocol::Params::Name.new(name: name), Array(GuestFilesystem)?)
+      end
+
+      def vm_disk_usage : Array(VmDiskUsage)
+        return [] of VmDiskUsage unless supports?("disk_usage")
+        call("vm_disk_usage", nil, Array(VmDiskUsage))
+      end
+
       def host_stats : HostStats
         fresh = @mutex.synchronize { @latest_host if @clock.call - @latest_at <= RemoteHost.stats_fresh }
         fresh || call("host_stats", nil, HostStats)
@@ -781,6 +791,16 @@ module Hotdish
         call("set_tailscale_ssh", Protocol::Params::TailscaleSsh.new(on: on), String)
       rescue error : Host::Error
         raise Host::Error.new(old_agent?(error) ? "update #{@name} first, its agent is too old to manage Tailscale SSH" : error.message)
+      end
+
+      def vm_firewalls : String
+        return super unless supports?("vm_firewall_switch")
+        call("vm_firewalls", nil, String)
+      end
+
+      def set_vm_firewalls(on : Bool) : String
+        return super unless supports?("vm_firewall_switch")
+        call("set_vm_firewalls", Protocol::Params::TailscaleSsh.new(on: on), String)
       end
 
       def ensure_vlan_bridge(bridge : String, vlan : Int32) : String

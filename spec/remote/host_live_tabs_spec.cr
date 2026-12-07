@@ -23,6 +23,18 @@ class LiveTabHost < SpecSupport::TestHost
   def tailscale_ssh : String
     ssh_state
   end
+
+  property firewall_state : String = "off"
+  getter firewall_changes = [] of Bool
+
+  def vm_firewalls : String
+    firewall_state
+  end
+
+  def set_vm_firewalls(on : Bool) : String
+    @firewall_changes << on
+    @firewall_state = on ? "on" : "off"
+  end
 end
 
 private def live_host(name : String) : {Int64, LiveTabHost}
@@ -118,6 +130,51 @@ describe "host tabs that read from the host" do
     cached = tab_page(id, "security")
     cached.should contain(%(<span class="dot bg-success"></span>On</span>))
     cached.should contain(%(<button class="btn btn-sm btn-outline-secondary" type="submit" disabled>Turn off</button>))
+  ensure
+    Hotdish::Hosts.unregister(id) if id
+  end
+
+  it "shows each vm's disk use inside and on the host, and what every vm could grow to" do
+    id, _ = live_host("diskuse")
+    SpecSupport.add_vm(id, "full01")
+    SpecSupport.add_vm(id, "quiet01")
+    gb = 1024_i64 * 1024 * 1024
+    now = Hotdish::Monitoring.now_unix
+    Hotdish::Monitoring.store.store_guest_disks(id, "full01", [Hotdish::HostTypes::GuestFilesystem.new("/", "ext4", 5_i64 * gb, (4.8 * gb).to_i64)], now)
+    Hotdish::Monitoring.store.store_host_disks(id, [Hotdish::HostTypes::VmDiskUsage.new("full01", 3_i64 * gb)], now)
+    html = tab_page(id, "storage")
+    html.should contain("VM disks")
+    html.should contain(%(href="/vms/full01">full01</a>))
+    html.should contain(%(<div class="progress-bar bg-danger" style="width: 96.0%"></div>))
+    html.should contain("205 MB free")
+    html.should contain("3 GB")
+    html.should contain("Hot Dish reads this from inside the VM while it")
+    html.should contain("VMs take 3 GB on this host and their disks can grow to 10 GB in total.")
+  ensure
+    Hotdish::Monitoring.store.clear
+    Hotdish::Hosts.unregister(id) if id
+  end
+
+  it "keeps VM firewalls off until someone turns them on, and audits the switch" do
+    id, host = live_host("fwhost")
+    section = fresh(id, "security").body
+    section.should contain("VM firewalls")
+    section.should contain(%(<input type="hidden" name="on" value="1">))
+    reply = HostIntakeBrowser.session.post("/hosts/#{id}/vm-firewalls", {"on" => "1"})
+    reply.status.should eq(302)
+    host.firewall_changes.should eq([true])
+    Hotdish.db.reader.query_one("SELECT details FROM audit_log WHERE action = 'host.vm_firewalls' ORDER BY id DESC LIMIT 1", as: String).should contain("true")
+    fresh(id, "security").body.should contain(%(<input type="hidden" name="on" value="0">))
+  ensure
+    Hotdish::Hosts.unregister(id) if id
+  end
+
+  it "says why VM firewalls can't go on and offers no switch" do
+    id, host = live_host("dockerhost")
+    host.firewall_state = "blocked:docker is installed and it drops forwarded traffic"
+    section = fresh(id, "security").body
+    section.should contain("Off, docker is installed and it drops forwarded traffic")
+    section.should_not contain(%(action="/hosts/#{id}/vm-firewalls"))
   ensure
     Hotdish::Hosts.unregister(id) if id
   end

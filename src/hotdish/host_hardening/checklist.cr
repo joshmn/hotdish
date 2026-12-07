@@ -82,15 +82,17 @@ module Hotdish
           "A firewall keeps the internet out",
           "An nftables table named hotdish drops everything coming in to this host except Tailscale, replies to the host's own connections, ping, DHCP and anything you allowed. VM traffic passes through the host and isn't filtered by it."),
         "bridge_nf" => Copy.new(
-          "VM firewalls can work",
-          "Turns on bridge filtering (net.bridge.bridge-nf-call-iptables) so the firewalls you give VMs under Network apply. Without it they do nothing."),
+          "VM firewalls match what you picked",
+          "Bridge filtering (net.bridge.bridge-nf-call-iptables) is only on when you turn VM firewalls on below. It sends every VM's traffic through the host firewall, so Harden never turns it on by itself.",
+          nil,
+          "Bridge filtering doesn't match what you picked"),
         "bridge_nf:manual" => Copy.new(
           "VMs can lose their network",
           "VM firewalls are on, and something else on this host (usually Docker) drops traffic passing through it, so VMs can lose their network.",
           "Remove Docker from this host if you don't need it. If you do, turn VM firewalls off here: delete /etc/sysctl.d/91-hotdish-vm-firewall.conf, then reboot the host."),
         "bridge_nf:info" => Copy.new(
           "VM firewalls are off on this host",
-          "Something on this host, usually Docker, drops traffic passing through it. Turning VM firewalls on would cut every VM off the network, so Harden leaves them off."),
+          "VM traffic doesn't go through the host firewall, so firewall rules you give VMs under Network don't apply. Turn VM firewalls on below if you need them."),
         "sysctl" => Copy.new(
           "Kernel settings are hardened",
           "Turns off ICMP redirects, turns on reverse-path filtering, turns off IP forwarding unless Tailscale routes, Docker or a NAT libvirt network need it, and hides kernel pointers and dmesg from non-root users. Harden writes them to /etc/sysctl.d/90-hotdish.conf."),

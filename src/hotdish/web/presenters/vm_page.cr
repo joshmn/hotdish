@@ -82,6 +82,7 @@ module Hotdish
       property next_backup_at : Int64? = nil
       property backup_schedule : Hotdish::Backups::Schedule? = nil
       property host_neighbours : Int32 = 0
+      property disk_use : DiskUse? = nil
 
       def data_disk_gb : Int64
         data_disks.sum(0_i64, &.size_gb)

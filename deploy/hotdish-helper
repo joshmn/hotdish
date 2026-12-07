@@ -41,7 +41,7 @@ need_tool() {
 }
 
 usage() {
-  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | own-backup-copy <path> | own-vm-disk <path> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status | on | off | harden apply | confirm | undo | host-shell | vlan-bridge <bridge> <vlan> | vlan-bridge-remove <vlan> | ipv6-routed <bridge> [address...] | vm6-firewall set <vm> <address,...> [proto,from,to,source...] | vm6-firewall clear <vm> | iso-folder <folder> | iso-place <folder> <staged> <name> | iso-remove <folder> <name>"
+  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | own-backup-copy <path> | own-vm-disk <path> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status | on | off | vm-firewalls status | on | off | harden apply | confirm | undo | host-shell | vlan-bridge <bridge> <vlan> | vlan-bridge-remove <vlan> | ipv6-routed <bridge> [address...] | vm6-firewall set <vm> <address,...> [proto,from,to,source...] | vm6-firewall clear <vm> | iso-folder <folder> | iso-place <folder> <staged> <name> | iso-remove <folder> <name>"
 }
 
 apt_upgrade() {
@@ -259,14 +259,10 @@ check_tailscale() {
 }
 
 bridge_wanted() {
-  if [ ! -e "$VM_FIREWALL_SYSCTL" ]; then
-    if forward_drops >/dev/null; then
-      echo "net.bridge.bridge-nf-call-iptables 0"
-    else
-      echo "net.bridge.bridge-nf-call-iptables 1"
-    fi
+  if [ ! -e "$VM_FIREWALL_SYSCTL" ] || forward_drops >/dev/null; then
+    echo "net.bridge.bridge-nf-call-iptables 0"
   fi
-  if ! vm_firewall_ipv6; then
+  if ! vm_firewall_ipv6 || forward_drops >/dev/null; then
     echo "net.bridge.bridge-nf-call-ip6tables 0"
   fi
   echo "net.bridge.bridge-nf-call-arptables 0"
@@ -296,6 +292,14 @@ check_bridge_filtering() {
     fi
   done
   value=$(sysctl_value net.bridge.bridge-nf-call-iptables)
+  if [ ! -e "$VM_FIREWALL_SYSCTL" ]; then
+    if [ "$value" = "1" ] || [ -n "$bad" ]; then
+      item bridge_nf "$label" false "VM firewalls aren't turned on for this host, but bridge filtering is on, so every VM's traffic goes through the host firewall" harden
+    else
+      item bridge_nf "$label" true "VM firewalls are off on this host, so VM traffic doesn't go through the host firewall" info
+    fi
+    return 0
+  fi
   if reason=$(forward_drops); then
     if [ "$value" = "1" ]; then
       item bridge_nf "$label" false "net.bridge.bridge-nf-call-iptables is 1 but ${reason}, which can cut VMs off the network" manual
@@ -1082,6 +1086,7 @@ CONVERGE_STEPS=(
   004-vm-firewall-ipv6
   005-swtpm
   006-virt-aa-helper-disks
+  007-vm-firewall-opt-in
 )
 
 VIRT_AA_PROFILE=/etc/apparmor.d/usr.lib.libvirt.virt-aa-helper
@@ -1112,25 +1117,56 @@ forward_drops() {
 }
 
 step_002-vm-firewall() {
+  return 0
+}
+
+vm_firewalls_on() {
   local reason
   if reason=$(forward_drops); then
-    echo "left VM firewalls off because ${reason}, and turning on bridge filtering would cut every VM off the network"
-    return 0
+    echo "VM firewalls can't be turned on here because ${reason}, and turning on bridge filtering would cut every VM off the network" >&2
+    return 1
   fi
   modprobe br_netfilter || return 1
   grep -qxF br_netfilter /etc/modules-load.d/hotdish.conf 2>/dev/null || printf 'br_netfilter\n' >>/etc/modules-load.d/hotdish.conf
   if [ -f /etc/sysctl.d/90-hotdish.conf ]; then
     sed -i 's/^net\.bridge\.bridge-nf-call-iptables = 0$/net.bridge.bridge-nf-call-iptables = 1/' /etc/sysctl.d/90-hotdish.conf || return 1
   fi
-  printf 'net.bridge.bridge-nf-call-iptables = 1\n' >/etc/sysctl.d/91-hotdish-vm-firewall.conf || return 1
+  if ! grep -qx 'net.bridge.bridge-nf-call-iptables = 1' /etc/sysctl.d/91-hotdish-vm-firewall.conf 2>/dev/null; then
+    printf 'net.bridge.bridge-nf-call-iptables = 1\n' >>/etc/sysctl.d/91-hotdish-vm-firewall.conf || return 1
+  fi
   sysctl -q -w net.bridge.bridge-nf-call-iptables=1 >/dev/null
+}
+
+vm_firewalls_off() {
+  rm -f "$VM_FIREWALL_SYSCTL"
+  if [ -f "$SYSCTL_FILE" ]; then
+    sed -i -e 's/^net\.bridge\.bridge-nf-call-iptables = 1$/net.bridge.bridge-nf-call-iptables = 0/' -e 's/^net\.bridge\.bridge-nf-call-ip6tables = 1$/net.bridge.bridge-nf-call-ip6tables = 0/' "$SYSCTL_FILE" || return 1
+  fi
+  if [ -e /proc/sys/net/bridge/bridge-nf-call-iptables ]; then
+    sysctl -q -w net.bridge.bridge-nf-call-iptables=0 net.bridge.bridge-nf-call-ip6tables=0 >/dev/null || return 1
+  fi
+}
+
+vm_firewalls_in_use() {
+  command -v virsh >/dev/null 2>&1 || return 1
+  virsh -c qemu:///system nwfilter-list 2>/dev/null | awk '{print $2}' | grep -q '^hotdish-fw-'
+}
+
+step_007-vm-firewall-opt-in() {
+  [ -e "$VM_FIREWALL_SYSCTL" ] || return 0
+  if vm_firewalls_in_use; then
+    echo "left VM firewalls on, some VMs here have firewall rules"
+    return 0
+  fi
+  vm_firewalls_off || return 1
+  echo "turned VM firewalls off, no VM here has firewall rules and they send every VM's traffic through the host firewall. Turn them on under Security when you need them"
 }
 
 step_003-harden-fixes() {
   local reason
   [ -f "$SYSCTL_FILE" ] || return 0
-  if grep -qx 'net.bridge.bridge-nf-call-iptables = 0' "$SYSCTL_FILE" && ! forward_drops >/dev/null; then
-    step_002-vm-firewall || return 1
+  if [ -e "$VM_FIREWALL_SYSCTL" ] && grep -qx 'net.bridge.bridge-nf-call-iptables = 0' "$SYSCTL_FILE" && ! forward_drops >/dev/null; then
+    vm_firewalls_on || return 1
     echo "turned VM firewalls back on, an earlier hardening run had switched them off"
   fi
   if grep -qx 'net.ipv4.ip_forward = 0' "$SYSCTL_FILE" && reason=$(forwarding_needed); then
@@ -1365,6 +1401,36 @@ vm6_firewall() {
   mv -f "$file.tmp" "$file" || die "couldn't save $file"
   vm6_unit
   echo "ready"
+}
+
+vm_firewalls_state() {
+  local reason
+  if [ ! -e "$VM_FIREWALL_SYSCTL" ]; then
+    echo off
+  elif reason=$(forward_drops); then
+    echo "blocked:${reason}"
+  elif [ "$(sysctl_value net.bridge.bridge-nf-call-iptables)" = "1" ]; then
+    echo on
+  else
+    echo "pending"
+  fi
+}
+
+vm_firewalls() {
+  [ "$#" -eq 1 ] || usage
+  case "$1" in
+    status) ;;
+    on)
+      local message
+      if ! message=$(vm_firewalls_on 2>&1 >/dev/null); then
+        [ -n "$message" ] || message="VM firewalls could not be turned on"
+        die "$message"
+      fi
+      ;;
+    off) vm_firewalls_off || die "couldn't turn bridge filtering off" ;;
+    *) usage ;;
+  esac
+  vm_firewalls_state
 }
 
 tailscale_ssh() {
@@ -1890,11 +1956,13 @@ harden_sysctl() {
   if [ "$OPT_KERNEL" = no ] && kernel_settings_applied; then
     had=1
   fi
-  modprobe br_netfilter 2>/dev/null || true
   remember_sysctl
-  if ! grep -qxF br_netfilter "$MODULES_FILE" 2>/dev/null; then
-    remember_file "$MODULES_FILE"
-    printf 'br_netfilter\n' >>"$MODULES_FILE"
+  if [ -e "$VM_FIREWALL_SYSCTL" ] && ! forward_drops >/dev/null; then
+    modprobe br_netfilter 2>/dev/null || true
+    if ! grep -qxF br_netfilter "$MODULES_FILE" 2>/dev/null; then
+      remember_file "$MODULES_FILE"
+      printf 'br_netfilter\n' >>"$MODULES_FILE"
+    fi
   fi
   remember_file "$SYSCTL_FILE"
   {
@@ -2520,6 +2588,7 @@ main() {
     install-release) install_release "$@" ;;
     converge) converge "$@" ;;
     tailscale-ssh) tailscale_ssh "$@" ;;
+    vm-firewalls) vm_firewalls "$@" ;;
     harden) harden "$@" ;;
     host-shell) host_shell "$@" ;;
     vlan-bridge) vlan_bridge "$@" ;;

@@ -26,6 +26,16 @@ module Hotdish
         false
       end
 
+      def filesystems(name : String) : Array(HostTypes::GuestFilesystem)?
+        result = Virsh.agent_command(name, Parsers::QemuAgent.command("guest-get-fsinfo"), PING_WAIT, timeout: PING_TIMEOUT)
+        raise Host::AgentUnavailable.new("the guest agent on #{name} isn't answering: #{result.stderr.strip}") unless result.success?
+        begin
+          Parsers::GuestFs.parse(Parsers::QemuAgent.reply(result.stdout))
+        rescue Parsers::QemuAgent::Error
+          nil
+        end
+      end
+
       def exec(name : String, argv : Array(String), input : String? = nil, timeout : Time::Span = 60.seconds, redact : Enumerable(String) = [] of String, reporter : Jobs::Reporter? = nil) : HostTypes::ExecResult
         raise Host::Error.new("exec needs a command to run") if argv.empty?
         secrets = redact.to_a

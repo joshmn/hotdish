@@ -170,6 +170,36 @@
   <% end %>
 </div>
 
+<div class="border-top pt-3 mt-3 d-flex flex-wrap align-items-center gap-3">
+  <div class="me-auto">
+    <div class="fw-medium">VM firewalls</div>
+    <div class="text-body-secondary">Needed for the firewall rules you give VMs under Network. Turning this on sends every VM's traffic on <%= h(row.name) %> through the host's firewall, which can slow or cut off busy VMs, so it stays off until you need it.</div>
+  </div>
+  <% if page.vm_firewalls.nil? && page.vm_firewalls_error.nil? && page.checking? %>
+  <span class="text-body-secondary">Not checked yet</span>
+  <% end %>
+  <% if message = page.vm_firewalls_error %>
+  <span class="text-body-secondary"><%= h(message) %></span>
+  <% elsif state = page.vm_firewalls %>
+  <% if state == "on" %>
+  <%= status_dot("success", "On") %>
+  <% elsif state == "off" %>
+  <%= status_dot("secondary", "Off") %>
+  <% elsif state == "pending" %>
+  <%= status_dot("warning", "On, but bridge filtering isn't running") %>
+  <% elsif state.starts_with?("blocked:") %>
+  <%= status_dot("secondary", "Off, #{state.lchop("blocked:")}") %>
+  <% end %>
+  <% if state.in?("on", "off", "pending") %>
+  <form method="post" action="/hosts/<%= row.id %>/vm-firewalls">
+    <%= csrf_field(env) %>
+    <input type="hidden" name="on" value="<%= state == "off" ? "1" : "0" %>">
+    <button class="btn btn-sm btn-outline-secondary" type="submit"<%= page.checking? ? " disabled" : "" %>><%= state == "off" ? "Turn on" : "Turn off" %></button>
+  </form>
+  <% end %>
+  <% end %>
+</div>
+
 <% if needs_ack %>
 <div class="modal fade" id="modal_harden" tabindex="-1" aria-labelledby="modal_harden_title" aria-hidden="true">
   <div class="modal-dialog">

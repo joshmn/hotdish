@@ -59,7 +59,7 @@
   <div class="progress mb-1" role="progressbar" aria-label="Job progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= percent_done.round.to_i %>" data-job-progress>
     <div class="progress-bar" style="width: <%= percent_done.round(1) %>%"></div>
   </div>
-  <p class="text-body-secondary mb-4"><span data-job-phase><%= h(job.phase) %></span><% if total = job.bytes_total %>. <%= h(bytes(job.bytes_done)) %> of <%= h(bytes(total)) %><% if rate = job.rate %> at <%= h(bytes(rate)) %>/s<% end %><% if eta = job.eta_seconds %>. About <%= h(duration(eta)) %> left<% end %>.<% end %></p>
+  <p class="text-body-secondary mb-4"><span data-job-phase><%= h(job.phase) %></span><span data-job-detail><% if total = job.bytes_total %>. <%= h(bytes(job.bytes_done)) %> of <%= h(bytes(total)) %><% if rate = job.rate %> at <%= h(bytes(rate)) %>/s<% end %><% if eta = job.eta_seconds %>. About <%= h(duration(eta)) %> left<% end %>.<% end %></span></p>
   <% end %>
 
   <h2 class="h5 mb-3">Parameters</h2>

@@ -89,9 +89,17 @@ module Hotdish
 
       module BlockJob
         PROGRESS = /\[\s*(\d+)(?:\.\d+)?\s*%\]/
+        RAW_CUR  = /^\s*cur=(\d+)\s*$/m
+        RAW_END  = /^\s*end=(\d+)\s*$/m
 
         def self.percent(text : String) : Int32?
           PROGRESS.match(text).try { |match| match[1].to_i }
+        end
+
+        def self.bytes(text : String) : {Int64, Int64}?
+          done = RAW_CUR.match(text).try(&.[1].to_i64?)
+          total = RAW_END.match(text).try(&.[1].to_i64?)
+          done && total ? {done, total} : nil
         end
 
         def self.none?(text : String) : Bool

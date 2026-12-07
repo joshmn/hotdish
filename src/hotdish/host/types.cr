@@ -66,6 +66,18 @@ module Hotdish
       end
     end
 
+    record GuestFilesystem, mount : String, type : String, total_bytes : Int64, used_bytes : Int64 do
+      include JSON::Serializable
+
+      def percent : Float64
+        total_bytes > 0 ? (used_bytes * 100.0 / total_bytes).round(1) : 0.0
+      end
+    end
+
+    record VmDiskUsage, name : String, host_bytes : Int64 do
+      include JSON::Serializable
+    end
+
     record NetRate, interface : String, rx_bps : Int64, tx_bps : Int64 do
       include JSON::Serializable
     end

@@ -25,6 +25,11 @@ module Hotdish
       property cpu_mode : String = "host-model"
       property watchdog : Bool = false
       property running_setup : HostTypes::VmSetup? = nil
+      property disk_fill : Float64? = nil
+
+      def fill : Float64
+        disk_fill || (20 + name.each_char.sum(&.ord) % 55).to_f / 100
+      end
 
       def saved_setup(disks : Array(String)) : HostTypes::VmSetup
         on = !older_setup

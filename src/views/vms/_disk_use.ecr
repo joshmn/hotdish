@@ -1,0 +1,18 @@
+<% if use = page.disk_use %>
+<section class="mb-5">
+  <h2 class="h5 mb-3">Disk</h2>
+  <% use.filesystems.each do |filesystem| %>
+  <div class="mb-3">
+    <div class="d-flex justify-content-between gap-2 small mb-1">
+      <span class="font-monospace text-break"><%= h(filesystem.mount) %></span>
+      <span class="text-nowrap<%= use.over?(filesystem) ? " text-danger-emphasis fw-medium" : "" %>"><%= h(bytes(filesystem.used_bytes)) %> of <%= h(bytes(filesystem.total_bytes)) %></span>
+    </div>
+    <div class="progress" role="progressbar" aria-label="Used on <%= h(filesystem.mount) %>" aria-valuenow="<%= filesystem.percent.round.to_i %>" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar<%= use.over?(filesystem) ? " bg-danger" : "" %>" style="width: <%= filesystem.percent.clamp(0.0, 100.0) %>%"></div></div>
+  </div>
+  <% end %>
+  <% if note = use.note %>
+  <p class="text-body-secondary mb-2"><%= h(note) %></p>
+  <% end %>
+  <p class="small text-body-secondary mb-0"><% if host_bytes = use.host_bytes %>Takes <%= h(bytes(host_bytes)) %> on the host, of the <%= h(bytes(use.provisioned_bytes)) %> its disks can grow to.<% else %>Its disks can grow to <%= h(bytes(use.provisioned_bytes)) %> on the host.<% end %><% if checked = use.checked_at %> Read from inside the VM <%= h(time_ago(checked)) %>.<% end %></p>
+</section>
+<% end %>

@@ -13,7 +13,7 @@ module Hotdish
     class SocketSession
       include Connection
 
-      TOPIC_PATTERN = /\A(?:(?:host|vm|job|console):[A-Za-z0-9._-]{1,128}|alerts)\z/
+      TOPIC_PATTERN = /\A(?:(?:host|vm|job|join|console):[A-Za-z0-9._-]{1,128}|alerts)\z/
       MAX_TOPICS    =  256
       MAX_MESSAGE   = 4096
 

@@ -6,6 +6,8 @@ module MonitoringSpec
     property stats : Hotdish::HostTypes::HostStats
     property domains : Array(Hotdish::HostTypes::DomainStats) = [] of Hotdish::HostTypes::DomainStats
     property pings = {} of String => Bool
+    property filesystems = {} of String => Array(Hotdish::HostTypes::GuestFilesystem)?
+    property disk_usage = [] of Hotdish::HostTypes::VmDiskUsage
     property smart_reports = [] of Hotdish::HostTypes::SmartReport
     property? fail_stats : Bool = false
     property? hang_stats : Bool = false
@@ -39,6 +41,14 @@ module MonitoringSpec
       @ping_calls << name
       sleep 30.seconds if @hang_ping
       @pings.fetch(name, true)
+    end
+
+    def guest_filesystems(name : String) : Array(Hotdish::HostTypes::GuestFilesystem)?
+      @filesystems[name]?
+    end
+
+    def vm_disk_usage : Array(Hotdish::HostTypes::VmDiskUsage)
+      @disk_usage
     end
 
     def smart : Array(Hotdish::HostTypes::SmartReport)

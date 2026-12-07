@@ -30,3 +30,14 @@ describe "install.sh sysctl file" do
     InstallSysctlSpec.content(nil).should contain("net.bridge.bridge-nf-call-ip6tables = 0\n")
   end
 end
+
+describe "install.sh hardening" do
+  it "only loads br_netfilter when vm firewalls were turned on" do
+    text = File.read(InstallSysctlSpec::SCRIPT)
+    function = text.match(/^harden_sysctl_and_logs\(\) \{\n.*?^\}\n/m).not_nil![0]
+    head = function.split("local sysctl_content").first
+    head.should contain("local bridge_nf=0")
+    head.index("modprobe br_netfilter").not_nil!.should be > head.index(%(if [ -e "$VM_FIREWALL_SYSCTL" ])).not_nil!
+  end
+end
+

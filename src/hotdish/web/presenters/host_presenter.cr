@@ -29,6 +29,8 @@ module Hotdish
       property bandwidth : BandwidthView? = nil
       property health : Array(HostVmHealth) = [] of HostVmHealth
       property smart : Array(HostTypes::SmartReport) = [] of HostTypes::SmartReport
+      property disk_uses : Array(DiskUse) = [] of DiskUse
+      property disk_totals : HostDiskTotals? = nil
       property smart_error : String? = nil
       property hardening : Array(HostTypes::HardeningCheck) = [] of HostTypes::HardeningCheck
       property hardening_error : String? = nil
@@ -38,6 +40,8 @@ module Hotdish
       property harden_job : Int64? = nil
       property tailscale_ssh : String? = nil
       property tailscale_ssh_error : String? = nil
+      property vm_firewalls : String? = nil
+      property vm_firewalls_error : String? = nil
       property choices : Hotdish::HostHardening::Choices = Hotdish::HostHardening::Choices.new
       property overrides : Hash(String, String) = {} of String => String
       property panel_values : Hash(String, String) = {} of String => String
@@ -233,9 +237,11 @@ module Hotdish
           page.bandwidth = BandwidthPresenter.view(row.id, nil, month)
         when "storage"
           load_smart(page, live)
+          load_disk_uses(page, machines)
         when "security"
           load_hardening(page, live)
           load_tailscale_ssh(page, live)
+          load_vm_firewalls(page, live)
           page.checked_at = page.hardening_checked_at
         when "updates"
           load_updates(page, live, machines)
@@ -247,6 +253,16 @@ module Hotdish
           page.vm_names = machines.to_h { |machine| {machine.id, machine.name} }
         end
         page
+      end
+
+      def self.load_disk_uses(page : HostPage, machines : Array(Hotdish::VMs::VM)) : Nil
+        extra = Hotdish::VMs::Disks.totals
+        limit = DiskUsePresenter.limit
+        page.disk_uses = machines.sort_by(&.name).map do |machine|
+          running = VMPresenter.state(machine, Hotdish::Monitoring.latest_vm(machine.name)) == "running"
+          DiskUsePresenter.for(machine, machine.disk_gb + (extra[machine.id]? || 0_i64), running, limit: limit)
+        end
+        page.disk_totals = DiskUsePresenter.totals(page.disk_uses, page.stats)
       end
 
       def self.load_smart(page : HostPage, live : Hotdish::Host?) : Nil
@@ -296,6 +312,14 @@ module Hotdish
         page.tailscale_ssh = Hotdish::HostCache.refresh_tailscale_ssh(id, live)
       rescue error : Hotdish::Host::Error
         page.tailscale_ssh_error = VMPresenter.sentence(error.message || "Couldn't read the Tailscale SSH state.")
+      end
+
+      def self.load_vm_firewalls(page : HostPage, live : Hotdish::Host?) : Nil
+        return unless page.fresh
+        return page.vm_firewalls_error = "This host isn't connected right now." unless live
+        page.vm_firewalls = live.vm_firewalls
+      rescue error : Hotdish::Host::Error
+        page.vm_firewalls_error = VMPresenter.sentence(error.message || "Couldn't read whether VM firewalls are on.")
       end
 
       def self.load_updates(page : HostPage, live : Hotdish::Host?, machines : Array(Hotdish::VMs::VM)) : Nil

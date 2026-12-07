@@ -440,6 +440,59 @@ describe "join command on the panel" do
     html.should contain("fine over Tailscale")
   end
 
+  it "waits on the command page for the host and loads the script that moves to the log" do
+    JoinSpec.setup
+    context = JoinSpec.context("/hosts/join", HTTP::Headers{"Host" => "panel.tailnet.ts.net:8040"}, "POST", "name=rack2&tailscale=yes")
+    html = Hotdish::Web::Routes::Hosts.create_join(context)
+    row = Hotdish::Remote::Join.pending.first
+    html.should contain(%(data-join-watch="#{row.id}"))
+    html.should contain("Waiting for the host to run the command")
+    html.should contain("It expires in 60 minutes.")
+    html.should contain(%(data-join-state="running" hidden))
+    context.get("scripts").should eq("js/system.js js/join.js")
+    form = Hotdish::Web::Routes::Hosts.new_server(JoinSpec.context("/hosts/new?via=command"))
+    form.should_not contain("data-join-watch")
+  end
+
+  it "reports the join's state as it goes from waiting to running with a job" do
+    JoinSpec.setup
+    created = JoinSpec.create("rack2")
+    Hotdish::Remote::Join.view(created.row).status.should eq("waiting")
+    Hotdish::Remote::Join.view(created.row, Time.utc.to_unix + 2.hours.total_seconds.to_i64).status.should eq("expired")
+    Hotdish::Remote::Join.view(nil).status.should eq("gone")
+    hub = Hotdish::Events.hub
+    subscription = hub.subscribe
+    hub.listen(subscription, "join:#{created.row.id}")
+    begin
+      JoinSpec.start(created.token).status.should eq(200)
+      message = JSON.parse(subscription.channel.receive)
+      message["topic"].as_s.should eq("join:#{created.row.id}")
+      message["data"]["status"].as_s.should eq("running")
+      job_id = message["data"]["job_id"].as_i64
+      job_id.should eq(Hotdish::Remote::Join.find(created.row.id).not_nil!.job_id)
+      context = JoinSpec.context("/hosts/joins/#{created.row.id}")
+      context.params.url["id"] = created.row.id.to_s
+      state = JSON.parse(Hotdish::Web::Routes::Hosts.join_state(context))
+      state["status"].as_s.should eq("running")
+      state["job_id"].as_i64.should eq(job_id)
+      context.response.headers["Content-Type"].should eq("application/json")
+      Hotdish::Remote::Join.cancel(created.row.id, Hotdish::Audit::Actor.new("josh"))
+      gone = JSON.parse(subscription.channel.receive)
+      gone["data"]["status"].as_s.should eq("gone")
+    ensure
+      hub.unsubscribe(subscription)
+    end
+  end
+
+  it "routes the state lookup to the join, not to a host tab" do
+    router = Kemal::RouteHandler::INSTANCE
+    Hotdish::Web::Routes::Hosts.draw unless router.lookup_route("GET", "/hosts/joins/1").found?
+    found = router.lookup_route("GET", "/hosts/joins/5")
+    found.found?.should be_true
+    found.payload.path.should eq("/hosts/joins/:id")
+    found.params["id"].should eq("5")
+  end
+
   it "uses the https web address without -k when the panel is behind https" do
     JoinSpec.setup
     headers = HTTP::Headers{"Host" => "panel.example.com", "X-Forwarded-Proto" => "https"}
