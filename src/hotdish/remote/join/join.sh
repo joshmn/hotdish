@@ -21,7 +21,7 @@ cleanup() {
 panel() {
   local path=$1 out=$2
   shift 2
-  local -a flags=(--silent --show-error --fail-with-body --proto =https --connect-timeout 20 --max-time 1800 --retry 3 --retry-delay 2 --output "$out")
+  local -a flags=(--silent --show-error --fail-with-body --proto '=https' --connect-timeout 20 --max-time 1800 --retry 3 --retry-delay 2 --output "$out")
   if [ "$HD_INSECURE" = 1 ]; then
     flags+=(--insecure)
   fi
@@ -139,7 +139,9 @@ main() {
   chmod 0755 "$WORK/hotdish"
   panel /deploy.tar "$WORK/deploy.tar" || { show_reply "$WORK/deploy.tar"; stop "couldn't download the install files from the panel"; }
   check_file "$WORK/deploy.tar" "$HD_DEPLOY_SHA" "install files"
-  if tar -tvf "$WORK/deploy.tar" | grep -qv '^-'; then
+  local listing
+  listing=$(tar -tvf "$WORK/deploy.tar") || stop "couldn't read the install files, stopping"
+  if grep -qv '^-' <<<"$listing"; then
     stop "the install files hold something other than plain files, stopping"
   fi
   mkdir -p "$WORK/deploy"
@@ -185,7 +187,7 @@ main() {
   local tries=0 state=""
   while [ "$tries" -lt 60 ]; do
     if panel /status "$WORK/status" >/dev/null 2>&1; then
-      state=$(head -n 1 "$WORK/status" | tr -cd 'a-z')
+      state=$(head -n 1 "$WORK/status" | tr -cd '[:lower:]')
       if [ "$state" = connected ]; then
         say "done. $name is connected. the panel finishes setting it up now, and you can follow along on its Hosts page"
         return 0
