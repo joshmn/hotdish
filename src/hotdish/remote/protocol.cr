@@ -108,7 +108,7 @@ module Hotdish
         "guest_filesystems", "vm_disk_usage", "vm_firewalls",
       }
 
-      AGENT_FEATURES = %w(os_profiles isos move_disks reinstall_keeps_disks iso_ipv6 images import disk_usage vm_firewall_switch)
+      AGENT_FEATURES = %w(os_profiles isos move_disks reinstall_keeps_disks iso_ipv6 images import disk_usage vm_firewall_switch network_extras)
 
       AGENT_RESTARTED = "agent_restarted"
       UPGRADE_BUSY    = "an update is already in progress on this host"

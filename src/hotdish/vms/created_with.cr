@@ -1,6 +1,7 @@
 require "json"
 require "../settings"
 require "../version"
+require "./host_defaults"
 
 module Hotdish
   module VMs
@@ -15,6 +16,7 @@ module Hotdish
         "vm.baseline_default"            => "Apply the guest baseline by default",
         "vm.watchdog"                    => "Restart the VM if it freezes",
         "vm.cpu_mode"                    => "CPU model",
+        "host.return_memory"             => "Give freed memory back to the host",
         "vm.limit_disk_read_mbps"        => "Disk read speed limit (MB/s)",
         "vm.limit_disk_write_mbps"       => "Disk write speed limit (MB/s)",
         "vm.limit_disk_read_iops"        => "Disk read limit (reads per second)",
@@ -39,14 +41,19 @@ module Hotdish
         "backup.full_every_days"         => "Take a full backup every (days)",
       }
 
-      def self.snapshot : String
-        values = LABELS.keys.to_h { |key| {key, Settings.string(key)} }
+      def self.snapshot(host_id : Int64? = nil) : String
+        values = LABELS.keys.reject { |key| key.starts_with?("host.") }.to_h { |key| {key, Settings.string(key)} }
+        if host_id
+          values["vm.cpu_mode"] = HostDefaults.cpu_mode(host_id)
+          values["host.return_memory"] = HostDefaults.return_memory?(host_id).to_s
+        end
         values["version"] = VERSION
         values.to_json
       end
 
       def self.record(conn : DB::Connection, vm_id : Int64) : Nil
-        conn.exec("UPDATE vms SET created_with = ? WHERE id = ?", snapshot, vm_id)
+        host_id = conn.query_one?("SELECT host_id FROM vms WHERE id = ?", vm_id, as: Int64?)
+        conn.exec("UPDATE vms SET created_with = ? WHERE id = ?", snapshot(host_id), vm_id)
       end
 
       def self.for(vm_id : Int64) : Hash(String, String)?

@@ -34,7 +34,14 @@ describe Hotdish::LocalHost::VirtInstall do
       "--events", "on_crash=restart",
       "--noautoconsole",
       "--autostart",
+      "--xml", "./devices/memballoon/@freePageReporting=on",
     ])
+  end
+
+  it "leaves free page reporting off when the spec asks for it" do
+    spec = SpecSupport::Builders.spec(arch: "amd64", virt_type: "kvm").copy_with(return_memory: false)
+    args = Hotdish::LocalHost::VirtInstall.args(spec, "kvm", "/d.qcow2", "/s.iso", "/c.log")
+    args.should_not contain("./devices/memballoon/@freePageReporting=on")
   end
 
   it "uses host-model for kvm and skips uefi on amd64" do

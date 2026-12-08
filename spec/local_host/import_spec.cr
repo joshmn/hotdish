@@ -110,6 +110,7 @@ describe Hotdish::LocalHost::ImportXml do
     document.xpath_nodes("/domain/devices/console").size.should eq(1)
     document.xpath_nodes("/domain/devices/channel/target[@name='org.qemu.guest_agent.0']").size.should eq(1)
     document.xpath_node("/domain/devices/memballoon/stats").not_nil!["period"].should eq("5")
+    document.xpath_node("/domain/devices/memballoon").not_nil!["freePageReporting"].should eq("on")
     document.xpath_node("/domain/devices/watchdog").not_nil!["model"].should eq("i6300esb")
     document.xpath_node("/domain/on_crash").not_nil!.content.should eq("restart")
     document.xpath_nodes("/domain/devices/rng").size.should eq(1)

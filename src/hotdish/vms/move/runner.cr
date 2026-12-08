@@ -17,18 +17,27 @@ module Hotdish
         @data_drives = 0
         @manual = false
 
-        def initialize(@move_id : Int64, @vm : VM, @source : Host, @target : Host, @address : IpPool::Address, @links : Array(String), @force_off : Bool, @actor : Audit::Actor, @reporter : Jobs::Reporter, @address6 : IpPool::Address? = nil)
+        def initialize(@move_id : Int64, @vm : VM, @source : Host, @target : Host, @address : IpPool::Address, @links : Array(String), @force_off : Bool, @actor : Audit::Actor, @reporter : Jobs::Reporter, @address6 : IpPool::Address? = nil, @extras : Array(IpPool::Address) = [] of IpPool::Address)
           @mac = (@address.provider_mac || @vm.mac).downcase
           fresh = new_addresses
           @old_addresses = IpPool.addresses_for(@vm.id).map(&.address).reject { |entry| fresh.includes?(entry) }
         end
 
+        private def new_entries : Array(IpPool::Address)
+          list = [@address]
+          @address6.try { |lead| list << lead }
+          list.concat(@extras)
+          list
+        end
+
         private def new_addresses : Array(String)
-          [@address.address] + (@address6.try { |extra| [extra.address] } || [] of String)
+          new_entries.map(&.address)
         end
 
         private def address_words : String
-          @address6.try { |extra| "#{@address.address} and #{extra.address}" } || @address.address
+          words = new_addresses
+          return words.first if words.size == 1
+          "#{words[0...-1].join(", ")} and #{words.last}"
         end
 
         def name : String
@@ -58,6 +67,7 @@ module Hotdish
         private def details : Hash(String, String)
           result = {"from" => @source.name, "to" => @target.name, "address" => @address.address}
           @address6.try { |extra| result["ipv6"] = extra.address }
+          result["extra"] = @extras.map(&.address).join(", ") unless @extras.empty?
           result
         end
 
@@ -92,7 +102,9 @@ module Hotdish
           end
           copy(disk, keys, token)
           @reporter.check_cancelled!
-          network = Networking.network_spec_for(@vm.id, @mac, Service.bridge_for(@target), @target.id) || raise Error.new("#{name}'s new address on #{@target.name} went missing")
+          entries = VmDns.apply(new_entries, VmDns.for(@vm.id))
+          lead6 = @address6 ? entries[1] : nil
+          network = Networking.network_spec(Service.bridge_for(@target), @mac, entries[0], lead6, entries[(lead6 ? 2 : 1)..])
           raise Error.new(@target.ipv6_update_message) if network.uses_ipv6? && !@target.ipv6?
           network = Vlans.network_for(@target, network, @address.vlan, @reporter)
           Networking.prepare_ipv6(@target, network, @reporter)
@@ -100,7 +112,7 @@ module Hotdish
           kind, config = guest_config
           @placed = true
           @uuid = @target.move_place(HostTypes::MovePlace.new(name, disk.xml, network, config, @vm.vcpus, @vm.ram_mb, @vm.uuid, disk.bytes, disk.virtual_bytes, kind, disk.files, disk.snapshots))
-          @target.set_ip_filter(name, @mac, network.addresses) if network.uses_ipv6?
+          @target.set_ip_filter(name, @mac, network.addresses) if network.uses_ipv6? || network.addresses.size > 1
           @reporter.log("#{name} is set up on #{@target.name} with #{address_words}")
           @reporter.log("kept #{disk.snapshots.size} #{disk.snapshots.size == 1 ? "snapshot" : "snapshots"}: #{disk.snapshots.map(&.name).join(", ")}") unless disk.snapshots.empty?
           apply_firewall
@@ -127,7 +139,7 @@ module Hotdish
           if kind != OsProfiles::NETPLAN && !@target.supports?("os_profiles")
             raise Error.new("update #{@target.name} first, its agent is too old to set up anything but Ubuntu and Debian networking. Then move #{name}")
           end
-          {kind, GuestOs.render_main(profile, @mac, [@address] + (@address6.try { |extra| [extra] } || [] of IpPool::Address), VmDns.for(@vm.id))}
+          {kind, GuestOs.render_main(profile, @mac, new_entries, VmDns.for(@vm.id))}
         end
 
         def manual_settings : String
@@ -136,6 +148,7 @@ module Hotdish
           parts << "DNS #{@address.dns.join(", ")}" unless @address.dns.empty?
           parts << "MAC address #{@mac}"
           @address6.try { |extra| parts << "and IPv6 address #{extra.address}/#{extra.prefix} with gateway #{extra.gateway}" }
+          @extras.each { |extra| parts << "plus #{extra.address}/#{extra.prefix} with gateway #{extra.gateway}" }
           parts.join(", ")
         end
 
@@ -298,11 +311,13 @@ module Hotdish
               @target.id, @mac, @uuid, @vm.id, @source.id
             ).rows_affected
             raise Error.new("#{name} changed while it was moving, so it wasn't switched over") unless updated == 1
-            keep6 = @address6.try(&.id) || @address.id
-            conn.exec("UPDATE ips SET state = 'free', vm_id = NULL, is_primary = 0, updated_at = unixepoch() WHERE vm_id = ? AND id != ? AND id != ? AND state IN ('reserved', 'used')", @vm.id, @address.id, keep6)
+            keep = new_entries.map(&.id)
+            args = [@vm.id] of DB::Any
+            keep.each { |id| args << id }
+            conn.exec("UPDATE ips SET state = 'free', vm_id = NULL, is_primary = 0, updated_at = unixepoch() WHERE vm_id = ? AND id NOT IN (#{keep.map { "?" }.join(", ")}) AND state IN ('reserved', 'used')", args: args)
             moved = conn.exec("UPDATE ips SET state = 'used', is_primary = 1, updated_at = unixepoch() WHERE id = ? AND vm_id = ?", @address.id, @vm.id).rows_affected
             raise Error.new("#{@address.address} was taken away from #{name} during the move") unless moved == 1
-            if extra = @address6
+            new_entries.skip(1).each do |extra|
               kept = conn.exec("UPDATE ips SET state = 'used', is_primary = 0, updated_at = unixepoch() WHERE id = ? AND vm_id = ?", extra.id, @vm.id).rows_affected
               raise Error.new("#{extra.address} was taken away from #{name} during the move") unless kept == 1
             end
@@ -365,6 +380,7 @@ module Hotdish
           Hotdish.db.transaction do |conn|
             conn.exec("#{IpPool::RELEASE_ADDRESS_SQL} AND vm_id = ?", @address.id, @vm.id)
             @address6.try { |extra| conn.exec("#{IpPool::RELEASE_ADDRESS_SQL} AND vm_id = ?", extra.id, @vm.id) }
+            @extras.each { |extra| conn.exec("#{IpPool::RELEASE_ADDRESS_SQL} AND vm_id = ?", extra.id, @vm.id) }
             conn.exec(IpPool::DROP_FREE_V6_SQL)
           end
           restart_source(cleaned)

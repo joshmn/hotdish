@@ -9,7 +9,7 @@ module Hotdish
       AGENT_CHANNEL = "org.qemu.guest_agent.0"
       SPICE_ONLY    = ["/domain/devices/channel[@type='spicevmc']", "/domain/devices/redirdev[@type='spicevmc']", "/domain/devices/audio[@type='spice']", "/domain/devices/smartcard"]
 
-      def self.convert(xml : String, disks : Array(HostTypes::ImportDiskSpec), console_log : String, watchdog : Bool) : String
+      def self.convert(xml : String, disks : Array(HostTypes::ImportDiskSpec), console_log : String, watchdog : Bool, return_memory : Bool = true) : String
         document = parse(xml)
         point_disks(document, disks)
         document.xpath_nodes("/domain/devices/disk/driver").each do |driver|
@@ -23,7 +23,7 @@ module Hotdish
         devices = [
           %(<serial type="pty"><log file="#{HTML.escape(console_log)}" append="off"/></serial>),
           %(<console type="pty"><target type="serial" port="0"/></console>),
-          %(<memballoon model="virtio"><stats period="5"/></memballoon>),
+          Tuning.balloon_xml(return_memory),
         ]
         devices << %(<channel type="unix"><target type="virtio" name="#{AGENT_CHANNEL}"/></channel>) unless agent_channel?(document)
         devices << %(<watchdog model="i6300esb" action="reset"/>) if watchdog && document.xpath_node("/domain/devices/watchdog").nil?

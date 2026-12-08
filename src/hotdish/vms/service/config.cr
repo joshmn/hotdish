@@ -24,17 +24,18 @@ module Hotdish
         raise Error.new(error.message || "couldn't read #{vm.name}'s settings from the host")
       end
 
-      def self.change_config(vm : VM, cpu_mode : String?, watchdog : Bool?, autostart : Bool?, actor : Audit::Actor) : ConfigResult
+      def self.change_config(vm : VM, cpu_mode : String?, watchdog : Bool?, autostart : Bool?, actor : Audit::Actor, return_memory : Bool? = nil) : ConfigResult
         details = {} of String => String
         cpu_mode.try { |value| details["cpu_mode"] = value }
         watchdog.try { |value| details["watchdog"] = value.to_s }
         autostart.try { |value| details["autostart"] = value.to_s }
+        return_memory.try { |value| details["return_memory"] = value.to_s }
         guarded(vm, actor, "vm.config", details) do |current|
-          apply_config(current, cpu_mode, watchdog, autostart)
+          apply_config(current, cpu_mode, watchdog, autostart, return_memory)
         end
       end
 
-      private def self.apply_config(current : VM, cpu_mode : String?, watchdog : Bool?, autostart : Bool?) : ConfigResult
+      private def self.apply_config(current : VM, cpu_mode : String?, watchdog : Bool?, autostart : Bool?, return_memory : Bool?) : ConfigResult
         if cpu_mode && !HostTypes::CPU_MODES.includes?(cpu_mode)
           raise ValidationError.new("the CPU model must be #{HostTypes::CPU_MODES.join(" or ")}")
         end
@@ -43,11 +44,12 @@ module Hotdish
         cpu_mode = nil if cpu_mode == before.saved.cpu_mode
         watchdog = nil if watchdog == before.saved.watchdog
         autostart = nil if autostart == before.autostart
-        raise ValidationError.new("#{current.name} already has those settings, so there's nothing to change") unless cpu_mode || !watchdog.nil? || !autostart.nil?
+        return_memory = nil if return_memory == before.saved.return_memory
+        raise ValidationError.new("#{current.name} already has those settings, so there's nothing to change") unless cpu_mode || !watchdog.nil? || !autostart.nil? || !return_memory.nil?
         raise ValidationError.new("#{host.name} has no KVM, so the CPU model can't be changed on its VMs. They always get QEMU's max CPU") if cpu_mode && !before.kvm
         notes = [] of String
         watchdog.try { |on| notes.concat(set_up_watchdog(host, current, on, before.running != nil)) }
-        after = host.change_vm_config(current.name, HostTypes::VmConfigChange.new(cpu_mode: cpu_mode, watchdog: watchdog, autostart: autostart))
+        after = host.change_vm_config(current.name, HostTypes::VmConfigChange.new(cpu_mode: cpu_mode, watchdog: watchdog, autostart: autostart, return_memory: return_memory))
         autostart.try { |on| Hotdish.db.writer.exec("UPDATE vms SET autostart = ?, updated_at = unixepoch() WHERE id = ?", on ? 1 : 0, current.id) }
         ConfigResult.new(after, Pending.record(current, after), notes)
       end

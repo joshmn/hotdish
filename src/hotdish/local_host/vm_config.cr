@@ -23,6 +23,7 @@ module Hotdish
           rng: flags.rng,
           discard: flags.discard,
           crash_recovery: flags.crash_recovery?,
+          return_memory: Tuning.return_memory?(document),
           disks: disks(document)
         )
       end
@@ -61,6 +62,23 @@ module Hotdish
           existing.each(&.unlink)
           checked(document.to_xml)
         end
+      end
+
+      def self.with_return_memory(xml : String, on : Bool) : String
+        document = parse(xml)
+        raise Host::Error.new("the VM's definition has no devices section") unless document.xpath_node("/domain/devices")
+        balloon = Tuning.balloon(document)
+        unless balloon
+          return xml unless on
+          return Tuning.with_devices(document.to_xml, [Tuning.balloon_xml(true)])
+        end
+        return xml if Tuning.return_memory?(document) == on
+        if on
+          balloon[Tuning::FREE_PAGE_REPORTING] = "on"
+        else
+          balloon.delete(Tuning::FREE_PAGE_REPORTING)
+        end
+        checked(document.to_xml)
       end
 
       private def self.vcpus(document : XML::Node) : Int32
@@ -124,11 +142,16 @@ module Hotdish
       updated = inactive
       change.cpu_mode.try { |mode| updated = VmConfigXml.with_cpu_mode(updated, mode) }
       change.watchdog.try { |on| updated = VmConfigXml.with_watchdog(updated, on) }
+      change.return_memory.try { |on| updated = VmConfigXml.with_return_memory(updated, on) }
       Virsh.run!(["define", "/dev/stdin"], input: updated, timeout: Virsh::QUICK) unless updated == inactive
       change.autostart.try do |on|
         Virsh.run!(on ? ["autostart", name] : ["autostart", "--disable", name], timeout: Virsh::QUICK)
       end
-      vm_config(name)
+      config = vm_config(name)
+      if change.return_memory && !config.saved.return_memory
+        raise Error.new("#{@name}'s libvirt dropped the setting to give freed memory back, so it's older than 6.9. Upgrade libvirt and QEMU on #{@name} to use it")
+      end
+      config
     end
   end
 end

@@ -334,6 +334,9 @@ module Hotdish
         extra["vcpus"] = vm.vcpus.to_s
         extra["ram_mb"] = vm.ram_mb.to_s
         extra["disk_gb"] = vm.disk_gb.to_s
+        held = VMs::IpPool.addresses_for(vm.id)
+        extra["ipv4_count"] = held.count { |entry| !entry.ipv6? }.to_s
+        extra["ipv6_count"] = held.count(&.ipv6?).to_s
         limits = VMs::Limits.for(vm.id)
         extra["limits"] = limits.to_json unless limits.none?
         extra
@@ -550,7 +553,7 @@ module Hotdish
           SQL
         username = source.try(&.username).presence || VMs::Images.find?(image_id).try { |image| VMs::Images.username_for(image) } || Settings.string("vm.username")
         Hotdish.db.writer.exec("UPDATE vms SET username = ? WHERE id = ?", username, vm_id)
-        Hotdish.db.writer.exec("UPDATE vms SET created_with = ? WHERE id = ?", VMs::CreatedWith.snapshot, vm_id)
+        Hotdish.db.writer.exec("UPDATE vms SET created_with = ? WHERE id = ?", VMs::CreatedWith.snapshot(host_id), vm_id)
         if source.nil? && (saved = manifest.extra["limits"]?)
           VMs::Limits.save(vm_id, VMs::Limits.parse(saved))
         end
@@ -578,6 +581,7 @@ module Hotdish
           extra = if !main.ipv6? && v6_ready && VMs::IpPool.ipv6_block?(host_id, VMs::IpPool::VlanMatch.only(main.vlan))
                     VMs::IpPool.reserve_ipv6(host_id, vm_id, nil, VMs::IpPool::VlanMatch.only(main.vlan))
                   end
+          reserve_restore_extras(host_id, vm_id, (main.provider_mac || mac).downcase, main, extra, address_counts(source, manifest), v6_ready)
           {main, extra}
         rescue ex
           VMs::IpPool.release(vm_id)
@@ -606,13 +610,34 @@ module Hotdish
         end
       end
 
+      private def self.address_counts(source : VMs::VM?, manifest : Manifest) : {Int32, Int32}
+        if source
+          held = VMs::IpPool.addresses_for(source.id)
+          return {held.count { |entry| !entry.ipv6? }, held.count(&.ipv6?)} unless held.empty?
+        end
+        v4 = manifest.extra["ipv4_count"]?.try(&.to_i?) || 1
+        v6 = manifest.extra["ipv6_count"]?.try(&.to_i?) || 0
+        {v4, v6}
+      end
+
+      private def self.reserve_restore_extras(host_id : Int64, vm_id : Int64, mac : String, main : VMs::IpPool::Address, lead6 : VMs::IpPool::Address?, counts : {Int32, Int32}, v6_ready : Bool) : Nil
+        same_vlan = VMs::IpPool::VlanMatch.only(main.vlan)
+        more4 = counts[0] - (main.ipv6? ? 0 : 1)
+        more4.times { VMs::IpPool.reserve(host_id, vm_id, nil, false, mac, same_vlan) }
+        return unless v6_ready
+        have6 = (main.ipv6? ? 1 : 0) + (lead6 ? 1 : 0)
+        return if have6 == 0
+        (counts[1] - have6).times { VMs::IpPool.reserve_ipv6(host_id, vm_id, nil, same_vlan) }
+      end
+
       def self.new_request(vm : VMs::VM, backup : Backup, host : Host, address : VMs::IpPool::Address, ipv6 : VMs::IpPool::Address?) : HostTypes::RestoreRequest
         source = backup.vm_id.try { |id| VMs::Repo.find?(id) }
         manifest = backup.manifest.try { |text| Manifest.parse(text) } || raise Error.new("backup #{backup.id} has no manifest")
         cross = host.id != backup.host_id
         target = S3Targets.for_host(backup.host_id)
         bridge = Hotdish.db.reader.query_one?("SELECT bridge FROM hosts WHERE id = ?", host.id, as: String?).try(&.presence) || Settings.string("host.bridge")
-        network = VMs::Networking.network_spec(bridge, vm.mac, address, ipv6)
+        extras = VMs::IpPool.addresses_for(vm.id).reject { |entry| entry.id == address.id || entry.id == ipv6.try(&.id) }
+        network = VMs::Networking.network_spec(bridge, vm.mac, address, ipv6, extras.reject(&.ipv6?) + extras.select(&.ipv6?))
         request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::AsNew, backup.vm_name, vm.name, backup.object_prefix, cross ? nil : target, Keys.age_identity, network, vm.vcpus.to_i, vm.ram_mb.to_i64, restore_osinfo(source, manifest, vm.image_id), Settings.string("host.virt_type"), *expected(backup), guest_network: guest_network_for(vm.image_id), wait_for_agent: expects_agent?(source.try(&.id), vm.image_id))
         request = request.copy_with(chain: chain_for(backup, host))
         data_disks = data_disks_for(backup, host)
@@ -695,10 +720,11 @@ module Hotdish
           ready = with_urls(ready, links_from, ready.expected_size_bytes, reporter) if links_from
           redacting(ready) { host.restore(ready, reporter) }
           ready.network.try do |network|
-            if network.uses_ipv6?
-              reporter.phase("locking the vm to its ipv6 address")
+            if network.uses_ipv6? || network.addresses.size > 1
+              reporter.phase("locking the vm to its addresses")
               host.set_ip_filter(ready.target_vm_name, network.mac, network.addresses)
             end
+            VMs::Repo.find?(id).try { |restored| VMs::Service.finish_extras(host, restored, network, reporter, false) }
           end
         end
       end

@@ -82,7 +82,7 @@ module Hotdish
       private def self.settle_ip_change(vm : VM, job : Jobs::Job, reporter : Jobs::Reporter) : Nil
         pending = IpPool.reserved_for(vm.id)
         return unless pending
-        old = IpPool.address_for(vm.id)
+        old = IpPool.addresses_for(vm.id).find { |entry| entry.family == pending.family && entry.id != pending.id && entry.state == "used" }
         host = Hosts.get(job.host_id)
         interfaces = begin
           host.guest_interfaces(vm.name)

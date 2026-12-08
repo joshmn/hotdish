@@ -89,6 +89,13 @@
           <% end %>
         </dd>
         <% end %>
+        <% unless current.old_extras.empty? %>
+        <dt class="col-sm-4 fw-normal text-body-secondary">Extra addresses</dt>
+        <dd class="col-sm-8">
+          <%= current.old_extras.size %> extra <%= current.old_extras.size == 1 ? "address changes" : "addresses change" %> to free ones on <%= h(current.target_name) %>, from <span class="font-monospace text-break"><%= h(current.old_extras.join(", ")) %></span>
+          <div class="form-text">The new ones come from the same pool and VLAN as the new main address. The job log shows which ones.</div>
+        </dd>
+        <% end %>
         <% if current.manual_network %>
         <dt class="col-sm-4 fw-normal text-body-secondary">Network settings</dt>
         <dd class="col-sm-8">

@@ -1,11 +1,13 @@
 require "./backups"
+require "../guest_net/routing"
 
 module Hotdish
   module Backups
     module Netplan
       def self.render(network : HostTypes::NetworkSpec) : String
-        entries = network.entries
+        entries = network.ordered
         servers = entries.flat_map(&.dns).uniq
+        plan = GuestNet::Routing.plan(entries.map { |entry| GuestNet::Routing::Entry.new(entry.address, entry.prefix, entry.gateway, entry.on_link) })
         String.build do |io|
           io << "network:\n"
           io << "  version: 2\n"
@@ -18,12 +20,7 @@ module Hotdish
           io << "      accept-ra: false\n" if network.uses_ipv6?
           io << "      addresses:\n"
           entries.each { |entry| io << "        - \"#{entry.address}/#{entry.prefix}\"\n" }
-          io << "      routes:\n"
-          entries.each do |entry|
-            io << "        - to: default\n"
-            io << "          via: \"#{entry.gateway}\"\n"
-            io << "          on-link: true\n" if entry.ipv6? || entry.on_link
-          end
+          GuestNet::Routing.write_netplan(io, "      ", plan)
           unless servers.empty?
             io << "      nameservers:\n"
             io << "        addresses: [#{servers.map { |server| "\"#{server}\"" }.join(", ")}]\n"

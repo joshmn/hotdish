@@ -62,6 +62,7 @@ module Hotdish
         domain.cpu_mode = mode
       end
       change.watchdog.try { |on| domain.watchdog = on }
+      change.return_memory.try { |on| domain.return_memory = on }
       change.autostart.try { |on| domain.autostart = on }
       vm_config(name)
     end

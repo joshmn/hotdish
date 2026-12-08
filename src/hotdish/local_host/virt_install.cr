@@ -52,6 +52,7 @@ module Hotdish
           "--noautoconsole",
           "--autostart",
         ])
+        args.concat(["--xml", "./devices/memballoon/@#{Tuning::FREE_PAGE_REPORTING}=on"]) if spec.return_memory
         args.concat(["--watchdog", "i6300esb,action=reset"]) if spec.watchdog
         args
       end

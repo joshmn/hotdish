@@ -103,7 +103,7 @@ module Hotdish
       private def self.run_import(host : Host, candidate : Import::Candidate, vm_id : Int64, actor : Audit::Actor, restart_at : Time?, reporter : Jobs::Reporter) : Nil
         name = candidate.name
         reporter.phase("bringing in #{name}")
-        fallback = host.import_domain(import_spec(candidate), reporter)
+        fallback = host.import_domain(import_spec(host, candidate), reporter)
         Hotdish.db.writer.exec("UPDATE vms SET import_fallback = ? WHERE id = ?", fallback, vm_id)
         vm = Repo.find!(vm_id)
         addresses = IpPool.addresses_for(vm.id)
@@ -171,13 +171,13 @@ module Hotdish
         reporter.log("couldn't #{what} on #{name}, do it by hand: #{error.message}")
       end
 
-      private def self.import_spec(candidate : Import::Candidate) : HostTypes::ImportSpec
+      private def self.import_spec(host : Host, candidate : Import::Candidate) : HostTypes::ImportSpec
         name = candidate.name
         disks = candidate.look.disks.map_with_index do |disk, index|
           path = index == 0 ? Paths.disk(name) : Paths.data_disk(name, data_disk_name(disk))
           HostTypes::ImportDiskSpec.new(disk.target, path, disk.bytes)
         end
-        HostTypes::ImportSpec.new(name, candidate.look.info.uuid, disks, Settings.bool("vm.watchdog"))
+        HostTypes::ImportSpec.new(name, candidate.look.info.uuid, disks, Settings.bool("vm.watchdog"), HostDefaults.return_memory?(host.id))
       end
 
       private def self.data_disk_name(disk : HostTypes::ImportDisk) : String

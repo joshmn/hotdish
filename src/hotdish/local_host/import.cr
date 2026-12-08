@@ -94,7 +94,7 @@ module Hotdish
       end
       begin
         reporter.phase("saving hot dish's setup for #{name}, it takes over at the next restart")
-        Virsh.run!(["define", "/dev/stdin"], input: ImportXml.convert(original, spec.disks, Paths.console_log(name), spec.watchdog), timeout: Virsh::QUICK)
+        Virsh.run!(["define", "/dev/stdin"], input: ImportXml.convert(original, spec.disks, Paths.console_log(name), spec.watchdog, spec.return_memory), timeout: Virsh::QUICK)
         enable_vm_features(name)
         Virsh.run!(["autostart", name], timeout: Virsh::QUICK)
       rescue error

@@ -30,7 +30,7 @@
 <% os_choices = Hotdish::Web::VMPresenter.os_choices %>
 <% os_label = os_choices.find { |choice| choice.id == form.os }.try(&.label) || "" %>
 <% host_label = hosts.find { |host| host.id == form.host_id }.try(&.name) || "Best fit" %>
-<% advanced_open = !errors.empty? || !form.host_id.nil? || !form.address.nil? || form.ip_version != "both" || !form.address6.nil? || !form.private_network_ids.empty? || !form.script_ids.empty? || !form.firewall_ids.empty? || form.password_mode != "none" || form.baseline != Hotdish::Settings.bool("vm.baseline_default") || !form.protected %>
+<% advanced_open = !errors.empty? || !form.host_id.nil? || !form.address.nil? || form.ip_version != "both" || !form.address6.nil? || !form.extra_ipv4.empty? || !form.extra_ipv6.empty? || !form.private_network_ids.empty? || !form.script_ids.empty? || !form.firewall_ids.empty? || form.password_mode != "none" || form.baseline != Hotdish::Settings.bool("vm.baseline_default") || !form.protected %>
 <div class="row g-5">
   <div class="col-lg-7">
     <form id="new_vm_form" method="post" action="/vms" data-new-vm>
@@ -141,6 +141,18 @@
                 <label class="form-label" for="vm_address6">IPv6 address <span class="text-body-secondary fw-normal">(optional)</span></label>
                 <input class="form-control font-monospace" id="vm_address6" name="address6" type="text" autocomplete="off" spellcheck="false" placeholder="Empty picks one at random" value="<%= h(form.address6 || "") %>">
                 <div class="form-text">Only used if the VM gets IPv6. It has to be inside the host's IPv6 block.</div>
+              </div>
+
+              <div class="row g-3 mb-3">
+                <div class="col-sm-6">
+                  <label class="form-label" for="vm_extra_ipv4">Extra IPv4 addresses</label>
+                  <input class="form-control" id="vm_extra_ipv4" name="extra_ipv4" type="number" min="0" max="<%= Hotdish::VMs::Networking::MAX_ADDRESSES - 2 %>" step="1" inputmode="numeric" placeholder="0" value="<%= h(form.extra_ipv4) %>">
+                </div>
+                <div class="col-sm-6">
+                  <label class="form-label" for="vm_extra_ipv6">Extra IPv6 addresses</label>
+                  <input class="form-control" id="vm_extra_ipv6" name="extra_ipv6" type="number" min="0" max="<%= Hotdish::VMs::Networking::MAX_ADDRESSES - 2 %>" step="1" inputmode="numeric" placeholder="0" value="<%= h(form.extra_ipv6) %>">
+                </div>
+                <div class="col-12 form-text mt-1">Free addresses from the same pool, all on the VM's one network card and set up from the first boot. If an extra address uses a different gateway than the main one, the VM sends its replies back through that gateway.</div>
               </div>
 
               <fieldset class="mb-3">

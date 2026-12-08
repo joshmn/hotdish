@@ -52,6 +52,16 @@ else
   css_status=1
 fi
 
+format_status=0
+if format_out=$(crystal tool format --check src spec 2>&1); then
+  echo "ok   format"
+else
+  echo "FAIL format:"
+  printf '%s\n' "$format_out" | head -20
+  echo "run crystal tool format src spec to fix"
+  format_status=1
+fi
+
 ascii_status=0
 base=${CHECK_BASE:-origin/main}
 non_ascii=$(git diff -U0 "$base" -- README.md src public ':(exclude)public/vendor' 2>/dev/null | perl -ne 'if (/^\+\+\+ b\/(.*)/) { $f = $1; next } print "$f: $_" if /^\+/ && /[^\x00-\x7F]/')
@@ -62,7 +72,7 @@ if [ -n "$non_ascii" ]; then
 fi
 
 echo "took $(( $(date +%s) - started ))s"
-if [ $spec_status -ne 0 ] || [ $css_status -ne 0 ] || [ $ascii_status -ne 0 ]; then
+if [ $spec_status -ne 0 ] || [ $css_status -ne 0 ] || [ $format_status -ne 0 ] || [ $ascii_status -ne 0 ]; then
   echo "not green"
   exit 1
 fi

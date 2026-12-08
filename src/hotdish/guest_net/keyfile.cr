@@ -1,5 +1,6 @@
 require "digest/sha256"
 require "socket"
+require "./routing"
 
 module Hotdish
   module GuestNet
@@ -12,7 +13,7 @@ module Hotdish
       DIRECTORY = "/etc/NetworkManager/system-connections"
       MAIN_ID   = "hotdish-main"
 
-      record Address, address : String, prefix : Int32
+      record Address, address : String, prefix : Int32, gateway : String = "", on_link : Bool = false
 
       record V6, addresses : Array(Address), gateway : String, dns : Array(String)
 
@@ -51,6 +52,8 @@ module Hotdish
           io << "\n[ethernet]\n"
           io << "mac-address=" << mac.upcase << "\n"
           io << "\n[ipv4]\n"
+          v6_addresses = ipv6.try(&.addresses) || [] of Address
+          plan = Routing.plan(route_entries(addresses, gateway, on_link) + route_entries(v6_addresses, ipv6.try(&.gateway) || "", true))
           if addresses.empty?
             io << "method=disabled\n"
           else
@@ -67,6 +70,8 @@ module Hotdish
             else
               io << "gateway=" << gateway << "\n"
             end
+            plan.tables_for(false).each { |table| check_address!(table.gateway) }
+            Routing.write_keyfile(io, plan, false, on_link ? 2 : 1)
             unless dns.empty?
               dns.each { |server| check_address!(server) }
               io << "dns=" << dns.join(';') << ";\n"
@@ -76,14 +81,21 @@ module Hotdish
           end
           io << "\n[ipv6]\n"
           if v6 = ipv6
-            write_ipv6(io, v6)
+            write_ipv6(io, v6, plan)
           else
             io << "method=ignore\n"
           end
         end
       end
 
-      private def self.write_ipv6(io : IO, v6 : V6) : Nil
+      private def self.route_entries(addresses : Array(Address), gateway : String, on_link : Bool) : Array(Routing::Entry)
+        addresses.map do |entry|
+          own = entry.gateway.empty? ? gateway : entry.gateway
+          Routing::Entry.new(entry.address, entry.prefix, own, entry.gateway.empty? ? on_link : entry.on_link)
+        end
+      end
+
+      private def self.write_ipv6(io : IO, v6 : V6, plan : Routing::Plan) : Nil
         io << "method=manual\n"
         io << "addr-gen-mode=eui64\n"
         v6.addresses.each_with_index do |entry, index|
@@ -94,6 +106,8 @@ module Hotdish
         check_address6!(v6.gateway)
         io << "route1=::/0," << v6.gateway << "\n"
         io << "route1_options=onlink=true\n"
+        plan.tables_for(true).each { |table| check_address6!(table.gateway) }
+        Routing.write_keyfile(io, plan, true, 2)
         unless v6.dns.empty?
           v6.dns.each { |server| check_address6!(server) }
           io << "dns=" << v6.dns.join(';') << ";\n"

@@ -85,7 +85,7 @@ module Hotdish
         own_dns = VmDns.for(vm.id)
         spec_address = VmDns.apply([address], own_dns).first
         spec_ipv6 = IpPool.ipv6_for(vm.id).try { |entry| VmDns.apply([entry], own_dns).first }
-        spec = build_spec(vm.name, create_params, host, image, spec_address, vm.mac, keys, scripts, Firewalls::Repo.for_vm(vm.id), spec_ipv6)
+        spec = build_spec(vm.name, create_params, host, image, network_spec(bridge_for(host), vm.mac, spec_address, spec_ipv6), keys, scripts, Firewalls::Repo.for_vm(vm.id))
         raise ValidationError.new(host.ipv6_update_message) if spec.network.uses_ipv6? && !host.ipv6?
         disks = Disks.list(vm.id)
         keep = !params.delete_disks && !disks.empty?
@@ -214,7 +214,7 @@ module Hotdish
       private def self.restore_extra_networking(host : Host, vm : VM, reporter : Jobs::Reporter) : Array(String)
         warnings = [] of String
         held = IpPool.addresses_for(vm.id).select { |entry| entry.state == "used" }
-        extras = held.reject { |entry| entry.is_primary || entry.ipv6? }
+        extras = Networking.split(held).try(&.[2]) || [] of IpPool::Address
         memberships = PrivateNetworks::Repo.memberships(vm.id)
         return warnings if extras.empty? && memberships.empty?
 

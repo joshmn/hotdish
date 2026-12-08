@@ -137,19 +137,27 @@ describe Hotdish::VMs::Move do
       target.name.should eq("rack")
     end
 
-    it "blocks a vm with extra addresses or a server it can't reach" do
-      source, target = MoveSpec.setup
+    it "lists the extra addresses that change and blocks a server it can't reach" do
+      source, _ = MoveSpec.setup
       vm = MoveSpec.vm
       Hotdish.db.writer.exec("UPDATE ips SET state = 'used', vm_id = ?, is_primary = 0 WHERE address = '10.0.0.9'", vm.id)
       source.move_reachable = false
       plan = Hotdish::VMs::Move.check(vm, 2_i64)
-      plan.ready?.should be_false
-      plan.problems.any?(&.includes?("extra addresses first (10.0.0.9)")).should be_true
-      Hotdish.db.writer.exec("UPDATE ips SET state = 'free', vm_id = NULL WHERE address = '10.0.0.9'")
-      plan = Hotdish::VMs::Move.check(vm, 2_i64)
+      plan.old_extras.should eq(["10.0.0.9"])
       plan.problems.size.should eq(1)
       plan.problems.first.should contain("local can't reach rack")
       plan.problems.first.should contain("TCP port 8042")
+    end
+
+    it "blocks a server without enough free addresses for the extra ones" do
+      MoveSpec.setup
+      vm = MoveSpec.vm
+      Hotdish.db.writer.exec("UPDATE ips SET state = 'used', vm_id = ?, is_primary = 0 WHERE address = '10.0.0.9'", vm.id)
+      Hotdish.db.writer.exec("UPDATE ips SET state = 'excluded' WHERE address LIKE '10.0.1.%' AND address != '10.0.1.2'")
+      plan = Hotdish::VMs::Move.check(vm, 2_i64)
+      plan.ready?.should be_false
+      plan.problems.any?(&.includes?("rack has 1 free address in its IP pool and app1 needs 2")).should be_true
+      Hotdish::VMs::Move.destinations(vm).find { |entry| entry.name == "rack" }.not_nil!.usable.should be_false
     end
 
     it "plans every disk and snapshot and counts them in the copy and the space check" do
@@ -268,6 +276,37 @@ describe Hotdish::VMs::Move do
       job.log.should contain("matches on both hosts")
     end
 
+    it "takes the extra addresses along and frees the old ones" do
+      source, target = MoveSpec.setup
+      vm = MoveSpec.vm
+      Hotdish.db.writer.exec("UPDATE ips SET state = 'used', vm_id = ?, is_primary = 0 WHERE address IN ('10.0.0.9', '10.0.0.10')", vm.id)
+      job = MoveSpec.job(Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor))
+      job.status.should eq("succeeded"), job.log
+      held = Hotdish::VMs::IpPool.addresses_for(vm.id)
+      held.map(&.address).should eq(["10.0.1.2", "10.0.1.3", "10.0.1.4"])
+      held.map(&.is_primary).should eq([true, false, false])
+      held.map(&.state).uniq.should eq(["used"])
+      Hotdish.db.reader.query_all("SELECT state FROM ips WHERE address IN ('10.0.0.2', '10.0.0.9', '10.0.0.10')", as: String).uniq.should eq(["free"])
+      target.filter_addresses("app1").should eq(["10.0.1.2", "10.0.1.3", "10.0.1.4"])
+      netplan = target.file("app1", "/etc/netplan/50-hotdish.yaml").not_nil![0]
+      netplan.should contain("10.0.1.3/28")
+      netplan.should contain("10.0.1.4/28")
+      netplan.scan("to: default").size.should eq(1)
+      job.log.should contain("10.0.1.2, 10.0.1.3 and 10.0.1.4")
+      source.domain("app1").should be_nil
+    end
+
+    it "frees the reserved extra addresses when the move fails" do
+      _, target = MoveSpec.setup
+      vm = MoveSpec.vm
+      Hotdish.db.writer.exec("UPDATE ips SET state = 'used', vm_id = ?, is_primary = 0 WHERE address = '10.0.0.9'", vm.id)
+      target.move_failure = "place"
+      job = MoveSpec.job(Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor))
+      job.status.should eq("failed")
+      Hotdish::VMs::IpPool.addresses_for(vm.id).map(&.address).should eq(["10.0.0.2", "10.0.0.9"])
+      Hotdish.db.reader.query_one("SELECT COUNT(*) FROM ips WHERE address LIKE '10.0.1.%' AND state != 'free' AND state != 'excluded'", as: Int64).should eq(0)
+    end
+
     it "waits while the new server is full and puts everything back when cancelled" do
       source, target = MoveSpec.setup
       vm = MoveSpec.vm
@@ -357,7 +396,8 @@ describe Hotdish::VMs::Move do
       expect_raises(Hotdish::VMs::ValidationError, /type app1/) { Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "nope", VMSpec.actor) }
       expect_raises(Hotdish::VMs::ProtectedError) { Hotdish::VMs::Move.start(vm, 2_i64, nil, true, "app1", VMSpec.actor) }
       Hotdish.db.writer.exec("UPDATE ips SET state = 'used', vm_id = ?, is_primary = 0 WHERE address = '10.0.0.9'", vm.id)
-      expect_raises(Hotdish::VMs::Error, /extra addresses/) { Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor) }
+      Hotdish.db.writer.exec("UPDATE ips SET state = 'excluded' WHERE address LIKE '10.0.1.%' AND address != '10.0.1.2'")
+      expect_raises(Hotdish::VMs::Error, /app1 needs 2/) { Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor) }
       MoveSpec.audit("vm.move").map(&.[0]).should eq(["failed", "failed", "failed"])
       source.name.should eq("local")
       Hotdish.db.reader.query_one("SELECT COUNT(*) FROM vm_moves", as: Int64).should eq(0)
@@ -386,6 +426,19 @@ describe Hotdish::VMs::Move do
       Hotdish.db.reader.query_one("SELECT state FROM ips WHERE id = ?", address.id, as: String).should eq("free")
       Hotdish.db.reader.query_one("SELECT state FROM vm_moves WHERE job_id = ?", job_id, as: String).should eq("failed")
       Hotdish::Jobs.find(job_id).not_nil!.status.should eq("failed")
+    end
+
+    it "frees every address reserved on the target when the panel restarted before the switch" do
+      source, _ = MoveSpec.setup
+      vm = MoveSpec.vm
+      source.power(vm.name, Hotdish::HostTypes::PowerAction::Shutdown)
+      address = Hotdish::VMs::IpPool.reserve(2_i64, vm.id, nil, false)
+      extra = Hotdish::VMs::IpPool.reserve(2_i64, vm.id, nil, false)
+      job_id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, actor, created_at) VALUES (1, ?, 'app1', 'vm.move', 'running', 'josh', unixepoch() - 7200)", vm.id).last_insert_id
+      Hotdish.db.writer.exec("INSERT INTO vm_moves (vm_id, vm_name, job_id, source_host_id, target_host_id, address_id, was_running) VALUES (?, 'app1', ?, 1, 2, ?, 1)", vm.id, job_id, address.id)
+      Hotdish::VMs::Reconciler.reconcile_job(Hotdish::Jobs.find(job_id).not_nil!)
+      Hotdish.db.reader.query_one("SELECT state FROM ips WHERE id = ?", extra.id, as: String).should eq("free")
+      Hotdish::VMs::IpPool.addresses_for(vm.id).map(&.address).should eq(["10.0.0.2"])
     end
 
     it "finishes the cleanup when the panel restarted after the switch" do

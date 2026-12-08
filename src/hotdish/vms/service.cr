@@ -10,6 +10,7 @@ require "./scripts"
 require "./created_with"
 require "./passwords"
 require "./intake"
+require "./host_defaults"
 require "./locks"
 require "./vlans"
 require "./limits"
@@ -48,7 +49,26 @@ module Hotdish
         ssh_password : Bool = false,
         ip_version : String = "both",
         address6 : String? = nil,
-        os : String? = nil
+        os : String? = nil,
+        extra_ipv4 : Int32 = 0,
+        extra_ipv6 : Int32 = 0,
+        extra_addresses : Array(String) = [] of String do
+        def extras4 : Array(String)
+          extra_addresses.compact_map { |text| IPv4.parse?(text).try { |value| IPv4.format(value) } }.uniq
+        end
+
+        def extras6 : Array(String)
+          extra_addresses.compact_map { |text| IPv6.parse?(text).try { |value| IPv6.format(value) } }.uniq
+        end
+
+        def count4 : Int32
+          {extra_ipv4, extras4.size}.max
+        end
+
+        def count6 : Int32
+          {extra_ipv6, extras6.size}.max
+        end
+      end
 
       IP_VERSIONS = {"both", "ipv4", "ipv6"}
 
@@ -228,7 +248,8 @@ module Hotdish
 
         begin
           raise ValidationError.new(host.passwords_too_old) if password_hash && !host.sets_vm_passwords?
-          spec = build_spec(name, params, host, image, address, mac, keys, scripts, firewalls, IpPool.ipv6_for(vm_id))
+          network = Networking.network_spec_for(vm_id, mac, bridge_for(host)) || raise Error.new("the addresses reserved for #{name} went missing")
+          spec = build_spec(name, params, host, image, network, keys, scripts, firewalls)
           spec = spec.copy_with(password_hash: password_hash, ssh_password: params.ssh_password) if password_hash
           Passwords.record(vm_id, "set", params.ssh_password) if password_hash
           job_id = enqueue_create(host, vm_id, spec, address, networks, actor, skipped_v6)
@@ -242,6 +263,7 @@ module Hotdish
           "image"     => image.name,
           "address"   => address.address,
           "ipv6"      => IpPool.ipv6_for(vm_id).try(&.address) || "",
+          "extra"     => (Networking.split(IpPool.addresses_for(vm_id)).try(&.[2]) || [] of IpPool::Address).map(&.address).join(", "),
           "vcpus"     => params.vcpus.to_s,
           "ram_mb"    => params.ram_mb.to_s,
           "disk_gb"   => params.disk_gb.to_s,
@@ -314,7 +336,7 @@ module Hotdish
         Hotdish.db.transaction do |conn|
           raise ValidationError.new("there's already a VM named #{name}") if conn.query_one?("SELECT 1 FROM vms WHERE name = ?", name, as: Int32)
           v6_only = params.ip_version == "ipv6"
-          row_id, provider_mac = v6_only ? {nil, nil} : IpPool.pick(conn, host.id, params.address)
+          row_id, provider_mac = v6_only ? {nil, nil} : IpPool.pick(conn, host.id, params.address, exclude: params.extras4)
           new_mac = provider_mac || unique_mac(conn)
           id = conn.exec(<<-SQL, host.id, name, new_mac, image.id, scripts.first?.try(&.id), params.baseline ? 1 : 0, params.protected ? 1 : 0, params.vcpus, params.ram_mb, params.disk_gb, Images.username_for(image)).last_insert_id
             INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, username)
@@ -329,15 +351,27 @@ module Hotdish
                      else
                        IpPool.reserve_ipv6_in(conn, host.id, id, params.address6, IpPool::VlanMatch.any, true)
                      end
-          if !v6_only && params.ip_version == "both" && (params.address6.presence || IpPool.ipv6_block_in?(conn, host.id, IpPool::VlanMatch.only(reserved.vlan)))
-            IpPool.reserve_ipv6_in(conn, host.id, id, params.address6, IpPool::VlanMatch.only(reserved.vlan))
+          same_vlan = IpPool::VlanMatch.only(reserved.vlan)
+          if !v6_only && params.ip_version == "both" && (params.address6.presence || params.count6 > 0 || IpPool.ipv6_block_in?(conn, host.id, same_vlan))
+            IpPool.reserve_ipv6_in(conn, host.id, id, params.address6, same_vlan)
           end
+          reserve_extras(conn, host, id, new_mac, params, same_vlan, v6_only)
           conn.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", id)
           {id, reserved, new_mac}
         end
       rescue error : SQLite3::Exception
         raise ValidationError.new("there's already a VM named #{name}") if VMs.unique_violation?(error) && error.message.to_s.includes?("vms.name")
         raise error
+      end
+
+      private def self.reserve_extras(conn : DB::Connection, host : Host, vm_id : Int64, mac : String, params : CreateParams, same_vlan : IpPool::VlanMatch, v6_only : Bool) : Nil
+        specific6 = params.extras6
+        unless v6_only
+          params.extras4.each { |text| IpPool.reserve_in(conn, host.id, vm_id, text, false, mac, same_vlan) }
+          (params.count4 - params.extras4.size).times { IpPool.reserve_in(conn, host.id, vm_id, nil, false, mac, same_vlan) }
+        end
+        specific6.each { |text| IpPool.reserve_ipv6_in(conn, host.id, vm_id, text, same_vlan) }
+        (params.count6 - specific6.size).times { IpPool.reserve_ipv6_in(conn, host.id, vm_id, nil, same_vlan) }
       end
 
       private def self.validate_sizes(params : CreateParams) : Nil
@@ -410,8 +444,11 @@ module Hotdish
             end
             raise ValidationError.new("#{requested} isn't in any online host's IP pool")
           end
-          if params.ip_version == "ipv6"
+          if params.ip_version == "ipv6" || params.count6 > 0
             raise PoolEmptyError.new("none of the online hosts has an IPv6 block. Add the block your provider gave you on the Network page")
+          end
+          if params.count4 > 0
+            raise PoolEmptyError.new("no online host has #{params.count4 + 1} free addresses in its IP pool for the main address and #{params.count4} extra. Add a subnet or free some up on the Network page")
           end
           raise PoolEmptyError.new("no online host has a free address in its IP pool. Add a subnet or free one up on the Network page")
         end
@@ -449,21 +486,54 @@ module Hotdish
         if (wanted = params.address6.presence) && !IPv6.valid?(wanted)
           raise ValidationError.new("#{wanted.strip} isn't an IPv6 address")
         end
+        check_extras!(params)
+      end
+
+      private def self.check_extras!(params : CreateParams) : Nil
+        raise ValidationError.new("the number of extra IPv4 addresses can't be negative") if params.extra_ipv4 < 0
+        raise ValidationError.new("the number of extra IPv6 addresses can't be negative") if params.extra_ipv6 < 0
+        params.extra_addresses.each do |text|
+          raise ValidationError.new("#{text.strip.inspect} isn't an IP address") unless IPv6.normalize_any(text)
+        end
+        if params.extra_addresses.compact_map { |text| IPv6.normalize_any(text) }.uniq.size != params.extra_addresses.size
+          raise ValidationError.new("each extra address can only be listed once")
+        end
+        if params.ip_version == "ipv6" && params.count4 > 0
+          raise ValidationError.new("IPv6-only VMs don't get IPv4 addresses at first. Pick both, or add IPv4 addresses once the VM is running")
+        end
+        if params.ip_version == "ipv4" && params.count6 > 0
+          raise ValidationError.new("IPv4-only VMs don't get IPv6 addresses. Pick both to give it extra IPv6 addresses")
+        end
+        main4 = params.address.presence.try { |text| IPv6.normalize_any(text) }
+        if main4 && params.extras4.includes?(main4)
+          raise ValidationError.new("#{main4} is already the main address, so it can't be an extra one too")
+        end
+        main6 = params.address6.presence.try { |text| IPv6.normalize_any(text) }
+        if main6 && params.extras6.includes?(main6)
+          raise ValidationError.new("#{main6} is already the IPv6 address, so it can't be an extra one too")
+        end
+        total = (params.ip_version == "both" ? 2 : 1) + params.count4 + params.count6
+        if total > Networking::MAX_ADDRESSES
+          raise ValidationError.new("a VM can have at most #{Networking::MAX_ADDRESSES} addresses")
+        end
       end
 
       private def self.ipv6_gate(host : Host, params : CreateParams) : String?
         return nil if params.ip_version == "ipv4"
         return nil unless IpPool.ipv6_block?(host.id)
         return nil if host.ipv6?
-        raise ValidationError.new(host.ipv6_update_message) if params.ip_version == "ipv6" || params.address6.presence
+        raise ValidationError.new(host.ipv6_update_message) if params.ip_version == "ipv6" || params.address6.presence || params.count6 > 0
         "#{host.name} has an IPv6 block but its agent is too old for IPv6, so this VM gets IPv4 only. Update the agent to give VMs IPv6"
       end
 
       private def self.address_available?(host : Host, params : CreateParams) : Bool
+        return false if params.count6 > 0 && !IpPool.ipv6_block?(host.id)
         if params.ip_version == "ipv6"
           return IpPool.ipv6_block?(host.id)
         end
-        address_available?(host, params.address)
+        return false unless address_available?(host, params.address)
+        return true if params.count4 == 0
+        IpPool.free_count(host.id) >= params.count4 + 1
       end
 
       private def self.address_available?(host : Host, address : String?) : Bool
@@ -496,7 +566,7 @@ module Hotdish
         Networking.prepare_ipv6(host, network, reporter)
       end
 
-      private def self.build_spec(name : String, params : CreateParams, host : Host, image : Image, address : IpPool::Address, mac : String, keys : Array(SSHKeys::Key), chosen : Array(Script), firewalls : Array(Firewalls::Firewall), ipv6 : IpPool::Address? = nil) : HostTypes::ProvisionSpec
+      private def self.build_spec(name : String, params : CreateParams, host : Host, image : Image, network : HostTypes::NetworkSpec, keys : Array(SSHKeys::Key), chosen : Array(Script), firewalls : Array(Firewalls::Firewall)) : HostTypes::ProvisionSpec
         scripts = [] of HostTypes::StartupScript
         if params.baseline
           baseline = Scripts.baseline
@@ -512,7 +582,7 @@ module Hotdish
           ram_mb: params.ram_mb,
           disk_gb: params.disk_gb,
           image: image_spec,
-          network: network_spec(bridge_for(host), mac, address, ipv6),
+          network: network,
           username: image_spec.username,
           ssh_keys: keys.map(&.public_key),
           hotdish_public_key: Keys.ssh_public_key,
@@ -522,7 +592,8 @@ module Hotdish
           firewall_rules: Firewalls::Repo.rules_for(firewalls.map(&.id)).try { |rules| rules.map(&.to_host).uniq },
           limits: limits.none? ? nil : limits,
           watchdog: Settings.bool("vm.watchdog"),
-          cpu_mode: Settings.string("vm.cpu_mode")
+          cpu_mode: HostDefaults.cpu_mode(host.id),
+          return_memory: HostDefaults.return_memory?(host.id)
         )
       end
 
@@ -536,6 +607,7 @@ module Hotdish
       private def self.enqueue_create(host : Host, vm_id : Int64, spec : HostTypes::ProvisionSpec, address : IpPool::Address, networks : Array(PrivateNetworks::Network), actor : Audit::Actor, note : String? = nil) : Int64
         params = {"image" => spec.image.name, "address" => address.address, "vcpus" => spec.vcpus.to_s, "ram_mb" => spec.ram_mb.to_s, "disk_gb" => spec.disk_gb.to_s}
         spec.network.ipv6.try { |extra| params["ipv6"] = extra.address }
+        params["extra_addresses"] = spec.network.extra.map(&.address).join(",") unless spec.network.extra.empty?
         params["private_network_ids"] = networks.map(&.id).join(",") unless networks.empty?
         enqueue_claimed("vm.create", host, vm_id, spec.name, actor, params.merge(create_extras(address, networks))) do |reporter|
           note.try { |text| reporter.log(text) }
@@ -567,7 +639,9 @@ module Hotdish
           network = Vlans.network_for(host, spec.network, address.vlan, reporter)
           prepare_ipv6(host, network, reporter)
           final_spec = spec.copy_with(tailscale_auth_key: key, network: network)
-          host.provision(final_spec, reporter)
+          uuid = host.provision(final_spec, reporter)
+          Repo.find?(vm_id).try { |created| finish_extras(host, created, network, reporter, true) }
+          uuid
         end
       end
 

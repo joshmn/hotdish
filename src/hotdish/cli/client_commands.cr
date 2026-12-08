@@ -44,6 +44,9 @@ module Hotdish
         options.address.try { |value| body["address"] = JSON::Any.new(value) }
         options.address6.try { |value| body["address6"] = JSON::Any.new(value) }
         options.ip_version.try { |value| body["ip_version"] = JSON::Any.new(value) }
+        options.extra_ipv4.try { |value| body["extra_ipv4"] = JSON::Any.new(value.to_i64) }
+        options.extra_ipv6.try { |value| body["extra_ipv6"] = JSON::Any.new(value.to_i64) }
+        body["extra_addresses"] = JSON::Any.new(options.extra_addresses.map { |value| JSON::Any.new(value) }) unless options.extra_addresses.empty?
         options.image.try { |value| body["image"] = JSON::Any.new(value) }
         options.os.try { |value| body["os"] = JSON::Any.new(value) }
         options.script.try { |value| body["script"] = JSON::Any.new(value) }
@@ -154,13 +157,14 @@ module Hotdish
       def self.vm_config(options : Args::VMConfig) : Int32
         api = client
         path = "/api/v1/vms/#{URI.encode_path_segment(options.name)}/config"
-        response = if options.cpu_mode.nil? && options.watchdog.nil? && options.autostart.nil?
+        response = if options.cpu_mode.nil? && options.watchdog.nil? && options.autostart.nil? && options.return_memory.nil?
                      api.get(path)
                    else
                      body = {} of String => JSON::Any
                      options.cpu_mode.try { |value| body["cpu_mode"] = JSON::Any.new(value) }
                      options.watchdog.try { |value| body["watchdog"] = JSON::Any.new(value) }
                      options.autostart.try { |value| body["autostart"] = JSON::Any.new(value) }
+                     options.return_memory.try { |value| body["return_memory"] = JSON::Any.new(value) }
                      api.post(path, body)
                    end
         if options.json
@@ -433,12 +437,18 @@ module Hotdish
       end
 
       def self.host_set(options : Args::HostSet) : Int32
-        response = client.patch("/api/v1/hosts/#{URI.encode_path_segment(options.name)}", {"accepts_new_vms" => options.new_vms})
+        body = {} of String => JSON::Any
+        options.new_vms.try { |value| body["accepts_new_vms"] = JSON::Any.new(value) }
+        options.return_memory.try { |value| body["return_memory"] = JSON::Any.new(value) }
+        options.cpu_mode.try { |value| body["cpu_mode"] = JSON::Any.new(value == "default" ? "" : value) }
+        response = client.patch("/api/v1/hosts/#{URI.encode_path_segment(options.name)}", body)
         if options.json
           puts response.to_pretty_json
-        else
-          puts options.new_vms ? "#{options.name} will get new vms" : "#{options.name} won't get new vms, the ones already on it keep running"
+          return 0
         end
+        options.new_vms.try { |on| puts on ? "#{options.name} will get new vms" : "#{options.name} won't get new vms, the ones already on it keep running" }
+        options.return_memory.try { |on| puts on ? "new vms on #{options.name} will give freed memory back, existing vms keep their own setting" : "new vms on #{options.name} will hold memory until they stop, existing vms keep their own setting" }
+        options.cpu_mode.try { |mode| puts mode == "default" ? "new vms on #{options.name} get the cpu model from the defaults page" : "new vms on #{options.name} get #{mode}, existing vms keep theirs" }
         0
       end
 

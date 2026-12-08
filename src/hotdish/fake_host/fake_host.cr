@@ -78,6 +78,7 @@ module Hotdish
       domain = FakeDomain.new(name, new_uuid, HostTypes::DomainState::Running, spec.vcpus, spec.ram_mb, spec.disk_gb, spec.network.mac.downcase, spec.network.address)
       domain.cpu_mode = spec.cpu_mode
       domain.watchdog = spec.watchdog
+      domain.return_memory = spec.return_memory
       domain.running_setup = domain.saved_setup(spec.data_disks.compact_map(&.target))
       spec.limits.try { |limits| domain.limits = limits }
       domain.console << boot_banner(name)
@@ -411,6 +412,7 @@ module Hotdish
       domains.map do |domain|
         if domain.up?
           total_kb = domain.ram_mb * 1024
+          used_kb = (total_kb * (0.35 + wobble(0.03))).to_i64.clamp(0_i64, total_kb)
           HostTypes::DomainStats.new(
             ts: now,
             name: domain.name,
@@ -418,11 +420,12 @@ module Hotdish
             cpu_percent: (domain.base_load + wobble(8.0)).clamp(0.5, 99.0).round(1),
             vcpus: domain.vcpus,
             memory_total_kb: total_kb,
-            memory_used_kb: (total_kb * (0.35 + wobble(0.03))).to_i64.clamp(0_i64, total_kb),
+            memory_used_kb: used_kb,
             disk_read_bps: positive(300_000, 250_000),
             disk_write_bps: positive(500_000, 400_000),
             net_rx_bps: positive(120_000, 100_000),
-            net_tx_bps: positive(60_000, 50_000)
+            net_tx_bps: positive(60_000, 50_000),
+            memory_rss_kb: domain.return_memory ? (used_kb * 1.15).to_i64.clamp(0_i64, total_kb) : (total_kb * 0.9).to_i64
           )
         else
           HostTypes::DomainStats.new(now, domain.name, domain.state, 0.0, domain.vcpus, domain.ram_mb * 1024, nil, 0_i64, 0_i64, 0_i64, 0_i64)

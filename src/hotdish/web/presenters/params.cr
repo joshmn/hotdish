@@ -295,7 +295,10 @@ module Hotdish
           ssh_password: bool(text(fields, "ssh_password"), false),
           ip_version: ip_version(fields),
           address6: text(fields, "address6", "ipv6"),
-          os: text(fields, "os")
+          os: text(fields, "os"),
+          extra_ipv4: int32(text(fields, "extra_ipv4"), "Extra IPv4 addresses") || 0,
+          extra_ipv6: int32(text(fields, "extra_ipv6"), "Extra IPv6 addresses") || 0,
+          extra_addresses: words(fields, "extra_addresses")
         )
       end
 

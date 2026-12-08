@@ -6,6 +6,7 @@ require "../../vms/ip_pool"
 require "../../host_hardening"
 require "../../host_cache"
 require "./job_subjects"
+require "./host_usage"
 
 module Hotdish
   module Web
@@ -31,6 +32,7 @@ module Hotdish
       property smart : Array(HostTypes::SmartReport) = [] of HostTypes::SmartReport
       property disk_uses : Array(DiskUse) = [] of DiskUse
       property disk_totals : HostDiskTotals? = nil
+      property usage : HostUsage? = nil
       property smart_error : String? = nil
       property hardening : Array(HostTypes::HardeningCheck) = [] of HostTypes::HardeningCheck
       property hardening_error : String? = nil
@@ -232,6 +234,7 @@ module Hotdish
             HostVm.new(machine, VMPresenter.state(machine, stats), stats)
           end
           page.health = health(row.id)
+          page.usage = HostUsagePresenter.build(page.vms, page.stats, vm_disk_totals(machines, page.stats))
         when "charts"
           page.charts = charts(row.id, range, range_from, range_to)
           page.bandwidth = BandwidthPresenter.view(row.id, nil, month)
@@ -253,6 +256,12 @@ module Hotdish
           page.vm_names = machines.to_h { |machine| {machine.id, machine.name} }
         end
         page
+      end
+
+      def self.vm_disk_totals(machines : Array(Hotdish::VMs::VM), stats : HostTypes::HostStats?) : HostDiskTotals
+        extra = Hotdish::VMs::Disks.totals
+        uses = machines.map { |machine| DiskUsePresenter.for(machine, machine.disk_gb + (extra[machine.id]? || 0_i64), false, limit: 100.0) }
+        DiskUsePresenter.totals(uses, stats)
       end
 
       def self.load_disk_uses(page : HostPage, machines : Array(Hotdish::VMs::VM)) : Nil

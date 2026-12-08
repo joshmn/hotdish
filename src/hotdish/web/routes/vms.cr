@@ -217,7 +217,7 @@ module Hotdish
           post "/api/v1/vms/:name/config" do |env|
             Api.vm(env) do |vm|
               fields = Params.from_request(env)
-              result = Hotdish::VMs::Service.change_config(vm, Params.text(fields, "cpu_mode"), Params.flag(fields, "watchdog"), Params.flag(fields, "autostart"), actor(env))
+              result = Hotdish::VMs::Service.change_config(vm, Params.text(fields, "cpu_mode"), Params.flag(fields, "watchdog"), Params.flag(fields, "autostart"), actor(env), Params.flag(fields, "return_memory"))
               config_json(vm, result.config).merge({ok: true, notes: result.notes}).to_json
             end
           end
@@ -877,7 +877,7 @@ module Hotdish
         def self.change_config(env : HTTP::Server::Context) : String
           with_vm(env) do |vm|
             fields = Params.from_form(env.params.body)
-            result = Hotdish::VMs::Service.change_config(vm, Params.text(fields, "cpu_mode"), Params.flag(fields, "watchdog"), Params.flag(fields, "autostart"), actor(env))
+            result = Hotdish::VMs::Service.change_config(vm, Params.text(fields, "cpu_mode"), Params.flag(fields, "watchdog"), Params.flag(fields, "autostart"), actor(env), Params.flag(fields, "return_memory"))
             message = result.pending.waiting? ? "Saved. The changes wait for #{vm.name} to restart. The top of the page lists what's waiting." : "Saved."
             message = ([message] + result.notes.map { |note| VMPresenter.sentence(note) }).join(" ")
             redirect_with(env, VMPresenter.settings_path(vm.name, "setup", "vm-config"), result.notes.empty? ? "success" : "warning", message)

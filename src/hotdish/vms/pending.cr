@@ -39,6 +39,7 @@ module Hotdish
         rows << Change.new("watchdog", "Restart the VM if it freezes", on_off(running.watchdog), on_off(saved.watchdog)) unless running.watchdog == saved.watchdog
         rows << Change.new("rng", "Random numbers from the host", on_off(running.rng), on_off(saved.rng)) if saved.rng && !running.rng
         rows << Change.new("discard", "Give freed disk space back to the host", on_off(running.discard), on_off(saved.discard)) if saved.discard && !running.discard
+        rows << Change.new("return_memory", "Give freed memory back to the host", on_off(running.return_memory), on_off(saved.return_memory)) unless running.return_memory == saved.return_memory
         rows << Change.new("crash_recovery", "Crash recovery", on_off(running.crash_recovery), on_off(saved.crash_recovery)) if saved.crash_recovery && !running.crash_recovery
         unless running.disks == saved.disks
           rows << Change.new("disks", "Disks", disks_text(running.disks, disk_names), disks_text(saved.disks, disk_names))

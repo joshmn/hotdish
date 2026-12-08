@@ -38,7 +38,8 @@ module Hotdish
           disk_read_bps: rate(previous.try(&.disk_read), sample.disk_read_bytes, elapsed),
           disk_write_bps: rate(previous.try(&.disk_write), sample.disk_write_bytes, elapsed),
           net_rx_bps: rate(previous.try(&.net_rx), sample.net_rx_bytes, elapsed),
-          net_tx_bps: rate(previous.try(&.net_tx), sample.net_tx_bytes, elapsed)
+          net_tx_bps: rate(previous.try(&.net_tx), sample.net_tx_bytes, elapsed),
+          memory_rss_kb: sample.balloon_rss_kb
         )
       end
 

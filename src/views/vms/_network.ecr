@@ -1,15 +1,14 @@
 <% vm = page.vm %>
 <% vm_path = Hotdish::Web::VMPresenter.path(vm.name) %>
-<% v6_entry = page.addresses.find(&.ipv6?) %>
-<% v6_only = vm.ip_address.nil? && !v6_entry.nil? %>
+<% v6_entries = page.addresses.select(&.ipv6?) %>
+<% v6_entry = v6_entries.first? %>
+<% has_v4 = !vm.ip_address.nil? %>
 <div class="row g-5">
   <div class="col-lg-8">
     <section class="mb-5">
       <div class="d-flex align-items-baseline gap-3 mb-3">
         <h2 class="h5 mb-0">Public IP addresses</h2>
-        <% unless v6_only %>
         <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#add_ip_form" aria-expanded="false" aria-controls="add_ip_form">Add an IP</button>
-        <% end %>
       </div>
       <% if vlan = page.vlan %>
       <p class="text-body-secondary">This VM's network card sits on VLAN <%= vlan %>, so new addresses come from pools on that VLAN.</p>
@@ -51,7 +50,6 @@
           </tbody>
         </table>
       </div>
-      <% unless v6_only %>
       <div class="collapse" id="add_ip_form">
         <form class="border-top pt-3" method="post" action="<%= h(vm_path) %>/ips">
           <%= csrf_field(env) %>
@@ -66,11 +64,10 @@
           <button class="btn btn-primary" type="submit">Add IP</button>
         </form>
       </div>
-      <p class="form-text mt-3 mb-0">Adds another IPv4 address to the same network card. Hot Dish configures it inside the VM through the guest agent, and the job finishes when the VM confirms it.</p>
-      <% end %>
+      <p class="form-text mt-3 mb-0">Adds another IPv4 address to the same network card. Hot Dish configures it inside the VM through the guest agent, and the job finishes when the VM confirms it. If the new address uses a different gateway than the main one, the VM sends its replies back through that gateway.</p>
     </section>
 
-    <% unless v6_only %>
+    <% if has_v4 %>
     <section class="border-top pt-4 mb-5" id="main-address">
       <h2 class="h5 mb-1">Main address</h2>
       <p class="text-body-secondary">Currently <span class="font-monospace"><%= h(vm.ip_address || "-") %></span>. Changing it rewrites the VM's network settings through the guest agent. If the agent isn't answering, set it from the <a class="d-inline-block py-1" href="<%= h(vm_path) %>/vnc">VNC console</a> instead.</p>
@@ -94,14 +91,16 @@
       <% has_block = Hotdish::VMs::IpPool.ipv6_block?(vm.host_id, Hotdish::VMs::IpPool::VlanMatch.only(page.vlan)) %>
       <% if v6_entry %>
       <dl class="row mb-2">
-        <dt class="col-4">Address</dt>
+        <% v6_entries.each_with_index do |entry, index| %>
+        <dt class="col-4"><%= index == 0 ? "Address" : "Extra" %></dt>
         <dd class="col-8 d-flex flex-wrap align-items-center gap-2">
-          <label class="visually-hidden" for="network_ipv6_value">IPv6 address</label>
-          <input class="form-control form-control-sm font-monospace w-auto flex-grow-1" id="network_ipv6_value" type="text" readonly value="<%= h(v6_entry.address) %>">
-          <button class="btn btn-sm btn-outline-secondary" type="button" data-copy="#network_ipv6_value">Copy</button>
+          <label class="visually-hidden" for="network_ipv6_value_<%= index %>">IPv6 address</label>
+          <input class="form-control form-control-sm font-monospace w-auto flex-grow-1" id="network_ipv6_value_<%= index %>" type="text" readonly value="<%= h(entry.address) %>">
+          <button class="btn btn-sm btn-outline-secondary" type="button" data-copy="#network_ipv6_value_<%= index %>">Copy</button>
         </dd>
+        <% end %>
       </dl>
-      <p class="text-body-secondary"><%= v6_entry.routed ? "Routed to this VM through " + h(page.host_name) + ". " : "" %>A VM gets one IPv6 address. Changing it rewrites the VM's network settings through the guest agent. The firewall below covers it the same way it covers the IPv4 address.</p>
+      <p class="text-body-secondary"><%= v6_entry.routed ? "Routed to this VM through " + h(page.host_name) + ". " : "" %>Changing the first address rewrites the VM's network settings through the guest agent. Remove extra ones from the list above. The firewall below covers every address the same way.</p>
       <form method="post" action="<%= h(vm_path) %>/ip">
         <%= csrf_field(env) %>
         <input type="hidden" name="tab" value="network">
@@ -112,6 +111,18 @@
         </div>
         <button class="btn btn-outline-secondary" type="submit">Change IPv6 address</button>
       </form>
+      <% if has_block %>
+      <form class="border-top pt-3 mt-3" method="post" action="<%= h(vm_path) %>/ips">
+        <%= csrf_field(env) %>
+        <input type="hidden" name="tab" value="network">
+        <input type="hidden" name="family" value="6">
+        <div class="mb-3">
+          <label class="form-label" for="add_more_ipv6_address">Another IPv6 address <span class="text-body-secondary fw-normal">(optional)</span></label>
+          <input class="form-control font-monospace" id="add_more_ipv6_address" name="address" type="text" autocomplete="off" spellcheck="false" placeholder="Leave blank for a random one">
+        </div>
+        <button class="btn btn-outline-secondary" type="submit">Add IPv6 address</button>
+      </form>
+      <% end %>
       <% elsif has_block %>
       <p class="text-body-secondary">This VM has no IPv6 address yet. Adding one takes an address from the IPv6 block on <%= h(page.host_name) %> and configures it inside the VM through the guest agent.</p>
       <form method="post" action="<%= h(vm_path) %>/ips">

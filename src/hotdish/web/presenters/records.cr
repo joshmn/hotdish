@@ -118,7 +118,9 @@ module Hotdish
       ssh_password : Bool = false,
       ip_version : String = "both",
       address6 : String? = nil,
-      os : String = Hotdish::OsProfiles::DEFAULT_ID do
+      os : String = Hotdish::OsProfiles::DEFAULT_ID,
+      extra_ipv4 : String = "",
+      extra_ipv6 : String = "" do
       PASSWORD_MODES = {"none", "set", "generate"}
 
       def self.defaults : CreateForm
@@ -153,7 +155,9 @@ module Hotdish
           (Params.bool(Params.text(fields, "ssh_password"), false) rescue false),
           {"both", "ipv4", "ipv6"}.includes?(Params.text(fields, "ip_version")) ? Params.text(fields, "ip_version").not_nil! : "both",
           Params.text(fields, "address6"),
-          Params.text(fields, "os") || base.os
+          Params.text(fields, "os") || base.os,
+          Params.text(fields, "extra_ipv4") || "",
+          Params.text(fields, "extra_ipv6") || ""
         )
       end
     end

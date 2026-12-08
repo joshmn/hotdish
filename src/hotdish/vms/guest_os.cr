@@ -59,10 +59,11 @@ module Hotdish
         v4 = addresses.reject(&.ipv6?)
         v6 = addresses.select(&.ipv6?)
         ipv6 = v6.first?.try do |first|
-          GuestNet::Keyfile::V6.new(v6.map { |entry| GuestNet::Keyfile::Address.new(IPv6.normalize(entry.address), entry.prefix) }, IPv6.normalize(first.gateway), first.dns.map { |server| IPv6.normalize(server) })
+          GuestNet::Keyfile::V6.new(v6.map { |entry| GuestNet::Keyfile::Address.new(IPv6.normalize(entry.address), entry.prefix, IPv6.normalize(entry.gateway), true) }, IPv6.normalize(first.gateway), first.dns.map { |server| IPv6.normalize(server) })
         end
         primary = v4.find(&.is_primary) || v4.first?
-        entries = v4.map { |entry| GuestNet::Keyfile::Address.new(IPv4.normalize(entry.address), entry.prefix) }
+        v4 = [primary] + v4.reject { |entry| entry.id == primary.id } if primary
+        entries = v4.map { |entry| GuestNet::Keyfile::Address.new(IPv4.normalize(entry.address), entry.prefix, IPv4.normalize(entry.gateway), entry.on_link) }
         gateway = primary.try { |entry| IPv4.normalize(entry.gateway) } || ""
         dns = primary.try(&.dns.map { |server| IPv4.normalize(server) }) || [] of String
         GuestNet::Keyfile.main(mac, entries, gateway, dns, primary.try(&.on_link) || false, ipv6)

@@ -4,8 +4,9 @@ require "../host"
 module Hotdish
   class LocalHost < Host
     module Tuning
-      DISCARD = "unmap"
-      RNG     = "/dev/urandom"
+      DISCARD             = "unmap"
+      RNG                 = "/dev/urandom"
+      FREE_PAGE_REPORTING = "freePageReporting"
 
       record Flags, discard : Bool, rng : Bool, cpu_weight : Bool, panic : Bool, restarts_on_crash : Bool do
         def crash_recovery? : Bool
@@ -47,6 +48,18 @@ module Hotdish
         return text if document.xpath_node("/domain/on_crash")
         index = text.index("<devices>") || raise Host::Error.new("this VM's definition has no devices section")
         text.insert(index, "<on_crash>restart</on_crash>\n  ")
+      end
+
+      def self.balloon(document : XML::Node) : XML::Node?
+        document.xpath_nodes("/domain/devices/memballoon").find { |node| node["model"]? == "virtio" }
+      end
+
+      def self.return_memory?(document : XML::Node) : Bool
+        balloon(document).try(&.[]?(FREE_PAGE_REPORTING)) == "on"
+      end
+
+      def self.balloon_xml(return_memory : Bool) : String
+        %(<memballoon model="virtio"#{return_memory ? %( #{FREE_PAGE_REPORTING}="on") : ""}><stats period="5"/></memballoon>)
       end
 
       def self.arch(document : XML::Node) : String

@@ -51,10 +51,12 @@ module Hotdish
           wanted_family = address.presence.try { |text| IPv6.family(text) } || family || main.family
           old = if wanted_family == main.family
                   main
+                elsif lead = IpPool.lead_for(current.id, wanted_family)
+                  lead
                 elsif wanted_family == 6
-                  IpPool.ipv6_for(current.id) || raise ValidationError.new("#{current.name} has no IPv6 address yet. Add one instead")
+                  raise ValidationError.new("#{current.name} has no IPv6 address yet. Add one instead")
                 else
-                  raise ValidationError.new("#{current.name} has no IPv4 address, so there's none to change")
+                  raise ValidationError.new("#{current.name} has no IPv4 address yet. Add one instead")
                 end
           if pending = IpPool.reserved_for(current.id)
             raise Error.new("#{current.name} still has #{pending.address} reserved from an earlier change. Check the jobs page and clear it by hand before trying again")
@@ -89,14 +91,10 @@ module Hotdish
             raise Error.new("#{current.name} still has #{pending.address} reserved from an earlier change. Check the jobs page before adding another")
           end
           ipv6 = (address.presence.try { |text| IPv6.family(text) } || family || 4) == 6
-          if ipv6
-            if existing = IpPool.ipv6_for(current.id)
-              raise ValidationError.new("#{current.name} already has the IPv6 address #{existing.address}. A VM gets one IPv6 address. Use Change to pick another")
-            end
-            raise ValidationError.new(host.ipv6_update_message) unless host.ipv6?
-          elsif IpPool.address_for(current.id).try(&.ipv6?)
-            raise ValidationError.new("#{current.name} is IPv6-only, so it can't take IPv4 addresses")
+          if IpPool.addresses_for(current.id).size >= Networking::MAX_ADDRESSES
+            raise ValidationError.new("#{current.name} already has #{Networking::MAX_ADDRESSES} addresses, which is as many as a VM can have")
           end
+          raise ValidationError.new(host.ipv6_update_message) if ipv6 && !host.ipv6?
           GuestOs.require!(current, "add an address")
           ensure_agent!(host, current, "an address can't be added from here")
           fresh = if ipv6
@@ -298,6 +296,44 @@ module Hotdish
           restore_network(host, vm, IpPool.addresses_for(vm.id), reporter)
           Audit.record("vm.removed_ip", actor, vm.name, details.merge({"error" => error.message.to_s}), Audit::Result::Failed)
           raise error
+        end
+      end
+
+      def self.finish_extras(host : Host, vm : VM, network : HostTypes::NetworkSpec, reporter : Jobs::Reporter, cloud_init : Bool) : Nil
+        return if network.extra.empty?
+        current_agent = begin
+          host.supports?(Networking::EXTRAS_FEATURE)
+        rescue Host::Error
+          false
+        end
+        profile = GuestOs.profile_for(vm)
+        unless current_agent
+          reporter.phase("letting the extra addresses through the traffic filter")
+          host.set_ip_filter(vm.name, network.mac, network.addresses)
+        end
+        needs_guest = !current_agent || (cloud_init && profile.try(&.network_manager?) && Networking.policy_routing?(network))
+        return unless needs_guest
+        words = network.extra.map { |entry| "#{entry.address}/#{entry.prefix}" }.join(", ")
+        unless profile
+          reporter.log("Hot Dish doesn't know how #{vm.name} sets up its network, so it couldn't write the extra addresses into it. Set #{words} from its Console")
+          return
+        end
+        reporter.phase("writing the extra addresses into #{vm.name}")
+        begin
+          GuestOs.write_main(host, vm, profile, IpPool.addresses_for(vm.id))
+        rescue error : Error | Host::Error
+          reporter.log("couldn't write the extra addresses into #{vm.name}: #{error.message}. Set #{words} from its Console")
+          return
+        end
+        begin
+          result = GuestOs.apply_main(host, vm, profile, netplan_timeout)
+          if result.timed_out || result.success?
+            reporter.log("wrote #{words} into #{vm.name}'s network settings")
+          else
+            reporter.log("#{vm.name} didn't take its new network settings (#{result.stderr.strip.presence || "exit #{result.exit_code}"}). Set #{words} from its Console")
+          end
+        rescue error : Host::Error
+          reporter.log("the VM dropped the connection while applying its network settings, which is expected: #{error.message}")
         end
       end
 

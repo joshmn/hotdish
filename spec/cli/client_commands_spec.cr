@@ -170,6 +170,18 @@ describe "host set" do
       run(["host", "nope"]).should eq(2)
     end
   end
+
+  it "sends the new vm defaults, with default as an empty cpu model" do
+    with_panel do |seen|
+      run(["host", "set", "local", "--return-memory", "off", "--cpu-model", "host-passthrough"]).should eq(0)
+      body = seen.last.body.as(JSON::Any)
+      body["return_memory"].as_bool.should be_false
+      body["cpu_mode"].as_s.should eq("host-passthrough")
+      body["accepts_new_vms"]?.should be_nil
+      run(["host", "set", "local", "--cpu-model", "default"]).should eq(0)
+      seen.last.body.as(JSON::Any)["cpu_mode"].as_s.should eq("")
+    end
+  end
 end
 
 describe "vm exec exit codes" do

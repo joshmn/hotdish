@@ -16,6 +16,7 @@ require "../presenters/host_presenter"
 require "../presenters/dashboard_presenter"
 require "../../vms/ip_pool"
 require "../../vms/intake"
+require "../../vms/host_defaults"
 require "../../realtime/host_shell"
 
 module Hotdish
@@ -44,7 +45,9 @@ module Hotdish
           needs_hardening : Bool = false,
           tailscale : Bool? = nil,
           choices_blocked : Bool = false,
-          accepts_new_vms : Bool = true do
+          accepts_new_vms : Bool = true,
+          return_memory : Bool = true,
+          cpu_mode : String? = nil do
           def local? : Bool
             kind == "local"
           end
@@ -79,6 +82,8 @@ module Hotdish
               hardened:        !needs_hardening,
               s3_custom:       s3_custom,
               accepts_new_vms: accepts_new_vms,
+              return_memory:   return_memory,
+              cpu_mode:        cpu_mode,
             }
           end
         end
@@ -207,6 +212,10 @@ module Hotdish
             save_new_vms(env)
           end
 
+          post "/hosts/:id/vm-defaults" do |env|
+            save_vm_defaults(env)
+          end
+
           get "/api/v1/hosts" do |env|
             env.response.content_type = "application/json"
             {hosts: rows.map(&.to_json_hash)}.to_json
@@ -216,8 +225,15 @@ module Hotdish
             Api.call(env) do
               row = find_api(env) || raise Hotdish::VMs::NotFoundError.new("that host doesn't exist")
               fields = Params.from_request(env)
-              raw = Params.text(fields, "accepts_new_vms") || raise Hotdish::VMs::ValidationError.new("accepts_new_vms must be true or false")
-              Hotdish::VMs::Intake.set(row.id, Params.bool(raw, true), actor(env))
+              accepts = Params.text(fields, "accepts_new_vms")
+              memory = Params.text(fields, "return_memory")
+              cpu_given = fields.has_key?("cpu_mode")
+              if accepts.nil? && memory.nil? && !cpu_given
+                raise Hotdish::VMs::ValidationError.new("say what to change: accepts_new_vms or return_memory as true or false, or cpu_mode as host-model, host-passthrough or empty for the default")
+              end
+              accepts.try { |raw| Hotdish::VMs::Intake.set(row.id, Params.bool(raw, true), actor(env)) }
+              memory.try { |raw| Hotdish::VMs::HostDefaults.set_return_memory(row.id, Params.bool(raw, true), actor(env)) }
+              Hotdish::VMs::HostDefaults.set_cpu_mode(row.id, Params.text(fields, "cpu_mode").presence, actor(env)) if cpu_given
               updated = rows.find { |entry| entry.id == row.id } || row
               {host: updated.to_json_hash}.to_json
             end
@@ -248,7 +264,7 @@ module Hotdish
             SELECT h.id, h.name, h.kind, h.status, h.agent_version, h.arch, h.last_seen_at, h.behind_events,
               (SELECT COUNT(*) FROM vms WHERE vms.host_id = h.id), h.outdated,
               (h.s3_access_key IS NOT NULL AND h.s3_secret_key IS NOT NULL), COALESCE(h.s3_prefix, ''), h.cert_not_after, h.address, h.connected_from,
-              h.hardening_checks, h.tailscale, h.hardening_overrides, h.hardening_choices_ok, h.accepts_new_vms
+              h.hardening_checks, h.tailscale, h.hardening_overrides, h.hardening_choices_ok, h.accepts_new_vms, h.return_memory, h.cpu_mode
             FROM hosts h ORDER BY h.id
             SQL
             id = rs.read(Int64)
@@ -271,6 +287,8 @@ module Hotdish
             overrides = Hotdish::HostHardening::Policy.parse_overrides(rs.read(String?))
             choices_ok = rs.read(Int64) == 1
             accepts = rs.read(Int64) != 0
+            return_memory = rs.read(Int64) != 0
+            cpu_mode = rs.read(String?).try { |mode| mode if HostTypes::CPU_MODES.includes?(mode) }
             choices = begin
               Hotdish::HostHardening::Policy.resolve(defaults, overrides, tailscale, kind == "local" ? Hotdish::HostHardening::Policy.agent_port_for_local : 0)
             rescue Hotdish::HostHardening::ChoiceError
@@ -279,7 +297,7 @@ module Hotdish
             needs_hardening = Hotdish::HostHardening::Checklist.needs_hardening?(checks, choices)
             blocked = kind == "remote" && !checks.nil? && !choices_ok && !choices.nil? && !choices.factory?
             status = "reconnecting" if kind == "remote" && status == "offline" && !flagged && Remote::Controller.reconnecting?(id)
-            Row.new(id, name, kind, status, version, arch, seen, behind, vms, Remote::Controller.registry.remote?(id).try(&.online?) || false, flagged, custom, prefix, expires, address, connected_from, needs_hardening, tailscale, blocked, accepts)
+            Row.new(id, name, kind, status, version, arch, seen, behind, vms, Remote::Controller.registry.remote?(id).try(&.online?) || false, flagged, custom, prefix, expires, address, connected_from, needs_hardening, tailscale, blocked, accepts, return_memory, cpu_mode)
           end
         end
 
@@ -538,6 +556,20 @@ module Hotdish
           Hotdish::VMs::Intake.set(row.id, on, actor(env))
           message = on ? "#{row.name} accepts new VMs again." : "#{row.name} won't accept new VMs. The ones already on it keep running."
           redirect_with(env, HostPresenter.path(row.id, "settings"), "success", message)
+        end
+
+        def self.save_vm_defaults(env : HTTP::Server::Context) : String?
+          row = find(env)
+          return redirect_with(env, "/hosts", "error", "That host doesn't exist.") unless row
+          mode = env.params.body["cpu_mode"]?.presence
+          memory = env.params.body["return_memory"]? == "true"
+          begin
+            Hotdish::VMs::HostDefaults.set_cpu_mode(row.id, mode, actor(env)) unless mode == row.cpu_mode
+            Hotdish::VMs::HostDefaults.set_return_memory(row.id, memory, actor(env)) unless memory == row.return_memory
+          rescue error : Hotdish::VMs::ValidationError
+            return redirect_with(env, HostPresenter.path(row.id, "settings"), "error", VMPresenter.sentence(error.message))
+          end
+          redirect_with(env, HostPresenter.path(row.id, "settings"), "success", "Saved. New VMs on #{row.name} get these, and VMs already on it keep what they have.")
         end
 
         def self.remove(env : HTTP::Server::Context) : String?

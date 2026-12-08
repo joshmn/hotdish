@@ -20,12 +20,12 @@ module Hotdish
       record Login, url : String, token_stdin : Bool
       record Upgrade, check : Bool, version : String?, force : Bool, allow_downgrade : Bool
       record VMList, json : Bool
-      record VMCreate, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, address : String?, image : String?, script : String?, host : String?, baseline : Bool, protected : Bool, wait : Bool, json : Bool, password : String? = nil, ssh_password : Bool = false, ip_version : String? = nil, address6 : String? = nil, os : String? = nil, iso : String? = nil, drivers : String? = nil, system : String? = nil, firmware : String? = nil, tpm : Bool? = nil
+      record VMCreate, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, address : String?, image : String?, script : String?, host : String?, baseline : Bool, protected : Bool, wait : Bool, json : Bool, password : String? = nil, ssh_password : Bool = false, ip_version : String? = nil, address6 : String? = nil, os : String? = nil, iso : String? = nil, drivers : String? = nil, system : String? = nil, firmware : String? = nil, tpm : Bool? = nil, extra_ipv4 : Int32? = nil, extra_ipv6 : Int32? = nil, extra_addresses : Array(String) = [] of String
       record VMPassword, name : String, source : String, json : Bool
       record VMPower, action : String, name : String, force : Bool, yes : Bool, wait : Bool, json : Bool
       record VMResize, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, restart : Bool, wait : Bool, json : Bool
       record VMLimits, name : String, values : Hash(String, Int64), none : Bool, json : Bool
-      record VMConfig, name : String, cpu_mode : String?, watchdog : Bool?, autostart : Bool?, json : Bool
+      record VMConfig, name : String, cpu_mode : String?, watchdog : Bool?, autostart : Bool?, return_memory : Bool?, json : Bool
       record VMDns, name : String, servers : Array(String), range : Bool, wait : Bool, json : Bool
       record VMRestart, name : String, at : String?, cancel : Bool, wait : Bool, json : Bool
       record VMIP, name : String, address : String, wait : Bool, json : Bool, family : Int32? = nil
@@ -40,7 +40,7 @@ module Hotdish
       record SnapshotSchedule, name : String?, changes : Hash(String, String), reset : Bool, json : Bool
       record IPList, json : Bool
       record HostList, json : Bool
-      record HostSet, name : String, new_vms : Bool, json : Bool
+      record HostSet, name : String, new_vms : Bool?, return_memory : Bool?, cpu_mode : String?, json : Bool
       record HostJoinCommand, name : String?, tailscale : Bool, bridge : Bool, json : Bool
       record MakeBridge, existing : Bool
       record Audit, since : String, limit : Int32?, json : Bool
@@ -249,7 +249,10 @@ module Hotdish
         system = nil
         firmware = nil
         tpm = nil
-        banner = "vm create <name> [--cpu 2] [--ram 4G] [--disk 40G] [--ip auto|address] [--ipv6 auto|address] [--only-ipv4|--only-ipv6] [--os id] [--script name] [--host name] [--no-baseline] [--unprotected] [--password-prompt|--password-stdin|--password-hash-stdin|--generate-password] [--ssh-password] [--iso name [--drivers name] [--system linux|windows-11|...] [--firmware uefi|bios] [--tpm|--no-tpm]] [--wait] [--json]"
+        extra_ipv4 = nil
+        extra_ipv6 = nil
+        extra_addresses = [] of String
+        banner = "vm create <name> [--cpu 2] [--ram 4G] [--disk 40G] [--ip auto|address] [--ipv6 auto|address] [--extra-ipv4 N] [--extra-ipv6 N] [--extra-ip address] [--only-ipv4|--only-ipv6] [--os id] [--script name] [--host name] [--no-baseline] [--unprotected] [--password-prompt|--password-stdin|--password-hash-stdin|--generate-password] [--ssh-password] [--iso name [--drivers name] [--system linux|windows-11|...] [--firmware uefi|bios] [--tpm|--no-tpm]] [--wait] [--json]"
         parsed = scan(argv, banner) do |parser|
           parser.on("--iso NAME", "install from this ISO by hand instead of using a cloud image") { |value| iso = value }
           parser.on("--drivers NAME", "attach a second ISO as another cd drive, like virtio-win.iso") { |value| drivers = value }
@@ -262,6 +265,9 @@ module Hotdish
           parser.on("--disk SIZE", "disk size in whole gigabytes, like 40G") { |value| disk = Size.disk_gb(value) }
           parser.on("--ip ADDRESS", "an address from the pool, or auto to pick the next free one") { |value| address = value == "auto" ? nil : value }
           parser.on("--ipv6 ADDRESS", "an address from the host's ipv6 block, or auto to pick one") { |value| address6 = value == "auto" ? nil : value }
+          parser.on("--extra-ipv4 N", "this many more ipv4 addresses from the pool on the same network card") { |value| extra_ipv4 = int!(value, "extra-ipv4") }
+          parser.on("--extra-ipv6 N", "this many more ipv6 addresses from the host's block") { |value| extra_ipv6 = int!(value, "extra-ipv6") }
+          parser.on("--extra-ip ADDRESS", "a specific extra address, repeat it for more (counts toward --extra-ipv4 or --extra-ipv6)") { |value| extra_addresses << value }
           parser.on("--only-ipv4", "no ipv6 address, even if the host has a block") { ip_version = "ipv4" }
           parser.on("--only-ipv6", "no ipv4 address (the vm can't reach ipv4-only sites)") { ip_version = "ipv6" }
           parser.on("--os ID", "operating system id, see hotdish os list") { |value| os = value }
@@ -283,7 +289,10 @@ module Hotdish
         if iso && (os || image)
           raise UsageError.new("pick --iso or --os, not both")
         end
-        VMCreate.new(name, vcpus, ram, disk, address, image, script, host, baseline, protect, wait, json, password, ssh_password, ip_version, address6, os, iso, drivers, system, firmware, tpm)
+        if iso && (extra_ipv4 || extra_ipv6 || !extra_addresses.empty?)
+          raise UsageError.new("--extra-ipv4, --extra-ipv6 and --extra-ip don't go with --iso, add addresses once it's installed")
+        end
+        VMCreate.new(name, vcpus, ram, disk, address, image, script, host, baseline, protect, wait, json, password, ssh_password, ip_version, address6, os, iso, drivers, system, firmware, tpm, extra_ipv4, extra_ipv6, extra_addresses)
       end
 
       def self.vm_password(argv : Array(String)) : VMPassword
@@ -361,8 +370,9 @@ module Hotdish
         cpu_mode = nil
         watchdog = nil
         autostart = nil
+        return_memory = nil
         json = false
-        banner = "vm config <name> [--cpu-model host-model|host-passthrough] [--watchdog on|off] [--autostart on|off] [--json]"
+        banner = "vm config <name> [--cpu-model host-model|host-passthrough] [--watchdog on|off] [--autostart on|off] [--return-memory on|off] [--json]"
         parsed = scan(argv, banner) do |parser|
           parser.on("--cpu-model MODE", "host-model or host-passthrough (applies after a restart)") do |value|
             raise UsageError.new("--cpu-model takes host-model or host-passthrough") unless CPU_MODE_NAMES.includes?(value)
@@ -370,9 +380,10 @@ module Hotdish
           end
           parser.on("--watchdog STATE", "restart the vm if it freezes, on or off (applies after a restart)") { |value| watchdog = on_off!(value, "watchdog") }
           parser.on("--autostart STATE", "start the vm when its host boots, on or off") { |value| autostart = on_off!(value, "autostart") }
+          parser.on("--return-memory STATE", "give memory the vm frees back to the host, on or off (applies after a restart)") { |value| return_memory = on_off!(value, "return-memory") }
           parser.on("--json", "print the raw api response as json") { json = true }
         end
-        VMConfig.new(vm_name!(exactly(parsed, 1, banner).first), cpu_mode, watchdog, autostart, json)
+        VMConfig.new(vm_name!(exactly(parsed, 1, banner).first), cpu_mode, watchdog, autostart, return_memory, json)
       end
 
       def self.vm_dns(argv : Array(String)) : VMDns
@@ -638,8 +649,10 @@ module Hotdish
 
       def self.host_set(argv : Array(String)) : HostSet
         new_vms = nil
+        return_memory = nil
+        cpu_mode = nil
         json = false
-        banner = "host set <name> --new-vms on|off [--json]"
+        banner = "host set <name> [--new-vms on|off] [--return-memory on|off] [--cpu-model host-model|host-passthrough|default] [--json]"
         parsed = scan(argv, banner) do |parser|
           parser.on("--new-vms ON_OR_OFF", "on or off: whether the panel puts new vms on this host") do |value|
             case value.downcase
@@ -648,12 +661,16 @@ module Hotdish
             else            raise UsageError.new("--new-vms takes on or off")
             end
           end
+          parser.on("--return-memory ON_OR_OFF", "on or off: whether new vms on this host give freed memory back to it") { |value| return_memory = on_off!(value, "return-memory") }
+          parser.on("--cpu-model MODE", "host-model, host-passthrough, or default to follow the defaults page, for new vms on this host") do |value|
+            raise UsageError.new("--cpu-model takes host-model, host-passthrough or default") unless CPU_MODE_NAMES.includes?(value) || value == "default"
+            cpu_mode = value
+          end
           parser.on("--json", "print the raw api response as json") { json = true }
         end
         name = exactly(parsed, 1, banner).first
-        chosen = new_vms
-        raise UsageError.new("say what to change, like --new-vms off") if chosen.nil?
-        HostSet.new(name, chosen, json)
+        raise UsageError.new("say what to change, like --new-vms off") if new_vms.nil? && return_memory.nil? && cpu_mode.nil?
+        HostSet.new(name, new_vms, return_memory, cpu_mode, json)
       end
 
       def self.host_join_command(argv : Array(String)) : HostJoinCommand

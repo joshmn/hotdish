@@ -5,6 +5,7 @@ require "../host"
 require "../os_profiles"
 require "../data_disk_names"
 require "../guest_watchdog"
+require "../guest_net/routing"
 
 module Hotdish
   class LocalHost < Host
@@ -108,9 +109,13 @@ module Hotdish
           entries.any?(&.ipv6?)
         end
 
-        def default_route(entry : HostTypes::AddressSpec) : String
-          return "default" if netplan
-          quote(entry.ipv6? ? "::/0" : "0.0.0.0/0")
+        def plan : GuestNet::Routing::Plan
+          ordered = entries.reject(&.ipv6?) + entries.select(&.ipv6?)
+          GuestNet::Routing.plan(ordered.map { |entry| GuestNet::Routing::Entry.new(entry.address, entry.prefix, entry.gateway, entry.on_link) })
+        end
+
+        def routes : String
+          String.build { |io| GuestNet::Routing.write_netplan(io, "    ", plan, netplan, netplan) }
         end
 
         def dns : Array(String)

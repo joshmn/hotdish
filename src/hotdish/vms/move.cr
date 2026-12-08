@@ -88,7 +88,8 @@ module Hotdish
         manual_network : Bool = false,
         new_prefix : Int32? = nil,
         new_gateway : String? = nil,
-        new_dns : Array(String) = [] of String do
+        new_dns : Array(String) = [] of String,
+        old_extras : Array(String) = [] of String do
         include JSON::Serializable
 
         def ready? : Bool
@@ -134,7 +135,12 @@ module Hotdish
         end
         held = IpPool.addresses_for(vm.id)
         needs_ipv4 = held.empty? || held.any? { |entry| !entry.ipv6? }
-        return "#{name} has no free addresses in its IP pool. Add some on the Network page first" if needs_ipv4 && IpPool.free_count(host_id) == 0
+        free = needs_ipv4 ? IpPool.free_count(host_id) : 0
+        return "#{name} has no free addresses in its IP pool. Add some on the Network page first" if needs_ipv4 && free == 0
+        wanted4 = held.count { |entry| !entry.ipv6? }
+        if wanted4 > free
+          return "#{name} has #{free} free #{free == 1 ? "address" : "addresses"} in its IP pool and #{vm.name} needs #{wanted4}. Add more on the Network page first, or remove some of #{vm.name}'s extra addresses"
+        end
         begin
           host.move_info
         rescue error : Host::Error
@@ -182,12 +188,10 @@ module Hotdish
         held = IpPool.addresses_for(current.id)
         old_ipv6 = held.find(&.ipv6?)
         ipv6_only = !old_ipv6.nil? && held.none? { |entry| !entry.ipv6? }
-        extras = held.reject(&.is_primary).reject(&.ipv6?)
-        unless extras.empty?
-          problems << "Remove #{current.name}'s extra addresses first (#{extras.map(&.address).join(", ")}). Only the main address is replaced on the new host"
-        end
+        parts = Networking.split(held)
+        old_extras = parts.try(&.[2]) || [] of IpPool::Address
         data_disks = Hotdish.db.reader.query_all("SELECT name FROM vm_disks WHERE vm_id = ? ORDER BY name", current.id, as: String)
-        primary = ipv6_only ? nil : IpPool.address_for(current.id)
+        primary = ipv6_only ? nil : IpPool.lead_for(current.id, 4)
         arch = arch_of(current.host_id)
         if problem = target_problem(current, host_id, target_name, arch)
           problems << problem
@@ -224,6 +228,18 @@ module Hotdish
         disk.try { |found| problems.concat(source_problems(current.name, found, data_disks)) } unless stale_source
 
         picked = ipv6_only ? nil : peek_address(host_id, address, problems, target_name)
+        if picked
+          extra4 = held.count { |entry| !entry.ipv6? } - 1
+          if extra4 > 0
+            mac = (picked.provider_mac || current.mac).downcase
+            room = IpPool.free_extra_count(host_id, IpPool::VlanMatch.only(picked.vlan), mac)
+            room -= 1 if picked.free? && (picked.provider_mac.nil? || picked.provider_mac.try(&.downcase) == mac)
+            if room < extra4
+              where = picked.vlan.try { |tag| " on VLAN #{tag}, which #{picked.address} is on" } || ""
+              problems << "#{target_name} has #{room} free #{room == 1 ? "address" : "addresses"}#{where} for #{current.name}'s #{extra4} extra #{extra4 == 1 ? "address" : "addresses"}. Add more on its Network tab first, or remove some of #{current.name}'s extra addresses"
+            end
+          end
+        end
         block = nil
         if old_ipv6 && (ipv6_only || picked)
           same_vlan = ipv6_only ? IpPool::VlanMatch.any : IpPool::VlanMatch.only(picked.try(&.vlan))
@@ -303,7 +319,8 @@ module Hotdish
           manual_network: manual,
           new_prefix: manual ? picked.try(&.prefix) : nil,
           new_gateway: manual ? picked.try(&.gateway) : nil,
-          new_dns: manual ? (picked.try(&.dns) || [] of String) : [] of String
+          new_dns: manual ? (picked.try(&.dns) || [] of String) : [] of String,
+          old_extras: old_extras.map(&.address)
         )
       end
 
@@ -376,17 +393,22 @@ module Hotdish
           details["snapshots"] = plan.snapshots.size.to_s unless plan.snapshots.empty?
           source = Service.host_for(current)
           target = Hosts.get?(host_id) || raise Error.new("#{target_name} isn't connected to the panel")
-          move_id, reserved, reserved6 = reserve(current, source, target, plan.ipv6_only ? address.presence : plan.address, plan.ipv6_only, !plan.old_ipv6.nil?)
+          move_id, reserved, reserved6, extras = reserve(current, source, target, plan.ipv6_only ? address.presence : plan.address, plan.ipv6_only, !plan.old_ipv6.nil?)
           begin
             params = {"from" => source.name, "to" => target.name, "address" => reserved.address, "address_id" => reserved.id.to_s, "links" => plan.links.join(","), "force_off" => force_off.to_s}
             reserved6.try { |extra| params["ipv6"] = extra.address; params["ipv6_id"] = extra.id.to_s }
+            unless extras.empty?
+              params["extra"] = extras.map(&.address).join(",")
+              params["extra_ids"] = extras.map(&.id).join(",")
+            end
             job_id = Service.enqueue_claimed("vm.move", source, current.id, current.name, actor, params, [source.id, target.id]) do |reporter|
-              Runner.new(move_id, current, source, target, reserved, plan.links, force_off, actor, reporter, reserved6).run
+              Runner.new(move_id, current, source, target, reserved, plan.links, force_off, actor, reporter, reserved6, extras).run
             end
           rescue error
             Hotdish.db.transaction do |conn|
               conn.exec("#{IpPool::RELEASE_ADDRESS_SQL} AND vm_id = ?", reserved.id, current.id)
               IpPool.release_ipv6_reserved_on(conn, target.id, current.id)
+              IpPool.release_reserved_on(conn, target.id, current.id)
               conn.exec(IpPool::DROP_FREE_V6_SQL)
               conn.exec("DELETE FROM vm_moves WHERE id = ?", move_id)
             end
@@ -404,26 +426,28 @@ module Hotdish
           vm_id = job.vm_id || raise Error.new("job #{job.id} has no VM")
           address_id = params["address_id"]?.try(&.to_i64?) || raise Error.new("job #{job.id} has no address")
           ipv6_id = params["ipv6_id"]?.try(&.to_i64?)
+          extra_ids = params["extra_ids"]?.to_s.split(",").compact_map(&.to_i64?)
           links = params["links"]?.to_s.split(",").reject(&.empty?)
           force_off = params["force_off"]? == "true"
           actor = job.audit_actor
-          ->(reporter : Jobs::DatabaseReporter) { resume_waiting(job, vm_id, address_id, ipv6_id, links, force_off, actor, reporter) }
+          ->(reporter : Jobs::DatabaseReporter) { resume_waiting(job, vm_id, address_id, ipv6_id, links, force_off, actor, reporter, extra_ids) }
         end
       end
 
-      def self.resume_waiting(job : Jobs::Job, vm_id : Int64, address_id : Int64, ipv6_id : Int64?, links : Array(String), force_off : Bool, actor : Audit::Actor, reporter : Jobs::DatabaseReporter) : Nil
+      def self.resume_waiting(job : Jobs::Job, vm_id : Int64, address_id : Int64, ipv6_id : Int64?, links : Array(String), force_off : Bool, actor : Audit::Actor, reporter : Jobs::DatabaseReporter, extra_ids : Array(Int64) = [] of Int64) : Nil
         vm = Repo.find?(vm_id) || raise Error.new("the VM was deleted before its move started")
         move = Moving.for_job(job.id)
         source = Hosts.get?(vm.host_id)
         target = move.try { |row| Hosts.get?(row.target_host_id) }
         address = IpPool.find_by_id?(address_id)
-        unless move && move.state == "running" && source && target && address
+        extras = extra_ids.compact_map { |id| IpPool.find_by_id?(id) }.select { |entry| entry.vm_id == vm_id }
+        unless move && move.state == "running" && source && target && address && extras.size == extra_ids.size
           settle_interrupted(vm, job, reporter)
           raise Error.new("couldn't pick the move back up after the panel restarted. Start it again")
         end
         Locks.claim(source.id, vm.name)
         begin
-          Runner.new(move.id, vm, source, target, address, links, force_off, actor, reporter, ipv6_id.try { |id| IpPool.find_by_id?(id) }).run
+          Runner.new(move.id, vm, source, target, address, links, force_off, actor, reporter, ipv6_id.try { |id| IpPool.find_by_id?(id) }, extras).run
         ensure
           Locks.release(source.id, vm.name)
         end
@@ -453,6 +477,7 @@ module Hotdish
         Hotdish.db.transaction do |conn|
           move.address_id.try { |id| conn.exec("#{IpPool::RELEASE_ADDRESS_SQL} AND vm_id = ?", id, current.id) }
           IpPool.release_ipv6_reserved_on(conn, move.target_host_id, current.id)
+          IpPool.release_reserved_on(conn, move.target_host_id, current.id)
           conn.exec(IpPool::DROP_FREE_V6_SQL)
         end
         if move.was_running
@@ -523,7 +548,7 @@ module Hotdish
         "about #{hours} hours"
       end
 
-      private def self.reserve(vm : VM, source : Host, target : Host, address : String?, ipv6_only : Bool, ipv6 : Bool) : {Int64, IpPool::Address, IpPool::Address?}
+      private def self.reserve(vm : VM, source : Host, target : Host, address : String?, ipv6_only : Bool, ipv6 : Bool) : {Int64, IpPool::Address, IpPool::Address?, Array(IpPool::Address)}
         Hotdish.db.transaction do |conn|
           if conn.query_one("SELECT COUNT(*) FROM backups WHERE vm_id = ? AND status = 'running'", vm.id, as: Int64) > 0
             raise BusyError.new("#{vm.name} is being backed up. Move it after the backup finishes")
@@ -536,12 +561,22 @@ module Hotdish
                      else
                        IpPool.reserve_in(conn, target.id, vm.id, address, false)
                      end
-          reserved6 = ipv6 && !ipv6_only ? IpPool.reserve_ipv6_in(conn, target.id, vm.id, nil, IpPool::VlanMatch.only(reserved.vlan)) : nil
+          same_vlan = IpPool::VlanMatch.only(reserved.vlan)
+          reserved6 = ipv6 && !ipv6_only ? IpPool.reserve_ipv6_in(conn, target.id, vm.id, nil, same_vlan) : nil
+          held = IpPool.addresses_for(vm.id).select { |entry| entry.state == "used" }
+          mac = (reserved.provider_mac || vm.mac).downcase
+          extras = [] of IpPool::Address
+          (held.count { |entry| !entry.ipv6? } - (ipv6_only ? 0 : 1)).times do
+            extras << IpPool.reserve_in(conn, target.id, vm.id, nil, false, mac, same_vlan)
+          end
+          (held.count(&.ipv6?) - 1).times do
+            extras << IpPool.reserve_ipv6_in(conn, target.id, vm.id, nil, same_vlan)
+          end
           move_id = conn.exec(
             "INSERT INTO vm_moves (vm_id, vm_name, source_host_id, target_host_id, address_id) VALUES (?, ?, ?, ?, ?)",
             vm.id, vm.name, source.id, target.id, reserved.id
           ).last_insert_id
-          {move_id, reserved, reserved6}
+          {move_id, reserved, reserved6, extras}
         end
       end
 

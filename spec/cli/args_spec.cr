@@ -263,6 +263,13 @@ describe Hotdish::CLI::Args do
     expect_raises(Hotdish::CLI::UsageError, /--new-vms off/) { A.host_set(["pv1"]) }
     expect_raises(Hotdish::CLI::UsageError, /on or off/) { A.host_set(["pv1", "--new-vms", "yes"]) }
     expect_raises(Hotdish::CLI::UsageError) { A.host_set(["--new-vms", "off"]) }
+    defaults = A.host_set(["pv1", "--return-memory", "off", "--cpu-model", "host-passthrough"])
+    defaults.new_vms.should be_nil
+    defaults.return_memory.should be_false
+    defaults.cpu_mode.should eq("host-passthrough")
+    A.host_set(["pv1", "--cpu-model", "default"]).cpu_mode.should eq("default")
+    expect_raises(Hotdish::CLI::UsageError, /host-model, host-passthrough or default/) { A.host_set(["pv1", "--cpu-model", "max"]) }
+    A.vm_config(["web01", "--return-memory", "on"]).return_memory.should be_true
   end
 
   it "parses host join-command" do

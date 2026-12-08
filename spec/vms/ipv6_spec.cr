@@ -325,7 +325,7 @@ describe "VMs with IPv6" do
     Hotdish::Jobs.find(job_id).not_nil!.log.should contain("too old for IPv6")
   end
 
-  it "locks the filter to both addresses when adding an IPv6 address" do
+  it "locks the filter to every address when adding IPv6 addresses" do
     host = VMSpec.setup
     VMSpec.seed_pool
     vm = ready_vm(host)
@@ -338,7 +338,16 @@ describe "VMs with IPv6" do
     host.filters.last[2].should eq(["10.0.0.2", "2001:db8:5:6::abc"])
     host.written[Hotdish::VMs::Netplan::PATH][0].should contain("2001:db8:5:6::abc/64")
     Hotdish::VMs::Repo.find!(vm.id).ipv6_address.should eq("2001:db8:5:6::abc")
-    expect_raises(Hotdish::VMs::ValidationError, /one IPv6 address/) { Hotdish::VMs::Service.add_ip(vm, nil, VMSpec.actor, 6) }
+    second = Hotdish::VMs::Service.add_ip(Hotdish::VMs::Repo.find!(vm.id), "2001:db8:5:6::abd", VMSpec.actor)
+    host.interfaces["web01"] = [Hotdish::HostTypes::GuestInterface.new("eth0", vm.mac, ["10.0.0.2/28", "2001:db8:5:6::abc/64", "2001:db8:5:6::abd/64"])]
+    VMSpec.wait_idle
+    Hotdish::Jobs.find(second).not_nil!.status.should eq("succeeded")
+    host.filters.last[2].should eq(["10.0.0.2", "2001:db8:5:6::abc", "2001:db8:5:6::abd"])
+    netplan = host.written[Hotdish::VMs::Netplan::PATH][0]
+    netplan.should contain("2001:db8:5:6::abc/64")
+    netplan.should contain("2001:db8:5:6::abd/64")
+    netplan.scan("to: default").size.should eq(2)
+    Hotdish::VMs::Repo.find!(vm.id).ipv6_address.should eq("2001:db8:5:6::abc")
   end
 
   it "routes a routed address before the guest config changes" do
@@ -352,7 +361,7 @@ describe "VMs with IPv6" do
     host.calls.index { |call| call.starts_with?("prepare_ipv6 br0 2a01:4f8:1:2::77") }.not_nil!.should be < host.calls.index { |call| call.starts_with?("write_file") }.not_nil!
   end
 
-  it "refuses to add IPv6 on an old agent and IPv4 to an IPv6-only VM" do
+  it "refuses to add IPv6 on an old agent and adds IPv4 to an IPv6-only VM" do
     host = VMSpec.setup
     VMSpec.seed_pool
     VMSpec.seed_ipv6
@@ -361,7 +370,19 @@ describe "VMs with IPv6" do
     expect_raises(Hotdish::VMs::ValidationError, /its agent is too old/) { Hotdish::VMs::Service.add_ip(vm, nil, VMSpec.actor, 6) }
     host.ipv6_ok = true
     only = ready_vm(host, "web02", "ipv6")
-    expect_raises(Hotdish::VMs::ValidationError, /IPv6-only/) { Hotdish::VMs::Service.add_ip(only, nil, VMSpec.actor) }
+    main6 = Hotdish::VMs::IpPool.address_for(only.id).not_nil!
+    job = Hotdish::VMs::Service.add_ip(only, nil, VMSpec.actor)
+    host.interfaces["web02"] = [Hotdish::HostTypes::GuestInterface.new("eth0", only.mac, ["#{main6.address}/64", "10.0.0.3/28"])]
+    VMSpec.wait_idle
+    Hotdish::Jobs.find(job).not_nil!.status.should eq("succeeded")
+    held = Hotdish::VMs::IpPool.addresses_for(only.id)
+    held.map(&.address).should eq([main6.address, "10.0.0.3"])
+    held.first.is_primary.should be_true
+    host.filters.last[2].should eq([main6.address, "10.0.0.3"])
+    netplan = host.written[Hotdish::VMs::Netplan::PATH][0]
+    netplan.should contain("10.0.0.3/28")
+    netplan.should contain("via: \"10.0.0.1\"")
+    Hotdish::VMs::Repo.find!(only.id).ip_address.should eq("10.0.0.3")
   end
 
   it "changes the IPv6 address and keeps the IPv4 one as the main address" do

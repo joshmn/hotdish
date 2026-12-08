@@ -1,0 +1,64 @@
+<% if usage = page.usage %>
+<% host = usage.host %>
+<% cores = ->(value : Float64) { "#{value.round(value < 10 ? 1 : 0)} #{value.round(1) == 1.0 ? "core" : "cores"}" } %>
+<% space = usage.disk %>
+<% holding = host.try { |current| Hotdish::Web::DiskUsePresenter.holding(current.disks) } %>
+<section class="mb-5" id="usage">
+  <h2 class="h5 mb-1">What the VMs use</h2>
+  <p class="text-body-secondary">The <%= usage.running %> running <%= usage.running == 1 ? "VM" : "VMs" %> added up, next to what the host reports. The rest is the host itself: the system, libvirt, QEMU's own overhead, and anything else running on it. As of when this page loaded.</p>
+  <div class="table-responsive">
+    <table class="table align-middle mb-0">
+      <thead>
+        <tr><th></th><th class="text-end">VMs</th><th class="text-end">Whole host</th><th class="text-end">The rest</th><th class="text-end d-none d-md-table-cell">Given to VMs</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row" class="fw-medium">CPU</th>
+          <td class="text-end"><%= h(cores.call(usage.vm_cores)) %><% if (share = usage.percent_of_host(usage.vm_cores, host.try(&.cpu_count))) %><div class="text-body-secondary"><%= h(percent(share)) %> of the host</div><% end %></td>
+          <td class="text-end"><% if (total = usage.host_cores) && host %><%= h(cores.call(total)) %><div class="text-body-secondary">of <%= host.cpu_count %></div><% else %>-<% end %></td>
+          <td class="text-end"><%= h(usage.other_cores.try { |value| cores.call(value) } || "-") %></td>
+          <td class="text-end d-none d-md-table-cell"><%= usage.vcpus_allocated %> vCPUs<% if host && host.cpu_count > 0 %><div class="text-body-secondary"><%= h((usage.vcpus_allocated / host.cpu_count).round(1)) %> per core</div><% end %></td>
+        </tr>
+        <tr>
+          <th scope="row" class="fw-medium">Memory</th>
+          <td class="text-end">
+            <%= h(usage.vm_memory_host_bytes.try { |value| bytes(value) } || "-") %>
+            <% if inside = usage.vm_memory_inside_bytes %><div class="text-body-secondary"><%= h(bytes(inside)) %> in use inside them</div><% end %>
+          </td>
+          <td class="text-end"><% if (used = usage.host_memory_used_bytes) && host %><%= h(bytes(used)) %><div class="text-body-secondary">of <%= h(bytes(host.memory_total_kb * 1024)) %></div><% else %>-<% end %></td>
+          <td class="text-end"><%= h(usage.other_memory_bytes.try { |value| bytes(value) } || "-") %></td>
+          <td class="text-end d-none d-md-table-cell"><%= h(bytes(usage.ram_allocated_bytes)) %></td>
+        </tr>
+        <tr>
+          <th scope="row" class="fw-medium">Disk reads and writes</th>
+          <td class="text-end"><%= h(rate(usage.vm_disk_bps)) %><div class="text-body-secondary"><%= h(rate(usage.vm_disk_read_bps)) %> read, <%= h(rate(usage.vm_disk_write_bps)) %> written</div></td>
+          <td class="text-end"><%= h(usage.host_disk_bps.try { |value| rate(value) } || "-") %></td>
+          <td class="text-end"><%= h(usage.other_disk_bps.try { |value| rate(value) } || "-") %></td>
+          <td class="text-end d-none d-md-table-cell text-body-secondary">-</td>
+        </tr>
+        <tr>
+          <th scope="row" class="fw-medium">Network</th>
+          <td class="text-end"><%= h(rate(usage.vm_net_rx_bps + usage.vm_net_tx_bps)) %><div class="text-body-secondary"><%= h(rate(usage.vm_net_rx_bps)) %> in, <%= h(rate(usage.vm_net_tx_bps)) %> out</div></td>
+          <td class="text-end text-body-secondary">-</td>
+          <td class="text-end text-body-secondary">-</td>
+          <td class="text-end d-none d-md-table-cell text-body-secondary">-</td>
+        </tr>
+        <tr>
+          <th scope="row" class="fw-medium">Disk space</th>
+          <td class="text-end"><%= h(space ? bytes(space.host_bytes) : "-") %></td>
+          <td class="text-end"><% if holding %><%= h(bytes(holding.used_bytes)) %><div class="text-body-secondary">of <%= h(bytes(holding.total_bytes)) %> on <span class="font-monospace"><%= h(holding.mount) %></span></div><% else %>-<% end %></td>
+          <td class="text-end"><%= h(space && holding ? bytes({holding.used_bytes - space.host_bytes, 0_i64}.max) : "-") %></td>
+          <td class="text-end d-none d-md-table-cell"><%= h(space ? bytes(space.provisioned_bytes) : "-") %><div class="text-body-secondary">if every disk filled</div></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <ul class="text-body-secondary small mt-2 mb-0 ps-3">
+    <li>A VM's memory is what it holds on the host. That's more than it uses inside, because the guest keeps file cache and the host only gets freed memory back from VMs set to give it back.</li>
+    <% if usage.memory_unreported > 0 %>
+    <li><%= usage.memory_unreported %> running <%= usage.memory_unreported == 1 ? "VM doesn't" : "VMs don't" %> report how much memory <%= usage.memory_unreported == 1 ? "it holds" : "they hold" %> on the host yet, so the rest isn't worked out. Updating the agent on this host fixes that.</li>
+    <% end %>
+    <li>The host's network counters include the VMs' traffic more than once, through their virtual network cards and the bridge, so there's no fair whole host or rest to show for network.</li>
+  </ul>
+</section>
+<% end %>

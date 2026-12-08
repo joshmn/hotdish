@@ -43,7 +43,8 @@ module Hotdish
       name : String,
       uuid : String,
       disks : Array(ImportDiskSpec),
-      watchdog : Bool do
+      watchdog : Bool,
+      return_memory : Bool = true do
       include JSON::Serializable
     end
   end

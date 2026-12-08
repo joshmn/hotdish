@@ -38,7 +38,8 @@ module Hotdish
       tpm : Bool,
       virt_type : String,
       firewall_rules : Array(FirewallRule)? = nil,
-      cpu_mode : String = "host-model" do
+      cpu_mode : String = "host-model",
+      return_memory : Bool = true do
       include JSON::Serializable
     end
   end

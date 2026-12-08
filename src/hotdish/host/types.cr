@@ -127,7 +127,8 @@ module Hotdish
       net_rx_bps : Int64,
       net_tx_bps : Int64,
       crash_at : Int64? = nil,
-      crash_kind : String? = nil do
+      crash_kind : String? = nil,
+      memory_rss_kb : Int64? = nil do
       include JSON::Serializable
     end
 
@@ -200,7 +201,8 @@ module Hotdish
       dns : Array(String),
       on_link : Bool = false,
       routed : Bool = false,
-      ipv6 : AddressSpec? = nil do
+      ipv6 : AddressSpec? = nil,
+      extra : Array(AddressSpec) = [] of AddressSpec do
       include JSON::Serializable
 
       def main : AddressSpec
@@ -209,8 +211,14 @@ module Hotdish
 
       def entries : Array(AddressSpec)
         list = [main]
-        ipv6.try { |extra| list << extra }
+        ipv6.try { |lead| list << lead }
+        list.concat(extra)
         list
+      end
+
+      def ordered : Array(AddressSpec)
+        all = entries
+        all.reject(&.ipv6?) + all.select(&.ipv6?)
       end
 
       def addresses : Array(String)
@@ -314,7 +322,8 @@ module Hotdish
       limits : VmLimits? = nil,
       watchdog : Bool = false,
       data_disks : Array(DataDisk) = [] of DataDisk,
-      cpu_mode : String = "host-model" do
+      cpu_mode : String = "host-model",
+      return_memory : Bool = true do
       include JSON::Serializable
     end
 
@@ -536,6 +545,7 @@ module Hotdish
       rng : Bool = false,
       discard : Bool = false,
       crash_recovery : Bool = false,
+      return_memory : Bool = false,
       disks : Array(String) = [] of String do
       include JSON::Serializable
 
@@ -555,11 +565,12 @@ module Hotdish
     record VmConfigChange,
       cpu_mode : String? = nil,
       watchdog : Bool? = nil,
-      autostart : Bool? = nil do
+      autostart : Bool? = nil,
+      return_memory : Bool? = nil do
       include JSON::Serializable
 
       def empty? : Bool
-        cpu_mode.nil? && watchdog.nil? && autostart.nil?
+        cpu_mode.nil? && watchdog.nil? && autostart.nil? && return_memory.nil?
       end
     end
   end

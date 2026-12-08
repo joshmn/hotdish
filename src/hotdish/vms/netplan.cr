@@ -2,6 +2,7 @@ require "./errors"
 require "./ipv4"
 require "./ipv6"
 require "./ip_pool"
+require "../guest_net/routing"
 
 module Hotdish
   module VMs
@@ -9,7 +10,7 @@ module Hotdish
       PATH            = "/etc/netplan/50-hotdish.yaml"
       CLOUD_INIT_PATH = "/etc/netplan/50-cloud-init.yaml"
 
-      record Entry, address : String, prefix : Int32
+      record Entry, address : String, prefix : Int32, gateway : String = "", on_link : Bool = false
 
       record Family, entries : Array(Entry), gateway : String, dns : Array(String), on_link : Bool
 
@@ -28,19 +29,25 @@ module Hotdish
           raise ValidationError.new("prefix #{entry.prefix} is out of range, IPv4 prefixes run from 1 to 32") unless entry.prefix >= 1 && entry.prefix <= 32
           "#{IPv4.normalize(entry.address)}/#{entry.prefix}"
         end
-        routes = [] of {String, Bool}
+        routes = [] of GuestNet::Routing::Entry
         servers = [] of String
         unless entries.empty?
-          routes << {IPv4.normalize(gateway), on_link}
+          main_gateway = IPv4.normalize(gateway)
+          entries.each do |entry|
+            own = entry.gateway.empty? ? main_gateway : IPv4.normalize(entry.gateway)
+            routes << GuestNet::Routing::Entry.new(IPv4.normalize(entry.address), entry.prefix, own, entry.gateway.empty? ? on_link : entry.on_link)
+          end
           servers.concat(dns.map { |entry| IPv4.normalize(entry) })
         end
         if v6 = ipv6
           raise ValidationError.new("IPv6 needs at least one address") if v6.entries.empty?
+          main6 = IPv6.normalize(v6.gateway)
           v6.entries.each do |entry|
             raise ValidationError.new("prefix #{entry.prefix} is out of range, IPv6 prefixes run from 1 to 128") unless entry.prefix >= 1 && entry.prefix <= 128
             addresses << "#{IPv6.normalize(entry.address)}/#{entry.prefix}"
+            own = entry.gateway.empty? ? main6 : IPv6.normalize(entry.gateway)
+            routes << GuestNet::Routing::Entry.new(IPv6.normalize(entry.address), entry.prefix, own, true)
           end
-          routes << {IPv6.normalize(v6.gateway), true}
           servers.concat(v6.dns.map { |entry| IPv6.normalize(entry) })
         end
         servers.uniq!
@@ -59,12 +66,7 @@ module Hotdish
           end
           io << "      addresses:\n"
           addresses.each { |entry| io << "        - \"" << entry << "\"\n" }
-          io << "      routes:\n"
-          routes.each do |via, link|
-            io << "        - to: default\n"
-            io << "          via: \"" << via << "\"\n"
-            io << "          on-link: true\n" if link
-          end
+          GuestNet::Routing.write_netplan(io, "      ", GuestNet::Routing.plan(routes))
           unless servers.empty?
             io << "      nameservers:\n"
             io << "        addresses:\n"
@@ -77,11 +79,12 @@ module Hotdish
         v4 = addresses.reject(&.ipv6?)
         v6 = addresses.select(&.ipv6?)
         family = v6.first?.try do |first|
-          Family.new(v6.map { |entry| Entry.new(entry.address, entry.prefix) }, first.gateway, first.dns, true)
+          Family.new(v6.map { |entry| Entry.new(entry.address, entry.prefix, entry.gateway, true) }, first.gateway, first.dns, true)
         end
         primary = v4.find(&.is_primary) || v4.first?
         if primary
-          render(mac, v4.map { |entry| Entry.new(entry.address, entry.prefix) }, primary.gateway, primary.dns, primary.on_link, family)
+          v4 = [primary] + v4.reject { |entry| entry.id == primary.id }
+          render(mac, v4.map { |entry| Entry.new(entry.address, entry.prefix, entry.gateway, entry.on_link) }, primary.gateway, primary.dns, primary.on_link, family)
         else
           render(mac, [] of Entry, "", [] of String, false, family)
         end

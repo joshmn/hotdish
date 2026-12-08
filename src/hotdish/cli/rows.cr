@@ -53,6 +53,7 @@ module Hotdish
         mode = saved["cpu_mode"].as_s
         lines << "cpu model for #{name}: #{mode}#{json["config"]["kvm"]?.try(&.as_bool?) == false ? " (this host has no kvm, so vms get qemu's max cpu)" : ""}"
         lines << "watchdog: #{saved["watchdog"]?.try(&.as_bool?) ? "on" : "off"}"
+        lines << "give freed memory back: #{saved["return_memory"]?.try(&.as_bool?) ? "on" : "off"}"
         lines << "start with the host: #{json["config"]["autostart"]?.try(&.as_bool?) == false ? "no" : "yes"}"
         lines << vm_dns(name, json)
         changes = json["pending"]?.try(&.["changes"]?).try(&.as_a?) || [] of JSON::Any
@@ -210,6 +211,8 @@ module Hotdish
         if block = plan["ipv6_block"]?.try(&.as_s?)
           lines << "new ipv6: a random address from #{block} (was #{cell(plan, "old_ipv6")})"
         end
+        extras = field(plan, "old_extras").try(&.as_a?) || [] of JSON::Any
+        lines << "extra addresses: #{extras.size} new ones from the same pool (was #{extras.map(&.to_s).join(", ")})" unless extras.empty?
         if plan["manual_network"]?.try(&.as_bool?)
           settings = ["address #{cell(plan, "address")}/#{cell(plan, "new_prefix")}"]
           settings << "gateway #{cell(plan, "new_gateway")}" unless cell(plan, "new_gateway") == "-"

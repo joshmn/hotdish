@@ -144,6 +144,44 @@ describe Hotdish::LocalHost::CloudInit do
     rendered.should_not contain("dhcp")
   end
 
+  it "puts extra addresses on eth0 with one default route per family when they share a gateway" do
+    extras = [
+      Hotdish::HostTypes::AddressSpec.new("10.77.0.11", 24, "10.77.0.1", ["1.1.1.1"]),
+      Hotdish::HostTypes::AddressSpec.new("2001:db8:5:6::a1b3", 64, "fe80::1", ["2606:4700:4700::1111"], true),
+    ]
+    v6 = Hotdish::HostTypes::AddressSpec.new("2001:db8:5:6::a1b2", 64, "fe80::1", ["2606:4700:4700::1111"], true)
+    network = SpecSupport::Builders.network.copy_with(ipv6: v6, extra: extras)
+    eth0 = YAML.parse(Hotdish::LocalHost::CloudInit.render(SpecSupport::Builders.spec(network: network))[:network_config])["ethernets"]["eth0"]
+    eth0["addresses"].as_a.map(&.as_s).should eq(["10.77.0.10/24", "2001:db8:5:6::a1b2/64", "10.77.0.11/24", "2001:db8:5:6::a1b3/64"])
+    eth0["routes"].as_a.map { |route| route["via"].as_s }.should eq(["10.77.0.1", "fe80::1"])
+    eth0.as_h.has_key?("routing-policy").should be_false
+  end
+
+  it "routes replies from an extra address with its own gateway through a table of its own" do
+    extra = Hotdish::HostTypes::AddressSpec.new("192.0.2.5", 28, "192.0.2.1", ["1.1.1.1"])
+    network = SpecSupport::Builders.network.copy_with(extra: [extra])
+    eth0 = YAML.parse(Hotdish::LocalHost::CloudInit.render(SpecSupport::Builders.spec(network: network))[:network_config])["ethernets"]["eth0"]
+    routes = eth0["routes"].as_a
+    routes.map { |route| {route["to"].as_s, route["via"]?.try(&.as_s), route["table"]?.try(&.as_i)} }.should eq([
+      {"default", "10.77.0.1", nil},
+      {"default", "192.0.2.1", 101},
+      {"192.0.2.0/28", nil, 101},
+    ])
+    eth0["routing-policy"].as_a.map { |rule| {rule["from"].as_s, rule["table"].as_i, rule["priority"].as_i} }.should eq([{"192.0.2.5/32", 101, 100}])
+  end
+
+  it "leaves policy routes out of cloud-init for NetworkManager systems" do
+    entries = [
+      Hotdish::HostTypes::AddressSpec.new("10.77.0.10", 24, "10.77.0.1", ["1.1.1.1"]),
+      Hotdish::HostTypes::AddressSpec.new("192.0.2.5", 28, "192.0.2.1", ["1.1.1.1"]),
+    ]
+    rendered = Hotdish::LocalHost::CloudInit::NetworkConfig.new("52:54:00:aa:bb:10", entries, false).to_s
+    eth0 = YAML.parse(rendered)["ethernets"]["eth0"]
+    eth0["routes"].as_a.map { |route| {route["to"].as_s, route["via"].as_s} }.should eq([{"0.0.0.0/0", "10.77.0.1"}])
+    rendered.should_not contain("table")
+    rendered.should_not contain("routing-policy")
+  end
+
   it "rejects an IPv6 slot that holds an IPv4 address" do
     bad = SpecSupport::Builders.network.copy_with(ipv6: Hotdish::HostTypes::AddressSpec.new("10.0.0.9", 24, "10.0.0.1", ["1.1.1.1"]))
     expect_raises(Hotdish::LocalHost::CloudInit::Error, /ipv6/) { Hotdish::LocalHost::CloudInit.render(SpecSupport::Builders.spec(network: bad)) }

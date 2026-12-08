@@ -88,9 +88,7 @@ module Hotdish
       end
 
       def self.mark_reserved_used(vm_id : Int64) : Nil
-        Hotdish.db.writer.exec(
-          "UPDATE ips SET state = 'used', updated_at = unixepoch() WHERE vm_id = ? AND state = 'reserved' AND subnet_id IN (SELECT id FROM subnets WHERE family = 6)", vm_id
-        )
+        Hotdish.db.writer.exec("UPDATE ips SET state = 'used', updated_at = unixepoch() WHERE vm_id = ? AND state = 'reserved'", vm_id)
       end
 
       def self.ipv6_for(vm_id : Int64) : Address?

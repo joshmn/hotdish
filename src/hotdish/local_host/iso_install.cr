@@ -49,6 +49,7 @@ module Hotdish
           "--noautoconsole",
           "--autostart",
         ])
+        args.concat(["--xml", "./devices/memballoon/@#{Tuning::FREE_PAGE_REPORTING}=on"]) if spec.return_memory
         args.concat(["--video", "virtio", "--input", "tablet,bus=usb", "--input", "keyboard,bus=usb"]) if arm
         args
       end

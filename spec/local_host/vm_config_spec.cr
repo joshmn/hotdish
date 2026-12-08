@@ -92,6 +92,30 @@ describe Hotdish::LocalHost::VmConfigXml do
     XML.parse(off).xpath_node("/domain/devices/watchdog").should be_nil
     Hotdish::LocalHost::VmConfigXml.with_watchdog(kvm_xml, false).should eq(kvm_xml)
   end
+
+  it "turns free page reporting on and off on the balloon, and leaves the definition alone when nothing changes" do
+    Hotdish::LocalHost::VmConfigXml.read(kvm_xml).return_memory.should be_false
+    on = Hotdish::LocalHost::VmConfigXml.with_return_memory(kvm_xml, true)
+    balloons = XML.parse(on).xpath_nodes("/domain/devices/memballoon")
+    balloons.size.should eq(1)
+    balloons.first["freePageReporting"].should eq("on")
+    Hotdish::LocalHost::VmConfigXml.read(on).return_memory.should be_true
+    Hotdish::LocalHost::VmConfigXml.with_return_memory(on, true).should eq(on)
+    off = Hotdish::LocalHost::VmConfigXml.with_return_memory(on, false)
+    XML.parse(off).xpath_node("/domain/devices/memballoon").not_nil!["freePageReporting"]?.should be_nil
+    Hotdish::LocalHost::VmConfigXml.with_return_memory(kvm_xml, false).should eq(kvm_xml)
+  end
+
+  it "adds a balloon with free page reporting when the VM has none" do
+    bare = kvm_xml.gsub(/<memballoon.*?<\/memballoon>|<memballoon[^>]*\/>/m, "")
+    XML.parse(bare).xpath_node("/domain/devices/memballoon").should be_nil
+    Hotdish::LocalHost::VmConfigXml.with_return_memory(bare, false).should eq(bare)
+    on = Hotdish::LocalHost::VmConfigXml.with_return_memory(bare, true)
+    balloon = XML.parse(on).xpath_node("/domain/devices/memballoon").not_nil!
+    balloon["model"].should eq("virtio")
+    balloon["freePageReporting"].should eq("on")
+    balloon.xpath_node("stats").not_nil!["period"].should eq("5")
+  end
 end
 
 describe "Hotdish::LocalHost#vm_config" do
@@ -133,6 +157,21 @@ describe "Hotdish::LocalHost#change_vm_config" do
     harness.runner.find("virsh", "-c", "qemu:///system", "define", "/dev/stdin").should be_nil
     harness.host.change_vm_config("web01", Hotdish::HostTypes::VmConfigChange.new(autostart: true))
     harness.runner.find("virsh", "-c", "qemu:///system", "autostart", "web01").should_not be_nil
+  end
+
+  it "saves free page reporting on the balloon" do
+    on = Hotdish::LocalHost::VmConfigXml.with_return_memory(kvm_xml, true)
+    harness = config_harness(on, nil)
+    harness.host.change_vm_config("web01", Hotdish::HostTypes::VmConfigChange.new(return_memory: false))
+    defined(harness).xpath_node("/domain/devices/memballoon").not_nil!["freePageReporting"]?.should be_nil
+  end
+
+  it "says the host's libvirt is too old when it drops free page reporting" do
+    harness = config_harness(kvm_xml, nil)
+    expect_raises(Hotdish::Host::Error, /older than 6.9/) do
+      harness.host.change_vm_config("web01", Hotdish::HostTypes::VmConfigChange.new(return_memory: true))
+    end
+    defined(harness).xpath_node("/domain/devices/memballoon").not_nil!["freePageReporting"].should eq("on")
   end
 
   it "doesn't redefine when the change matches what's saved" do

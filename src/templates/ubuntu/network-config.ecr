@@ -15,14 +15,7 @@ ethernets:
 <% entries.each do |entry| -%>
       - <%= quote("#{entry.address}/#{entry.prefix}") %>
 <% end -%>
-    routes:
-<% entries.each do |entry| -%>
-      - to: <%= default_route(entry) %>
-        via: <%= quote(entry.gateway) %>
-<% if entry.on_link || entry.ipv6? -%>
-        on-link: true
-<% end -%>
-<% end -%>
+<%= routes -%>
 <% unless dns.empty? -%>
     nameservers:
       addresses:

@@ -336,14 +336,14 @@ module Hotdish
         assign(conn, row_id, vm_id, primary)
       end
 
-      def self.pick(conn : DB::Connection, host_id : Int64, address : String? = nil, vm_mac : String? = nil, same_vlan : VlanMatch = VlanMatch.any) : {Int64, String?}
+      def self.pick(conn : DB::Connection, host_id : Int64, address : String? = nil, vm_mac : String? = nil, same_vlan : VlanMatch = VlanMatch.any, exclude : Array(String) = [] of String) : {Int64, String?}
         if address && !address.strip.empty?
           if IPv6.family(address) == 6
             raise ValidationError.new("#{address.strip} is an IPv6 address. Pick it as the IPv6 address instead")
           end
           claim_specific(conn, host_id, IPv4.normalize(address), vm_mac, same_vlan)
         else
-          claim_next(conn, host_id, vm_mac, same_vlan)
+          claim_next(conn, host_id, vm_mac, same_vlan, exclude)
         end
       end
 
@@ -406,6 +406,34 @@ module Hotdish
         Hotdish.db.reader.scalar(
           "SELECT COUNT(*) FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE s.host_id = ? AND s.family = 4 AND i.state = 'free'", host_id
         ).as(Int64).to_i32
+      end
+
+      def self.free_extra_count(host_id : Int64, same_vlan : VlanMatch, vm_mac : String?) : Int32
+        sql = "SELECT COUNT(*) FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE s.host_id = ? AND s.family = 4 AND i.state = 'free'"
+        args = [host_id] of DB::Any
+        if vm_mac
+          sql += " AND (i.provider_mac IS NULL OR i.provider_mac = ?)"
+          args << vm_mac.downcase
+        else
+          sql += " AND i.provider_mac IS NULL"
+        end
+        if same_vlan.strict?
+          sql += " AND s.vlan IS ?"
+          args << same_vlan.vlan.try(&.to_i64)
+        end
+        Hotdish.db.reader.scalar(sql, args: args).as(Int64).to_i32
+      end
+
+      def self.release_reserved_on(conn : DB::Connection, host_id : Int64, vm_id : Int64) : Nil
+        conn.exec(
+          "UPDATE ips SET state = 'free', vm_id = NULL, is_primary = 0, updated_at = unixepoch() WHERE vm_id = ? AND state = 'reserved' AND subnet_id IN (SELECT id FROM subnets WHERE host_id = ?)",
+          vm_id, host_id
+        )
+        conn.exec(DROP_FREE_V6_SQL)
+      end
+
+      def self.lead_for(vm_id : Int64, family : Int32) : Address?
+        addresses_for(vm_id).find { |entry| entry.family == family }
       end
 
       private def self.insert_pool(conn : DB::Connection, host_id : Int64, label : String, kind : String, prefix : Int32, on_link : Bool, gateway : String,
@@ -522,9 +550,13 @@ module Hotdish
         end
       end
 
-      private def self.claim_next(conn : DB::Connection, host_id : Int64, vm_mac : String?, same_vlan : VlanMatch) : {Int64, String?}
+      private def self.claim_next(conn : DB::Connection, host_id : Int64, vm_mac : String?, same_vlan : VlanMatch, exclude : Array(String) = [] of String) : {Int64, String?}
         sql = "SELECT i.id, i.provider_mac FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE s.host_id = ? AND s.family = 4 AND i.state = 'free'"
         args = [host_id] of DB::Any
+        unless exclude.empty?
+          sql += " AND i.address NOT IN (#{exclude.map { "?" }.join(", ")})"
+          exclude.each { |entry| args << entry }
+        end
         if vm_mac
           sql += " AND (i.provider_mac IS NULL OR i.provider_mac = ?)"
           args << vm_mac.downcase

@@ -113,6 +113,7 @@ describe Hotdish::VMs::Service do
       spec.startup_scripts.first.body.should contain("ufw")
       spec.virt_type.should eq("auto")
       spec.cpu_mode.should eq("host-model")
+      spec.return_memory.should be_true
 
       final = Hotdish::VMs::Repo.find!(vm.id)
       final.status.should eq("ready")
@@ -123,6 +124,21 @@ describe Hotdish::VMs::Service do
       Hotdish.db.reader.scalar("SELECT COUNT(*) FROM backup_schedules WHERE vm_id = ?", vm.id).as(Int64).should eq(1)
       Hotdish::Jobs.find(job_id).not_nil!.status.should eq("succeeded")
       Hotdish.db.reader.scalar("SELECT COUNT(*) FROM audit_log WHERE action = 'vm.create' AND result = 'ok'").as(Int64).should eq(1)
+    end
+
+    it "uses the host's own CPU model and memory setting over the Defaults page" do
+      host = VMSpec.setup
+      VMSpec.seed_pool
+      Hotdish::VMs::HostDefaults.set_cpu_mode(host.id, "host-passthrough", VMSpec.actor)
+      Hotdish::VMs::HostDefaults.set_return_memory(host.id, false, VMSpec.actor)
+      vm, _ = Hotdish::VMs::Service.create(VMSpec.params("web01"), VMSpec.actor)
+      VMSpec.wait_idle
+      spec = host.provisioned.first
+      spec.cpu_mode.should eq("host-passthrough")
+      spec.return_memory.should be_false
+      created = Hotdish::VMs::CreatedWith.for(vm.id).not_nil!
+      created["vm.cpu_mode"].should eq("host-passthrough")
+      created["host.return_memory"].should eq("false")
     end
 
     it "skips baseline and the tailscale key when asked" do

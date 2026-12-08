@@ -111,7 +111,12 @@ describe "IPv6 on VM pages" do
     html.should contain("Change IPv6 address")
     html.should contain("2a01:4f8:1:2::77")
     html.should contain("Routed to this VM through local")
-    html.should contain(%(data-copy="#network_ipv6_value"))
+    html.should contain(%(data-copy="#network_ipv6_value_0"))
+    html.should contain("Another IPv6 address")
+    Hotdish::VMs::IpPool.reserve_ipv6(1_i64, vm.id, "2a01:4f8:1:2::78")
+    html = WebSpec.render_vm_show(v6_page(Hotdish::VMs::Repo.find!(vm.id)))
+    html.should contain(%(data-copy="#network_ipv6_value_1"))
+    html.should contain("2a01:4f8:1:2::78")
   end
 
   it "hides IPv4 forms for an IPv6-only VM" do

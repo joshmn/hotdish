@@ -18,7 +18,7 @@
 
 <section class="border-top pt-4 mb-5" id="vm-config">
   <h2 class="h5 mb-1">CPU and startup</h2>
-  <p class="text-body-secondary">A new CPU model or watchdog setting takes effect on the next restart. Start with the host applies immediately.</p>
+  <p class="text-body-secondary">A new CPU model, watchdog or memory setting takes effect on the next restart. Start with the host applies immediately.</p>
   <% if config = page.config %>
   <% iso = Hotdish::VMs::GuestOs.iso?(vm) || Hotdish::VMs::GuestOs.profile_for(vm).nil? %>
   <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/config">
@@ -52,6 +52,14 @@
       <% else %>
       <div class="form-text">If the system inside stops responding for 30 seconds, the host restarts the VM and Hot Dish raises an alert. To turn it on, the VM has to be running, because Hot Dish sets it up inside through the guest agent. On Ubuntu that downloads about 120 MB of kernel drivers on the next boot.</div>
       <% end %>
+    </div>
+    <div class="mb-3">
+      <input type="hidden" name="return_memory_shown" value="1">
+      <div class="form-check form-switch">
+        <input class="form-check-input" type="checkbox" role="switch" id="config_return_memory" name="return_memory" value="true"<%= checked(config.saved.return_memory) %>>
+        <label class="form-check-label" for="config_return_memory">Give freed memory back to the host</label>
+      </div>
+      <div class="form-text">When programs inside the VM free memory, the host takes it back instead of holding it until the VM stops. Memory the VM uses as file cache isn't free, so a busy VM still holds most of its RAM. Needs Linux 5.7 or newer inside the VM, and libvirt 6.9 and QEMU 5.1 or newer on the host.</div>
     </div>
     <div class="mb-3">
       <input type="hidden" name="autostart_shown" value="1">
