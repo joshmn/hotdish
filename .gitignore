@@ -4,3 +4,4 @@
 *.dwarf
 /tmp/
 /.claude/
+spec/.check_all.cr

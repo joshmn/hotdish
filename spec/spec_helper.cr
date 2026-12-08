@@ -61,15 +61,36 @@ module SpecSupport
 
   class_getter notifications = [] of Hotdish::Monitoring::Notification
 
+  class_getter scratch = [] of String
+
   def self.tmpdir : String
     path = File.join(Dir.tempdir, "hotdish-spec-#{Random::Secure.hex(6)}")
     Dir.mkdir_p(path)
+    scratch << path
+    path
+  end
+
+  def self.clean_scratch : Nil
+    scratch.each { |path| FileUtils.rm_rf(path) }
+    scratch.clear
+  end
+
+  class_getter template_database : String do
+    dir = File.join(Dir.tempdir, "hotdish-spec-template-#{Random::Secure.hex(6)}")
+    Dir.mkdir_p(dir)
+    at_exit { FileUtils.rm_rf(dir) }
+    path = File.join(dir, "template.db")
+    db = Hotdish::Database.new(path)
+    db.migrate!(Hotdish::CONTROLLER_MIGRATIONS)
+    db.writer.exec("PRAGMA wal_checkpoint(TRUNCATE)")
+    db.close
     path
   end
 
   def self.fresh_database : Hotdish::Database
-    dir = tmpdir
-    db = Hotdish::Database.new(File.join(dir, "test.db"))
+    path = File.join(tmpdir, "test.db")
+    File.copy(template_database, path)
+    db = Hotdish::Database.new(path)
     db.migrate!(Hotdish::CONTROLLER_MIGRATIONS)
     Hotdish.db = db
     db
@@ -126,5 +147,11 @@ Spec.before_each do
 end
 
 Spec.after_each do
+  Hotdish::Jobs.cancel_all
+  deadline = Time.instant + 3.seconds
+  while Hotdish::Jobs.running_count > 0 && Time.instant < deadline
+    sleep 5.milliseconds
+  end
   Hotdish.db.close
+  SpecSupport.clean_scratch
 end

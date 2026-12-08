@@ -3,7 +3,7 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.."
 root=$(pwd)
-jobs=${CHECK_JOBS:-14}
+jobs=${CHECK_JOBS:-4}
 cache_root=${CHECK_CACHE:-$HOME/.cache/hotdish-check/$(printf %s "$root" | shasum | cut -c1-12)}
 out=$(mktemp -d "${TMPDIR:-/tmp}/hotdish-check.XXXXXX")
 mkdir -p "$cache_root"
@@ -13,35 +13,53 @@ if [ ! -e lib ]; then
   exit 1
 fi
 
-dirs=()
-if [ $# -gt 0 ]; then
-  dirs=("$@")
-else
-  for d in spec/*/; do
-    d=${d%/}
-    [ "$d" = spec/fixtures ] && continue
-    dirs+=("$d")
-  done
-fi
-
-run_one() {
-  local dir=$1 name
-  name=$(basename "$dir")
-  if CRYSTAL_CACHE_DIR="$cache_root/$name" crystal spec "$dir" >"$out/$name.log" 2>&1; then
-    echo "ok   $name $(grep -Eo '[0-9]+ examples' "$out/$name.log" | tail -1)"
-  else
-    echo "FAIL $name, log at $out/$name.log"
-    return 1
-  fi
-}
-export -f run_one
-export out cache_root
-
+shards=${CHECK_SHARDS:-$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 8)}
 started=$(date +%s)
-echo "running ${#dirs[@]} spec dirs, $jobs at a time"
-printf '%s\n' "${dirs[@]}" | xargs -P "$jobs" -I{} bash -c 'run_one "$@"' _ {} | tee "$out/summary"
 spec_status=0
-grep -q '^FAIL' "$out/summary" && spec_status=1
+
+if [ $# -gt 0 ]; then
+  run_one() {
+    local dir=$1 name
+    name=$(basename "$dir")
+    if CRYSTAL_CACHE_DIR="$cache_root/$name" crystal spec "$dir" --no-debug >"$out/$name.log" 2>&1; then
+      echo "ok   $name $(grep -Eo '[0-9]+ examples' "$out/$name.log" | tail -1)"
+    else
+      echo "FAIL $name, log at $out/$name.log"
+      return 1
+    fi
+  }
+  export -f run_one
+  export out cache_root
+  echo "running $#, $jobs at a time"
+  printf '%s\n' "$@" | xargs -P "$jobs" -I{} bash -c 'run_one "$@"' _ {} | tee "$out/summary"
+  grep -q '^FAIL' "$out/summary" && spec_status=1
+else
+  entry=spec/.check_all.cr
+  (cd spec && find . -name '*_spec.cr' -not -path './fixtures/*' | sort | sed 's/\.cr$//; s/.*/require "&"/') > "$entry"
+  binary="$out/specs"
+  if CRYSTAL_CACHE_DIR="$cache_root/all" crystal build "$entry" --no-debug -o "$binary" >"$out/build.log" 2>&1; then
+    rm -f "$entry"
+    echo "built the specs in $(( $(date +%s) - started ))s, running them in $shards parts"
+    for i in $(seq 0 $((shards - 1))); do
+      ( SPEC_SPLIT="$i%$shards" "$binary" --no-color >"$out/part$i.log" 2>&1; echo $? >"$out/part$i.rc" ) &
+    done
+    wait
+    total=$(grep -hEo '^[0-9]+ examples' "$out"/part*.log | awk '{s+=$1} END {print s+0}')
+    failed=$(grep -l -v '^0$' "$out"/part*.rc 2>/dev/null | sed 's/\.rc$/.log/')
+    if [ -n "$failed" ]; then
+      echo "FAIL specs, logs:"
+      printf '%s\n' $failed
+      spec_status=1
+    else
+      echo "ok   specs $total examples"
+    fi
+  else
+    rm -f "$entry"
+    echo "FAIL build, log at $out/build.log"
+    grep -m5 -A5 '^Error' "$out/build.log"
+    spec_status=1
+  fi
+fi
 
 css_status=0
 if css_out=$(python3 script/css-budget 2>&1); then

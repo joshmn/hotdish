@@ -202,6 +202,11 @@ module Hotdish
       end
     end
 
+    def self.cancel_all : Nil
+      reporters = @@mutex.synchronize { @@reporters.values }
+      reporters.each { |reporter| reporter.cancelled = true }
+    end
+
     def self.cancel(id : Int64) : Bool
       reporter = @@mutex.synchronize { @@reporters[id]? }
       return false unless reporter
