@@ -278,6 +278,11 @@ module Hotdish
         @@liveness
       end
 
+      def self.reconnecting?(host_id : Int64, liveness : Liveness = @@liveness, registry : SessionRegistry = @@registry) : Bool
+        return false unless liveness.state(host_id) == Liveness::State::Online
+        !(registry.remote?(host_id).try(&.online?) || false)
+      end
+
       def self.listener : Listener?
         @@listener
       end

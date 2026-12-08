@@ -278,6 +278,7 @@ module Hotdish
             end
             needs_hardening = Hotdish::HostHardening::Checklist.needs_hardening?(checks, choices)
             blocked = kind == "remote" && !checks.nil? && !choices_ok && !choices.nil? && !choices.factory?
+            status = "reconnecting" if kind == "remote" && status == "offline" && !flagged && Remote::Controller.reconnecting?(id)
             Row.new(id, name, kind, status, version, arch, seen, behind, vms, Remote::Controller.registry.remote?(id).try(&.online?) || false, flagged, custom, prefix, expires, address, connected_from, needs_hardening, tailscale, blocked, accepts)
           end
         end

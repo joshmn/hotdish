@@ -232,16 +232,16 @@ describe Hotdish::Remote::Agent do
   end
 
   describe Hotdish::Remote::Agent::Backoff do
-    it "grows from one second to thirty with jitter and resets" do
+    it "grows from one second to five with jitter and resets" do
       backoff = Hotdish::Remote::Agent::Backoff.new(-> { 0.5 })
       delays = 8.times.map { backoff.next.total_seconds }.to_a
       delays.first.should eq(1.0)
       delays.should eq(delays.sort)
-      delays.last.should eq(30.0)
+      delays.last.should eq(5.0)
       backoff.reset
       backoff.next.total_seconds.should eq(1.0)
       jittery = Hotdish::Remote::Agent::Backoff.new
-      20.times { jittery.next.total_seconds.should be <= 30.0 }
+      20.times { jittery.next.total_seconds.should be <= 5.0 }
     end
   end
 

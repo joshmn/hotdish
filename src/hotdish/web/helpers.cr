@@ -97,7 +97,7 @@ module Hotdish
                  "success"
                when "failed", "failing", "crashed", "firing", "offline", "error"
                  "danger"
-               when "provisioning", "queued", "waiting", "deleting", "catching_up", "warning", "paused", "in shutdown", "shutting_down", "shutdown"
+               when "provisioning", "queued", "waiting", "deleting", "catching_up", "reconnecting", "warning", "paused", "in shutdown", "shutting_down", "shutdown"
                  "warning"
                when "running_job", "info", "moving", "rescue"
                  "primary"

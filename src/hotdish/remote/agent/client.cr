@@ -13,7 +13,7 @@ module Hotdish
     module Agent
       class Backoff
         MIN =  1.0
-        MAX = 30.0
+        MAX =  5.0
 
         def initialize(@random : Proc(Float64) = -> { Random.rand })
           @attempt = 0

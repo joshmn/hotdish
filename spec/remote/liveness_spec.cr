@@ -84,4 +84,16 @@ describe Hotdish::Remote::Liveness do
     Hotdish::Monitoring::Alerts.firing_for("host_offline").should be_empty
     Hotdish::Monitoring::Alerts.find(alert.id).not_nil!.status.should eq("resolved")
   end
+
+  it "counts a tracked host as reconnecting until it connects or its grace runs out" do
+    now = 0_i64
+    liveness = Hotdish::Remote::Liveness.new(-> { now })
+    registry = Hotdish::Remote::SessionRegistry.new
+    Hotdish::Remote::Controller.reconnecting?(9_i64, liveness, registry).should be_false
+    liveness.track(9_i64)
+    Hotdish::Remote::Controller.reconnecting?(9_i64, liveness, registry).should be_true
+    now = 45_i64
+    liveness.tick
+    Hotdish::Remote::Controller.reconnecting?(9_i64, liveness, registry).should be_false
+  end
 end

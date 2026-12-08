@@ -23,6 +23,7 @@
     waiting: "warning",
     deleting: "warning",
     catching_up: "warning",
+    reconnecting: "warning",
     warning: "warning",
     paused: "warning",
     shutting_down: "warning",
