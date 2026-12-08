@@ -40,15 +40,30 @@ module Hotdish
         cap.memory_total_mb - cap.memory_allocated_mb
       end
 
-      private def self.check_disk(cap : HostTypes::Capacity, disk_gb : Int64, reasons : Array(String)) : Nil
+      def self.disk_limit_bytes(cap : HostTypes::Capacity) : Int64
         overcommit = Settings.float("capacity.disk_overcommit")
         min_free_percent = Settings.float("capacity.disk_min_free_percent")
         floor = (cap.disk_total_bytes * min_free_percent / 100.0).to_i64
-        limit = cap.disk_total_bytes - floor
-        wanted = ((cap.disk_allocated_virtual_bytes + disk_gb * GIB) * overcommit).to_i64
+        ((cap.disk_total_bytes - floor) * overcommit).floor.to_i64
+      end
+
+      def self.ram_limit_mb(cap : HostTypes::Capacity) : Int64
+        reserve = Settings.int("capacity.ram_reserve_mb").to_i64
+        ((cap.memory_total_mb - reserve) * Settings.float("capacity.ram_overcommit")).floor.to_i64
+      end
+
+      def self.vcpu_limit(cap : HostTypes::Capacity) : Int32
+        (cap.cpu_count * Settings.float("capacity.vcpu_ratio")).floor.to_i32
+      end
+
+      private def self.check_disk(cap : HostTypes::Capacity, disk_gb : Int64, reasons : Array(String)) : Nil
+        overcommit = Settings.float("capacity.disk_overcommit")
+        min_free_percent = Settings.float("capacity.disk_min_free_percent")
+        limit = disk_limit_bytes(cap)
+        wanted = cap.disk_allocated_virtual_bytes + disk_gb * GIB
         return if wanted <= limit
-        reasons << "not enough disk: #{gb(cap.disk_allocated_virtual_bytes)} GB is already allocated, and adding #{disk_gb} GB takes that to #{gb(wanted)} GB at #{overcommit}x overcommit. " \
-                   "The limit is #{gb(limit)} GB (#{gb(cap.disk_total_bytes)} GB total, #{min_free_percent.to_i}% kept free)"
+        reasons << "not enough disk: #{gb(cap.disk_allocated_virtual_bytes)} GB is already handed out to VM disks, and adding #{disk_gb} GB would pass the #{gb(limit)} GB limit " \
+                   "(#{gb(cap.disk_total_bytes)} GB total, #{min_free_percent.to_i}% kept free, #{overcommit}x overcommit)"
       end
 
       private def self.check_scratch(cap : HostTypes::Capacity, scratch_bytes : Int64, reasons : Array(String)) : Nil
@@ -59,7 +74,7 @@ module Hotdish
       private def self.check_ram(cap : HostTypes::Capacity, ram_mb : Int64, reasons : Array(String)) : Nil
         reserve = Settings.int("capacity.ram_reserve_mb").to_i64
         overcommit = Settings.float("capacity.ram_overcommit")
-        limit = ((cap.memory_total_mb - reserve) * overcommit).floor.to_i64
+        limit = ram_limit_mb(cap)
         return if cap.memory_allocated_mb + ram_mb <= limit
         reasons << "not enough RAM: #{cap.memory_allocated_mb} MB is already allocated, and adding #{ram_mb} MB would pass the #{limit} MB limit " \
                    "(#{cap.memory_total_mb} MB total, #{reserve} MB held back for the host, #{overcommit}x overcommit)"
@@ -67,9 +82,9 @@ module Hotdish
 
       private def self.check_vcpus(cap : HostTypes::Capacity, vcpus : Int32, reasons : Array(String)) : Nil
         ratio = Settings.float("capacity.vcpu_ratio")
-        limit = cap.cpu_count * ratio
+        limit = vcpu_limit(cap)
         return if cap.vcpus_allocated + vcpus <= limit
-        reasons << "not enough vCPUs: #{cap.vcpus_allocated} are already allocated, and adding #{vcpus} would pass the limit of #{limit.floor.to_i} " \
+        reasons << "not enough vCPUs: #{cap.vcpus_allocated} are already allocated, and adding #{vcpus} would pass the limit of #{limit} " \
                    "(#{cap.cpu_count} cores at #{ratio}:1)"
       end
 

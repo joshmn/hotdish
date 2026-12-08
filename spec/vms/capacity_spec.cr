@@ -31,11 +31,27 @@ describe Hotdish::VMs::Capacity do
     reasons.first.should contain("vCPUs")
   end
 
-  it "counts allocated virtual disk and the overcommit against total minus the free floor" do
+  it "counts allocated virtual disk against total minus the free floor, times the overcommit" do
     total = 1000_i64 * GIB
-    Hotdish::VMs::Capacity.evaluate(cap(disk_total: total, virtual: 200_i64 * GIB), 0, 0_i64, 400_i64).should be_empty
-    reasons = Hotdish::VMs::Capacity.evaluate(cap(disk_total: total, virtual: 200_i64 * GIB), 0, 0_i64, 401_i64)
+    Hotdish::VMs::Capacity.evaluate(cap(disk_total: total, virtual: 200_i64 * GIB), 0, 0_i64, 1150_i64).should be_empty
+    reasons = Hotdish::VMs::Capacity.evaluate(cap(disk_total: total, virtual: 200_i64 * GIB), 0, 0_i64, 1151_i64)
     reasons.first.should contain("disk")
+  end
+
+  it "hands out more disk as the overcommit goes up" do
+    total = 1000_i64 * GIB
+    Hotdish::Settings.set("capacity.disk_overcommit", "1.0")
+    Hotdish::VMs::Capacity.evaluate(cap(disk_total: total), 0, 0_i64, 1000_i64).should_not be_empty
+    Hotdish::Settings.set("capacity.disk_overcommit", "3.0")
+    Hotdish::VMs::Capacity.evaluate(cap(disk_total: total), 0, 0_i64, 2700_i64).should be_empty
+    Hotdish::VMs::Capacity.evaluate(cap(disk_total: total), 0, 0_i64, 2701_i64).should_not be_empty
+  end
+
+  it "exposes the limits the checks use" do
+    c = cap(total_mb: 16384_i64, cpus: 8, disk_total: 1000_i64 * GIB)
+    Hotdish::VMs::Capacity.ram_limit_mb(c).should eq(16384_i64 - 2048)
+    Hotdish::VMs::Capacity.vcpu_limit(c).should eq(32)
+    Hotdish::VMs::Capacity.disk_limit_bytes(c).should eq(1350_i64 * GIB)
   end
 
   it "allows landing exactly on the limit" do
@@ -52,7 +68,7 @@ describe Hotdish::VMs::Capacity do
   end
 
   it "reports every failing dimension" do
-    reasons = Hotdish::VMs::Capacity.evaluate(cap(total_mb: 4096_i64, cpus: 1, virtual: 950_i64 * GIB), 8, 8192_i64, 100_i64)
+    reasons = Hotdish::VMs::Capacity.evaluate(cap(total_mb: 4096_i64, cpus: 1, virtual: 1300_i64 * GIB), 8, 8192_i64, 100_i64)
     reasons.size.should eq(3)
   end
 
