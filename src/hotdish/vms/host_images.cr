@@ -8,6 +8,7 @@ require "./errors"
 require "./images"
 require "./systems"
 require "./rescue"
+require "./cached_images"
 
 module Hotdish
   module VMs
@@ -137,6 +138,7 @@ module Hotdish
           Hotdish.db.writer.exec("UPDATE images SET sha256 = ?, refreshed_at = unixepoch() WHERE id = ?", file.sha256, image.id) if file.sha256
         end
         Audit.record("image.downloaded", actor, image.name, details.merge({"sha256" => file.sha256 || "", "size_bytes" => file.size_bytes.to_s}))
+        CachedImages.note(host.id, image)
       rescue error : Jobs::Cancelled
         raise error
       rescue error

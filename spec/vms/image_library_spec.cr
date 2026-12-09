@@ -279,3 +279,26 @@ describe "weekly image refresh with systems turned off" do
     host.calls.select(&.starts_with?("refresh_image")).sort.should eq(["refresh_image debian-12", "refresh_image ubuntu-24.04"])
   end
 end
+
+describe Hotdish::VMs::CachedImages do
+  it "records which systems a host has downloaded, and leaves the record alone when the host can't list" do
+    host = library_host
+    host.image_files = [Hotdish::HostTypes::ImageFile.new("debian-12-genericcloud-amd64.qcow2", 400_i64, 10_i64)]
+    Hotdish::VMs::CachedImages.for_host(host.id).should be_nil
+    Hotdish::VMs::CachedImages.refresh(host).should eq(["debian-12"])
+    Hotdish::VMs::CachedImages.all.should eq({host.id => ["debian-12"]})
+    host.features = Set{"os_profiles", "isos"}
+    Hotdish::VMs::CachedImages.refresh(host).should be_nil
+    Hotdish::VMs::CachedImages.for_host(host.id).should eq(["debian-12"])
+  end
+
+  it "notes a system as soon as a download finishes or a VM is made from it" do
+    host = library_host
+    Hotdish::VMs::CachedImages.store(host.id, [] of String)
+    Hotdish::VMs::HostImages.fetch(host, Hotdish::VMs::HostImages.image_for(host, "rocky-9"), false, VMSpec.actor)
+    VMSpec.wait_idle
+    Hotdish::VMs::CachedImages.for_host(host.id).should eq(["rocky-9"])
+    make("web01", "debian-12")
+    Hotdish::VMs::CachedImages.for_host(host.id).should eq(["debian-12", "rocky-9"])
+  end
+end

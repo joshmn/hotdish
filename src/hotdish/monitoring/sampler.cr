@@ -1,6 +1,8 @@
 require "wait_group"
 require "./monitoring"
 require "../vms/iso_agent"
+require "../vms/vm"
+require "../vms/cached_images"
 
 module Hotdish
   module Monitoring

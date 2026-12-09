@@ -16,6 +16,7 @@ require "./vlans"
 require "./limits"
 require "./networking"
 require "./pending"
+require "./cached_images"
 require "../private_networks"
 require "../ssh_keys"
 require "../keys"
@@ -72,7 +73,21 @@ module Hotdish
 
       IP_VERSIONS = {"both", "ipv4", "ipv6"}
 
-      record HostCandidate, host : Host, free_ram_mb : Int64, reasons : Array(String)
+      record HostCandidate, host : Host, free_ram_mb : Int64, reasons : Array(String), capacity : HostTypes::Capacity do
+        def fits? : Bool
+          reasons.empty?
+        end
+      end
+
+      alias CapacitySource = Proc(Host, HostTypes::Capacity?)
+
+      record HostPlacement, host : Host, state : String, candidate : HostCandidate?, sampled_at : Int64? do
+        def fits? : Bool
+          candidate.try(&.fits?) || false
+        end
+      end
+
+      LIVE_CAPACITY = ->(host : Host) { host.capacity.as(HostTypes::Capacity?) }
 
       @@create_lock = Mutex.new
 
@@ -454,18 +469,54 @@ module Hotdish
           raise PoolEmptyError.new("no online host has a free address in its IP pool. Add a subnet or free one up on the Network page")
         end
 
-        candidates = addressable.compact_map { |host| candidate_for(host, params) }
+        candidates = rank_hosts(addressable, params)
         raise ValidationError.new("no host is online to create the VM on") if candidates.empty?
-        fitting = candidates.select { |candidate| candidate.reasons.empty? }
-        if fitting.empty?
+        best = candidates.first
+        unless best.fits?
           reasons = candidates.flat_map do |candidate|
             candidates.size == 1 ? candidate.reasons : candidate.reasons.map { |reason| "#{candidate.host.name}: #{reason}" }
           end
           raise CapacityError.new(reasons)
         end
-        best = fitting.first
-        fitting.each { |candidate| best = candidate if candidate.free_ram_mb > best.free_ram_mb }
         best.host
+      end
+
+      def self.rank_hosts(hosts : Array(Host), params : CreateParams, capacity : CapacitySource = LIVE_CAPACITY) : Array(HostCandidate)
+        candidates = hosts.compact_map { |host| candidate_for(host, params, capacity) }
+        candidates.each_with_index.to_a.sort_by do |(candidate, index)|
+          candidate.fits? ? {0, -candidate.free_ram_mb, index} : {1, 0_i64, index}
+        end.map(&.first)
+      end
+
+      def self.placement(hosts : Array(Host), params : CreateParams, sampled : Proc(Int64, {HostTypes::Capacity, Int64}?), pin : Int64? = nil) : {Array(HostPlacement), Int64?}
+        closed = Intake.closed_ids
+        states = {} of Int64 => String
+        samples = {} of Int64 => {HostTypes::Capacity, Int64}
+        eligible = [] of Host
+        hosts.sort_by(&.id).each do |host|
+          states[host.id] = if !online?(host)
+                              "offline"
+                            elsif closed.includes?(host.id)
+                              "closed"
+                            elsif pin && host.id != pin
+                              "pinned"
+                            elsif !address_available?(host, params)
+                              "no_address"
+                            elsif sample = sampled.call(host.id)
+                              samples[host.id] = sample
+                              eligible << host
+                              "ok"
+                            else
+                              "no_sample"
+                            end
+        end
+        cached = ->(host : Host) { samples[host.id]?.try(&.[0]).as(HostTypes::Capacity?) }
+        ranked = rank_hosts(eligible, params, cached)
+        by_id = ranked.to_h { |candidate| {candidate.host.id, candidate} }
+        placements = hosts.sort_by(&.id).map do |host|
+          HostPlacement.new(host, states[host.id], by_id[host.id]?, samples[host.id]?.try(&.[1]))
+        end
+        {placements, ranked.first?.try { |candidate| candidate.fits? ? candidate.host.id : nil }}
       end
 
       private def self.online?(host : Host) : Bool
@@ -546,10 +597,10 @@ module Hotdish
         end
       end
 
-      private def self.candidate_for(host : Host, params : CreateParams) : HostCandidate?
-        cap = host.capacity
+      private def self.candidate_for(host : Host, params : CreateParams, source : CapacitySource) : HostCandidate?
+        cap = source.call(host) || return
         free = Capacity.free_ram_mb(cap) - Capacity.pending(host.id).ram_mb
-        HostCandidate.new(host, free, Capacity.evaluate(cap, params.vcpus, params.ram_mb, params.disk_gb, 0_i64, host.id))
+        HostCandidate.new(host, free, Capacity.evaluate(cap, params.vcpus, params.ram_mb, params.disk_gb, 0_i64, host.id), cap)
       rescue Host::Error
         nil
       end
@@ -641,7 +692,10 @@ module Hotdish
           prepare_ipv6(host, network, reporter)
           final_spec = spec.copy_with(tailscale_auth_key: key, network: network)
           uuid = host.provision(final_spec, reporter)
-          Repo.find?(vm_id).try { |created| finish_extras(host, created, network, reporter, true) }
+          Repo.find?(vm_id).try do |created|
+            CachedImages.note_image_id(host.id, created.image_id)
+            finish_extras(host, created, network, reporter, true)
+          end
           uuid
         end
       end

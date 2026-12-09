@@ -1,0 +1,2 @@
+ALTER TABLE hosts ADD COLUMN cached_os TEXT;
+ALTER TABLE hosts ADD COLUMN cached_os_at INTEGER;

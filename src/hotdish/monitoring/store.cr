@@ -16,6 +16,7 @@ module Hotdish
       record SmartCache, reports : Array(HostTypes::SmartReport)?, next_at : Int64
       record GuestDisks, filesystems : Array(HostTypes::GuestFilesystem)?, at : Int64
       record HostDisk, bytes : Int64, at : Int64
+      record LatestCapacity, capacity : HostTypes::Capacity, at : Int64
 
       @rings = {} of Key => RingBuffer
       @hosts = {} of Int64 => LatestHost
@@ -26,6 +27,7 @@ module Hotdish
       @tailscale = {} of String => Bool
       @guest_disks = {} of {Int64, String} => GuestDisks
       @host_disks = {} of {Int64, String} => HostDisk
+      @capacities = {} of Int64 => LatestCapacity
       @sampled = Set(Int64).new
       @mutex = Mutex.new
 
@@ -147,6 +149,18 @@ module Hotdish
         end
       end
 
+      def store_capacity(host_id : Int64, capacity : HostTypes::Capacity, now : Int64) : Nil
+        used = (capacity.disk_total_bytes - capacity.disk_free_bytes).to_f
+        @mutex.synchronize do
+          @capacities[host_id] = LatestCapacity.new(capacity, now)
+          ring_for(host_id, "host", "storage_used").push(now, used) if capacity.disk_total_bytes > 0 && used >= 0
+        end
+      end
+
+      def capacity(host_id : Int64) : LatestCapacity?
+        @mutex.synchronize { @capacities[host_id]? }
+      end
+
       def vm_state(host_id : Int64, name : String) : VMState?
         @mutex.synchronize { @vm_states[{host_id, name}]? }
       end
@@ -248,6 +262,7 @@ module Hotdish
           @tailscale.clear
           @guest_disks.clear
           @host_disks.clear
+          @capacities.clear
           @sampled.clear
         end
       end
