@@ -7,6 +7,7 @@ require "../../remote/controller"
 require "../../host_hardening"
 require "../../remote/installer"
 require "../../remote/move"
+require "../../remote/panel_move"
 require "../../remote/join"
 require "../presenters/params"
 require "../presenters/vm_presenter"
@@ -107,6 +108,14 @@ module Hotdish
 
           post "/hosts/move" do |env|
             move(env)
+          end
+
+          get "/hosts/:id/panel-move" do |env|
+            panel_move_page(env)
+          end
+
+          post "/hosts/:id/panel-move" do |env|
+            start_panel_move(env)
           end
 
           post "/hosts/install" do |env|
@@ -449,7 +458,37 @@ module Hotdish
           title = "Move the panel"
           nav = "hosts"
           current = Remote::Installer.panel_url
+          registry = Remote::Controller.registry
+          targets = Hotdish.db.reader.query_all("SELECT id FROM hosts WHERE kind = 'remote' ORDER BY name", as: Int64).compact_map { |id| Remote::PanelMove.target(id) }
+          online = targets.to_h { |target| {target.id, registry.remote?(target.id).try(&.online?) || false} }
+          moving_job = Remote::PanelMove.moving_job
           render "src/views/hosts/move.ecr", "src/views/layout.ecr"
+        end
+
+        def self.panel_move_page(env : HTTP::Server::Context, error : String? = nil, address : String? = nil) : String
+          id = env.params.url["id"]?.try(&.to_i64?)
+          target = id.try { |value| Remote::PanelMove.target(value) }
+          unless target
+            env.response.status_code = 404
+            return ""
+          end
+          title = "Move the panel to #{target.name}"
+          nav = "hosts"
+          refusal = Remote::PanelMove.refusal(target.id)
+          address ||= Remote::PanelMove.default_address(target)
+          local_runs_vms = Remote.panel_role.all?
+          render "src/views/hosts/panel_move.ecr", "src/views/layout.ecr"
+        end
+
+        def self.start_panel_move(env : HTTP::Server::Context) : String
+          id = env.params.url["id"]?.try(&.to_i64?) || return panel_move_page(env)
+          address = (env.params.body["address"]? || "").strip
+          job_id = Remote::PanelMove.start(id, address, actor(env))
+          env.redirect("/jobs/#{job_id}")
+          ""
+        rescue error : Remote::Error
+          env.response.status_code = 422
+          panel_move_page(env, VMPresenter.sentence(error.message), address)
         end
 
         def self.move(env : HTTP::Server::Context) : String

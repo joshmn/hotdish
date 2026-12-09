@@ -106,9 +106,10 @@ module Hotdish
         "vm_features", "vm_limits_ready", "vm_shaping", "vm_config",
         "features", "iso_folder", "iso_upload_chunk", "list_images", "import_survey",
         "guest_filesystems", "vm_disk_usage", "vm_firewalls",
+        "start_panel_bundle", "panel_bundle_chunk", "install_panel", "abort_panel_bundle", "remove_panel",
       }
 
-      AGENT_FEATURES = %w(os_profiles isos move_disks reinstall_keeps_disks iso_ipv6 images import disk_usage vm_firewall_switch network_extras)
+      AGENT_FEATURES = %w(os_profiles isos move_disks reinstall_keeps_disks iso_ipv6 images import disk_usage vm_firewall_switch network_extras panel_move)
 
       AGENT_RESTARTED = "agent_restarted"
       UPGRADE_BUSY    = "an update is already in progress on this host"
@@ -192,6 +193,11 @@ module Hotdish
         "finish_iso_upload"    => 45.minutes,
         "delete_iso"           => 5.minutes,
         "eject_iso"            => 1.minute,
+        "start_panel_bundle"   => 1.minute,
+        "panel_bundle_chunk"   => 2.minutes,
+        "install_panel"        => 10.minutes,
+        "abort_panel_bundle"   => 1.minute,
+        "remove_panel"         => 3.minutes,
       }
 
       DEFAULT_TIMEOUT = 30.seconds
@@ -266,6 +272,10 @@ module Hotdish
         alias IsoUploadChunk = NamedTuple(upload_id: String, offset: Int64, data: String)
         alias IsoUploadFinish = NamedTuple(upload: HostTypes::IsoUpload, sha256: String?)
         alias IsoUploadAbort = NamedTuple(upload_id: String)
+        alias PanelBundleStart = NamedTuple(upload_id: String, size_bytes: Int64)
+        alias PanelBundleChunk = NamedTuple(upload_id: String, offset: Int64, data: String)
+        alias PanelInstall = NamedTuple(upload_id: String, sha256: String, passphrase: String, agent_port: Int32)
+        alias PanelBundleAbort = NamedTuple(upload_id: String)
         alias DeleteIso = NamedTuple(folder: String, name: String)
         alias ProvisionIso = NamedTuple(job_id: Int64, spec: HostTypes::IsoInstallSpec)
       end

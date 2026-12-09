@@ -41,7 +41,7 @@ need_tool() {
 }
 
 usage() {
-  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | own-backup-copy <path> | own-vm-disk <path> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status | on | off | vm-firewalls status | on | off | harden apply | confirm | undo | host-shell | vlan-bridge <bridge> <vlan> | vlan-bridge-remove <vlan> | ipv6-routed <bridge> [address...] | vm6-firewall set <vm> <address,...> [proto,from,to,source...] | vm6-firewall clear <vm> | iso-folder <folder> | iso-place <folder> <staged> <name> | iso-remove <folder> <name>"
+  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | own-backup-copy <path> | own-vm-disk <path> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status | on | off | vm-firewalls status | on | off | harden apply | confirm | undo | host-shell | vlan-bridge <bridge> <vlan> | vlan-bridge-remove <vlan> | ipv6-routed <bridge> [address...] | vm6-firewall set <vm> <address,...> [proto,from,to,source...] | vm6-firewall clear <vm> | iso-folder <folder> | iso-place <folder> <staged> <name> | iso-remove <folder> <name> | panel-install <bundle> <agent-port> | panel-remove"
 }
 
 apt_upgrade() {
@@ -2562,6 +2562,147 @@ iso_remove() {
   echo "removed $name"
 }
 
+PANEL_UNIT=hotdish-panel.service
+PANEL_UNIT_PATH=/etc/systemd/system/$PANEL_UNIT
+PANEL_INBOX="$HOST_DIR/panel-move"
+PANEL_DIR=/var/lib/hotdish/controller
+PANEL_ETC=/etc/hotdish
+
+panel_port() {
+  local port
+  port=$(awk '/^port:/ {print $2}' "$PANEL_ETC/config.yml" 2>/dev/null | head -n 1)
+  [[ "$port" =~ ^[0-9]+$ ]] || port=8040
+  printf '%s' "$port"
+}
+
+panel_listen() {
+  local listen
+  listen=$(awk '/^listen:/ {print $2}' "$PANEL_ETC/config.yml" 2>/dev/null | head -n 1)
+  [ -n "$listen" ] && [ "$listen" != "0.0.0.0" ] || listen=127.0.0.1
+  printf '%s' "$listen"
+}
+
+write_panel_unit() {
+  local staged
+  staged=$(mktemp "$(dirname "$PANEL_UNIT_PATH")/.hotdish-panel.XXXXXX")
+  cat >"$staged" <<UNIT
+[Unit]
+Description=Hot Dish panel
+Documentation=https://github.com/joshmn/hotdish
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$AGENT_USER
+Group=$AGENT_USER
+Environment=HOTDISH_ROLE=panel
+ExecStart=$BIN_PATH serve
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=45
+KillSignal=SIGTERM
+UMask=0027
+ProtectSystem=strict
+ReadWritePaths=-$PANEL_DIR
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=yes
+SystemCallArchitectures=native
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  chmod 0644 "$staged"
+  mv -T -- "$staged" "$PANEL_UNIT_PATH"
+}
+
+panel_install() {
+  [ "$#" -eq 2 ] || usage
+  local bundle=$1 agent_port=$2 passphrase="" port listen tries
+  [[ "$agent_port" =~ ^[0-9]{1,5}$ ]] && [ "$agent_port" -ge 1 ] && [ "$agent_port" -le 65535 ] || die "$agent_port isn't a port"
+  case "$bundle" in
+    "$PANEL_INBOX"/*.bundle) ;;
+    *) die "the panel bundle has to be in $PANEL_INBOX" ;;
+  esac
+  [[ "$(basename "$bundle")" =~ ^[a-f0-9]{16,64}\.bundle$ ]] || die "that isn't a panel bundle name"
+  [ ! -L "$bundle" ] || die "the panel bundle is a symlink"
+  [ -f "$bundle" ] || die "there's no panel bundle at $bundle"
+  [ "$(stat -c %U "$bundle")" = "$AGENT_USER" ] || die "the panel bundle isn't owned by $AGENT_USER"
+  [ -x "$BIN_PATH" ] || die "hotdish isn't installed at $BIN_PATH"
+  [ ! -e "$PANEL_DIR/hotdish.db" ] || die "this machine already has a panel database at $PANEL_DIR/hotdish.db, so nothing was touched"
+  ! systemctl is-active --quiet "$PANEL_UNIT" || die "$PANEL_UNIT is already running here"
+  IFS= read -r passphrase || true
+  [ -n "$passphrase" ] || die "no passphrase came with the panel bundle"
+
+  install -d -m 0700 -o "$AGENT_USER" -g "$AGENT_USER" "$PANEL_DIR" "$PANEL_DIR/keys"
+  install -d -m 0750 -o "$AGENT_USER" -g "$AGENT_USER" "$PANEL_DIR/backups" "$PANEL_DIR/recordings"
+  [ ! -L "$PANEL_ETC/secret.key" ] || die "$PANEL_ETC/secret.key is a symlink"
+  if [ ! -e "$PANEL_ETC/secret.key" ]; then
+    install -m 0600 -o "$AGENT_USER" -g "$AGENT_USER" /dev/null "$PANEL_ETC/secret.key"
+  fi
+  chown -h "$AGENT_USER:$AGENT_USER" "$PANEL_ETC/secret.key"
+  chmod 0600 "$PANEL_ETC/secret.key"
+
+  if ! printf '%s\n' "$passphrase" | runuser -u "$AGENT_USER" -- "$BIN_PATH" import "$bundle" --passphrase-stdin; then
+    rm -f -- "$PANEL_DIR/hotdish.db"
+    die "the panel bundle didn't import"
+  fi
+  rm -f -- "$bundle"
+  echo "imported the panel"
+
+  write_panel_unit
+  systemctl daemon-reload
+  systemctl enable --now "$PANEL_UNIT" >/dev/null 2>&1 || die "systemd wouldn't start $PANEL_UNIT"
+  echo "started $PANEL_UNIT"
+
+  if command -v nft >/dev/null 2>&1 && nft list table inet hotdish >/dev/null 2>&1; then
+    if ! nft list chain inet hotdish input 2>/dev/null | grep -q "tcp dport $agent_port accept"; then
+      nft insert rule inet hotdish input tcp dport "$agent_port" accept || echo "couldn't open port $agent_port in the firewall, hosts outside tailscale can't reach the panel yet"
+      echo "opened port $agent_port for your hosts"
+    fi
+  fi
+
+  port=$(panel_port)
+  listen=$(panel_listen)
+  for tries in $(seq 1 45); do
+    if curl -fsS --max-time 3 "http://$listen:$port/healthz" 2>/dev/null | grep -q '"db":true'; then
+      echo "the panel answers on $listen:$port"
+      return 0
+    fi
+    if ! systemctl is-active --quiet "$PANEL_UNIT" && [ "$tries" -gt 5 ]; then
+      journalctl -u "$PANEL_UNIT" -n 20 --no-pager >&2 || true
+      die "$PANEL_UNIT stopped instead of starting"
+    fi
+    sleep 2
+  done
+  journalctl -u "$PANEL_UNIT" -n 20 --no-pager >&2 || true
+  die "the panel didn't answer on $listen:$port"
+}
+
+panel_remove() {
+  [ "$#" -eq 0 ] || usage
+  local aside
+  systemctl disable --now "$PANEL_UNIT" >/dev/null 2>&1 || true
+  rm -f -- "$PANEL_UNIT_PATH"
+  systemctl daemon-reload
+  if [ -e "$PANEL_DIR" ]; then
+    aside="$PANEL_DIR.failed-move-$(date -u +%Y%m%dT%H%M%SZ)"
+    mv -T -- "$PANEL_DIR" "$aside"
+    echo "moved the half-moved panel aside to $aside"
+  fi
+  rm -rf -- "$PANEL_INBOX"
+  echo "took the panel back off this machine"
+}
+
 outside_sandbox() {
   [ -n "${HOTDISH_HELPER_OUTSIDE:-}${HOTDISH_HELPER_ESCAPED:-}" ] && return 0
   command -v systemd-run >/dev/null 2>&1 || return 0
@@ -2572,7 +2713,7 @@ main() {
   need_root
   [ "$#" -ge 1 ] || usage
   case "$1" in
-    install-release | converge | tailscale-ssh | apt-upgrade | harden) outside_sandbox "$@" ;;
+    install-release | converge | tailscale-ssh | apt-upgrade | harden | panel-install | panel-remove) outside_sandbox "$@" ;;
   esac
   local sub=$1
   shift
@@ -2598,6 +2739,8 @@ main() {
     iso-folder) iso_folder "$@" ;;
     iso-place) iso_place "$@" ;;
     iso-remove) iso_remove "$@" ;;
+    panel-install) panel_install "$@" ;;
+    panel-remove) panel_remove "$@" ;;
     *) usage ;;
   esac
 }

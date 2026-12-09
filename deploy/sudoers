@@ -16,3 +16,5 @@ Cmnd_Alias HOTDISH_VM_DISK = /usr/local/lib/hotdish/hotdish-helper own-vm-disk /
 hotdish ALL=(root) NOPASSWD: HOTDISH_VM_DISK
 Cmnd_Alias HOTDISH_ISO = /usr/local/lib/hotdish/hotdish-helper iso-folder *, /usr/local/lib/hotdish/hotdish-helper iso-place *, /usr/local/lib/hotdish/hotdish-helper iso-remove *
 hotdish ALL=(root) NOPASSWD: HOTDISH_ISO
+Cmnd_Alias HOTDISH_PANEL = /usr/local/lib/hotdish/hotdish-helper panel-install /var/lib/hotdish/host/panel-move/*, /usr/local/lib/hotdish/hotdish-helper panel-remove
+hotdish ALL=(root) NOPASSWD: HOTDISH_PANEL

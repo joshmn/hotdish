@@ -1,0 +1,45 @@
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="/hosts">Hosts</a></li>
+    <li class="breadcrumb-item"><a href="/hosts/<%= target.id %>"><%= h(target.name) %></a></li>
+    <li class="breadcrumb-item active" aria-current="page">Move the panel here</li>
+  </ol>
+</nav>
+<%= page_head("Move the panel to #{target.name}") %>
+
+<div class="col-lg-7">
+  <% if error %>
+  <div class="alert alert-danger" role="alert"><%= h(error) %></div>
+  <% elsif refusal %>
+  <div class="alert alert-warning" role="alert"><%= h(refusal) %><% if refusal.includes?("too old") %> <a href="<%= h(Hotdish::Web::HostPresenter.path(target.id, "maintenance")) %>">Update the agent</a><% end %></div>
+  <% end %>
+
+  <h2 class="h6">What happens</h2>
+  <ol class="mb-4">
+    <li class="mb-1">The panel pauses, so nothing changes while it moves.</li>
+    <li class="mb-1">It packs itself up and sends the copy to <%= h(target.name) %> over the connection that host already has.</li>
+    <li class="mb-1"><%= h(target.name) %> starts the panel and Hot Dish checks it answers.</li>
+    <li class="mb-1">Your hosts get the new address and switch over.</li>
+    <li>This copy stops and shows where the panel went.</li>
+  </ol>
+
+  <h2 class="h6">What stays the same</h2>
+  <p>Your VMs keep running the whole time. Your hosts, backups, accounts and settings come along. <%= h(target.name) %> keeps running VMs too.</p>
+  <% if local_runs_vms %>
+  <p>This machine stops being a host once the panel leaves it.</p>
+  <% end %>
+
+  <h2 class="h6">What you'll notice</h2>
+  <p>The panel is unavailable for a minute or two. If <%= h(target.name) %> can't start it, this panel stays in charge and nothing moves.</p>
+
+  <form method="post" action="/hosts/<%= target.id %>/panel-move" autocomplete="off">
+    <%= csrf_field(env) %>
+    <div class="mb-3">
+      <label class="form-label" for="panel_move_address">Address your hosts will use</label>
+      <input class="form-control font-monospace" id="panel_move_address" name="address" type="text" value="<%= h(address || "") %>" placeholder="203.0.113.10:8041" spellcheck="false" required>
+      <div class="form-text">How your other hosts reach <%= h(target.name) %>. An IP or hostname, with :port if it isn't 8041.</div>
+    </div>
+    <button class="btn btn-primary" type="submit"<%= refusal ? " disabled" : "" %>>Move the panel to <%= h(target.name) %></button>
+    <a class="btn btn-outline-secondary ms-2" href="/hosts/<%= target.id %>">Cancel</a>
+  </form>
+</div>

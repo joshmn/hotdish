@@ -30,6 +30,7 @@ require "../realtime/backend"
 require "../realtime/root_shell"
 require "./move"
 require "./import"
+require "./panel"
 
 module Hotdish
   class LocalHost < Host

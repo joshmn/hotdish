@@ -1,6 +1,7 @@
 require "html"
 require "uri"
 require "./current"
+require "../remote/panel_move"
 
 module Hotdish
   module Web

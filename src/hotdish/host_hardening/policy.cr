@@ -82,6 +82,10 @@ module Hotdish
         Hotdish.db.reader.query_one?("SELECT kind FROM hosts WHERE id = ?", host_id, as: String) == "local"
       end
 
+      def self.panel_host?(host_id : Int64) : Bool
+        Settings.string("panel.move.host_id") == host_id.to_s
+      end
+
       def self.agent_port_for_local : Int32
         return 0 unless Settings.string("agent.connect") == "public"
         listen = Settings.string("agent.listen").strip
@@ -120,7 +124,7 @@ module Hotdish
       end
 
       def self.effective(host_id : Int64) : Choices
-        resolve(defaults, overrides(host_id), host_tailscale(host_id), local?(host_id) ? agent_port_for_local : 0)
+        resolve(defaults, overrides(host_id), host_tailscale(host_id), local?(host_id) || panel_host?(host_id) ? agent_port_for_local : 0)
       rescue ChoiceError
         Choices.new
       end

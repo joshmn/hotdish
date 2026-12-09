@@ -2,6 +2,7 @@ require "kemal"
 require "./assets"
 require "./helpers"
 require "./error_pages"
+require "./panel_move_handler"
 
 module Hotdish
   module Web
@@ -18,6 +19,7 @@ module Hotdish
         Kemal.config.powered_by_header = false
         add_handler AssetHandler.new
         add_handler SecurityHeadersHandler.new
+        add_handler PanelMoveHandler.new
         add_handler AuthHandler.new
         add_handler CsrfHandler.new
         draw_routes

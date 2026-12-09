@@ -1,6 +1,7 @@
 require "./host/types"
 require "./host/move_types"
 require "./host/iso_types"
+require "./host/panel_types"
 require "./host/image_types"
 require "./host/import_types"
 require "./host_hardening/choices"
@@ -151,6 +152,34 @@ module Hotdish
 
     def eject_iso(name : String) : Array(String)
       raise Error.new(iso_refusal)
+    end
+
+    def start_panel_bundle(upload_id : String, size_bytes : Int64) : Int64
+      raise Error.new(panel_move_refusal)
+    end
+
+    def panel_bundle_chunk(upload_id : String, offset : Int64, data : Bytes) : Int64
+      raise Error.new(panel_move_refusal)
+    end
+
+    def install_panel(upload_id : String, sha256 : String, passphrase : String, agent_port : Int32) : PanelInstalled
+      raise Error.new(panel_move_refusal)
+    end
+
+    def abort_panel_bundle(upload_id : String) : Nil
+      raise Error.new(panel_move_refusal)
+    end
+
+    def remove_panel : Nil
+      raise Error.new(panel_move_refusal)
+    end
+
+    def takes_panel? : Bool
+      false
+    end
+
+    def panel_move_refusal : String
+      "update #{@name} first, its agent is too old to take the panel"
     end
 
     def iso_refusal : String

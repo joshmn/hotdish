@@ -81,6 +81,12 @@
           </div>
         </div>
       </header>
+      <% if panel_move_job = Hotdish::Remote::PanelMove.moving_job %>
+      <div class="alert alert-info d-flex flex-wrap align-items-center gap-3" role="alert">
+        <span class="flex-grow-1">The panel is moving to another machine. Changes wait until it's done.</span>
+        <a class="btn btn-sm btn-outline-secondary" href="/jobs/<%= panel_move_job %>">Follow along</a>
+      </div>
+      <% end %>
       <% unless Web.age_key_confirmed? || env.request.path == "/backups/key" %>
       <div class="alert alert-warning d-flex flex-wrap align-items-center gap-3" role="alert">
         <span class="flex-grow-1">You haven't saved your backup key. Without it, you can't restore any backup.</span>

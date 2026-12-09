@@ -1,0 +1,3 @@
+<h1 class="h4">This panel moved</h1>
+<p>Hot Dish now runs on <strong><%= h(moved_to) %></strong>. This copy only shows this page, so nothing here changes your hosts or VMs.</p>
+<p class="mb-0">Open the panel on <%= h(moved_to) %> the same way you opened this one, on port 8040 of that machine.<% if url = moved_url %> Hosts reach it at <span class="font-monospace"><%= h(url) %></span>.<% end %></p>

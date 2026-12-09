@@ -3,6 +3,7 @@ require "./core"
 require "./doctor"
 require "./host_hardening"
 require "./vms/restarts"
+require "./remote/panel_move"
 
 module Hotdish
   module Server
@@ -40,6 +41,7 @@ module Hotdish
     def self.apply_environment(config : Config) : Nil
       ENV["HOTDISH_LISTEN"]?.try { |value| config.listen = value unless value.empty? }
       ENV["HOTDISH_PORT"]?.try(&.to_i?).try { |value| config.port = value }
+      ENV["HOTDISH_ROLE"]?.try { |value| Role.from_name?(value).try { |role| config.role = role } }
     end
 
     def self.make_directories(role : Role) : Nil
@@ -78,8 +80,15 @@ module Hotdish
       SecretBox.generate_key(Paths.secret_key)
       Hotdish.secret_box = SecretBox.load
       Keys.ensure!
-      register_local_host(config) if role.all?
       Remote.panel_role = role
+      Remote::PanelMove.adopt_on_boot
+      if moved = Remote::PanelMove.moved_to
+        Log.info { "this panel moved to #{moved}, serving only the moved page" }
+        Web::App.setup(config)
+        Web::App.run
+        return
+      end
+      register_local_host(config) if role.all?
       converge_local(config)
       install_resumers
       Remote::Hooks.host_connected = ->(host_id : Int64) { HostHardening.on_connect(host_id) }

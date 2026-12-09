@@ -203,6 +203,21 @@ module Hotdish
           when "finish_iso_upload"
             p = params(request, Protocol::Params::IsoUploadFinish)
             @host.finish_iso_upload(p[:upload], p[:sha256]).to_json
+          when "start_panel_bundle"
+            p = params(request, Protocol::Params::PanelBundleStart)
+            @host.start_panel_bundle(p[:upload_id], p[:size_bytes]).to_json
+          when "panel_bundle_chunk"
+            p = params(request, Protocol::Params::PanelBundleChunk)
+            @host.panel_bundle_chunk(p[:upload_id], p[:offset], Base64.decode(p[:data])).to_json
+          when "install_panel"
+            p = params(request, Protocol::Params::PanelInstall)
+            @host.install_panel(p[:upload_id], p[:sha256], p[:passphrase], p[:agent_port]).to_json
+          when "abort_panel_bundle"
+            @host.abort_panel_bundle(params(request, Protocol::Params::PanelBundleAbort)[:upload_id])
+            "null"
+          when "remove_panel"
+            @host.remove_panel
+            "null"
           when "abort_iso_upload"
             @host.abort_iso_upload(params(request, Protocol::Params::IsoUploadAbort)[:upload_id])
             "null"

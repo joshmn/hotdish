@@ -5,14 +5,40 @@
   </ol>
 </nav>
 <%= page_head("Move the panel") %>
-<p class="text-body-secondary col-lg-7">Before you move the panel to another machine or give it a new address, tell your hosts the new one while they're still connected. They keep the current address as a fallback, so nothing changes until the panel actually moves.</p>
+<div class="col-lg-7 mb-5">
+  <p class="text-body-secondary">Add the new machine as a host first, then move the panel onto it here. Your VMs keep running while it moves.</p>
+  <% if job = moving_job %>
+  <div class="alert alert-info" role="alert">The panel is moving now. <a href="/jobs/<%= job %>">Follow along</a>.</div>
+  <% end %>
+  <% if targets.empty? %>
+  <p class="mb-0">No hosts yet. <a href="/hosts/new">Add the machine you want the panel on</a>, then come back.</p>
+  <% else %>
+  <ul class="list-group">
+    <% targets.each do |target| %>
+    <li class="list-group-item d-flex flex-wrap align-items-center gap-3">
+      <div class="flex-grow-1">
+        <div class="fw-medium"><%= h(target.name) %></div>
+        <div class="small text-body-secondary"><%= online[target.id]? ? (target.address.empty? ? "Connected" : "Connected from #{target.address}") : "Not connected" %></div>
+      </div>
+      <% if online[target.id]? %>
+      <a class="btn btn-sm btn-outline-secondary" href="/hosts/<%= target.id %>/panel-move">Move the panel here</a>
+      <% end %>
+    </li>
+    <% end %>
+  </ul>
+  <% end %>
+</div>
+
+<details class="col-lg-7"<%= error || outcomes ? " open" : "" %>>
+<summary class="mb-3">Do it by hand</summary>
+<p class="text-body-secondary">For a machine that isn't a host yet. Tell your hosts the new address first, while they're still connected. They keep the current address as a fallback, so nothing changes until the panel actually moves.</p>
 
 <% if error %>
-<div class="alert alert-danger col-lg-7" role="alert"><%= h(error) %></div>
+<div class="alert alert-danger" role="alert"><%= h(error) %></div>
 <% end %>
 
 <% if outcomes && url %>
-<div class="alert alert-success col-lg-7" role="alert">Hosts now look for the panel at <span class="font-monospace"><%= h(url) %></span>. New hosts you add get this address too.</div>
+<div class="alert alert-success" role="alert">Hosts now look for the panel at <span class="font-monospace"><%= h(url) %></span>. New hosts you add get this address too.</div>
 <% if outcomes.empty? %>
 <p class="text-body-secondary">No other hosts to tell.</p>
 <% else %>
@@ -48,7 +74,7 @@
 <% end %>
 <% end %>
 
-<div class="col-lg-7">
+<div>
   <ol class="mb-4">
     <li class="mb-2">Type the address hosts should use to reach the panel after the move, then press Tell hosts.</li>
     <li class="mb-2">Export the panel on this machine with <code class="user-select-all">sudo hotdish export --out hotdish.tar.age</code>. The export carries the panel's certificate, so your hosts trust the new machine without being added again. Guard the file like the panel itself.</li>
@@ -66,3 +92,4 @@
     <button class="btn btn-primary" type="submit">Tell hosts</button>
   </form>
 </div>
+</details>

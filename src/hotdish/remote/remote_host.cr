@@ -919,6 +919,31 @@ module Hotdish
         call("config_sync", config, Nil)
       end
 
+      def takes_panel? : Bool
+        supports?("panel_move")
+      end
+
+      def start_panel_bundle(upload_id : String, size_bytes : Int64) : Int64
+        raise OutdatedAgent.new(panel_move_refusal) unless takes_panel?
+        call("start_panel_bundle", Protocol::Params::PanelBundleStart.new(upload_id: upload_id, size_bytes: size_bytes), Int64)
+      end
+
+      def panel_bundle_chunk(upload_id : String, offset : Int64, data : Bytes) : Int64
+        call("panel_bundle_chunk", Protocol::Params::PanelBundleChunk.new(upload_id: upload_id, offset: offset, data: Base64.strict_encode(data)), Int64)
+      end
+
+      def install_panel(upload_id : String, sha256 : String, passphrase : String, agent_port : Int32) : PanelInstalled
+        call("install_panel", Protocol::Params::PanelInstall.new(upload_id: upload_id, sha256: sha256, passphrase: passphrase, agent_port: agent_port), PanelInstalled)
+      end
+
+      def abort_panel_bundle(upload_id : String) : Nil
+        call("abort_panel_bundle", Protocol::Params::PanelBundleAbort.new(upload_id: upload_id), Nil)
+      end
+
+      def remove_panel : Nil
+        call("remove_panel", nil, Nil)
+      end
+
       def set_panel_url(url : String) : Protocol::PanelUrlResult
         call("set_panel_url", Protocol::Params::PanelUrl.new(url: url), Protocol::PanelUrlResult)
       rescue error : Host::Error
