@@ -209,7 +209,7 @@ module Hotdish
         return
       end
       File.delete?(path)
-      @disk_mutex.synchronize { @disk_sizes.delete(path) }
+      disk_inventory.invalidate(path)
     end
 
     private def drop_snapshot_metadata(name : String, snapshot : String) : Nil

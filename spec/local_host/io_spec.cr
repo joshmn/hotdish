@@ -135,16 +135,12 @@ describe Hotdish::LocalHost::SerialSession do
   end
 
   it "reports EOF when the process exits" do
-    session = Hotdish::LocalHost::SerialSession.open("/bin/echo", ["bye"])
-    text = IO::Memory.new
-    buffer = Bytes.new(64)
-    loop do
-      count = session.read(buffer)
-      break if count == 0
-      text.write(buffer[0, count])
-    end
-    text.to_s.should contain("bye")
-    session.close
+    session = Hotdish::LocalHost::SerialSession.open("/bin/sh", ["-c", "printf 'bye\n'; read acknowledgement"])
+    session.gets.should eq("bye")
+    session.write("acknowledged\n".to_slice)
+    session.read(Bytes.new(64)).should eq(0)
+  ensure
+    session.try(&.close)
   end
 
   it "raises for a command that cannot start" do

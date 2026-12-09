@@ -245,9 +245,9 @@ module Hotdish
           return
         end
         unless domain_up?(name)
-          raise Error.new("the rescue system powered off before it finished starting. The console log shows what it printed") if restarts >= MAX_DOMAIN_RESTARTS
+          raise Error.new("the rescue system powered off before it finished starting. The console log shows what it printed") if restarts >= Provisioner::MAX_DOMAIN_RESTARTS
           restarts += 1
-          reporter.log("the rescue system restarted while starting up, which the firmware does once on a first boot. Starting it again (#{restarts} of #{MAX_DOMAIN_RESTARTS})")
+          reporter.log("the rescue system restarted while starting up, which the firmware does once on a first boot. Starting it again (#{restarts} of #{Provisioner::MAX_DOMAIN_RESTARTS})")
           Virsh.run!(["start", name])
         end
         now = Time.instant
