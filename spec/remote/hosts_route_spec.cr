@@ -169,22 +169,181 @@ describe "host page" do
     html.should_not contain("/jobs/#{vm_job}")
   end
 
-  it "has five tabs with Hardware folded into Overview and Bandwidth into Monitoring" do
-    Hotdish::Web::HostPresenter.tab_keys.should eq(["overview", "charts", "maintenance", "ips", "settings"])
+  it "has six tabs with Hardware on its own and Bandwidth folded into Monitoring" do
+    Hotdish::Web::HostPresenter.tab_keys.should eq(["overview", "charts", "maintenance", "hardware", "ips", "settings"])
     Hotdish::Web::VMPresenter.tab_keys.should_not contain("bandwidth")
     html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("overview"), Hotdish::Web::Routes::Hosts.rows.first)
-    html.should contain(%(id="hardware"))
-    html.should contain("Temperatures")
-    html.should contain("Network interfaces")
-    html.should_not contain("/hosts/1/hardware")
-    Hotdish::Web::HostPresenter.moved_path(4_i64, "hardware").should eq("/hosts/4#hardware")
+    html.should_not contain(%(id="hardware"))
+    html.should_not contain(%(id="temperatures"))
+    html.should_not contain(%(id="interfaces"))
+    html.should contain(%(<a class="nav-link" href="/hosts/1/hardware">Hardware</a>))
+    hardware = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("hardware"), Hotdish::Web::Routes::Hosts.rows.first)
+    hardware.should contain(%(<a class="nav-link active" href="/hosts/1/hardware" aria-current="page">Hardware</a>))
+    hardware.should contain(%(id="hardware"))
+    hardware.should contain(%(id="temperatures"))
+    hardware.should_not contain(%(id="interfaces"))
+    Hotdish::Web::HostPresenter.moved_path(4_i64, "hardware").should be_nil
     Hotdish::Web::HostPresenter.moved_path(4_i64, "bandwidth").should eq("/hosts/4/charts#bandwidth")
     Hotdish::Web::HostPresenter.moved_path(4_i64, "bandwidth", "2026-11").should eq("/hosts/4/charts?month=2026-11#bandwidth")
-    Hotdish::Web::HostPresenter.moved_path(4_i64, "hardware", "2026-11").should eq("/hosts/4#hardware")
     Hotdish::Web::VMPresenter.moved_path("web 1", "bandwidth").should eq("/vms/web%201/monitoring#bandwidth")
     Hotdish::Web::VMPresenter.moved_path("web1", "bandwidth", "2026-11").should eq("/vms/web1/monitoring?month=2026-11#bandwidth")
     Hotdish::Web::VMPresenter.moved_path("web1", "charts").should be_nil
     Hotdish::Web::HostPresenter.moved_path(4_i64, "agent").should be_nil
+  end
+
+  it "lays out the overview as attention, usage, VMs, then lockdown and addresses" do
+    gib = 1024_i64 * 1024 * 1024
+    checks = [
+      Hotdish::HostTypes::HardeningCheck.new("ssh_key_only", "SSH is key-only", true, "", "harden"),
+      Hotdish::HostTypes::HardeningCheck.new("firewall", "Firewall is active", false, "not loaded", "harden"),
+      Hotdish::HostTypes::HardeningCheck.new("journald", "journald", true, "", "harden"),
+    ]
+    Hotdish::HostHardening.store(1_i64, checks)
+    Hotdish::HostCache.store_updates(1_i64, Hotdish::HostTypes::PendingUpdates.new(3, 1, true, ["linux-image"]))
+    cap = Hotdish::HostTypes::Capacity.new("/var/lib/hotdish/host", 1800_i64 * gib, 1120_i64 * gib, 1100_i64 * gib, 131072_i64, 0_i64, 48, 0, 100_i64 * gib)
+    Hotdish::Monitoring.store.store_capacity(1_i64, cap, Time.utc.to_unix)
+    fields = Hotdish::Web::Params::Fields{"addresses" => "203.0.113.10-12", "gateway" => "203.0.113.1", "dns" => "1.1.1.1"}
+    Hotdish::Web::Routes::Hosts.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
+    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("overview"), Hotdish::Web::Routes::Hosts.rows.first)
+    html.should contain("2 of 3 checks pass")
+    html.should contain(%(href="/hosts/1/security">Review</a>))
+    html.should contain("Updates waiting on a reboot")
+    html.should contain(%(href="/hosts/1/updates#reboot">Plan a reboot</a>))
+    html.should contain(%(<span class="small text-warning-emphasis">reboot due</span>))
+    html.should contain(%(href="/hosts/1/charts">Storage</a>))
+    html.should contain("680 GB of 1.8 TB")
+    html.should contain("0 of 3 IPv4 in use")
+    html.should contain(%(href="/system/network?host=1">Manage</a>))
+    html.should contain(">VMs on this host <")
+    html.should contain(%(<th class="text-end text-body-secondary">Memory used</th>))
+    html.should contain(%(Network out</th>))
+    html.should contain("Up for")
+    html.should contain("Hot Dish</dt>")
+    html.should contain(%(data-host="1"))
+    ["Right now", "What the VMs use", "Where the memory goes", "VM health", "Promised to VM disks", ">Lockdown</h2>"].each { |gone| html.should_not contain(gone) }
+    html.index!("Needs attention").should be < html.index!(%(aria-label="Usage"))
+    html.index!(%(aria-label="Usage")).should be < html.index!(">VMs on this host <")
+    html.index!(">VMs on this host <").should be < html.index!("checks pass")
+  end
+
+  it "puts outside VMs and a stopped libvirtd in Needs attention" do
+    row = Hotdish::Web::Routes::Hosts::Row.new(2_i64, "rack", "remote", "online", Hotdish::VERSION, "amd64", nil, 0_i64, 0_i64, true, false, false, "")
+    items = Hotdish::Web::HostPresenter.attention(row, 3, true)
+    items.map(&.title).should eq(["libvirtd isn't running", "3 VMs on rack aren't in Hot Dish yet"])
+    items[1].path.should eq("/hosts/2/bring-in")
+    items[1].label.should eq("Bring them in")
+    items[0].path.should eq("/hosts/2/terminal")
+    Hotdish::Web::HostPresenter.attention(row, 1).map(&.title).should eq(["1 VM on rack isn't in Hot Dish yet"])
+  end
+
+  it "notes VM health problems in the state cell only when something is wrong" do
+    health = Hotdish::Web::HostVmHealth
+    presenter = Hotdish::Web::HostPresenter
+    presenter.health_note(health.new("web01", "running", "running", "online", "online")).should be_nil
+    presenter.health_note(health.new("web01", "running", "running", "offline", "unknown")).should eq("Guest agent not answering")
+    presenter.health_note(health.new("web01", "running", "running", "offline", "offline")).should eq("Guest agent not answering, off Tailscale")
+    presenter.health_note(health.new("web01", "stopped", "offline", "offline", "offline")).should be_nil
+    presenter.health_note(nil).should be_nil
+  end
+
+  it "shows the cpu model, system and a waiting kernel from the host's reported facts" do
+    gib = 1024_i64 * 1024 * 1024
+    cap = Hotdish::HostTypes::Capacity.new("/var/lib/hotdish/host", 1800_i64 * gib, 1120_i64 * gib, 0_i64, 131072_i64, 0_i64, 48, 0, 100_i64 * gib,
+      cpu_model: "AMD EPYC 7443P 24-Core Processor", os_name: "Ubuntu 24.04.1 LTS", kernel_running: "6.8.0-45-generic", kernel_installed: "6.8.0-49-generic")
+    Hotdish::Monitoring::Sampler.store_facts(1_i64, cap)
+    Hotdish::HostHardening.store(1_i64, [Hotdish::HostTypes::HardeningCheck.new("ssh_key_only", "SSH is key-only", true, "", "harden")])
+    row = Hotdish::Web::Routes::Hosts.rows.first
+    row.cpu_model.should eq("AMD EPYC 7443P 24-Core Processor")
+    row.kernel_installed.should eq("6.8.0-49-generic")
+    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("overview"), row)
+    html.should contain("Ubuntu 24.04, kernel 6.8")
+    html.should contain("Kernel update waiting on a reboot")
+    html.should contain("6.8.0-49 installed, running 6.8.0-45")
+    html.should contain(%(href="/hosts/1/updates#reboot">Plan a reboot</a>))
+    html.should contain(%(<span class="small text-warning-emphasis">reboot due</span>))
+    html.should contain(%(class="dropdown-item" href="#{Hotdish::Web::HostPresenter.path(1_i64, "maintenance")}">Maintenance</a>))
+    html.should contain(%(href="/vms/new?host=1">New VM here</a>))
+    Hotdish::Monitoring::Sampler.store_facts(1_i64, Hotdish::HostTypes::Capacity.new("/x", 1_i64, 1_i64, 0_i64, 1_i64, 0_i64, 1, 0, 1_i64))
+    Hotdish::Web::Routes::Hosts.rows.first.os_name.should eq("Ubuntu 24.04.1 LTS")
+  end
+
+  it "shows the hardware the agent reported on the Hardware tab, and says when it hasn't" do
+    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("hardware"), Hotdish::Web::Routes::Hosts.rows.first)
+    html.should contain(%(<section class="mb-5" id="hardware">))
+    html.should contain("Not reported yet.")
+    gib = 1024_i64 * 1024 * 1024
+    hardware = Hotdish::HostTypes::Hardware.new(
+      cpu_model: "AMD EPYC 7443P 24-Core Processor", sockets: 1, cores: 24, threads: 48, max_mhz: 4035.0, virtualization: true,
+      sys_vendor: "Supermicro", product_name: "AS -1114S-WN10RT", board_name: "H12SSW-NTR",
+      memory_total_bytes: 128_i64 * gib, dimm_count: 8, memory_type: "DDR4", memory_speed_mts: 3200, ecc: true,
+      disks: [Hotdish::HostTypes::HardwareDisk.new("nvme0n1", "SAMSUNG MZQL21T9HCJR", 1_920_383_410_176_i64, false, true)],
+      nics: [Hotdish::HostTypes::HardwareNic.new("eno1", "3c:ec:ef:12:34:56", 10000, "ixgbe", true)],
+      gpus: [Hotdish::HostTypes::HardwareGpu.new("0000:c4:00.0", "1a03", "2000", "ASPEED Technology, Inc. ASPEED Graphics Family")])
+    Hotdish::Monitoring::Sampler.store_hardware(1_i64, hardware)
+    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("hardware"), Hotdish::Web::Routes::Hosts.rows.first)
+    html.should contain("AMD EPYC 7443P, 1 socket, 24 cores, 48 threads, up to 4.0 GHz, virtualization on")
+    html.should contain("128 GB, 8 x DDR4-3200 ECC")
+    html.should contain("Supermicro AS -1114S-WN10RT, board H12SSW-NTR")
+    html.should contain(%(<td class="font-monospace">nvme0n1</td>))
+    html.should contain("NVMe SSD")
+    html.should contain("10 Gb/s")
+    html.should contain("ASPEED Technology, Inc. ASPEED Graphics Family")
+    html.should contain(%(id="temperatures"))
+  end
+
+  it "words hardware facts" do
+    presenter = Hotdish::Web::HardwarePresenter
+    hw = Hotdish::HostTypes::Hardware.new(cpu_model: "Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz", sockets: 2, cores: 64, threads: 128, base_mhz: 2000.0, virtualization: false, memory_total_bytes: 64_i64 * 1024 * 1024 * 1024, ecc: false)
+    presenter.cpu_text(hw).should eq("Intel Xeon Gold 6338, 2 sockets, 64 cores, 128 threads, 2.0 GHz, virtualization off")
+    presenter.memory_text(hw).should eq("64 GB, no ECC")
+    presenter.machine_text(hw).should be_nil
+    presenter.cpu_text(Hotdish::HostTypes::Hardware.new).should be_nil
+    presenter.disk_type(Hotdish::HostTypes::HardwareDisk.new("sdb", rotational: false)).should eq("SSD")
+    presenter.disk_type(Hotdish::HostTypes::HardwareDisk.new("sdc")).should eq("-")
+    presenter.speed_text(Hotdish::HostTypes::HardwareNic.new("eno1", speed_mbps: 2500)).should eq("2.5 Gb/s")
+    presenter.speed_text(Hotdish::HostTypes::HardwareNic.new("eno1", speed_mbps: 100)).should eq("100 Mb/s")
+    presenter.speed_text(Hotdish::HostTypes::HardwareNic.new("eno2", up: false)).should eq("Down")
+    presenter.gpu_text(Hotdish::HostTypes::HardwareGpu.new("0000:01:00.0", "10de", "2204")).should eq("10de:2204")
+    Hotdish::HostTypes::Hardware.from_json(%({"cpu_model":"x"})).disks.should be_empty
+  end
+
+  it "shortens cpu, system and kernel names" do
+    presenter = Hotdish::Web::HostPresenter
+    presenter.cpu_name("AMD EPYC 7443P 24-Core Processor").should eq("EPYC 7443P")
+    presenter.cpu_name("Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz").should eq("Xeon Gold 6338")
+    presenter.cpu_name("AMD Ryzen 9 7950X 16-Core Processor").should eq("Ryzen 9 7950X")
+    presenter.cpu_name(nil).should be_nil
+    presenter.hardware_text("AMD EPYC 7443P 24-Core Processor", 48, 128_i64 * 1024 * 1024 * 1024).should eq("EPYC 7443P, 128 GB RAM")
+    presenter.hardware_text(nil, 48, 128_i64 * 1024 * 1024 * 1024).should eq("48 CPU threads, 128 GB RAM")
+    presenter.hardware_text(nil, 80, 540_672_000_000_i64).should eq("80 CPU threads, 504 GB RAM")
+    presenter.hardware_text("Intel(R) Xeon(R) Gold 6230 CPU @ 2.10GHz", 80, 549_755_813_888_i64, 2).should eq("2 x Xeon Gold 6230, 512 GB RAM")
+    presenter.hardware_text(nil, nil, nil).should be_nil
+    presenter.os_text("Debian GNU/Linux 12 (bookworm)").should eq("Debian 12")
+    presenter.os_text("Ubuntu 24.04.1 LTS").should eq("Ubuntu 24.04")
+    presenter.system_text("Ubuntu 24.04.1 LTS", "6.8.0-45-generic", "amd64").should eq("Ubuntu 24.04, kernel 6.8")
+    presenter.system_text(nil, nil, "amd64").should eq("amd64")
+    presenter.system_text(nil, nil, nil).should eq("-")
+    presenter.kernel_waiting("6.8.0-49-generic", "6.8.0-45-generic").should eq("6.8.0-49 installed, running 6.8.0-45")
+    presenter.kernel_waiting("6.8.0-45-generic", "6.8.0-45-generic").should be_nil
+    presenter.kernel_waiting("6.8.0-40-generic", "6.8.0-45-generic").should be_nil
+    presenter.kernel_waiting(nil, "6.8.0-45-generic").should be_nil
+  end
+
+  it "summarises address ranges with IPv6 after IPv4" do
+    summary = Hotdish::Web::AddressSummary.new(14, 43, ["203.0.113.16/28", "198.51.100.0/27"], ["2001:db8:1f::/64"])
+    Hotdish::Web::HostPresenter.ranges_text(summary).should eq("203.0.113.16/28 and 198.51.100.0/27, plus 2001:db8:1f::/64")
+  end
+
+  it "keeps the lockdown list short and puts what needs work last" do
+    checks = %w[ssh_key_only ssh_tailscale_only firewall sysctl chrony journald libvirt_guests].map { |key| Hotdish::HostTypes::HardeningCheck.new(key, key, key != "chrony", "", "harden") }
+    lockdown = Hotdish::Web::HostPresenter.lockdown(checks, nil, false)
+    lockdown.rows.size.should eq(5)
+    lockdown.rows.first.title.should eq("SSH only takes keys")
+    lockdown.rows.last.ok.should be_false
+    lockdown.rows.last.title.should eq("Clock sync is left alone")
+    lockdown.passing.should eq(2)
+    lockdown.passed.should eq(6)
+    lockdown.total.should eq(7)
   end
 
   it "splits Maintenance into security, updates, agent and jobs sections" do
@@ -250,50 +409,30 @@ describe "host page" do
     chips[1].sensors.should eq([{"temp1", 42.0}])
   end
 
-  it "adds an address pool from pasted text and lists it with a remove button for free addresses" do
-    fields = Hotdish::Web::Params::Fields{"addresses" => "203.0.113.10-12", "gateway" => "203.0.113.1", "dns" => "1.1.1.1"}
-    Hotdish::Web::Routes::Hosts.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
-    row = Hotdish::Web::Routes::Hosts.rows.first
-    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("ips"), row)
-    html.should contain("203.0.113.10")
-    html.should contain("203.0.113.12")
-    html.should match(%r{action="/hosts/1/ips/\d+/remove"})
-    html.should contain(%(action="/hosts/1/ips"))
-    html.should contain("This provider gives each IP its own MAC address")
-  end
-
-  it "adds a pool on a vlan and shows the vlan in the list" do
-    fields = Hotdish::Web::Params::Fields{"addresses" => "203.0.113.30-31", "gateway" => "203.0.113.1", "dns" => "1.1.1.1", "vlan" => "120"}
+  it "shows the host's addresses read-only on its Network tab, with interfaces and a link to manage them" do
+    fields = Hotdish::Web::Params::Fields{"addresses" => "203.0.113.10-12", "gateway" => "203.0.113.1", "dns" => "1.1.1.1", "vlan" => "120"}
     id = Hotdish::Web::Routes::Hosts.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
     Hotdish::VMs::IpPool.find_subnet?(id).not_nil!.vlan.should eq(120)
+    Hotdish::VMs::IpPool.add_ipv6_block(1_i64, "2001:db8:5:6::/64", "fe80::1", ["2606:4700:4700::1111"], false, Hotdish::Audit::Actor.system)
     html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("ips"), Hotdish::Web::Routes::Hosts.rows.first)
+    html.should contain("203.0.113.10")
+    html.should contain("203.0.113.12")
     html.should contain("VLAN 120")
-    html.should contain(%(name="vlan"))
-    html.should contain("Only fill this in if your provider gave you a VLAN ID.")
+    html.should contain("3 free of 3")
+    html.should contain(">Show addresses</button>")
+    html.should contain("2001:db8:5:6::/64")
+    html.should contain(%(id="interfaces"))
+    html.should contain(%(href="/system/network?host=1">Manage IP addresses</a>))
+    html.should_not contain(%(action="/hosts/1/ips"))
+    html.should_not match(%r{action="/hosts/1/ips/\d+/remove"})
+    html.should_not contain(%(action="/system/network/ipv6"))
+    html.should_not contain("<textarea")
   end
 
-  it "refuses a bad vlan and keeps it in the form" do
+  it "refuses a bad vlan on the old host route" do
     fields = Hotdish::Web::Params::Fields{"addresses" => "203.0.113.30", "gateway" => "203.0.113.1", "dns" => "1.1.1.1", "vlan" => "5000"}
     expect_raises(Hotdish::VMs::ValidationError, /1 to 4094/) { Hotdish::Web::Routes::Hosts.create_pool(1_i64, fields, Hotdish::Audit::Actor.system) }
     Hotdish::VMs::IpPool.subnets(1_i64).should be_empty
-    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("ips"), Hotdish::Web::Routes::Hosts.rows.first, "A VLAN ID is a number from 1 to 4094.", Hotdish::Web::HostIpForm.from_fields(fields))
-    html.should contain(%(value="5000"))
-  end
-
-  it "keeps what was typed and shows the plain error when the pool is refused" do
-    row = Hotdish::Web::Routes::Hosts.rows.first
-    fields = Hotdish::Web::Params::Fields{"addresses" => "<b>nope</b>", "gateway" => "203.0.113.1"}
-    error = begin
-      Hotdish::Web::Routes::Hosts.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
-      nil
-    rescue exception : Hotdish::VMs::Error
-      Hotdish::Web::VMPresenter.sentence(exception.message)
-    end
-    error.should_not be_nil
-    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("ips"), row, error, Hotdish::Web::HostIpForm.from_fields(fields))
-    html.should contain(Hotdish::Web::VMPresenter.sentence(error))
-    html.should_not contain("<b>nope</b>")
-    html.should contain("&lt;b&gt;nope&lt;/b&gt;")
   end
 
   it "refuses to remove an address that belongs to another host" do
@@ -374,5 +513,21 @@ describe "move the panel page" do
     html.should contain("Not connected")
     html.should contain("sudo hotdish agent repoint https://203.0.113.10:8041")
     Hotdish::Web::Routes::Hosts.page(host_context).should contain(%(href="/hosts/move"))
+  end
+end
+
+describe "hardware tab when the agent hasn't sent hardware" do
+  it "only offers an upgrade when the agent is behind the panel" do
+    host_tab_context("overview")
+    Hotdish.db.writer.exec("INSERT INTO hosts (id, name, kind, status, agent_version) VALUES (7, 'rack', 'remote', 'online', ?)", Hotdish::VERSION)
+    row = Hotdish::Web::Routes::Hosts.rows.find!(&.id.==(7_i64))
+    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("hardware"), row)
+    html.should contain("doesn't send this yet")
+    html.should_not contain("Upgrade the agent")
+    Hotdish.db.writer.exec("UPDATE hosts SET agent_version = '0.1.0' WHERE id = 7")
+    row = Hotdish::Web::Routes::Hosts.rows.find!(&.id.==(7_i64))
+    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("hardware"), row)
+    html.should contain("older than the panel")
+    html.should contain("Upgrade the agent")
   end
 end

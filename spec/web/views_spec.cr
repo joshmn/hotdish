@@ -928,6 +928,24 @@ describe "network" do
   it "escapes form values and errors" do
     html = WebSpec.render_network([] of Hotdish::Web::HostNetwork, {} of Int64 => String, Hotdish::Web::SubnetForm.new(nil, XSS, "", "", "", XSS), XSS)
     clean(html)
+    html = WebSpec.render_network([] of Hotdish::Web::HostNetwork, {} of Int64 => String, addr_form: Hotdish::Web::HostIpForm.new(XSS, XSS, XSS, true, XSS, XSS), addr_error: XSS)
+    clean(html)
+  end
+
+  it "adds IP addresses for any host from the Network page, with the host picked from the link" do
+    Hotdish::VMs::IpPool.add_addresses(1_i64, "203.0.113.10-11", "203.0.113.1", ["1.1.1.1"], {} of String => String, Hotdish::Audit::Actor.system)
+    networks = Hotdish::Web::NetworkPresenter.networks
+    html = WebSpec.render_network(networks, {} of Int64 => String, picked_host: 1_i64)
+    html.should contain(%(action="/system/network/addresses"))
+    html.should contain(%(id="addresses_host" name="host_id"))
+    html.should contain(%(<option value="1" selected>))
+    html.should contain(%(<div class="collapse mb-5 show" id="add_addresses">))
+    html.should contain("This provider gives each IP its own MAC address")
+    html.should match(%r{action="/hosts/1/ips/\d+/remove"})
+    html.should contain(%(<input type="hidden" name="back" value="/system/network">))
+    html.should contain(%(action="/system/network/subnets"))
+    html.should_not contain("add them on the host")
+    WebSpec.render_network(networks, {} of Int64 => String).should_not contain(%(<div class="collapse mb-5 show" id="add_addresses">))
   end
 
   it "shows the VLAN of a subnet and offers the field" do

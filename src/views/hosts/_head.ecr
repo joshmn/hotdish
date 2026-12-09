@@ -6,7 +6,7 @@
     <li class="breadcrumb-item active" aria-current="page"><%= h(row.name) %></li>
   </ol>
 </nav>
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+<div class="d-flex flex-wrap align-items-center gap-2 mb-4">
   <h1 class="mb-0"><%= h(row.name) %></h1>
   <% if row.needs_hardening %>
   <%= label_badge("Not hardened", "warning") %>
@@ -16,7 +16,7 @@
   <% end %>
   <div class="ms-auto d-flex flex-wrap gap-2">
     <% if shell_offered %>
-    <a class="btn btn-outline-secondary" href="/hosts/<%= row.id %>/terminal">Root terminal</a>
+    <a class="btn btn-outline-secondary" href="/hosts/<%= row.id %>/terminal">Open shell</a>
     <% end %>
     <% if row.connected && row.outdated? %>
     <form method="post" action="/hosts/<%= row.id %>/upgrade">
@@ -25,29 +25,48 @@
       <button class="btn btn-primary" type="submit">Upgrade agent</button>
     </form>
     <% end %>
+    <div class="dropdown">
+      <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">More</button>
+      <ul class="dropdown-menu dropdown-menu-end">
+        <li><a class="dropdown-item" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "maintenance")) %>">Maintenance</a></li>
+        <li><a class="dropdown-item" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "settings")) %>">Settings</a></li>
+        <% unless row.local? %>
+        <li><a class="dropdown-item" href="/hosts/<%= row.id %>/panel-move">Move the panel here</a></li>
+        <li><hr class="dropdown-divider"></li>
+        <li><a class="dropdown-item text-danger-emphasis" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "settings")) %>#remove">Remove host</a></li>
+        <% end %>
+      </ul>
+    </div>
   </div>
 </div>
+<% head_tailnet = head_from && head_from.starts_with?("100.") ? head_from : nil %>
 <dl class="row row-cols-2 row-cols-md-3 row-cols-xl-6 g-3 mb-4">
-  <div class="col"><dt>Status</dt><dd><%= state_badge(row.status) %></dd></div>
-  <% if row.local? %>
-  <div class="col"><dt>Address</dt><dd>Runs inside the panel</dd></div>
-  <% else %>
-  <div class="col"><dt>Address</dt><dd class="font-monospace user-select-all"><%= h(row.address || "-") %></dd></div>
-  <% if head_from && head_from != row.address && !head_from.starts_with?("100.") %>
-  <div class="col"><dt>Connects from</dt><dd class="font-monospace user-select-all"><%= h(head_from) %></dd></div>
-  <% end %>
-  <div class="col"><dt>Tailscale</dt><dd<%= head_from.try(&.starts_with?("100.")) ? %( class="font-monospace user-select-all") : "" %>><%= h(head_from && head_from.starts_with?("100.") ? head_from : (row.tailscale == false ? "Not on Tailscale" : (row.tailscale ? "On Tailscale" : "-"))) %></dd></div>
-  <% end %>
-  <div class="col"><dt>Agent</dt><dd><%= h(row.local? ? "Panel #{Hotdish::VERSION}" : (row.agent_version || "-")) %><% if row.too_old? %> <span class="text-warning-emphasis">too old to connect</span><% elsif row.behind_panel? %> <span class="text-warning-emphasis">behind the panel</span><% end %></dd></div>
-  <% unless row.local? %>
-  <div class="col"><dt>Last seen</dt><dd><%= row.connected ? "Connected now" : h(time_ago(row.last_seen_at)) %></dd></div>
-  <% end %>
-  <div class="col"><dt>Uptime</dt><dd><%= head_stats ? h(duration(head_stats.uptime_seconds)) : "-" %></dd></div>
-  <div class="col"><dt>Capacity</dt><dd><% if head_stats %><%= page.allocated_vcpus %> of <%= head_stats.cpu_count %> vCPUs, <%= h(bytes(page.allocated_ram_mb * 1024 * 1024)) %> of <%= h(bytes(head_stats.memory_total_kb * 1024)) %><% else %><%= page.allocated_vcpus %> vCPUs, <%= h(bytes(page.allocated_ram_mb * 1024 * 1024)) %> allocated<% end %></dd></div>
-  <div class="col"><dt>VMs</dt><dd><%= row.vm_count %><% if arch = row.arch %> <span class="text-body-secondary fw-normal"><%= h(arch) %></span><% end %></dd></div>
+  <div class="col">
+    <dt class="small fw-normal text-body-secondary">Agent</dt>
+    <dd class="mb-0">
+      <% if row.local? %>
+      <%= status_dot("success", "Inside the panel") %>
+      <% elsif row.status == "online" %>
+      <%= status_dot("success", row.connected ? "Connected now" : "Checked in #{time_ago(row.last_seen_at)}") %>
+      <% elsif row.status == "offline" %>
+      <%= status_dot("danger", row.last_seen_at ? "Quiet for #{since_words(row.last_seen_at)}" : "Never checked in") %>
+      <% else %>
+      <%= state_badge(row.status) %>
+      <% end %>
+    </dd>
+  </div>
+  <div class="col"><dt class="small fw-normal text-body-secondary">Up for</dt><dd class="mb-0"><%= head_stats ? h(since_words(Time.utc.to_unix - head_stats.uptime_seconds)) : "-" %></dd></div>
+  <div class="col"><dt class="small fw-normal text-body-secondary">Address</dt><% if row.local? %><dd class="mb-0">Runs inside the panel</dd><% else %><dd class="mb-0 font-monospace user-select-all text-break"><%= h(head_tailnet || row.address || "-") %></dd><% end %></div>
+  <div class="col"><dt class="small fw-normal text-body-secondary">Hardware</dt><dd class="mb-0"><% head_hw = Hotdish::Web::HardwarePresenter.load(row.id).try(&.hardware) %><%= h(Hotdish::Web::HostPresenter.hardware_text(row.cpu_model || head_hw.try(&.cpu_model), head_stats.try(&.cpu_count) || head_hw.try(&.threads), head_hw.try(&.memory_total_bytes) || head_stats.try { |stats| stats.memory_total_kb * 1024 }, head_hw.try(&.sockets)) || "-") %><% if row.behind_panel? && (row.cpu_model || head_hw.try(&.cpu_model)).nil? %><a class="d-block small" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "agent")) %>">Upgrade the agent to see the model</a><% end %></dd></div>
+  <div class="col"><dt class="small fw-normal text-body-secondary">System</dt><dd class="mb-0"><%= h(Hotdish::Web::HostPresenter.system_text(row.os_name, row.kernel_running, row.arch)) %></dd></div>
+  <div class="col"><dt class="small fw-normal text-body-secondary">Hot Dish</dt><dd class="mb-0"><%= h(row.version_text) %><% if row.too_old? %> <span class="text-warning-emphasis">too old to connect</span><% elsif row.behind_panel? %> <span class="text-warning-emphasis">behind the panel</span><% elsif row.different_build? %> <span class="text-warning-emphasis">not the panel's build</span><% end %></dd></div>
 </dl>
 <ul class="nav nav-underline border-bottom mb-4 flex-nowrap overflow-x-auto text-nowrap tabs-scroll" data-tabs-scroll aria-label="Host sections">
   <% Hotdish::Web::HostPresenter::TABS.each do |(key, label)| %>
+  <% if key == "maintenance" && (page.reboot_required? || Hotdish::Web::HostPresenter.kernel_waiting(row.kernel_installed, row.kernel_running)) %>
+  <li class="nav-item"><a class="nav-link<%= page.group == key ? " active" : "" %>" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, key)) %>"<%= page.group == key ? %( aria-current="page") : "" %>><%= h(label) %> <span class="small text-warning-emphasis">reboot due</span></a></li>
+  <% else %>
   <%= tab_link(label, Hotdish::Web::HostPresenter.path(row.id, key), page.group == key) %>
+  <% end %>
   <% end %>
 </ul>

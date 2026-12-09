@@ -1,120 +1,55 @@
-<% form = page.form %>
-<div class="row g-5">
-<div class="col-lg-9">
-<section class="mb-5" id="addresses">
-<h2 class="h5 mb-1">IP addresses</h2>
-<p class="text-body-secondary">The addresses VMs on <%= h(row.name) %> can use. A new VM gets the next free one unless you pick one.</p>
-
 <% v4_blocks = page.blocks.reject(&.subnet.ipv6?) %>
-<% if v4_blocks.empty? %>
-<div class="border-top border-bottom py-4">
-  <p class="mb-1 fw-medium">No addresses yet</p>
-  <p class="text-body-secondary mb-0">Add the addresses your provider gave you (the form is below) before you create a VM.</p>
-</div>
-<% end %>
-
-<% v4_blocks.each do |block| %>
-<% panel = "pool_#{block.subnet.id}" %>
-<% open = block.addresses.size <= 16 %>
-<div class="mb-4 border-top pt-3">
-  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-    <h3 class="h6 mb-0 font-monospace"><%= h(block.subnet.cidr) %></h3>
+<% v6_blocks = page.blocks.select(&.subnet.ipv6?) %>
+<section class="mb-5" id="addresses">
+  <div class="d-flex align-items-baseline gap-3 mb-3">
+    <h2 class="h5 mb-0">IP addresses</h2>
+    <a class="btn btn-sm btn-outline-secondary ms-auto" href="/system/network?host=<%= row.id %>">Manage IP addresses</a>
+  </div>
+  <% if v4_blocks.empty? && v6_blocks.empty? %>
+  <p class="text-body-secondary border-top border-bottom py-4 mb-0">No addresses on <%= h(row.name) %> yet. A VM needs one, so add some before you create a VM here.</p>
+  <% end %>
+  <% v4_blocks.each do |block| %>
+  <% panel = "pool_#{block.subnet.id}" %>
+  <div class="border-top py-3">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <span class="fw-medium font-monospace"><%= h(block.subnet.cidr) %></span>
+      <% if vlan = block.subnet.vlan %>
+      <%= label_badge("VLAN #{vlan}") %>
+      <% end %>
+      <span class="text-body-secondary">gateway <span class="font-monospace"><%= h(block.subnet.gateway) %></span>, <%= block.count("free") %> free of <%= block.addresses.size - block.count("excluded") %></span>
+      <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#<%= panel %>" aria-expanded="false" aria-controls="<%= panel %>">Show addresses</button>
+    </div>
+    <div class="collapse" id="<%= panel %>">
+      <div class="table-responsive mt-3">
+        <table class="table table-sm align-middle mb-0">
+          <thead>
+            <tr><th>Address</th><th>Status</th><th>VM</th><th class="d-none d-md-table-cell">MAC</th></tr>
+          </thead>
+          <tbody>
+            <% block.addresses.each do |address| %>
+            <% dot_kind = address.state == "used" ? "success" : (address.state == "reserved" ? "warning" : "secondary") %>
+            <tr>
+              <td class="font-monospace"><%= h(address.address) %></td>
+              <td><%= status_dot(dot_kind, address.state == "used" ? "In use" : address.state.capitalize) %></td>
+              <td><% if (vm_id = address.vm_id) && (name = page.vm_names[vm_id]?) %><a class="fw-medium" href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a><% else %><span class="text-body-secondary">-</span><% end %></td>
+              <td class="d-none d-md-table-cell font-monospace text-body-secondary"><%= address.provider_mac ? h(address.provider_mac) : "-" %></td>
+            </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <% end %>
+  <% v6_blocks.each do |block| %>
+  <div class="border-top py-3 d-flex flex-wrap align-items-center gap-2">
+    <span class="fw-medium font-monospace"><%= h(block.subnet.cidr) %></span>
     <% if vlan = block.subnet.vlan %>
     <%= label_badge("VLAN #{vlan}") %>
     <% end %>
-    <span class="text-body-secondary">Gateway <span class="font-monospace"><%= h(block.subnet.gateway) %></span>, <%= block.count("free") %> free of <%= block.addresses.size - block.count("excluded") %></span>
-    <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#<%= panel %>" aria-expanded="<%= open %>" aria-controls="<%= panel %>">Show addresses</button>
+    <span class="text-body-secondary">IPv6, <%= block.subnet.routed ? "routed to the host" : "on the host's network" %>, <%= block.count("used") + block.count("reserved") %> in use</span>
   </div>
-  <div class="collapse<%= open ? " show" : "" %>" id="<%= panel %>">
-    <div class="table-responsive">
-      <table class="table table-hover align-middle mb-0">
-        <thead>
-          <tr><th>Address</th><th>Status</th><th>VM</th><th class="d-none d-md-table-cell">MAC</th><th><span class="visually-hidden">Actions</span></th></tr>
-        </thead>
-        <tbody>
-          <% block.addresses.each do |address| %>
-          <% dot_kind = address.state == "used" ? "success" : (address.state == "reserved" ? "warning" : "secondary") %>
-          <tr>
-            <td class="font-monospace"><%= h(address.address) %></td>
-            <td><%= status_dot(dot_kind, address.state == "used" ? "In use" : address.state.capitalize) %></td>
-            <td><% if (vm_id = address.vm_id) && (name = page.vm_names[vm_id]?) %><a class="fw-medium" href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a><% else %><span class="text-body-secondary">-</span><% end %></td>
-            <td class="d-none d-md-table-cell font-monospace text-body-secondary"><%= address.provider_mac ? h(address.provider_mac) : "-" %></td>
-            <td class="text-end">
-              <% if address.free? %>
-              <form method="post" action="/hosts/<%= row.id %>/ips/<%= address.id %>/remove">
-                <%= csrf_field(env) %>
-                <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
-              </form>
-              <% end %>
-            </td>
-          </tr>
-          <% end %>
-        </tbody>
-      </table>
-    </div>
-  </div>
-</div>
-<% end %>
-</section>
-
-<section class="border-top pt-4 mb-5" id="add-addresses">
-  <h2 class="h5 mb-1">Add IP addresses</h2>
-  <p class="text-body-secondary">Single addresses, ranges or blocks from your provider, plus the gateway they gave you.</p>
-  <% if page.error %>
-  <div class="alert alert-danger" role="alert"><%= h(page.error) %></div>
   <% end %>
-  <div class="row">
-    <div class="col-xl-9">
-      <form method="post" action="/hosts/<%= row.id %>/ips">
-        <%= csrf_field(env) %>
-        <div class="mb-3">
-          <label class="form-label" for="ips_addresses">IP addresses</label>
-          <textarea class="form-control font-monospace" id="ips_addresses" name="addresses" rows="5" spellcheck="false" placeholder="203.0.113.10&#10;203.0.113.20-30&#10;198.51.100.0/28" required><%= h(form.addresses) %></textarea>
-          <div class="form-text">One per line. Single IPs, ranges like 203.0.113.10-20 and blocks like 203.0.113.0/28 all work.</div>
-        </div>
-        <div class="row g-3 mb-3">
-          <div class="col-sm-5">
-            <label class="form-label" for="ips_gateway">Gateway</label>
-            <input class="form-control font-monospace" id="ips_gateway" name="gateway" type="text" autocomplete="off" spellcheck="false" placeholder="203.0.113.1" value="<%= h(form.gateway) %>" required>
-          </div>
-          <div class="col-sm-7">
-            <label class="form-label" for="ips_dns">DNS servers</label>
-            <input class="form-control font-monospace" id="ips_dns" name="dns" type="text" autocomplete="off" spellcheck="false" value="<%= h(form.dns) %>" required>
-          </div>
-        </div>
-        <div class="mb-3">
-          <div class="row">
-            <div class="col-sm-5">
-              <label class="form-label" for="ips_vlan">VLAN ID <span class="text-body-secondary fw-normal">(optional)</span></label>
-              <input class="form-control font-monospace" id="ips_vlan" name="vlan" type="number" min="1" max="4094" step="1" inputmode="numeric" autocomplete="off" value="<%= h(form.vlan) %>">
-            </div>
-          </div>
-          <div class="form-text">Only fill this in if your provider gave you a VLAN ID. VMs that take one of these addresses are put on that VLAN for you.</div>
-        </div>
-        <div class="form-check form-switch mb-2">
-          <input class="form-check-input" type="checkbox" role="switch" id="ips_provider_macs" name="provider_macs" value="1" data-bs-toggle="collapse" data-bs-target="#ips_macs_panel" aria-controls="ips_macs_panel" aria-expanded="<%= form.provider_macs %>"<%= checked(form.provider_macs) %>>
-          <label class="form-check-label" for="ips_provider_macs">This provider gives each IP its own MAC address</label>
-        </div>
-        <div class="collapse<%= form.provider_macs ? " show" : "" %>" id="ips_macs_panel">
-          <div class="mb-3">
-            <label class="form-label" for="ips_macs">MAC addresses</label>
-            <textarea class="form-control font-monospace" id="ips_macs" name="macs" rows="4" spellcheck="false" placeholder="203.0.113.10 52:54:00:12:34:56"><%= h(form.macs) %></textarea>
-            <div class="form-text">One per line: IP, a space, then its MAC.</div>
-          </div>
-        </div>
-        <button class="btn btn-outline-secondary" type="submit">Add IP addresses</button>
-      </form>
-    </div>
-  </div>
 </section>
 
-<% v6_blocks = page.blocks.select(&.subnet.ipv6?).map { |block| {row.id, row.name, block} } %>
-<% v6_show_host = false %>
-<% v6_hosts = [row] %>
-<% v6_form = Hotdish::Web::Ipv6Form.defaults %>
-<% v6_error = nil %>
-<% v6_back = "#{Hotdish::Web::HostPresenter.path(row.id, "ips")}#ipv6" %>
-<% v6_vm_names = page.vm_names %>
-<%= render "src/views/network/_ipv6.ecr" %>
-</div>
-</div>
+<%= render "src/views/hosts/_interfaces.ecr" %>

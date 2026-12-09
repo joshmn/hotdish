@@ -1,20 +1,21 @@
 <% stats = page.stats %>
-<% disk = stats.try { |current| current.disks.find { |entry| entry.mount == "/" } || current.disks.first? } %>
 <% receive = stats ? stats.network.reject { |entry| entry.interface == "lo" }.sum(&.rx_bps) : nil %>
 <% send = stats ? stats.network.reject { |entry| entry.interface == "lo" }.sum(&.tx_bps) : nil %>
-<% attention = Hotdish::Web::HostPresenter.attention(row) %>
+<% outside_count = Hotdish::VMs::Drift.last_report(row.id).try { |cached| cached[0].unknown_domains.size } || 0 %>
+<% attention = Hotdish::Web::HostPresenter.attention(row, outside_count, stats.try { |current| !current.libvirtd_up } || false) %>
+<% charts_path = Hotdish::Web::HostPresenter.path(row.id, "charts") %>
 <% unless attention.empty? %>
 <section class="mb-5">
   <h2 class="h5 mb-3">Needs attention <span class="text-body-secondary fw-normal"><%= attention.size %></span></h2>
   <ul class="list-group list-group-flush border-top">
     <% attention.each do |item| %>
-    <li class="list-group-item px-0 d-flex flex-wrap align-items-center gap-3">
-      <span class="dot bg-warning"></span>
+    <li class="list-group-item px-0 d-flex align-items-center gap-3">
+      <span class="dot bg-warning flex-shrink-0"></span>
       <div class="flex-grow-1"><div class="fw-medium"><%= h(item.title) %></div><div class="text-body-secondary"><%= h(item.detail) %></div></div>
       <% if item.action == "link" %>
-      <a class="btn btn-sm btn-outline-secondary" href="<%= h(item.path) %>"><%= h(item.label) %></a>
+      <a class="btn btn-sm btn-outline-secondary flex-shrink-0" href="<%= h(item.path) %>"><%= h(item.label) %></a>
       <% elsif item.action == "upgrade" %>
-      <form method="post" action="<%= h(item.path) %>">
+      <form class="flex-shrink-0" method="post" action="<%= h(item.path) %>">
         <%= csrf_field(env) %>
         <input type="hidden" name="back" value="host">
         <button class="btn btn-sm btn-outline-secondary" type="submit"><%= h(item.label) %></button>
@@ -26,144 +27,87 @@
 </section>
 <% end %>
 
-<section class="mb-5" data-host="<%= row.id %>">
-  <h2 class="h5 mb-3">Right now</h2>
-  <dl class="row row-cols-2 row-cols-md-3 row-cols-xl-6 g-3 mb-0">
+<section class="mb-5" data-host="<%= row.id %>" aria-label="Usage">
+  <dl class="row row-cols-2 row-cols-md-4 g-3 mb-0">
     <div class="col">
-      <dt>CPU</dt>
-      <dd><span data-live="host:<%= row.id %>|cpu_percent|percent"><%= h(stats ? percent(stats.cpu_percent) : "-") %></span> <span class="text-body-secondary fw-normal"><%= stats ? "of #{stats.cpu_count} vCPUs" : "No samples yet" %></span></dd>
+      <dt class="small fw-normal"><a class="link-secondary" href="<%= h(charts_path) %>">CPU</a></dt>
+      <dd class="mb-0"><% if stats %><span data-host-metric="cpu"><%= h(percent(stats.cpu_percent)) %></span> <span class="text-body-secondary">of <%= stats.cpu_count %> vCPUs</span><% else %><span class="text-body-secondary">Not reported yet</span><% end %></dd>
     </div>
     <div class="col">
-      <dt>RAM</dt>
-      <dd><span data-host-metric="ram"><%= h(stats ? percent(stats.memory_percent) : "-") %></span> <span class="text-body-secondary fw-normal" data-host-metric="ram_detail"><%= h(stats ? "#{bytes(stats.memory_used_kb * 1024)} of #{bytes(stats.memory_total_kb * 1024)}" : "") %></span></dd>
+      <dt class="small fw-normal"><a class="link-secondary" href="<%= h(charts_path) %>">Memory</a></dt>
+      <dd class="mb-0"><% if stats %><span data-host-metric="ram_detail"><%= h("#{bytes(stats.memory_used_kb * 1024)} of #{bytes(stats.memory_total_kb * 1024)}") %></span> <span class="text-body-secondary">used</span><% else %><span class="text-body-secondary">Not reported yet</span><% end %></dd>
     </div>
     <div class="col">
-      <dt>Disk</dt>
-      <dd><span data-host-metric="disk"><%= h(disk ? percent(disk.percent) : "-") %></span> <span class="text-body-secondary fw-normal" data-host-metric="disk_detail"><%= h(disk ? "#{bytes(disk.used_bytes)} of #{bytes(disk.total_bytes)}" : "") %></span></dd>
+      <dt class="small fw-normal"><a class="link-secondary" href="<%= h(charts_path) %>">Storage</a></dt>
+      <dd class="mb-0"><% if pool = page.pool %><span class="<%= pool.used_percent >= 90 ? "text-warning-emphasis" : "" %>"><%= h(bytes_pair(pool.used, pool.total)) %></span> <span class="text-body-secondary">used</span><% else %><span class="text-body-secondary">Not read yet</span><% end %></dd>
     </div>
     <div class="col">
-      <dt>Network in</dt>
-      <dd data-host-metric="net_rx"><%= h(rate(receive)) %></dd>
+      <dt class="small fw-normal"><a class="link-secondary" href="<%= h(charts_path) %>">Network</a></dt>
+      <dd class="mb-0"><% if stats %><span class="text-body-secondary">out</span> <span data-host-metric="net_tx"><%= h(rate(send)) %></span><span class="text-body-secondary">, in</span> <span data-host-metric="net_rx"><%= h(rate(receive)) %></span><% else %><span class="text-body-secondary">Not reported yet</span><% end %></dd>
     </div>
-    <div class="col">
-      <dt>Network out</dt>
-      <dd data-host-metric="net_tx"><%= h(rate(send)) %></dd>
-    </div>
-    <div class="col">
-      <dt>Load</dt>
-      <dd><span data-live="host:<%= row.id %>|load1|number"><%= h(stats ? stats.load1 : "-") %></span> <span class="text-body-secondary fw-normal"><%= h(stats ? "#{stats.load5} / #{stats.load15}" : "1 minute average") %></span></dd>
-    </div>
-    <% if stats %>
-    <div class="col">
-      <dt>libvirtd</dt>
-      <dd><%= state_badge(stats.libvirtd_up ? "running" : "failed") %></dd>
-    </div>
-    <% end %>
   </dl>
-  <% if stats.nil? %>
-  <p class="text-body-secondary mt-3 mb-0">Totals, uptime and libvirt status show up once the host reports in, a few seconds after it connects.</p>
-  <% end %>
 </section>
 
-<%= render "src/views/hosts/_usage.ecr" %>
-
 <section class="mb-5">
-  <div class="d-flex align-items-baseline gap-3 mb-3">
-    <h2 class="h5 mb-0">VMs on this host</h2>
-    <a class="btn btn-sm btn-outline-secondary ms-auto" href="/vms/new">New VM</a>
+  <div class="d-flex align-items-baseline gap-3 mb-2">
+    <h2 class="h5 mb-0">VMs on this host <span class="text-body-secondary fw-normal"><%= page.vms.size %></span></h2>
+    <a class="btn btn-sm btn-outline-secondary ms-auto" href="/vms/new?host=<%= row.id %>">New VM here</a>
   </div>
+  <% health = page.health.to_h { |entry| {entry.name, entry} } %>
   <div class="table-responsive">
     <table class="table table-hover align-middle mb-0">
-      <thead>
-        <tr><th>Name</th><th>State</th><th>Address</th><th class="text-end">CPU</th><th class="text-end d-none d-md-table-cell">Memory</th></tr>
+      <thead class="small">
+        <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary">State</th><th class="d-none d-md-table-cell text-body-secondary">Size</th><th class="text-end text-body-secondary">CPU</th><th class="text-end text-body-secondary">Memory used</th><th class="text-end d-none d-lg-table-cell text-body-secondary">Disk used</th><th class="text-end d-none d-md-table-cell pe-0 text-body-secondary">Network out</th></tr>
       </thead>
       <tbody>
         <% if page.vms.empty? %>
-        <tr><td class="text-body-secondary" colspan="5">No VMs on this host yet.</td></tr>
+        <tr><td class="ps-0 text-body-secondary" colspan="7">No VMs on this host yet.</td></tr>
         <% end %>
-        <% page.vms.each do |item| %>
+        <% page.vms.first(Hotdish::Web::HostPresenter::VMS_SHOWN).each do |item| %>
         <% machine = item.vm %>
         <% vm_stats = item.stats %>
+        <% vm_live = item.state == "running" %>
+        <% note = Hotdish::Web::HostPresenter.health_note(health[machine.name]?) %>
         <tr data-vm-row="<%= h(machine.name) %>" data-status="<%= h(item.state == "moving" ? "moving" : machine.status) %>" data-desired="<%= h(machine.desired_state) %>" data-ram-total-kb="<%= machine.ram_mb * 1024 %>">
-          <td class="fw-medium"><a href="<%= h(Hotdish::Web::VMPresenter.path(machine.name)) %>"><%= h(machine.name) %></a></td>
-          <td data-vm-field="state"><%= state_badge(item.state == "shut_off" ? "stopped" : item.state) %></td>
-          <td class="font-monospace"><span data-vm-field="ip_address"><%= h(machine.ip_address || (machine.ipv6_address ? "" : "-")) %></span><% if v6 = machine.ipv6_address %><div class="text-body-secondary text-break"><%= h(v6) %></div><% end %></td>
-          <td class="text-end" data-live="vm:<%= h(machine.name) %>|cpu_percent|percent"><%= h(vm_stats ? percent(vm_stats.cpu_percent) : "-") %></td>
-          <td class="text-end d-none d-md-table-cell" data-vm-field="ram"><%= h(vm_stats && (used = vm_stats.memory_used_kb) ? "#{bytes(used * 1024)} of #{bytes(machine.ram_mb * 1024 * 1024)}" : bytes(machine.ram_mb * 1024 * 1024)) %></td>
+          <td class="ps-0"><a class="fw-medium" href="<%= h(Hotdish::Web::VMPresenter.path(machine.name)) %>"><%= h(machine.name) %></a></td>
+          <td class="text-nowrap"><span data-vm-field="state"><%= state_badge(item.state == "shut_off" ? "stopped" : item.state) %></span><% if note %><div class="small text-warning-emphasis"><%= h(note) %></div><% end %></td>
+          <td class="d-none d-md-table-cell text-nowrap"><%= machine.vcpus %> vCPU, <%= h(bytes(machine.ram_mb * 1024 * 1024)) %></td>
+          <td class="text-end<%= vm_stats ? "" : " text-body-secondary" %>" data-live="vm:<%= h(machine.name) %>|cpu_percent|percent"><%= h(vm_stats && vm_live ? percent(vm_stats.cpu_percent) : "-") %></td>
+          <td class="text-end text-nowrap<%= vm_stats.try(&.memory_used_kb) ? "" : " text-body-secondary" %>" data-vm-field="ram" data-ram-format="used"><%= h(vm_stats.try(&.memory_used_kb).try { |used| bytes(used * 1024) } || "-") %></td>
+          <td class="text-end text-nowrap d-none d-lg-table-cell<%= item.disk_used ? "" : " text-body-secondary" %>"><%= h(item.disk_used.try { |used| bytes_pair(used, item.disk_total) } || "-") %></td>
+          <td class="text-end text-nowrap d-none d-md-table-cell pe-0" data-live="vm:<%= h(machine.name) %>|net_tx_bps|rate"><%= h(vm_stats && vm_live ? rate(vm_stats.net_tx_bps) : "-") %></td>
         </tr>
         <% end %>
       </tbody>
     </table>
   </div>
+  <% if page.vms.size > Hotdish::Web::HostPresenter::VMS_SHOWN %>
+  <a class="d-inline-block mt-2" href="/vms?host=<%= row.id %>"><%= page.vms.size - Hotdish::Web::HostPresenter::VMS_SHOWN %> more</a>
+  <% end %>
 </section>
 
-<% unless page.health.empty? %>
-<section class="mb-5">
-  <h2 class="h5 mb-3">VM health</h2>
-  <div class="table-responsive">
-    <table class="table table-hover align-middle mb-0">
-      <thead>
-        <tr><th>VM</th><th>Wanted</th><th>State</th><th>Guest agent</th><th>Tailscale</th></tr>
-      </thead>
-      <tbody>
-        <% page.health.each do |item| %>
-        <tr>
-          <td class="fw-medium"><%= h(item.name) %></td>
-          <td class="text-body-secondary"><%= h(item.desired) %></td>
-          <td><%= state_badge(item.state) %></td>
-          <td><%= state_badge(item.agent) %></td>
-          <td><%= state_badge(item.tailscale) %></td>
-        </tr>
-        <% end %>
-      </tbody>
-    </table>
-  </div>
-</section>
-<% end %>
-
-<section class="mb-5" id="hardware">
-  <h2 class="h5 mb-1">Temperatures</h2>
-  <% if stats.nil? || stats.temperatures.empty? %>
-  <p class="text-body-secondary mb-0">This host reports no temperature sensors.</p>
-  <% else %>
-  <p class="text-body-secondary">One row per chip, showing its hottest sensor. Open a row to see all of that chip's sensors.</p>
-  <div class="accordion accordion-flush border-top" id="chips">
-    <% Hotdish::Web::HostPresenter.temperature_chips(stats.temperatures).each_with_index do |chip, index| %>
-    <div class="accordion-item">
-      <h3 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#chip<%= index %>" aria-expanded="false" aria-controls="chip<%= index %>"><span class="flex-grow-1"><%= h(chip.name) %></span><span class="me-4 text-body-secondary fw-normal"><%= chip.sensors.size %> <%= chip.sensors.size == 1 ? "sensor" : "sensors" %></span><span class="me-3"><%= h(chip.hottest.round(1)) %> C<%= chip.sensors.size == 1 ? "" : " hottest" %></span></button></h3>
-      <div id="chip<%= index %>" class="accordion-collapse collapse" data-bs-parent="#chips">
-        <div class="accordion-body">
-          <table class="table table-sm mb-0">
-            <tbody>
-              <% chip.sensors.each do |(label, celsius)| %>
-              <tr><td><%= h(label) %></td><td class="text-end"><%= h(celsius.round(1)) %> C</td></tr>
-              <% end %>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
+<div class="row g-4 border-top pt-3">
+  <% if lockdown = page.lockdown %>
+  <div class="col-md-6">
+    <div class="small text-body-secondary">Lockdown</div>
+    <% if !lockdown.checked %>
+    <div>Not checked yet <a class="ms-2" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "security")) %>">Review</a></div>
+    <% else %>
+    <div><%= lockdown.passed %> of <%= lockdown.total %> checks pass <a class="ms-2" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "security")) %>">Review</a></div>
+    <% end %>
+    <% if kernel = lockdown.kernel %>
+    <div class="text-warning-emphasis">Kernel update waiting on a reboot <span class="text-body-secondary"><%= h(kernel) %></span> <a class="ms-2" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "updates")) %>#reboot">Plan a reboot</a></div>
+    <% elsif lockdown.reboot %>
+    <div class="text-warning-emphasis">Updates waiting on a reboot <a class="ms-2" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "updates")) %>#reboot">Plan a reboot</a></div>
     <% end %>
   </div>
   <% end %>
-</section>
-
-<section id="interfaces">
-  <h2 class="h5 mb-3">Network interfaces</h2>
-  <% if stats.nil? || stats.network.empty? %>
-  <p class="text-body-secondary mb-0">No interfaces reported yet.</p>
-  <% else %>
-  <div class="table-responsive">
-    <table class="table table-hover align-middle mb-0">
-      <thead>
-        <tr><th>Interface</th><th>Receive</th><th class="text-end">Transmit</th></tr>
-      </thead>
-      <tbody>
-        <% stats.network.each do |net| %>
-        <tr><td class="font-monospace"><%= h(net.interface) %></td><td><%= h(rate(net.rx_bps)) %></td><td class="text-end"><%= h(rate(net.tx_bps)) %></td></tr>
-        <% end %>
-      </tbody>
-    </table>
+  <div class="col-md-6">
+    <div class="small text-body-secondary">Addresses</div>
+    <% if (addresses = page.addresses) && addresses.total > 0 %>
+    <div><%= addresses.used %> of <%= addresses.total %> IPv4 in use <a class="ms-2" href="/system/network?host=<%= row.id %>">Manage</a></div>
+    <% else %>
+    <div>None yet <a class="ms-2" href="/system/network?host=<%= row.id %>">Add addresses</a></div>
+    <% end %>
   </div>
-  <% end %>
-</section>
+</div>

@@ -4,6 +4,7 @@ require "../helpers"
 require "../presenters/params"
 require "../presenters/vm_presenter"
 require "../presenters/network_presenter"
+require "../presenters/host_presenter"
 require "../presenters/api"
 require "../../vms/ip_pool"
 
@@ -26,6 +27,10 @@ module Hotdish
 
           post "/system/network/subnets/:id/remove" do |env|
             remove(env)
+          end
+
+          post "/system/network/addresses" do |env|
+            add_addresses(env)
           end
 
           post "/system/network/ipv6" do |env|
@@ -87,12 +92,14 @@ module Hotdish
           back.matches?(/\A\/hosts\/\d+\/ips(#ipv6)?\z/) ? back : "/system/network#ipv6"
         end
 
-        def self.page(env : HTTP::Server::Context, form : SubnetForm = SubnetForm.defaults, error : String? = nil, v6_form : Ipv6Form = Ipv6Form.defaults, v6_error : String? = nil) : String
+        def self.page(env : HTTP::Server::Context, form : SubnetForm = SubnetForm.defaults, error : String? = nil, v6_form : Ipv6Form = Ipv6Form.defaults, v6_error : String? = nil, addr_form : HostIpForm = HostIpForm.defaults, addr_error : String? = nil, addr_host : Int64? = nil) : String
           title = "Network"
           nav = "network"
           networks = NetworkPresenter.networks
           vm_names = NetworkPresenter.vm_names
           hosts = networks.map(&.host)
+          picked_host = addr_host || env.params.query["host"]?.try(&.to_i64?)
+          picked_host = nil unless picked_host && hosts.any? { |host| host.id == picked_host }
           v6_blocks = NetworkPresenter.ipv6_rows(networks)
           v6_show_host = true
           v6_hosts = hosts
@@ -114,6 +121,31 @@ module Hotdish
             end
             env.response.status_code = 422
             page(env, v6_form: Ipv6Form.from_fields(fields), v6_error: VMPresenter.sentence(error.message))
+          end
+        end
+
+        def self.add_addresses(env : HTTP::Server::Context) : String
+          fields = Params.from_form(env.params.body)
+          host_id = Params.text(fields, "host_id").try(&.to_i64?)
+          host = host_id ? VMPresenter.host_rows.find { |candidate| candidate.id == host_id } : nil
+          begin
+            raise Hotdish::VMs::ValidationError.new("pick a host for these addresses") unless host
+            before = Hotdish::VMs::IpPool.free_count(host.id)
+            Hotdish::VMs::IpPool.add_addresses(
+              host.id,
+              Params.text(fields, "addresses") || "",
+              Params.text(fields, "gateway") || "",
+              Params.words(fields, "dns"),
+              HostPresenter.provider_macs(fields),
+              actor(env),
+              Hotdish::VMs::IpPool.parse_vlan(Params.text(fields, "vlan"))
+            )
+            added = Hotdish::VMs::IpPool.free_count(host.id) - before
+            redirect_with(env, "/system/network", "success", "Added #{added} #{added == 1 ? "address" : "addresses"} to #{host.name}.")
+          rescue error : Hotdish::VMs::Error
+            Log.warn { "couldn't add addresses: #{error.message}" }
+            env.response.status_code = 422
+            page(env, addr_form: HostIpForm.from_fields(fields), addr_error: VMPresenter.sentence(error.message), addr_host: host_id)
           end
         end
 

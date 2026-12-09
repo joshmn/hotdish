@@ -227,6 +227,34 @@ describe "vm web over HTTP" do
     api.status.should eq(422)
   end
 
+  it "adds IP addresses for a host from the Network page and keeps the old host route working" do
+    browser = WebBrowser.session
+    start = Hotdish::VMs::IpPool.free_count(1_i64)
+    page = browser.get("/system/network?host=1")
+    page.status.should eq(200)
+    page.body.should contain(%(<option value="1" selected>))
+    reply = browser.post("/system/network/addresses", {"host_id" => "1", "addresses" => "203.0.113.10-11", "gateway" => "203.0.113.1", "dns" => "1.1.1.1"})
+    reply.status.should eq(302)
+    reply.location.should eq("/system/network")
+    Hotdish::VMs::IpPool.free_count(1_i64).should eq(start + 2)
+    refused = browser.post("/system/network/addresses", {"host_id" => "1", "addresses" => "nope", "gateway" => "203.0.113.1", "dns" => "1.1.1.1"})
+    refused.status.should eq(422)
+    refused.body.should contain(%(<div class="collapse mb-5 show" id="add_addresses">))
+    refused.body.should contain("nope")
+    browser.post("/system/network/addresses", {"host_id" => "999", "addresses" => "203.0.113.20", "gateway" => "203.0.113.1", "dns" => "1.1.1.1"}).status.should eq(422)
+    old = browser.post("/hosts/1/ips", {"addresses" => "203.0.113.30", "gateway" => "203.0.113.1", "dns" => "1.1.1.1"})
+    old.status.should eq(302)
+    old.location.should eq("/hosts/1/ips")
+    Hotdish::VMs::IpPool.free_count(1_i64).should eq(start + 3)
+    bad = browser.post("/hosts/1/ips", {"addresses" => "nope", "gateway" => "203.0.113.1", "dns" => "1.1.1.1"})
+    bad.status.should eq(302)
+    bad.location.should eq("/system/network?host=1")
+    id = Hotdish.db.reader.query_one("SELECT id FROM ips WHERE address = '203.0.113.30'", as: Int64)
+    removed = browser.post("/hosts/1/ips/#{id}/remove", {"back" => "/system/network"})
+    removed.location.should eq("/system/network")
+    Hotdish::VMs::IpPool.free_count(1_i64).should eq(start + 2)
+  end
+
   it "encodes VM names in links" do
     Hotdish::Web::VMPresenter.path("a b/c").should eq("/vms/a%20b%2Fc")
     Hotdish::Web::VMPresenter.path("web01", "/run").should eq("/vms/web01/run")

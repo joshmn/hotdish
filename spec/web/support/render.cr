@@ -114,7 +114,7 @@ module WebSpec
     io.to_s
   end
 
-  def render_network(networks : Array(Hotdish::Web::HostNetwork), vm_names : Hash(Int64, String), form : Hotdish::Web::SubnetForm = Hotdish::Web::SubnetForm.defaults, error : String? = nil, v6_form : Hotdish::Web::Ipv6Form = Hotdish::Web::Ipv6Form.defaults, v6_error : String? = nil) : String
+  def render_network(networks : Array(Hotdish::Web::HostNetwork), vm_names : Hash(Int64, String), form : Hotdish::Web::SubnetForm = Hotdish::Web::SubnetForm.defaults, error : String? = nil, v6_form : Hotdish::Web::Ipv6Form = Hotdish::Web::Ipv6Form.defaults, v6_error : String? = nil, addr_form : Hotdish::Web::HostIpForm = Hotdish::Web::HostIpForm.defaults, addr_error : String? = nil, picked_host : Int64? = nil) : String
     env = self.env
     hosts = networks.map(&.host)
     v6_blocks = Hotdish::Web::NetworkPresenter.ipv6_rows(networks)

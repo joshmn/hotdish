@@ -343,7 +343,7 @@ module Hotdish
           env.params.body["back"]? == "host" ? HostPresenter.path(row.id, tab) : "/hosts"
         end
 
-        def self.show(env : HTTP::Server::Context, error : String? = nil, form : HostIpForm? = nil) : String
+        def self.show(env : HTTP::Server::Context, error : String? = nil) : String
           row = find(env)
           return Pages.not_found(env, "hosts", "Host not found", "That host doesn't exist.", "/hosts", "Back to hosts") unless row
           tab = env.params.url["tab"]?
@@ -354,7 +354,7 @@ module Hotdish
           if tab && !HostPresenter.page_keys.includes?(tab)
             return Pages.not_found(env, "hosts", "Page not found", "#{row.name} doesn't have that page.", HostPresenter.path(row.id), "Back to #{row.name}")
           end
-          host_page(env, row, error, form)
+          host_page(env, row, error)
         end
 
         def self.fresh_tab(env : HTTP::Server::Context) : String
@@ -369,10 +369,9 @@ module Hotdish
           render "src/views/hosts/fresh.ecr"
         end
 
-        def self.host_page(env : HTTP::Server::Context, row : Row, error : String? = nil, form : HostIpForm? = nil) : String
+        def self.host_page(env : HTTP::Server::Context, row : Row, error : String? = nil) : String
           page = HostPresenter.page(row, env.params.url["tab"]? || "overview", env.params.query["range"]? || "", env.params.query["month"]?, env.params.query["from"]?, env.params.query["to"]?)
           page.error = error
-          page.form = form if form
           title = row.name
           nav = "hosts"
           panel_s3 = !Settings.string("s3.bucket").empty?
@@ -418,9 +417,7 @@ module Hotdish
             added = Hotdish::VMs::IpPool.free_count(row.id) - before
             redirect_with(env, HostPresenter.path(row.id, "ips"), "success", "Added #{added} #{added == 1 ? "address" : "addresses"} to #{row.name}'s IP pool.")
           rescue error : Hotdish::VMs::Error
-            env.response.status_code = 422
-            env.params.url["tab"] = "ips"
-            host_page(env, row, VMPresenter.sentence(error.message), HostIpForm.from_fields(fields))
+            redirect_with(env, "/system/network?host=#{row.id}", "error", VMPresenter.sentence(error.message))
           end
         end
 
@@ -434,11 +431,13 @@ module Hotdish
         def self.remove_ip(env : HTTP::Server::Context) : String
           row = find(env)
           return redirect_with(env, "/hosts", "error", "That host doesn't exist.") unless row
+          back = Params.text(Params.from_form(env.params.body), "back")
+          back = HostPresenter.path(row.id, "ips") unless back && back.starts_with?("/system/network")
           begin
             remove_address(row, env.params.url["address_id"]?.try(&.to_i64?), actor(env))
-            redirect_with(env, HostPresenter.path(row.id, "ips"), "success", "Removed the address from the IP pool.")
+            redirect_with(env, back, "success", "Removed the address from #{row.name}'s IP pool.")
           rescue error : Hotdish::VMs::Error
-            redirect_with(env, HostPresenter.path(row.id, "ips"), "error", VMPresenter.sentence(error.message))
+            redirect_with(env, back, "error", VMPresenter.sentence(error.message))
           end
         end
 

@@ -1,6 +1,7 @@
 <% blocks = networks.flat_map { |network| network.blocks.reject(&.subnet.ipv6?).map { |block| {network.host, block} } } %>
-<% open_form = !error.nil? || blocks.empty? %>
-<%= page_head("Network", %(<button class="btn btn-primary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#add_subnet" aria-expanded="#{open_form}" aria-controls="add_subnet">Add a subnet</button>)) %>
+<% open_form = !error.nil? %>
+<% open_addresses = !addr_error.nil? || !picked_host.nil? || (blocks.empty? && error.nil?) %>
+<%= page_head("Network", %(<div class="ms-auto d-flex gap-2"><button class="btn btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#add_subnet" aria-expanded="#{open_form}" aria-controls="add_subnet">Add a subnet</button><button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#add_addresses" aria-expanded="#{open_addresses}" aria-controls="add_addresses">Add IP addresses</button></div>)) %>
 <%= section_tabs("network", "ips") %>
 
 <h2 class="h5 mb-3">IPv4 subnets</h2>
@@ -37,8 +38,59 @@
     </tbody>
   </table>
 </div>
-<p class="form-text">You can remove a subnet once nothing in it is in use. If your provider gave you a list of addresses instead of a subnet, add them on the host's <a href="/hosts">IP addresses</a> tab.</p>
+<p class="form-text">You can remove a subnet once nothing in it is in use.</p>
 <% end %>
+
+<div class="collapse mb-5<%= open_addresses ? " show" : "" %>" id="add_addresses">
+  <form class="border-top pt-4 col-lg-8 col-xl-6" method="post" action="/system/network/addresses">
+    <%= csrf_field(env) %>
+    <h3 class="h6 mb-1">Add IP addresses</h3>
+    <p class="text-body-secondary">Single addresses, ranges or blocks from your provider, plus the gateway they gave you.</p>
+    <% if addr_error %>
+    <div class="alert alert-danger" role="alert"><%= h(addr_error) %></div>
+    <% end %>
+    <div class="row g-3 mb-3">
+      <div class="col-sm-6">
+        <label class="form-label" for="addresses_host">Host</label>
+        <select class="form-select" id="addresses_host" name="host_id">
+          <% hosts.each do |host| %>
+          <option value="<%= host.id %>"<%= selected(host.id == picked_host) %>><%= h(host.name) %></option>
+          <% end %>
+        </select>
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="addresses_list">IP addresses</label>
+        <textarea class="form-control font-monospace" id="addresses_list" name="addresses" rows="5" spellcheck="false" placeholder="203.0.113.10&#10;203.0.113.20-30&#10;198.51.100.0/28" required><%= h(addr_form.addresses) %></textarea>
+        <div class="form-text">One per line. Single IPs, ranges like 203.0.113.10-20 and blocks like 203.0.113.0/28 all work.</div>
+      </div>
+      <div class="col-sm-5">
+        <label class="form-label" for="addresses_gateway">Gateway</label>
+        <input class="form-control font-monospace" id="addresses_gateway" name="gateway" type="text" autocomplete="off" spellcheck="false" placeholder="203.0.113.1" value="<%= h(addr_form.gateway) %>" required>
+      </div>
+      <div class="col-sm-7">
+        <label class="form-label" for="addresses_dns">DNS servers</label>
+        <input class="form-control font-monospace" id="addresses_dns" name="dns" type="text" autocomplete="off" spellcheck="false" value="<%= h(addr_form.dns) %>" required>
+      </div>
+      <div class="col-sm-5">
+        <label class="form-label" for="addresses_vlan">VLAN ID <span class="text-body-secondary fw-normal">optional</span></label>
+        <input class="form-control font-monospace" id="addresses_vlan" name="vlan" type="number" min="1" max="4094" step="1" inputmode="numeric" autocomplete="off" value="<%= h(addr_form.vlan) %>">
+        <div class="form-text">Only if your provider gave you a VLAN ID.</div>
+      </div>
+      <div class="col-12">
+        <div class="form-check form-switch">
+          <input class="form-check-input" type="checkbox" role="switch" id="addresses_provider_macs" name="provider_macs" value="1" data-bs-toggle="collapse" data-bs-target="#addresses_macs_panel" aria-controls="addresses_macs_panel" aria-expanded="<%= addr_form.provider_macs %>"<%= checked(addr_form.provider_macs) %>>
+          <label class="form-check-label" for="addresses_provider_macs">This provider gives each IP its own MAC address</label>
+        </div>
+        <div class="collapse<%= addr_form.provider_macs ? " show" : "" %>" id="addresses_macs_panel">
+          <label class="form-label mt-2" for="addresses_macs">MAC addresses</label>
+          <textarea class="form-control font-monospace" id="addresses_macs" name="macs" rows="4" spellcheck="false" placeholder="203.0.113.10 52:54:00:12:34:56"><%= h(addr_form.macs) %></textarea>
+          <div class="form-text">One per line: IP, a space, then its MAC.</div>
+        </div>
+      </div>
+    </div>
+    <button class="btn btn-primary" type="submit">Add IP addresses</button>
+  </form>
+</div>
 
 <div class="collapse mb-5<%= open_form ? " show" : "" %>" id="add_subnet">
   <form class="border-top pt-4 col-lg-8 col-xl-6" method="post" action="/system/network/subnets">
@@ -98,7 +150,7 @@
         <div class="table-responsive">
           <table class="table table-sm mb-0">
             <thead>
-              <tr><th>Address</th><th>State</th><th>VM</th><th>MAC</th><th>Note</th></tr>
+              <tr><th>Address</th><th>State</th><th>VM</th><th>MAC</th><th>Note</th><th><span class="visually-hidden">Actions</span></th></tr>
             </thead>
             <tbody>
               <% block.addresses.each do |address| %>
@@ -108,6 +160,15 @@
                 <td><% if (vm_id = address.vm_id) && (name = vm_names[vm_id]?) %><a href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a><% else %><span class="text-body-secondary">No VM</span><% end %></td>
                 <td class="font-monospace text-body-secondary"><%= address.provider_mac ? h(address.provider_mac) : "-" %></td>
                 <td class="text-body-secondary"><%= address.address == block.subnet.gateway ? "Gateway" : "" %></td>
+                <td class="text-end">
+                  <% if address.free? %>
+                  <form method="post" action="/hosts/<%= host.id %>/ips/<%= address.id %>/remove">
+                    <%= csrf_field(env) %>
+                    <input type="hidden" name="back" value="/system/network">
+                    <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
+                  </form>
+                  <% end %>
+                </td>
               </tr>
               <% end %>
             </tbody>

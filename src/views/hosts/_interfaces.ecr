@@ -1,0 +1,20 @@
+<% stats = page.stats %>
+<section class="mb-5" id="interfaces">
+  <h2 class="h5 mb-3">Network interfaces</h2>
+  <% if stats.nil? || stats.network.empty? %>
+  <p class="text-body-secondary mb-0">No interfaces reported yet.</p>
+  <% else %>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead>
+        <tr><th>Interface</th><th>Receive</th><th class="text-end">Transmit</th></tr>
+      </thead>
+      <tbody>
+        <% stats.network.each do |net| %>
+        <tr><td class="font-monospace"><%= h(net.interface) %></td><td><%= h(rate(net.rx_bps)) %></td><td class="text-end"><%= h(rate(net.tx_bps)) %></td></tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% end %>
+</section>

@@ -50,11 +50,12 @@ describe "a host's new VM defaults" do
     Hotdish::VMs::HostDefaults.cpu_mode_override(1_i64).should be_nil
   end
 
-  it "shows what the VMs use on the host's overview" do
+  it "shows the usage strip and the VMs table on the host's overview" do
     browser = HostIntakeBrowser.session
     page = browser.get("/hosts/1").body
-    page.should contain("What the VMs use")
-    page.should contain("Disk reads and writes")
-    page.should contain("no fair whole host or rest to show for network")
+    page.should contain(%(aria-label="Usage"))
+    page.should contain(">VMs on this host <")
+    page.should_not contain("What the VMs use")
+    page.should_not contain("Where the memory goes")
   end
 end

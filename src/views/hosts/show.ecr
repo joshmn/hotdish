@@ -14,18 +14,13 @@
 <div class="alert alert-danger" role="alert"><%= h(row.name) %> is offline. Last heard from it <%= h(time_ago(row.last_seen_at)) %>. The numbers here are the last ones it sent, and its VMs may still be running.</div>
 <% end %>
 
-<% outside_count = Hotdish::VMs::Drift.last_report(row.id).try { |cached| cached[0].unknown_domains.size } || 0 %>
-<% if outside_count > 0 %>
-<div class="alert alert-secondary d-flex flex-wrap align-items-center gap-2" role="status">
-  <span><%= outside_count %> <%= outside_count == 1 ? "VM" : "VMs" %> on <%= h(row.name) %> <%= outside_count == 1 ? "isn't" : "aren't" %> in Hot Dish yet.</span>
-  <a class="ms-auto" href="/hosts/<%= row.id %>/bring-in">Bring them in</a>
-</div>
-<% end %>
-
 <% if page.tab == "charts" %>
 <%= render "src/views/hosts/_charts.ecr" %>
 <% elsif page.group == "maintenance" %>
 <%= render "src/views/hosts/_maintenance.ecr" %>
+<% elsif page.tab == "hardware" %>
+<%= render "src/views/hosts/_hardware.ecr" %>
+<%= render "src/views/hosts/_temperatures.ecr" %>
 <% elsif page.tab == "ips" %>
 <%= render "src/views/hosts/_ips.ecr" %>
 <% elsif page.group == "settings" %>

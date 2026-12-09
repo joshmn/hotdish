@@ -224,8 +224,7 @@ describe "moved host settings and old tab urls" do
   it "sends old tab urls and moved tabs to their paths for good" do
     browser = HostIntakeBrowser.session
     {
-      "/hosts/1?tab=hardware"                => "/hosts/1#hardware",
-      "/hosts/1/hardware"                    => "/hosts/1#hardware",
+      "/hosts/1?tab=hardware"                => "/hosts/1/hardware",
       "/hosts/1?tab=bandwidth&month=2026-11" => "/hosts/1/charts?month=2026-11#bandwidth",
       "/hosts/1/bandwidth?month=2026-11"     => "/hosts/1/charts?month=2026-11#bandwidth",
       "/hosts/1?tab=charts&range=6h"         => "/hosts/1/charts?range=6h",

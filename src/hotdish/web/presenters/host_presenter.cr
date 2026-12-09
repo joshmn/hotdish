@@ -6,11 +6,23 @@ require "../../vms/ip_pool"
 require "../../host_hardening"
 require "../../host_cache"
 require "./job_subjects"
-require "./host_usage"
+require "./hardware_presenter"
 
 module Hotdish
   module Web
-    record HostVm, vm : Hotdish::VMs::VM, state : String, stats : HostTypes::DomainStats?
+    record HostVm, vm : Hotdish::VMs::VM, state : String, stats : HostTypes::DomainStats?, disk_used : Int64? = nil, disk_total : Int64 = 0_i64
+    record LockdownRow, title : String, detail : String?, ok : Bool
+    record Lockdown, rows : Array(LockdownRow), passing : Int32, checked : Bool, reboot : Bool, passed : Int32 = 0, total : Int32 = 0, kernel : String? = nil
+    record StoragePool, path : String, total : Int64, used : Int64, promised : Int64 do
+      def used_percent : Float64
+        total > 0 ? (used * 100.0 / total).clamp(0.0, 100.0).round(1) : 0.0
+      end
+
+      def promised_percent : Float64
+        total > 0 ? (promised * 100.0 / total).clamp(0.0, 100.0).round(1) : 0.0
+      end
+    end
+    record AddressSummary, used : Int32, total : Int32, ranges : Array(String), ipv6 : Array(String)
     record HostVmHealth, name : String, desired : String, state : String, agent : String, tailscale : String
 
     class HostPage
@@ -32,7 +44,6 @@ module Hotdish
       property smart : Array(HostTypes::SmartReport) = [] of HostTypes::SmartReport
       property disk_uses : Array(DiskUse) = [] of DiskUse
       property disk_totals : HostDiskTotals? = nil
-      property usage : HostUsage? = nil
       property smart_error : String? = nil
       property hardening : Array(HostTypes::HardeningCheck) = [] of HostTypes::HardeningCheck
       property hardening_error : String? = nil
@@ -57,10 +68,13 @@ module Hotdish
       property blocks : Array(SubnetBlock) = [] of SubnetBlock
       property vm_names : Hash(Int64, String) = {} of Int64 => String
       property error : String? = nil
-      property form : HostIpForm = HostIpForm.defaults
       property fresh : Bool = false
       property checked_at : Int64? = nil
       property updates_checked_at : Int64? = nil
+      property lockdown : Lockdown? = nil
+      property pool : StoragePool? = nil
+      property addresses : AddressSummary? = nil
+      property hardware : HardwarePresenter::Report? = nil
 
       def initialize(@row : Routes::Hosts::Row, @tab : String = "overview", @range : String = "1h")
       end
@@ -117,14 +131,16 @@ module Hotdish
     record HostAttention, title : String, detail : String, action : String, label : String, path : String
 
     module HostPresenter
+      VMS_SHOWN = 10
+
       TABS = [
-        {"overview", "Overview"}, {"charts", "Monitoring"}, {"maintenance", "Maintenance"}, {"ips", "Network"}, {"settings", "Settings"},
+        {"overview", "Overview"}, {"charts", "Monitoring"}, {"maintenance", "Maintenance"}, {"hardware", "Hardware"}, {"ips", "Network"}, {"settings", "Settings"},
       ]
       SETTINGS_SECTIONS    = [{"settings", "General"}, {"storage", "Storage"}, {"isos", "ISOs"}]
       MAINTENANCE_SECTIONS = [{"security", "Security"}, {"updates", "Updates"}, {"agent", "Agent"}, {"jobs", "Jobs"}]
       ALIASES              = {"maintenance" => "security"}
       LIVE_TABS            = ["storage", "security", "updates"]
-      MOVED                = {"hardware" => {"overview", "hardware"}, "bandwidth" => {"charts", "bandwidth"}}
+      MOVED                = {"bandwidth" => {"charts", "bandwidth"}}
       CHARTS               = [
         {"CPU usage", "percent", [{"CPU", "cpu"}]},
         {"Memory usage", "percent", [{"Memory", "mem"}]},
@@ -188,8 +204,14 @@ module Hotdish
         end
       end
 
-      def self.attention(row : Routes::Hosts::Row) : Array(HostAttention)
+      def self.attention(row : Routes::Hosts::Row, outside : Int32 = 0, libvirtd_down : Bool = false) : Array(HostAttention)
         items = [] of HostAttention
+        if libvirtd_down
+          items << HostAttention.new("libvirtd isn't running", "Hot Dish can't start, stop or change VMs on #{row.name} until it's back. VMs already running keep running.", "link", "Open shell", "/hosts/#{row.id}/terminal")
+        end
+        if outside > 0
+          items << HostAttention.new("#{outside} #{outside == 1 ? "VM on #{row.name} isn't" : "VMs on #{row.name} aren't"} in Hot Dish yet", "Hot Dish can see #{outside == 1 ? "it" : "them"} but doesn't manage #{outside == 1 ? "it" : "them"}.", "link", "Bring them in", "/hosts/#{row.id}/bring-in")
+        end
         if row.needs_hardening
           items << HostAttention.new("Not hardened", "Harden locks down SSH and adds a firewall. Have another way in first, like IPMI or a rescue console, in case it locks you out.", "link", "Harden", path(row.id, "security"))
         end
@@ -200,6 +222,111 @@ module Hotdish
           items << HostAttention.new("Agent #{row.agent_version || "unknown"} is older than the panel", detail, row.connected ? "upgrade" : "none", "Upgrade agent", "/hosts/#{row.id}/upgrade")
         end
         items
+      end
+
+      LOCKDOWN_KEYS  = ["ssh_key_only", "ssh_tailscale_only", "ssh_allowlist", "ssh_closed", "firewall"]
+      LOCKDOWN_SHOWN = 5
+
+      def self.cpu_name(model : String?) : String?
+        text = model.try(&.strip) || return
+        text = text.gsub(/\((R|TM|tm|r)\)/, "").gsub(/\s*@.*\z/, "").gsub(/\b\d+-Core\b/i, "")
+        text = text.gsub(/\b(Processor|CPU)\b/, "").sub(/\A(AMD|Intel|Ampere)\s+/, "")
+        text = text.squeeze(' ').strip
+        text.empty? ? nil : text
+      end
+
+      def self.hardware_text(model : String?, threads : Int32?, memory_bytes : Int64?, sockets : Int32? = nil) : String?
+        parts = [] of String
+        if name = cpu_name(model)
+          parts << (sockets && sockets > 1 ? "#{sockets} x #{name}" : name)
+        elsif threads
+          parts << "#{threads} CPU threads"
+        end
+        parts << "#{ram_text(memory_bytes)} RAM" if memory_bytes
+        parts.empty? ? nil : parts.join(", ")
+      end
+
+      def self.ram_text(bytes : Int64) : String
+        gib = bytes / (1024.0 * 1024 * 1024)
+        return Hotdish::Web::Params.size_text(bytes // (1024 * 1024)) if gib < 10
+        gib >= 1024 ? "#{(gib / 1024).round(1).to_s.chomp(".0")} TB" : "#{gib.round.to_i} GB"
+      end
+
+      def self.os_text(name : String?) : String?
+        text = name.try(&.strip) || return
+        text = text.sub("GNU/Linux ", "").gsub(/\s*\([^)]*\)/, "").sub(/\s+LTS\z/, "")
+        text = text.sub(/(\d+\.\d+)\.\d+/, "\\1").strip
+        text.empty? ? nil : text
+      end
+
+      def self.kernel_short(version : String?) : String?
+        version.try { |text| text[/\A\d+\.\d+/]? }
+      end
+
+      def self.kernel_plain(version : String) : String
+        version[/\A\d+\.\d+(\.\d+)?(-\d+)?/]? || version
+      end
+
+      def self.version_key(version : String) : Array(Int32)
+        version.scan(/\d+/).map { |match| match[0].to_i? || 0 }
+      end
+
+      def self.system_text(os_name : String?, kernel : String?, arch : String?) : String
+        os = os_text(os_name)
+        short = kernel_short(kernel)
+        return "#{os}, kernel #{short}" if os && short
+        os || (short ? "Kernel #{short}" : nil) || arch || "-"
+      end
+
+      def self.kernel_waiting(installed : String?, running : String?) : String?
+        return unless installed && running
+        return if installed == running
+        newer = version_key(installed) <=> version_key(running)
+        return unless newer > 0
+        "#{kernel_plain(installed)} installed, running #{kernel_plain(running)}"
+      end
+
+      def self.lockdown(checks : Array(HostTypes::HardeningCheck)?, choices : Hotdish::HostHardening::Choices?, reboot : Bool, kernel : String? = nil) : Lockdown
+        items = checks.try { |found| Hotdish::HostHardening::Checklist.build(found, choices).items } || [] of Hotdish::HostHardening::Checklist::Item
+        rows = [] of LockdownRow
+        items.each do |item|
+          next unless item.group.harden? || item.group.you?
+          rows << LockdownRow.new(Hotdish::HostHardening::Checklist::OFF_TITLES[item.key]? || item.title, nil, false)
+        end
+        if kernel
+          rows << LockdownRow.new("Kernel update waiting on a reboot", kernel, false)
+        elsif reboot
+          rows << LockdownRow.new("Updates are waiting on a reboot", "They take effect once the host restarts.", false)
+        end
+        fine = items.select(&.group.fine?)
+        picked = fine.select { |item| LOCKDOWN_KEYS.includes?(item.key) }.sort_by { |item| LOCKDOWN_KEYS.index(item.key) || 0 }
+        picked += fine.reject { |item| LOCKDOWN_KEYS.includes?(item.key) }
+        room = {LOCKDOWN_SHOWN - rows.size, 0}.max
+        shown = picked.first(room)
+        Lockdown.new(shown.map { |item| LockdownRow.new(item.title, nil, true) } + rows, fine.size - shown.size, !items.empty?, reboot || !kernel.nil?, fine.size, items.size, kernel)
+      end
+
+      def self.storage_pool(host_id : Int64) : StoragePool?
+        latest = Hotdish::Monitoring.store.capacity(host_id) || return
+        cap = latest.capacity
+        return if cap.disk_total_bytes <= 0
+        StoragePool.new(cap.storage_path, cap.disk_total_bytes, {cap.disk_total_bytes - cap.disk_free_bytes, 0_i64}.max, cap.disk_allocated_virtual_bytes)
+      end
+
+      def self.address_summary(host_id : Int64) : AddressSummary?
+        subnets = Hotdish::VMs::IpPool.subnets(host_id)
+        return if subnets.empty?
+        total = Hotdish.db.reader.scalar("SELECT COUNT(*) FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE s.host_id = ? AND s.family = 4", host_id).as(Int64).to_i32
+        free = Hotdish::VMs::IpPool.free_count(host_id)
+        v4, v6 = subnets.partition { |subnet| !subnet.ipv6? }
+        AddressSummary.new(total - free, total, v4.map(&.cidr), v6.map(&.cidr))
+      end
+
+      def self.ranges_text(summary : AddressSummary) : String
+        text = summary.ranges.size > 1 ? "#{summary.ranges[0..-2].join(", ")} and #{summary.ranges.last}" : summary.ranges.join
+        return text if summary.ipv6.empty?
+        six = summary.ipv6.join(", ")
+        text.empty? ? six : "#{text}, plus #{six}"
       end
 
       def self.fresh_path(id : Int64, tab : String) : String
@@ -227,14 +354,21 @@ module Hotdish
         page.allocated_vcpus = machines.sum(&.vcpus)
         page.allocated_ram_mb = machines.sum(&.ram_mb.to_i64)
         live = fresh ? Hotdish::Hosts.get?(row.id) : nil
+        page.updates = Hotdish::HostCache.updates(row.id).try(&.[0])
         case tab
         when "overview"
+          extra = Hotdish::VMs::Disks.totals
           page.vms = machines.sort_by(&.name).map do |machine|
             stats = Hotdish::Monitoring.latest_vm(machine.name)
-            HostVm.new(machine, VMPresenter.state(machine, stats), stats)
+            written = Hotdish::Monitoring.store.host_disk(row.id, machine.name).try(&.bytes)
+            HostVm.new(machine, VMPresenter.state(machine, stats), stats, written, (machine.disk_gb + (extra[machine.id]? || 0_i64)) * DiskUsePresenter::GB)
           end
+          page.lockdown = lockdown(Hotdish::HostHardening.cached(row.id), Hotdish::HostHardening::Policy.effective(row.id), page.reboot_required?, kernel_waiting(row.kernel_installed, row.kernel_running))
+          page.pool = storage_pool(row.id)
+          page.addresses = address_summary(row.id)
           page.health = health(row.id)
-          page.usage = HostUsagePresenter.build(page.vms, page.stats, vm_disk_totals(machines, page.stats))
+        when "hardware"
+          page.hardware = HardwarePresenter.load(row.id)
         when "charts"
           page.charts = charts(row.id, range, range_from, range_to)
           page.bandwidth = BandwidthPresenter.view(row.id, nil, month)
@@ -256,12 +390,6 @@ module Hotdish
           page.vm_names = machines.to_h { |machine| {machine.id, machine.name} }
         end
         page
-      end
-
-      def self.vm_disk_totals(machines : Array(Hotdish::VMs::VM), stats : HostTypes::HostStats?) : HostDiskTotals
-        extra = Hotdish::VMs::Disks.totals
-        uses = machines.map { |machine| DiskUsePresenter.for(machine, machine.disk_gb + (extra[machine.id]? || 0_i64), false, limit: 100.0) }
-        DiskUsePresenter.totals(uses, stats)
       end
 
       def self.load_disk_uses(page : HostPage, machines : Array(Hotdish::VMs::VM)) : Nil
@@ -379,6 +507,16 @@ module Hotdish
       def self.series_entry(host_id : Int64, metric : String, label : String, range : String, from : Int64?, to : Int64?) : NamedTuple(url: String, label: String, metric: String)
         query = HTTP::Params.encode({"host_id" => host_id.to_s, "subject" => "host", "metric" => metric}.merge(VMPresenter.period_params(range, from, to)))
         {url: "/api/v1/metrics?#{query}", label: label, metric: metric}
+      end
+
+      def self.health_note(health : HostVmHealth?) : String?
+        return unless health && health.state == "running"
+        problems = [] of String
+        problems << "guest agent not answering" if health.agent == "offline"
+        problems << "off Tailscale" if health.tailscale == "offline"
+        return if problems.empty?
+        text = problems.join(", ")
+        text[0].upcase + text[1..]
       end
 
       def self.health(host_id : Int64) : Array(HostVmHealth)

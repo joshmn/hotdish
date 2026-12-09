@@ -1,0 +1,69 @@
+<section class="mb-5" id="hardware">
+  <h2 class="h5 mb-1">Hardware</h2>
+  <% if report = page.hardware %>
+  <% hw = report.hardware %>
+  <p class="text-body-secondary small">The agent reports this when it connects.<% if at = report.at %> Last read <%= h(time_ago(at)) %>.<% end %></p>
+  <dl class="row mb-4">
+    <% [{"Machine", Hotdish::Web::HardwarePresenter.machine_text(hw)}, {"BIOS", Hotdish::Web::HardwarePresenter.bios_text(hw)}, {"CPU", Hotdish::Web::HardwarePresenter.cpu_text(hw)}, {"Memory", Hotdish::Web::HardwarePresenter.memory_text(hw)}].each do |(label, value)| %>
+    <dt class="col-sm-3 col-xl-2 fw-normal text-body-secondary"><%= h(label) %></dt>
+    <dd class="col-sm-9 col-xl-10"><%= h(value || "-") %></dd>
+    <% end %>
+  </dl>
+  <% unless hw.disks.empty? %>
+  <h3 class="h6">Disks</h3>
+  <div class="table-responsive mb-4">
+    <table class="table align-middle mb-0">
+      <thead>
+        <tr><th>Name</th><th>Model</th><th class="text-end">Size</th><th>Type</th></tr>
+      </thead>
+      <tbody>
+        <% hw.disks.each do |disk| %>
+        <tr>
+          <td class="font-monospace"><%= h(disk.name) %></td>
+          <td><%= h(disk.model || "-") %><% if serial = disk.serial %><span class="d-block small text-body-secondary font-monospace"><%= h(serial) %></span><% end %></td>
+          <td class="text-end text-nowrap"><%= h(disk.size_bytes.try { |size| bytes(size) } || "-") %></td>
+          <td class="text-nowrap"><%= h(Hotdish::Web::HardwarePresenter.disk_type(disk)) %></td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% end %>
+  <% unless hw.nics.empty? %>
+  <h3 class="h6">Network</h3>
+  <div class="table-responsive mb-4">
+    <table class="table align-middle mb-0">
+      <thead>
+        <tr><th>Name</th><th>Speed</th><th>MAC</th><th>Driver</th></tr>
+      </thead>
+      <tbody>
+        <% hw.nics.each do |nic| %>
+        <tr>
+          <td class="font-monospace"><%= h(nic.name) %></td>
+          <td class="text-nowrap"><%= h(Hotdish::Web::HardwarePresenter.speed_text(nic)) %></td>
+          <td class="font-monospace"><%= h(nic.mac || "-") %></td>
+          <td><%= h(nic.driver || "-") %></td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% end %>
+  <% unless hw.gpus.empty? %>
+  <h3 class="h6">GPUs</h3>
+  <ul class="list-unstyled mb-0">
+    <% hw.gpus.each do |gpu| %>
+    <li><%= h(Hotdish::Web::HardwarePresenter.gpu_text(gpu)) %> <span class="small text-body-secondary font-monospace"><%= h(gpu.address) %></span></li>
+    <% end %>
+  </ul>
+  <% end %>
+  <% else %>
+  <% if row.behind_panel? %>
+  <p class="text-body-secondary mb-0">The agent on <%= h(row.name) %> is older than the panel and doesn't send this. <a href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "agent")) %>">Upgrade the agent</a></p>
+  <% elsif !row.local? && row.agent_build.nil? %>
+  <p class="text-body-secondary mb-0">The agent on <%= h(row.name) %> doesn't send this yet. It will once a Hot Dish release with hardware details is out and the agent is upgraded to it.</p>
+  <% else %>
+  <p class="text-body-secondary mb-0">Not reported yet. The agent sends this a couple of minutes after it connects.</p>
+  <% end %>
+  <% end %>
+</section>
