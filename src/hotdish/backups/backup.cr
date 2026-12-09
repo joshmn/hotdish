@@ -24,6 +24,8 @@ module Hotdish
       checkpoint : String? = nil do
       include JSON::Serializable
 
+      TOTAL_BYTES_SQL = "(COALESCE(size_bytes, 0) + CASE WHEN json_valid(manifest) THEN COALESCE((SELECT SUM(json_extract(d.value, '$.size_bytes')) FROM json_each(manifest, '$.disks') d), 0) ELSE 0 END)"
+
       COLUMNS = "id, host_id, vm_id, vm_name, kind, object_prefix, status, size_bytes, sha256, duration_ms, manifest, error, job_id, started_at, finished_at, parent_id, incremental, checkpoint"
 
       def self.from_rs(rs : DB::ResultSet) : Backup
@@ -46,6 +48,17 @@ module Hotdish
 
       def full? : Bool
         !incremental
+      end
+
+      def total_bytes : Int64
+        main = size_bytes || 0_i64
+        raw = manifest
+        return main unless raw
+        disks = JSON.parse(raw)["disks"]?.try(&.as_a?)
+        return main unless disks
+        main + disks.sum(0_i64) { |disk| disk["size_bytes"]?.try(&.as_i64?) || 0_i64 }
+      rescue JSON::ParseException
+        size_bytes || 0_i64
       end
 
       def started_time : Time

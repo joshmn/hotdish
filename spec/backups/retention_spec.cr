@@ -80,3 +80,37 @@ describe Hotdish::Backups::Retention do
     Hotdish::Backups::Retention.keep(list.shuffle, 7, 4, UTC).should eq(expected)
   end
 end
+
+describe "Hotdish::Backups::Retention.buckets" do
+  it "returns nothing for no backups" do
+    Hotdish::Backups::Retention.buckets([] of Hotdish::Backups::Retention::Entry, 7, 4, UTC).should be_empty
+  end
+
+  it "names the buckets that kept each backup and leaves out the ones nothing kept" do
+    list = entries("2026-03-01 01:00", "2026-03-01 09:00", "2026-03-02 02:00", "2026-03-02 05:00")
+    found = Hotdish::Backups::Retention.buckets(list, 2, 0, UTC)
+    found.should eq({4_i64 => ["newest", "daily"], 2_i64 => ["daily"]})
+    found.has_key?(1_i64).should be_false
+    found.has_key?(3_i64).should be_false
+  end
+
+  it "labels a backup kept by several buckets with each of them, in order" do
+    list = daily_run("2026-10-01", 62)
+    found = Hotdish::Backups::Retention.buckets(list, 7, 4, UTC, 2)
+    found[list.last.id].should eq(["newest", "daily", "weekly", "monthly"])
+  end
+
+  it "keeps exactly the ids that keep keeps" do
+    list = daily_run("2026-10-01", 62)
+    Hotdish::Backups::Retention.buckets(list, 7, 4, UTC, 3).keys.to_set.should eq(Hotdish::Backups::Retention.keep(list, 7, 4, UTC, 3))
+    Hotdish::Backups::Retention.buckets(list.shuffle, 0, 0, UTC).keys.should eq([62_i64])
+  end
+
+  it "marks weekly picks that fall outside the daily window" do
+    list = daily_run("2026-01-01", 40)
+    found = Hotdish::Backups::Retention.buckets(list, 3, 3, UTC)
+    found[32_i64].should eq(["weekly"])
+    found[39_i64].should contain("daily")
+    found[40_i64].should eq(["newest", "daily", "weekly"])
+  end
+end

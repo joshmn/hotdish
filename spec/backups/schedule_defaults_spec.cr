@@ -325,20 +325,18 @@ describe "schedule pages and api" do
     Hotdish::Backups::Store.schedule(vm_id).drill_interval_days.should eq(14)
   end
 
-  it "shows which parts use the defaults on the schedule page" do
+  it "sends the old schedule page to the protect tab and saves back there" do
     RouteSupport.setup
     vm_id = BackupSpecSupport.add_vm("web01")
     add_schedule_row(vm_id)
-    page = RouteSupport.call("GET", "/backups/vms/web01").body
-    page.should contain(%(id="schedule_retention_defaults" value="defaults" data-schedule-mode checked))
-    page.should contain("Current defaults: Every day at 03:00.")
-    page.should_not contain("Go back to defaults")
-    page.should contain(%(name="keep_monthly"))
-    page.should contain(%(name="max_size_gb"))
-    Hotdish::Backups::Service.update_schedule(vm_id, "weekly", 4, 1, 10, 2, 14, ChainSupport.actor)
-    page = RouteSupport.call("GET", "/backups/vms/web01").body
-    page.should contain(%(id="schedule_timing_custom" value="custom" data-schedule-mode checked))
-    page.should contain(%(action="/backups/vms/web01/schedule/defaults"))
+    reply = RouteSupport.call("GET", "/backups/vms/web01")
+    reply.status.should eq(301)
+    reply.headers["Location"].should eq("/vms/web01/protect#schedule")
+    saved = RouteSupport.call("POST", "/backups/vms/web01/schedule", "timing=custom&frequency=weekly&weekday=1&hour=4&retention=defaults&size_limit=defaults&full_every=defaults&drill_interval_days=0")
+    saved.status.should eq(302)
+    saved.headers["Location"].should eq("/vms/web01/protect#schedule")
+    reset = RouteSupport.call("POST", "/backups/vms/web01/schedule/defaults", "")
+    reset.headers["Location"].should eq("/vms/web01/protect#schedule")
   end
 
   it "reads and changes a schedule over the api and says which parts come from the defaults" do

@@ -33,6 +33,20 @@ module Hotdish
         kept
       end
 
+      def self.buckets(entries : Array(Entry), keep_daily : Int32, keep_weekly : Int32, location : Time::Location = Time::Location.local, keep_monthly : Int32 = 0) : Hash(Int64, Array(String))
+        found = Hash(Int64, Array(String)).new
+        newest_first = entries.sort_by { |entry| {-entry.at.to_unix, -entry.id} }
+        return found if newest_first.empty?
+        (found[newest_first.first.id] ||= [] of String) << "newest"
+        chosen(newest_first, keep_daily) { |moment| moment.in(location).to_s("%Y-%m-%d") }.each { |id| (found[id] ||= [] of String) << "daily" }
+        chosen(newest_first, keep_weekly) do |moment|
+          year, week = moment.in(location).calendar_week
+          "#{year}-#{week}"
+        end.each { |id| (found[id] ||= [] of String) << "weekly" }
+        chosen(newest_first, keep_monthly) { |moment| moment.in(location).to_s("%Y-%m") }.each { |id| (found[id] ||= [] of String) << "monthly" }
+        found
+      end
+
       def self.prune(entries : Array(Entry), keep_daily : Int32, keep_weekly : Int32, location : Time::Location = Time::Location.local) : Array(Int64)
         kept = keep(entries, keep_daily, keep_weekly, location)
         entries.reject { |entry| kept.includes?(entry.id) }.sort_by(&.at).map(&.id)
@@ -72,6 +86,20 @@ module Hotdish
           end
         end
         Plan.new(doomed, over_size, kept_bytes, stored, !limit.nil? && kept_bytes > limit)
+      end
+
+      private def self.chosen(newest_first : Array(Entry), count : Int32, & : Time -> String) : Array(Int64)
+        ids = [] of Int64
+        return ids if count <= 0
+        seen = Set(String).new
+        newest_first.each do |entry|
+          bucket = yield entry.at
+          next if seen.includes?(bucket)
+          break if seen.size >= count
+          seen << bucket
+          ids << entry.id
+        end
+        ids
       end
 
       private def self.pick(newest_first : Array(Entry), count : Int32, kept : Set(Int64), & : Time -> String) : Nil

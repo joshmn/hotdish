@@ -285,7 +285,10 @@ describe Hotdish::Web::BackupsPresenter do
     end
     vm = insert_vm("web01")
     tab = Hotdish::Web::BackupsPresenter.tab(vm, 2)
-    tab.hosts.map(&.name).should eq(["local", "rack"])
+    tab.available_hosts.map(&.name).should eq(["local", "rack"])
+    tab.hosts.map(&.name).should eq(["local", "rack", "shelf"])
+    tab.hosts.last.reason.should eq("offline")
+    tab.rates.keys.should eq([1_i64, 2_i64])
     tab.host_id.should eq(1)
     tab.free_addresses.map(&.address).should eq(["10.1.0.3", "10.1.0.4", "10.2.0.2", "10.2.0.3"])
     tab.free_addresses.map(&.host_id).uniq.should eq([1_i64, 2_i64])

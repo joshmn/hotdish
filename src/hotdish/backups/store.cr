@@ -294,11 +294,11 @@ module Hotdish
       end
 
       def self.stored_bytes(vm_id : Int64) : Int64
-        Hotdish.db.reader.query_one("SELECT COALESCE(SUM(size_bytes), 0) FROM backups WHERE vm_id = ? AND status = 'succeeded' AND kind != 'database'", vm_id, as: Int64)
+        Hotdish.db.reader.query_one("SELECT COALESCE(SUM(#{Backup::TOTAL_BYTES_SQL}), 0) FROM backups WHERE vm_id = ? AND status = 'succeeded' AND kind != 'database'", vm_id, as: Int64)
       end
 
       def self.total_stored_bytes : Int64
-        Hotdish.db.reader.query_one("SELECT COALESCE(SUM(size_bytes), 0) FROM backups WHERE status = 'succeeded'", as: Int64)
+        Hotdish.db.reader.query_one("SELECT COALESCE(SUM(#{Backup::TOTAL_BYTES_SQL}), 0) FROM backups WHERE status = 'succeeded'", as: Int64)
       end
 
       def self.insert_drill(vm_id : Int64, backup_id : Int64?, status : String = "running", error : String? = nil) : Int64

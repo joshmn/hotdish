@@ -15,6 +15,9 @@
   <%= label_badge("Protected") %>
   <% end %>
   <div class="ms-auto d-flex flex-wrap gap-2">
+    <% if page.tab == "protect" && page.backups_tab %>
+    <%= render "src/views/vms/_protect_actions.ecr" %>
+    <% else %>
     <% if (running && vm.status == "ready") || vm.rescue? %>
     <a class="btn btn-outline-secondary" href="<%= h(path) %>/terminal<%= vm.rescue? ? "?mode=serial" : "" %>">Open terminal</a>
     <% end %>
@@ -53,6 +56,16 @@
       <button class="btn btn-primary" type="submit"<%= usable ? "" : " disabled" %>>Start</button>
     </form>
     <% end %>
+    <div class="dropdown">
+      <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">More</button>
+      <ul class="dropdown-menu dropdown-menu-end">
+        <li><a class="dropdown-item" href="<%= h(Hotdish::Web::VMPresenter.settings_path(vm.name, "manage", "move")) %>">Move to another host</a></li>
+        <li><a class="dropdown-item" href="<%= h(Hotdish::Web::VMPresenter.settings_path(vm.name, "manage", "reinstall")) %>">Reinstall</a></li>
+        <li><hr class="dropdown-divider"></li>
+        <li><a class="dropdown-item text-danger-emphasis" href="<%= h(Hotdish::Web::VMPresenter.settings_path(vm.name, "manage", "delete")) %>">Delete</a></li>
+      </ul>
+    </div>
+    <% end %>
   </div>
 </div>
 <% if page.state == "moving" %>
@@ -79,7 +92,7 @@
     <% if page.last_backup_failed? %>
     <dd class="text-danger-emphasis">Failed <%= h(time_ago(page.last_backup.try { |backup| backup.finished_at || backup.started_at })) %></dd>
     <% elsif success = page.last_success %>
-    <dd><%= h(time_ago(success.finished_at || success.started_at)) %></dd>
+    <dd><%= h(time_ago(success.finished_at || success.started_at)) %><% if success.total_bytes > 0 %>, <%= h(bytes(success.total_bytes)) %><% end %></dd>
     <% else %>
     <dd class="text-body-secondary">Never</dd>
     <% end %>

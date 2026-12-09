@@ -1,0 +1,64 @@
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="/backups">Backups</a></li>
+    <li class="breadcrumb-item active" aria-current="page">Storage</li>
+  </ol>
+</nav>
+<%= page_head("Backup storage") %>
+<dl class="row row-cols-2 row-cols-md-4 g-3 mb-5">
+  <div class="col"><dt class="small fw-normal text-body-secondary">In your bucket</dt><dd class="fs-5 fw-medium mb-0"><%= h(bytes(usage.total)) %></dd><dd class="small text-body-secondary mb-0"><%= usage.count %> <%= usage.count == 1 ? "backup" : "backups" %><% if destination %> in <span class="font-monospace text-break"><%= h(destination) %></span><% end %></dd></div>
+  <div class="col"><dt class="small fw-normal text-body-secondary">Sent in the last 7 days</dt><dd class="fs-5 fw-medium mb-0"><%= h(bytes(usage.week)) %></dd><dd class="small text-body-secondary mb-0">Only what's still kept</dd></div>
+  <div class="col"><dt class="small fw-normal text-body-secondary">Sent in the last 30 days</dt><dd class="fs-5 fw-medium mb-0"><%= h(bytes(usage.month)) %></dd><dd class="small text-body-secondary mb-0">Only what's still kept</dd></div>
+  <div class="col"><dt class="small fw-normal text-body-secondary">Panel database</dt><% if usage.database_count > 0 %><dd class="fs-5 fw-medium mb-0"><%= h(bytes(usage.database)) %></dd><dd class="small text-body-secondary mb-0"><%= usage.database_count %> <%= usage.database_count == 1 ? "copy" : "copies" %></dd><% else %><dd class="fs-5 fw-medium mb-0 text-body-secondary">None yet</dd><% end %></div>
+</dl>
+
+<h2 class="h5 mb-2">By VM</h2>
+<% if usage.rows.empty? %>
+<p class="text-body-secondary border-top border-bottom py-4 mb-0">Nothing is stored yet. Each VM shows up here after its first backup.</p>
+<% else %>
+<div class="table-responsive">
+  <table class="table align-middle mb-0">
+    <thead class="small">
+      <tr>
+        <th class="ps-0 text-body-secondary">VM</th>
+        <th class="text-end text-body-secondary">Backups</th>
+        <th class="text-end text-body-secondary d-none d-md-table-cell">Full copies</th>
+        <th class="text-end text-body-secondary d-none d-md-table-cell">Changes only</th>
+        <th class="text-body-secondary d-none d-lg-table-cell">Oldest</th>
+        <th class="text-end text-body-secondary">Space</th>
+        <th class="text-end pe-0 text-body-secondary">Of total</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% usage.rows.each do |row| %>
+      <tr>
+        <td class="ps-0">
+          <% if row.deleted %>
+          <span class="fw-medium"><%= h(row.name) %></span> <span class="small text-body-secondary">deleted</span>
+          <% else %>
+          <a class="fw-medium" href="<%= h(Hotdish::Web::BackupsPresenter.vm_tab_path(row.name)) %>"><%= h(row.name) %></a>
+          <% end %>
+        </td>
+        <td class="text-end"><%= row.count %></td>
+        <td class="text-end d-none d-md-table-cell"><%= row.full %></td>
+        <td class="text-end d-none d-md-table-cell"><%= row.changes %></td>
+        <td class="d-none d-lg-table-cell text-nowrap"><span title="<%= h(timestamp(row.oldest)) %>"><%= h(time_ago(row.oldest)) %></span></td>
+        <td class="text-end text-nowrap fw-medium"><%= h(bytes(row.bytes)) %></td>
+        <td class="text-end pe-0 text-nowrap text-body-secondary"><%= h(usage.share(row)) %></td>
+      </tr>
+      <% end %>
+    </tbody>
+    <tfoot>
+      <tr>
+        <th class="ps-0">Total</th>
+        <th class="text-end"><%= usage.count %></th>
+        <th class="d-none d-md-table-cell"></th>
+        <th class="d-none d-md-table-cell"></th>
+        <th class="d-none d-lg-table-cell"></th>
+        <th class="text-end text-nowrap"><%= h(bytes(usage.total)) %></th>
+        <th class="pe-0"></th>
+      </tr>
+    </tfoot>
+  </table>
+</div>
+<% end %>

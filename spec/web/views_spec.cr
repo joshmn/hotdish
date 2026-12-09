@@ -280,8 +280,10 @@ describe "vm page" do
   end
 
   it "offers protection on when the VM is unprotected and enables stop" do
-    html = WebSpec.render_vm_show(page(WebSpec.vm(locked: false), "overview"))
+    html = WebSpec.render_vm_show(page(WebSpec.vm(locked: false), "protect"))
     html.should contain("data-submit-on-change")
+    html.should contain(%(<input type="hidden" name="tab" value="protect">\n    <input type="hidden" name="protected" value="true">))
+    html = WebSpec.render_vm_show(page(WebSpec.vm(locked: false), "overview"))
     html.should_not contain("protect-off-modal")
     html.should_not contain(%(type="submit" disabled>Stop))
   end
@@ -419,45 +421,58 @@ describe "vm page" do
     html.should match(/class="d-none" data-run-result/)
   end
 
-  it "renders the backups tab as a table with row actions" do
+  it "renders the protect tab as restore points with row actions" do
     pg = page(WebSpec.vm, "protect")
     running = Hotdish::Web::BackupsPresenter::Item.new(nil, WebSpec.job(kind: "backup", percent: 40.0))
     failed = Hotdish::Web::BackupsPresenter::Item.new(backup(2_i64, "scheduled", "failed", nil, XSS), nil)
-    pg.backups_tab = backups_tab(pg.vm, [running, Hotdish::Web::BackupsPresenter::Item.new(backup, nil), failed])
+    full = Hotdish::Web::BackupsPresenter::ChainInfo.new(true, 0, 1_048_576_i64, 0, false, nil)
+    pg.backups_tab = backups_tab(pg.vm, [running, Hotdish::Web::BackupsPresenter::Item.new(backup, nil, full), failed])
     html = WebSpec.render_vm_show(pg)
-    html.should contain(%(<h2 class="h5 mb-0">Backups</h2>))
-    html.should contain("Copies of this VM, stored in S3.")
+    html.should contain(%(<h2 class="h5 mb-0">Restore points</h2>))
+    html.should contain("Snapshots live on local and roll back in seconds.")
     html.should contain(%(action="/backups/vms/web01/backup"))
-    html.should contain(%(<button class="btn btn-sm btn-primary" type="submit" disabled>Back up now</button>))
+    html.should contain(%(<button class="btn btn-outline-secondary text-nowrap" type="submit" disabled>Back up now</button>))
     html.should contain(%(data-backups-job="7"))
     html.should contain(%(style="width: 40.0%"))
     html.should contain(%(title="#{WebSpec.timestamp(1_700_000_000_i64)}"))
-    html.should contain("1 MB")
-    html.should contain("Manual")
-    html.should contain("Scheduled")
-    html.should contain(%(data-bs-target="#restore-new-modal" data-backup-action="/backups/1/restore"))
-    html.should contain(%(<button class="dropdown-item" type="button" disabled>Restore in place</button>))
-    html.should contain("Protection is on. Turn it off")
+    html.should contain("Full copy, 1 MB")
+    html.should contain(%(Full copy, 1 MB <span class="text-body-secondary">taken by hand, ))
+    html.should contain(%(data-restore-open data-restore-id="1" data-restore-action="/backups/1/restore"))
+    html.should_not contain(%(data-restore-id="2" data-restore-action))
+    html.should contain(%(id="restore_mode_in_place" value="in_place" autocomplete="off" data-restore-mode disabled>))
+    html.should contain("Turn off protection first.")
     html.should_not contain(%(id="restore-in-place-modal"))
+    html.should_not contain(%(id="restore-new-modal"))
     html.should contain(%(href="/backups/1/manifest"))
     html.should_not contain(%(href="/backups/2/manifest"))
     html.should contain(%(data-backup-action="/backups/1/delete"))
     html.should contain(%(value="web01-restored"))
-    html.should contain(%(data-backup-host="1"))
-    html.should contain(%(<select class="form-select" id="restore_host" name="host_id" data-host-select data-backup-host-select>))
-    html.should contain(%(<option value="1" selected>local</option>))
+    html.should contain(%(<select class="form-select" id="restore_host" name="host_id" data-host-select data-restore-host>))
+    html.should contain(%(<option value="1" selected>local, same as now</option>))
     html.should contain(%(<option value="2">rack</option>))
     html.should contain(%(id="restore_ip_auto" value="auto"))
     html.should contain(%(<span class="font-monospace text-body-secondary" data-ip-next>10.0.0.21</span>))
     html.should contain(%(<option value="10.0.0.21" data-host-id="1">10.0.0.21 (10.0.0.0/24)</option>))
     html.should contain(%(<option value="10.2.0.5" data-host-id="2">10.2.0.5 (10.2.0.0/24, VLAN 30)</option>))
-    html.should contain(%(data-backup-submit>Restore as new VM))
+    html.should contain(%(data-restore-submit>Restore as web01-restored))
     html.should contain("Every day at 03:00.")
     html.should contain("Keeps the newest backup, plus the newest from each of the last 7 days and 4 weeks that have one.")
     html.should contain("No space limit.")
     html.should contain(%(<span class="badge bg-body-secondary text-body-secondary border">Uses defaults</span>))
     html.should_not contain("Go back to defaults")
-    html.should contain(%(href="/backups/vms/web01">Edit</a>))
+    html.should contain(%(<a class="ms-2 small" href="#schedule" data-schedule-open>Edit</a>))
+    html.should contain(%(<section class="border-top mt-5 pt-3" id="schedule">))
+    html.should contain(%(data-bs-target="#schedule-form"))
+    html.should contain(%(<div class="collapse" id="schedule-form">))
+    html.should contain(%(<form method="post" action="/backups/vms/web01/schedule" data-schedule-form>))
+    html.should contain(%(id="schedule_retention_defaults" value="defaults" data-schedule-mode checked))
+    html.should contain(%(name="keep_monthly"))
+    html.should contain(%(name="drill_interval_days"))
+    html.should contain(%(<h3 class="h6 mb-0">Restore drills</h3>))
+    html.should contain(%(action="/backups/vms/web01/drill"))
+    html.should contain(%(data-protect-switch))
+    html.should contain(%(id="modal_protect_off"))
+    html.should_not contain("Schedules and what they keep")
     clean(html)
   end
 
@@ -473,15 +488,17 @@ describe "vm page" do
     html.scan(%(<span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">Custom</span>)).size.should eq(3)
     html.scan(%(<span class="badge bg-body-secondary text-body-secondary border">Uses defaults</span>)).size.should eq(1)
     html.should contain(%(action="/backups/vms/web01/schedule/defaults"))
+    html.should contain(%(<input type="hidden" name="return" value="/vms/web01/protect#schedule">))
+    html.should contain(%(id="schedule_timing_custom" value="custom" data-schedule-mode checked))
     html.should contain("Go back to defaults")
   end
 
-  it "shows an empty backups tab with the create button under the box" do
+  it "shows an empty protect tab with the create button in the header" do
     html = WebSpec.render_vm_show(page(WebSpec.vm, "protect"))
-    html.should contain(%(<p class="text-body-secondary">No backups yet. Back up now to save a copy of this VM as it is at this moment.</p>))
+    html.should contain(%(<p class="text-body-secondary" data-restore-none="all">Nothing to restore from yet.))
     html.should contain(%(<form method="post" action="/backups/vms/web01/backup">))
-    html.should_not contain("<th>Contents</th>")
-    html.should_not contain("restore-new-modal")
+    html.should_not contain("data-restore-open")
+    html.should_not contain("data-restore-panel")
   end
 
   it "says what is missing for backups instead of offering a button that fails" do
@@ -492,21 +509,25 @@ describe "vm page" do
     html.should contain("S3 isn't set up")
     html.should contain(%(href="/backups/key"))
     html.should contain("the backup key is missing")
-    html.should contain(%(<button class="btn btn-sm btn-primary" type="submit" disabled>Back up now</button>))
-    html.should contain(%(data-backup-label="#{WebSpec.timestamp(1_700_000_000_i64)}" data-backup-host="1" disabled>Restore as new VM))
+    html.should contain(%(<button class="btn btn-outline-secondary text-nowrap" type="submit" disabled>Back up now</button>))
+    html.should contain(%(<button class="btn btn-sm btn-outline-secondary" type="button" disabled>Restore</button>))
+    html.should_not contain("data-restore-open")
+    html.should contain("Restores can't run until S3 and the backup key are set up.")
   end
 
-  it "explains restore in place and asks for the name when unprotected" do
+  it "explains restoring over the vm and asks for its name when unprotected" do
     pg = page(WebSpec.vm(locked: false), "protect")
     pg.backups_tab = backups_tab(pg.vm, [Hotdish::Web::BackupsPresenter::Item.new(backup, nil)], address: nil)
     html = WebSpec.render_vm_show(pg)
-    html.should contain(%(id="restore-in-place-modal"))
+    html.should contain(%(id="restore_mode_in_place" value="in_place" autocomplete="off" data-restore-mode>))
     html.should contain(%(data-confirm-name="web01"))
-    html.should contain("Anything saved on web01 after that time is gone.")
-    html.should contain(%(name="mode" value="in_place"))
+    html.should contain(%(Type <span class="fw-medium">web01</span> to restore over it))
+    html.should contain(%(name="typed_name"))
+    html.should contain("shuts down for the swap and its snapshots are deleted")
     html.should contain("There are no free IPv4 addresses.")
     html.should contain(%(id="restore_ip_pick" value="pick" autocomplete="off" data-ip-mode disabled>))
-    html.should contain(%(data-backup-submit disabled>Restore as new VM))
+    html.should contain(%(data-restore-can-new="0"))
+    html.should contain(%(data-restore-submit disabled>Restore as web01-restored))
   end
 
   it "says when no host is online and taking new VMs to restore to" do
@@ -515,7 +536,7 @@ describe "vm page" do
     html = WebSpec.render_vm_show(pg)
     html.should contain("No host is online and taking new VMs, so there's nowhere to restore to.")
     html.should_not contain(%(name="host_id"))
-    html.should contain(%(data-backup-submit disabled>Restore as new VM))
+    html.should contain(%(data-restore-submit disabled>Restore as web01-restored))
   end
 
   it "renders the settings tab with resize, keys and a disabled delete while protected" do

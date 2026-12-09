@@ -5,6 +5,7 @@ require "../../backups/service"
 require "../../backups/scheduler"
 require "../../backups/pruner"
 require "../presenters/backups_presenter"
+require "../presenters/backup_usage"
 require "../presenters/job_text"
 require "../presenters/job_subjects"
 
@@ -25,24 +26,53 @@ module Hotdish
             rows = Presenter.index_rows
             totals = Presenter.totals
             database = BK::Store.database_backups(1).first?
+            deleted = Presenter.deleted_groups
             env.set "scripts", "js/backups.js"
             render "src/views/backups/index.ecr", "src/views/layout.ecr"
+          end
+
+          get "/backups/usage" do |env|
+            title = "Backup storage"
+            nav = "backups"
+            usage = ::Hotdish::Web::BackupUsage.build
+            destination = Presenter.destination
+            render "src/views/backups/usage.ecr", "src/views/layout.ecr"
+          end
+
+          get "/backups/:id/restore" do |env|
+            backup = env.params.url["id"].to_i64?.try { |id| BK::Store.backup(id) }
+            next not_found(env) unless backup && backup.restorable?
+            if (vm_id = backup.vm_id) && (vm = ::Hotdish::VMs::Repo.find?(vm_id))
+              env.redirect("#{Presenter.vm_tab_path(vm.name)}?restore=#{backup.id}#restore")
+              next ""
+            end
+            title = "Restore #{backup.vm_name}"
+            nav = "backups"
+            panel = Presenter.panel_for(backup).copy_with(return_to: "/backups/#{backup.id}/restore")
+            env.set "scripts", "js/vms.js js/backups.js"
+            render "src/views/backups/restore.ecr", "src/views/layout.ecr"
+          end
+
+          get "/api/v1/backups/:id/restore-estimate" do |env|
+            env.response.content_type = "application/json"
+            backup = env.params.url["id"].to_i64?.try { |id| BK::Store.backup(id) }
+            next api_error(env, 404, "no such backup") unless backup && backup.restorable?
+            host_id = begin
+              host_ref(env.params.query["host"]?) || backup.host_id
+            rescue ex : BK::Error
+              next api_error(env, status_for(ex), ex.message || "no such host")
+            end
+            chain = Presenter.chain_infos([backup])[backup.id]?
+            bytes = chain.try(&.restore_bytes) || backup.total_bytes
+            estimate = Presenter.restore_estimate(host_id, bytes)
+            {bytes: bytes, host_id: host_id, low_seconds: estimate.low, high_seconds: estimate.high, text: estimate.text, samples: estimate.samples, measured: estimate.measured?}.to_json
           end
 
           get "/backups/vms/:name" do |env|
             vm = ::Hotdish::VMs::Repo.find_by_name?(env.params.url["name"])
             next not_found(env) unless vm
-            title = "#{vm.name} backup schedule"
-            nav = "backups"
-            schedule = BK::Service.schedule(vm.id)
-            drills = BK::Service.drills(vm.id)
-            _, next_at = BK::Service.last_and_next(vm.id)
-            has_backup = !BK::Store.latest_success(vm.id).nil?
-            readiness = Presenter.readiness(vm.host_id)
-            recent_jobs = ::Hotdish::Jobs.for_vm_backups(vm.id, 20)
-            subject_paths = JobSubjects.paths_for(recent_jobs)
-            env.set "scripts", "js/backups.js"
-            render "src/views/backups/vm.ecr", "src/views/layout.ecr"
+            env.redirect(Presenter.schedule_anchor(vm.name), 301)
+            ""
           end
 
           post "/backups/vms/:name/backup" do |env|
@@ -62,7 +92,7 @@ module Hotdish
           post "/backups/vms/:name/drill" do |env|
             vm = ::Hotdish::VMs::Repo.find_by_name?(env.params.url["name"])
             next not_found(env) unless vm
-            back = Presenter.schedule_path(vm.name)
+            back = "#{Presenter.vm_tab_path(vm.name)}#drills"
             begin
               if BK::Service.run_drill(vm, actor(env))
                 redirect_with(env, back, "success", "Running a restore drill of #{vm.name}.")
@@ -77,7 +107,7 @@ module Hotdish
           post "/backups/vms/:name/schedule" do |env|
             vm = ::Hotdish::VMs::Repo.find_by_name?(env.params.url["name"])
             next not_found(env) unless vm
-            back = Presenter.schedule_path(vm.name)
+            back = Presenter.schedule_anchor(vm.name)
             form = env.params.body
             begin
               BK::Service.save_schedule(schedule_from_form(form, BK::Service.schedule(vm.id)), actor(env))
@@ -90,7 +120,7 @@ module Hotdish
           post "/backups/vms/:name/schedule/defaults" do |env|
             vm = ::Hotdish::VMs::Repo.find_by_name?(env.params.url["name"])
             next not_found(env) unless vm
-            back = safe_return(env.params.body["return"]?, Presenter.schedule_path(vm.name))
+            back = safe_return(env.params.body["return"]?, Presenter.schedule_anchor(vm.name))
             begin
               BK::Service.use_defaults(vm.id, actor(env))
               redirect_with(env, back, "success", "#{vm.name} uses the backup defaults again.")
@@ -131,8 +161,8 @@ module Hotdish
             mode = form["mode"]? || ""
             new_name = (form["name"]? || "").strip.downcase
             begin
-              host_id = host_ref(form["host_id"]?)
-              address = form_address(form)
+              host_id = mode == "in_place" ? nil : host_ref(form["host_id"]?)
+              address = mode == "in_place" ? nil : form_address(form)
               job_id = BK::Service.restore(backup.id, mode, form["typed_name"]?.try(&.strip), new_name, actor(env), host_id, address)
               if mode == "in_place"
                 redirect_with(env, "/jobs/#{job_id}", "success", "Restoring #{backup.vm_name} from the backup of #{timestamp(backup.started_at)}.")
@@ -325,7 +355,7 @@ module Hotdish
             full:          backup.full?,
             parent_id:     backup.parent_id,
             depends_on:    earlier.map(&.id),
-            restore_bytes: earlier.sum(0_i64) { |member| member.size_bytes || 0_i64 } + (backup.size_bytes || 0_i64),
+            restore_bytes: earlier.sum(0_i64, &.total_bytes) + backup.total_bytes,
           }
         end
 

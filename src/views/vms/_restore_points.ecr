@@ -1,0 +1,160 @@
+<% points_base = Hotdish::Web::BackupsPresenter.vm_tab_path(vm.name) %>
+<% points_blocked = vm.protected? || !page.active_job.nil? %>
+<% points_empty_text = {
+     "all"       => "Nothing to restore from yet. Take a snapshot for a quick way back, or back up now to save a copy to S3.",
+     "backups"   => "No backups yet. Back up now to save a copy of this VM as it is at this moment.",
+     "snapshots" => "No snapshots yet.",
+   } %>
+<section id="backups" data-restore-list data-restore-limit="<%= Hotdish::Web::BackupsPresenter::RECENT_LIMIT %>" data-restore-base="<%= h(points_base) %>">
+  <div class="d-flex flex-wrap align-items-center gap-3 mb-2" id="restore-points">
+    <h2 class="h5 mb-0">Restore points</h2>
+    <div class="btn-group btn-group-sm ms-auto" role="group" aria-label="Show">
+      <% [{"all", "All"}, {"backups", "Backups"}, {"snapshots", "Snapshots"}].each do |value, text| %>
+      <a class="btn btn-outline-secondary<%= listing.show == value ? " active" : "" %>" href="<%= h(listing.path(points_base, show: value, restore: selected_id, expanded: false)) %>#restore-points" data-restore-filter="<%= value %>"<%= listing.show == value ? %( aria-current="true") : "" %>><%= text %></a>
+      <% end %>
+    </div>
+  </div>
+  <p class="text-body-secondary small mb-3">Snapshots live on <%= h(page.host_name) %> and roll back in seconds. Backups are encrypted copies in your bucket and survive losing the host.</p>
+
+  <% points_empty_text.each do |value, text| %>
+  <p class="text-body-secondary<%= listing.show == value && listing.visible.empty? ? "" : " d-none" %>" data-restore-none="<%= value %>"><%= h(text) %></p>
+  <% end %>
+
+  <% noted_chains = Set(Int64).new %>
+  <% listing.days.each do |day| %>
+  <div data-restore-day<%= listing.day_visible?(day) ? "" : %( class="d-none") %>>
+    <h3 class="h6 fw-medium text-body-secondary border-bottom px-2 pb-1 mt-3 mb-0"><%= h(day.label) %></h3>
+    <ul class="list-unstyled mb-0">
+      <% day.points.each do |point| %>
+      <% hidden = listing.visible?(point) ? "" : " d-none" %>
+      <% if item = point.backup %>
+      <% stored = item.backup %>
+      <% chosen = !stored.nil? && selected_id == stored.id %>
+      <% restore_target = (stored && item.restorable?) ? tab.target(item) : nil %>
+      <li class="px-2 py-2 border-bottom<%= chosen ? " bg-primary-subtle" : "" %><%= hidden %>" id="<%= h(point.dom_id) %>" data-restore-row data-restore-kind="backup"<% if stored %> data-restore-id="<%= stored.id %>"<% end %>>
+        <div class="row g-2 align-items-center">
+          <div class="col-3 col-sm-1 text-nowrap"><span class="font-monospace" title="<%= h(timestamp(point.at)) %>"><%= h(Hotdish::Web::BackupsPresenter.time_label(point.at)) %></span></div>
+          <div class="col-9 col-sm-1">Backup</div>
+          <div class="col-12 col-sm">
+            <% if item.running? %>
+            <% job = item.job %>
+            <div<% if job %> data-backups-job="<%= h(job.id) %>"<% end %>>
+              <div class="text-body-secondary mb-1"><span class="text-capitalize" data-backups-phase><%= h(item.phase) %></span> <span data-backups-detail><%= h(item.percent ? percent(item.percent) : "") %></span></div>
+              <div class="progress" role="progressbar" aria-label="Backup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= (item.percent || 0.0).round.to_i %>">
+                <div class="progress-bar" style="width: <%= (item.percent || 0.0).clamp(0.0, 100.0).round(1) %>%" data-backups-bar></div>
+              </div>
+            </div>
+            <% elsif stored && !stored.succeeded? %>
+            <%= state_badge(item.status) %>
+            <% if error = stored.error %>
+            <div class="text-body-secondary"><%= h(error.empty? ? error : error.sub(0, error[0].upcase)) %></div>
+            <% end %>
+            <% elsif stored %>
+            <% chain = item.chain %>
+            <% retry_note = retry_notes[stored.id]? %>
+            <% notes = [] of String %>
+            <% notes << "taken by hand" if stored.kind == "manual" %>
+            <% if chain && !chain.full && !chain.broken && (base_at = chain.base_at) && !retry_note && !noted_chains.includes?(base_at) %>
+            <% noted_chains << base_at %>
+            <% notes << "on top of the #{chain.base_date} full copy" %>
+            <% elsif chain && !chain.full && (base_at = chain.base_at) %>
+            <% noted_chains << base_at %>
+            <% end %>
+            <% if keep = Hotdish::Web::BackupsPresenter.keep_note(item, buckets, tab.schedule) %><% notes << keep %><% end %>
+            <% if chain && chain.broken %>
+            Changes only, <%= h(bytes(stored.total_bytes)) %>
+            <div class="text-warning-emphasis">A backup it builds on is gone, so it can't be restored.</div>
+            <% else %>
+            <%= chain && !chain.full ? "Changes only" : (chain ? "Full copy" : "Backup") %>, <%= h(bytes(stored.total_bytes)) %><% unless notes.empty? %> <span class="text-body-secondary"><%= h(notes.join(", ")) %></span><% end %><% if retry_note %> <span class="text-warning-emphasis"><%= h(retry_note) %></span><% end %>
+            <% end %>
+            <% end %>
+          </div>
+          <% if stored && stored.restorable? %>
+          <div class="col-12 col-sm-auto">
+            <div class="d-flex gap-1 justify-content-sm-end">
+              <% if restore_target %>
+              <% if readiness.ready? %>
+              <a class="btn btn-sm <%= chosen ? "btn-outline-primary" : "btn-outline-secondary" %>" href="<%= h(listing.path(points_base, restore: stored.id)) %>#restore" <%= chosen ? %(aria-current="true" ) : "" %>data-restore-open data-restore-id="<%= stored.id %>" data-restore-action="/backups/<%= stored.id %>/restore" data-restore-label="<%= h(restore_target.when_label) %>" data-restore-age="<%= h(restore_target.age) %>" data-restore-host="<%= restore_target.host_id %>" data-restore-estimates="<%= h(restore_target.estimates.to_json) %>"><%= chosen ? "Selected" : "Restore" %></a>
+              <% else %>
+              <button class="btn btn-sm btn-outline-secondary" type="button" disabled>Restore</button>
+              <% end %>
+              <% end %>
+              <div class="dropdown">
+                <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false">More</button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                  <% if item.manifest? %>
+                  <li><a class="dropdown-item" href="/backups/<%= stored.id %>/manifest" download>Download manifest</a></li>
+                  <li><hr class="dropdown-divider"></li>
+                  <% end %>
+                  <% if item.deletable? %>
+                  <li><button class="dropdown-item text-danger" type="button" data-bs-toggle="modal" data-bs-target="#backup-delete-modal" data-backup-action="/backups/<%= stored.id %>/delete" data-backup-label="<%= h(timestamp(point.at)) %>"<%= readiness.s3 ? "" : " disabled" %>>Delete</button></li>
+                  <% else %>
+                  <li><button class="dropdown-item text-danger" type="button" disabled>Delete</button></li>
+                  <li><span class="dropdown-item-text text-body-secondary">Later backups build on this one. Delete those first.</span></li>
+                  <% end %>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <% end %>
+        </div>
+      </li>
+      <% elsif row = point.snapshot %>
+      <% snap = row.snapshot %>
+      <% activity = row.busy %>
+      <% headline, detail = Hotdish::Web::BackupsPresenter.snapshot_text(row, takers[row.name]?, page.host_name) %>
+      <li class="px-2 py-2 border-bottom<%= hidden %>" id="<%= h(point.dom_id) %>" data-restore-row data-restore-kind="snapshot"<% if activity %> data-job-id="<%= activity.job_id %>"<% end %>>
+        <div class="row g-2 align-items-center">
+          <div class="col-3 col-sm-1 text-nowrap"><span class="font-monospace" title="<%= h(timestamp(point.at)) %>"><%= h(Hotdish::Web::BackupsPresenter.time_label(point.at)) %></span></div>
+          <div class="col-9 col-sm-1">Snapshot</div>
+          <div class="col-12 col-sm">
+            <% if activity %>
+            <div class="d-flex align-items-center gap-2 mb-1">
+              <%= status_dot("warning", activity.label) %>
+              <span class="text-body-secondary" data-job-percent><%= activity.percent ? h(percent(activity.percent)) : "" %></span>
+              <span class="text-body-secondary text-break"><%= h(headline) %></span>
+            </div>
+            <% if activity.percent %>
+            <div class="progress" role="progressbar" aria-label="<%= h(activity.label) %> <%= h(row.name) %>" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= activity.percent_done.round.to_i %>" data-job-progress>
+              <div class="progress-bar" style="width: <%= activity.percent_done.round(1) %>%"></div>
+            </div>
+            <% else %>
+            <div class="progress" role="progressbar" aria-label="<%= h(activity.label) %> <%= h(row.name) %>" aria-valuemin="0" aria-valuemax="100" data-job-progress>
+              <div class="progress-bar progress-bar-striped progress-bar-animated" style="width: 100%"></div>
+            </div>
+            <% end %>
+            <% else %>
+            <span class="text-break"><%= h(headline) %></span> <span class="text-body-secondary text-break"><%= h(detail) %></span>
+            <% end %>
+          </div>
+          <% if snap %>
+          <div class="col-12 col-sm-auto">
+            <div class="d-flex gap-1 justify-content-sm-end">
+              <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_revert_<%= h(snap.name) %>"<%= points_blocked ? " disabled" : "" %>>Roll back</button>
+              <div class="dropdown">
+                <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false">More</button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                  <li><button class="dropdown-item text-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal_delete_snapshot_<%= h(snap.name) %>"<%= page.active_job.nil? ? "" : " disabled" %>>Delete</button></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <% end %>
+        </div>
+      </li>
+      <% end %>
+      <% end %>
+    </ul>
+  </div>
+  <% end %>
+
+  <form class="mt-3<%= listing.older > 0 ? "" : " d-none" %>" method="get" action="<%= h(points_base) %>#restore-points" data-restore-older>
+    <% unless listing.show == "all" %><input type="hidden" name="show" value="<%= h(listing.show) %>"><% end %>
+    <% if selected_id %><input type="hidden" name="restore" value="<%= selected_id %>"><% end %>
+    <input type="hidden" name="older" value="1">
+    <button class="btn btn-outline-secondary" type="submit">Show <span data-restore-older-count><%= listing.older %></span> older</button>
+  </form>
+  <% if vm.protected? && listing.snapshots > 0 %>
+  <p class="form-text mt-3">Protection is on. Turn it off on the Overview tab to roll back or restore over <%= h(vm.name) %>.</p>
+  <% end %>
+</section>

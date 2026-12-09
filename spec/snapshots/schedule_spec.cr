@@ -87,7 +87,7 @@ describe "snapshot schedule routes" do
     body.should contain("Each snapshot slows disk access a little for as long as it exists.")
     body.should contain("Snapshots move with the VM when you move it to another host.")
     body.should contain("Taking, deleting or rolling back to a snapshot makes the next backup a full one.")
-    body.scan(/>Automatic</).size.should eq(1)
+    body.scan(/>automatic, /).size.should eq(1)
     body.should contain(%(href="/vms/web01/snapshot-schedule"))
     body.should_not contain("Go back to defaults")
   end

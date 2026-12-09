@@ -1,0 +1,45 @@
+<% actions_vm = page.vm %>
+<% actions_base = Hotdish::Web::VMPresenter.path(actions_vm.name) %>
+<% actions_limit = Hotdish::Snapshots::Service::MAX_PER_VM %>
+<% actions_full = page.snapshots.size >= actions_limit %>
+<% actions_busy = !page.active_job.nil? %>
+<% actions_backup_ok = page.backups_tab.try { |found| found.readiness.ready? && !found.busy? } || false %>
+<button class="btn btn-outline-secondary text-nowrap" type="button" data-bs-toggle="modal" data-bs-target="#modal_take_snapshot">Take a snapshot</button>
+<form method="post" action="/backups/vms/<%= h(URI.encode_path_segment(actions_vm.name)) %>/backup">
+  <%= csrf_field(env) %>
+  <input type="hidden" name="return" value="<%= h(Hotdish::Web::BackupsPresenter.vm_tab_path(actions_vm.name)) %>">
+  <button class="btn btn-outline-secondary text-nowrap" type="submit"<%= actions_backup_ok ? "" : " disabled" %>>Back up now</button>
+</form>
+<div class="modal fade" id="modal_take_snapshot" tabindex="-1" aria-labelledby="modal_take_snapshot_title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="<%= h(actions_base) %>/snapshots">
+      <%= csrf_field(env) %>
+      <input type="hidden" name="tab" value="protect">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="modal_take_snapshot_title">Take a snapshot of <%= h(actions_vm.name) %></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="snapshot_description">Description <span class="text-body-secondary fw-normal">(optional)</span></label>
+        <input class="form-control" id="snapshot_description" name="description" type="text" maxlength="200" autocomplete="off" placeholder="Before upgrading PHP">
+        <p class="form-text mb-0">
+          <% if actions_full %>
+          <%= h(actions_vm.name) %> already has <%= actions_limit %> snapshots. Delete one first.
+          <% elsif actions_busy %>
+          Another job is running on this VM. Wait for it to finish.
+          <% elsif page.state == "running" && page.snapshots_frozen %>
+          The guest agent is answering, so Hot Dish pauses disk writes briefly while it takes the snapshot.
+          <% elsif page.state == "running" %>
+          The guest agent isn't answering, so Hot Dish can't pause disk writes first. Rolling back to this snapshot will be like the VM losing power at that moment.
+          <% else %>
+          <%= h(actions_vm.name) %> is off, so the snapshot is clean.
+          <% end %>
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-primary" type="submit"<%= actions_full || actions_busy || page.snapshot_error ? " disabled" : "" %>>Take snapshot</button>
+      </div>
+    </form>
+  </div>
+</div>

@@ -1,6 +1,6 @@
 <%= page_head("Backups", %(<a class="btn btn-outline-secondary ms-auto" href="/backups/key">Backup key</a>)) %>
 <%= render "src/views/backups/_readiness.ecr" %>
-<p class="text-body-secondary"><%= totals.count %> <%= totals.count == 1 ? "backup uses" : "backups use" %> <%= h(bytes(totals.bytes)) %><% if destination = totals.destination %> in <span class="font-monospace text-break"><%= h(destination) %></span><% end %>.</p>
+<p class="text-body-secondary"><%= totals.count %> <%= totals.count == 1 ? "backup uses" : "backups use" %> <%= h(bytes(totals.bytes)) %><% if destination = totals.destination %> in <span class="font-monospace text-break"><%= h(destination) %></span><% end %>. <a href="/backups/usage">See what uses the space</a></p>
 <% if rows.empty? %>
 <div class="border-top border-bottom py-5 text-center">
   <h2 class="h5">No VMs yet</h2>
@@ -50,7 +50,7 @@
           <span class="text-body-secondary">Not scheduled</span>
           <% end %>
         </td>
-        <td class="d-none d-lg-table-cell"><%= h(row.schedule.off? ? "Off" : row.schedule.summary.capitalize) %> <a href="<%= h(Hotdish::Web::BackupsPresenter.schedule_path(row.vm.name)) %>">Edit</a></td>
+        <td class="d-none d-lg-table-cell"><%= h(row.schedule.off? ? "Off" : row.schedule.summary.capitalize) %> <a class="ms-2 small" href="<%= h(Hotdish::Web::BackupsPresenter.schedule_anchor(row.vm.name)) %>">Edit</a></td>
         <td class="d-none d-md-table-cell text-nowrap">
           <% if drill = row.drill %>
           <%= state_dot(drill.status) %> <span class="text-body-secondary" title="<%= h(timestamp(drill.started_at)) %>"><%= h(time_ago(drill.started_at)) %></span>
@@ -70,6 +70,76 @@
     </tbody>
   </table>
 </div>
+<% end %>
+
+<% unless deleted.empty? %>
+<section class="mt-5" id="deleted-vms">
+  <h2 class="h5 mb-1">From deleted VMs</h2>
+  <p class="text-body-secondary">These backups outlived their VM. Hot Dish keeps them until you delete them.</p>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead>
+        <tr>
+          <th>VM</th>
+          <th class="text-end">Backups</th>
+          <th class="text-end">Size</th>
+          <th>Newest</th>
+          <th><span class="visually-hidden">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% deleted.each_with_index do |group, index| %>
+        <tr data-deleted-vm="<%= h(group.vm_name) %>">
+          <td class="fw-medium"><%= h(group.vm_name) %></td>
+          <td class="text-end"><%= group.count %></td>
+          <td class="text-end text-nowrap"><%= h(bytes(group.bytes)) %></td>
+          <td class="text-nowrap"><span title="<%= h(timestamp(group.newest_at)) %>"><%= h(time_ago(group.newest_at)) %></span></td>
+          <td class="text-end">
+            <div class="d-inline-flex gap-1 text-nowrap">
+              <% if restore_id = group.restore_id %>
+              <a class="btn btn-sm btn-outline-secondary" href="/backups/<%= restore_id %>/restore">Restore as new</a>
+              <% else %>
+              <button class="btn btn-sm btn-outline-secondary" type="button" disabled>Restore as new</button>
+              <% end %>
+              <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#deleted_backups_<%= index %>" aria-expanded="false" aria-controls="deleted_backups_<%= index %>">Backups</button>
+            </div>
+          </td>
+        </tr>
+        <tr class="collapse" id="deleted_backups_<%= index %>">
+          <td colspan="5" class="bg-body-tertiary">
+            <ul class="list-unstyled mb-0">
+              <% group.items.each do |entry| %>
+              <% stored = entry.backup.not_nil! %>
+              <li class="d-flex flex-wrap align-items-center gap-3 py-1">
+                <span class="text-nowrap"><%= h(timestamp(stored.started_at)) %></span>
+                <span class="text-body-secondary"><%= stored.full? ? "Full copy" : "Changes only" %>, <%= h(bytes(stored.total_bytes)) %></span>
+                <% if chain = entry.chain %>
+                <% if chain.broken %>
+                <span class="text-warning-emphasis">A backup it builds on is gone.</span>
+                <% end %>
+                <% end %>
+                <span class="d-inline-flex gap-1 ms-auto">
+                  <% if entry.restorable? %>
+                  <a class="btn btn-sm btn-outline-secondary" href="/backups/<%= stored.id %>/restore">Restore as new</a>
+                  <% end %>
+                  <% if entry.deletable? && readiness.s3 %>
+                  <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#backup-delete-modal" data-backup-action="/backups/<%= stored.id %>/delete" data-backup-label="<%= h(timestamp(stored.started_at)) %>">Delete</button>
+                  <% else %>
+                  <button class="btn btn-sm btn-outline-secondary" type="button" disabled title="<%= entry.deletable? ? "Set up S3 storage first." : "Later backups build on this one. Delete those first." %>">Delete</button>
+                  <% end %>
+                </span>
+              </li>
+              <% end %>
+            </ul>
+          </td>
+        </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<% delete_return = "/backups" %>
+<%= render "src/views/backups/_delete_modal.ecr" %>
 <% end %>
 
 <section class="mt-5">

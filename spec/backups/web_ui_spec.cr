@@ -216,7 +216,7 @@ describe "backups presenter" do
 
   it "restricts the restore name field the same way as the new vm form" do
     Hotdish::Web::BackupsPresenter::NAME_LIMIT.should eq(63)
-    form = File.read("src/views/vms/_backups.ecr")
+    form = File.read("src/views/backups/_restore_panel.ecr")
     form.should contain(%(pattern="[a-z][a-z0-9\\-]*"))
     File.read("src/views/vms/new.ecr").should contain(%(pattern="[a-z][a-z0-9\\-]*"))
   end

@@ -19,9 +19,9 @@ module SnapshotProgressSpec
   end
 
   def self.row(body : String, name : String) : String
-    start = body.index(%(<td class="fw-medium font-monospace text-nowrap">#{name}</td>)) || raise "no row for #{name}"
-    opening = body.rindex("<tr", start) || raise "no row start for #{name}"
-    closing = body.index("</tr>", start) || raise "no row end for #{name}"
+    start = body.index(%(id="restore_point_snapshot_#{name}")) || raise "no row for #{name}"
+    opening = body.rindex("<li", start) || raise "no row start for #{name}"
+    closing = body.index("</li>", start) || raise "no row end for #{name}"
     body[opening..closing]
   end
 end
@@ -106,7 +106,7 @@ describe "snapshot progress on the snapshots tab" do
       row.should contain("before &lt;php&gt;")
       row.should_not contain("Roll back")
       body.index(SnapshotSpec::FIRST).not_nil!.should be < body.index(SnapshotSpec::SECOND).not_nil!
-      body.should_not contain("No snapshots yet.")
+      body.should contain(%(<p class="text-body-secondary d-none" data-restore-none="snapshots">No snapshots yet.))
     end
 
     it "shows Deleting with the percent on the row being deleted" do
@@ -152,9 +152,8 @@ describe "snapshot progress on the snapshots tab" do
       body.should_not contain(">Taking</span>")
       body.should_not contain(">Deleting</span>")
       body.should_not contain("alert-danger")
-      SnapshotProgressSpec.row(body, SnapshotSpec::SECOND).should contain(">Current</span>")
-      SnapshotProgressSpec.row(body, SnapshotSpec::FIRST).should_not contain(">Current</span>")
-      SnapshotProgressSpec.row(body, SnapshotSpec::FIRST).should contain("VM was")
+      SnapshotProgressSpec.row(body, SnapshotSpec::FIRST).should contain("by hand")
+      SnapshotProgressSpec.row(body, SnapshotSpec::FIRST).should contain(%(<span class="text-body-secondary text-break">by hand, on local</span>))
     end
 
     it "shows a dismissible notice for a snapshot job that just failed" do

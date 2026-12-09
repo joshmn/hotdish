@@ -1,0 +1,95 @@
+<% panel_target = panel.target %>
+<% panel_vm = panel.vm %>
+<% panel_protected = panel_vm.try(&.protected?) || false %>
+<% panel_name = panel.vm_name %>
+<aside class="card<%= panel.open ? "" : " d-none" %>" id="restore" aria-labelledby="restore_title" data-restore-panel>
+  <form class="card-body" method="post" action="/backups/<%= panel_target.backup.id %>/restore" data-restore-form data-restore-ready="<%= panel.ready? ? "1" : "0" %>" data-restore-estimates="<%= h(panel_target.estimates.to_json) %>" data-restore-can-new="<%= panel.can_new? ? "1" : "0" %>" data-restore-vm="<%= h(panel_name) %>"<% if panel_vm %> data-restore-vm-host="<%= panel_vm.host_id %>"<% end %>>
+    <%= csrf_field(env) %>
+    <input type="hidden" name="return" value="<%= h(panel.return_to) %>" data-restore-return>
+    <div class="d-flex align-items-start gap-2 mb-1">
+      <h2 class="h5 mb-0" id="restore_title" tabindex="-1">Restore <span data-restore-label><%= h(panel_target.when_label) %></span></h2>
+      <% if panel_vm %>
+      <a class="btn-close ms-auto" href="<%= h(panel.return_to) %>" aria-label="Close" data-restore-close></a>
+      <% end %>
+    </div>
+    <p class="text-body-secondary small mb-3"><span data-restore-age><%= h(panel_target.age) %></span> old. Anything written to <%= h(panel_name) %> since then is not in it.</p>
+
+    <% unless panel.ready? %>
+    <p class="text-danger-emphasis small">Restores can't run until S3 and the backup key are set up.</p>
+    <% end %>
+
+    <% if panel_vm %>
+    <fieldset class="mb-3">
+      <legend class="form-label fs-6 fw-medium">Restore it</legend>
+      <div class="border border-primary rounded p-2 mb-2" data-restore-card>
+        <div class="form-check mb-0">
+          <input class="form-check-input" type="radio" name="mode" id="restore_mode_new" value="new" checked autocomplete="off" data-restore-mode>
+          <label class="form-check-label fw-medium" for="restore_mode_new">As a new VM</label>
+          <div class="form-text mt-0"><%= h(panel_name) %> keeps running. The copy gets its own IP, MAC, machine ID and host keys.</div>
+        </div>
+      </div>
+      <div class="border rounded p-2<%= panel_protected ? " text-body-secondary" : "" %>" data-restore-card>
+        <div class="form-check mb-0">
+          <input class="form-check-input" type="radio" name="mode" id="restore_mode_in_place" value="in_place" autocomplete="off" data-restore-mode<%= panel_protected ? " disabled" : "" %>>
+          <label class="form-check-label fw-medium" for="restore_mode_in_place">Over <%= h(panel_name) %></label>
+          <% if panel_protected %>
+          <div class="form-text mt-0">Turn off protection first. This replaces its disk.</div>
+          <% else %>
+          <div class="form-text mt-0">Replaces its disk with this backup. <%= h(panel_name) %> shuts down for the swap and its snapshots are deleted. Its name, IP addresses and size don't change.</div>
+          <% end %>
+        </div>
+      </div>
+    </fieldset>
+    <% else %>
+    <input type="hidden" name="mode" value="new">
+    <p class="form-text">The VM this came from is deleted, so this makes a new one.</p>
+    <% end %>
+
+    <fieldset data-restore-new>
+      <div class="mb-3">
+        <label class="form-label fw-medium" for="restore_name">Name</label>
+        <input class="form-control" id="restore_name" name="name" type="text" maxlength="<%= Hotdish::Web::BackupsPresenter::NAME_LIMIT %>" pattern="[a-z][a-z0-9\-]*" autocomplete="off" spellcheck="false" value="<%= h(panel.restore_name) %>" required data-restore-name>
+        <div class="form-text">Lowercase letters, numbers and hyphens, starting with a letter, up to <%= Hotdish::Web::BackupsPresenter::NAME_LIMIT %> characters.</div>
+      </div>
+      <div class="mb-3">
+        <label class="form-label fw-medium" for="restore_host">Host</label>
+        <% if panel.available_hosts.empty? %>
+        <input class="form-control-plaintext" id="restore_host" type="text" value="None available" readonly>
+        <div class="form-text text-danger-emphasis">No host is online and taking new VMs, so there's nowhere to restore to. Check <a href="/hosts">Hosts</a>.</div>
+        <% else %>
+        <select class="form-select" id="restore_host" name="host_id" data-host-select data-restore-host>
+          <% panel.hosts.each do |choice| %>
+          <% choice_text = choice.name %>
+          <% if reason = choice.reason %>
+          <% choice_text = "#{choice.name}, #{reason}" %>
+          <% elsif panel_vm && choice.id == panel_vm.host_id %>
+          <% choice_text = "#{choice.name}, same as now" %>
+          <% end %>
+          <option value="<%= choice.id %>"<%= selected(choice.id == panel_target.host_id) %><%= choice.available? ? "" : " disabled" %>><%= h(choice_text) %></option>
+          <% end %>
+        </select>
+        <div class="form-text">Restoring to another host works the same way. The host needs the same CPU architecture as the backup.</div>
+        <% end %>
+      </div>
+      <div class="mb-3">
+        <span class="form-label fw-medium d-block">IP address</span>
+        <% ip_id = "restore_ip" %>
+        <% ip_address = nil.as(String?) %>
+        <% ip_truncated = panel.ip_truncated %>
+        <% free_addresses = panel.free_addresses %>
+        <%= render "src/views/vms/_ip_picker.ecr" %>
+      </div>
+    </fieldset>
+
+    <% if panel_vm && !panel_protected %>
+    <fieldset class="mb-3" data-restore-over>
+      <label class="form-label" for="restore_typed">Type <span class="fw-medium"><%= h(panel_name) %></span> to restore over it</label>
+      <input class="form-control" id="restore_typed" name="typed_name" type="text" autocomplete="off" spellcheck="false" data-confirm-name="<%= h(panel_name) %>" data-restore-typed>
+      <div class="form-text">Only needed when you pick Over <%= h(panel_name) %>.</div>
+    </fieldset>
+    <% end %>
+
+    <div class="bg-body-tertiary rounded p-3 small mb-3" data-restore-estimate><%= h(panel_target.estimates[panel_target.host_id]? || "Downloads #{bytes(panel_target.bytes)} and rebuilds the disk.") %></div>
+    <button class="btn btn-primary w-100" type="submit" data-restore-submit<%= panel.ready? && panel.can_new? ? "" : " disabled" %>>Restore as <%= h(panel.restore_name) %></button>
+  </form>
+</aside>

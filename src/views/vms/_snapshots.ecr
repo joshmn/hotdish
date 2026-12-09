@@ -1,191 +1,36 @@
-<% vm = page.vm %>
 <% base = Hotdish::Web::VMPresenter.path(vm.name) %>
-<% busy = !page.active_job.nil? %>
-<% limit = Hotdish::Snapshots::Service::MAX_PER_VM %>
-<% full = page.snapshots.size >= limit %>
-<section class="mb-5" id="snapshots">
-  <div class="d-flex flex-wrap align-items-baseline gap-3 mb-1">
-    <h2 class="h5 mb-0">Snapshots</h2>
-    <span class="text-body-secondary">Fast, on this host only. Not a backup.</span>
-  </div>
-
-  <% if page.snapshot_error %>
-  <div class="alert alert-warning mt-3" role="alert"><%= h(page.snapshot_error) %></div>
-  <% end %>
-
-  <% if failure = page.snapshot_failure %>
-  <div class="alert alert-danger alert-dismissible mt-3" role="alert">
-    <%= h(failure.headline) %><% unless failure.error.empty? %> <%= h(Hotdish::Web::VMPresenter.sentence(failure.error)) %><% end %> <a class="alert-link" href="/jobs/<%= failure.job_id %>">Open job</a>
-    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-  </div>
-  <% end %>
-
-  <form class="d-flex flex-wrap gap-2 my-3" method="post" action="<%= h(base) %>/snapshots">
-    <%= csrf_field(env) %>
-    <input type="hidden" name="tab" value="protect">
-    <label class="visually-hidden" for="snapshot_description">Description</label>
-    <input class="form-control w-auto flex-grow-1" id="snapshot_description" name="description" type="text" maxlength="200" autocomplete="off" placeholder="Before upgrading PHP">
-    <button class="btn btn-outline-secondary" type="submit"<%= full || busy || page.snapshot_error ? " disabled" : "" %>>Take snapshot</button>
-  </form>
-  <p class="form-text">
-    <% if full %>
-    <%= h(vm.name) %> already has <%= limit %> snapshots. Delete one first.
-    <% elsif busy %>
-    Another job is running on this VM. Wait for it to finish.
-    <% elsif page.state == "running" && page.snapshots_frozen %>
-    The guest agent is answering, so Hot Dish pauses disk writes briefly while it takes the snapshot.
-    <% elsif page.state == "running" %>
-    The guest agent isn't answering, so Hot Dish can't pause disk writes first. Rolling back to this snapshot will be like the VM losing power at that moment.
+<% if plan = page.snapshot_schedule %>
+<% schedule = plan.schedule %>
+<% schedule_path = Hotdish::Web::SnapshotsPresenter.schedule_path(vm.name) %>
+<div class="mb-4" id="snapshot-schedule">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <h3 class="h6 mb-0">Snapshots</h3>
+    <% if plan.custom? %>
+    <%= label_badge("Custom", "warning") %>
     <% else %>
-    <%= h(vm.name) %> is off, so this snapshot is clean.
+    <%= label_badge("Uses defaults") %>
     <% end %>
-  </p>
-
-  <div class="table-responsive">
-    <table class="table align-middle">
-      <thead>
-        <tr><th>Name</th><th>Taken</th><th>State</th><th class="d-none d-md-table-cell">Description</th><th class="d-none d-md-table-cell text-end text-nowrap">Disk used</th><th><span class="visually-hidden">Actions</span></th></tr>
-      </thead>
-      <tbody>
-        <% if page.snapshot_rows.empty? %>
-        <tr><td class="text-body-secondary" colspan="6">No snapshots yet.</td></tr>
-        <% end %>
-        <% page.snapshot_rows.each do |row| %>
-        <% snapshot = row.snapshot %>
-        <% activity = row.busy %>
-        <% taken_at = snapshot ? snapshot.created_at : activity.try(&.created_at) %>
-        <% description = snapshot ? snapshot.description : activity.try(&.description) || "" %>
-        <tr<% if activity %> data-job-id="<%= activity.job_id %>"<% end %>>
-          <td class="fw-medium font-monospace text-nowrap"><%= h(row.name) %></td>
-          <td><span class="text-nowrap"><%= h(timestamp(taken_at)) %></span> <span class="text-body-secondary text-nowrap"><%= h(time_ago(taken_at)) %></span></td>
-          <td class="w-25">
-            <% if activity %>
-            <div class="d-flex align-items-center gap-2 mb-1">
-              <%= status_dot("warning", activity.label) %>
-              <span class="text-body-secondary" data-job-percent><%= activity.percent ? h(percent(activity.percent)) : "" %></span>
-            </div>
-            <% if activity.percent %>
-            <div class="progress" role="progressbar" aria-label="<%= h(activity.label) %> <%= h(row.name) %>" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= activity.percent_done.round.to_i %>" data-job-progress>
-              <div class="progress-bar" style="width: <%= activity.percent_done.round(1) %>%"></div>
-            </div>
-            <% else %>
-            <div class="progress" role="progressbar" aria-label="<%= h(activity.label) %> <%= h(row.name) %>" aria-valuemin="0" aria-valuemax="100" data-job-progress>
-              <div class="progress-bar progress-bar-striped progress-bar-animated" style="width: 100%"></div>
-            </div>
-            <% end %>
-            <% else %>
-            <div class="d-flex flex-wrap align-items-center gap-2">
-              <% if row.current %>
-              <%= label_badge("Current") %>
-              <% end %>
-              <% if row.automatic %>
-              <%= label_badge("Automatic", "primary") %>
-              <% end %>
-              <span class="text-body-secondary"><%= h(row.state_text) %></span>
-            </div>
-            <% end %>
-          </td>
-          <td class="d-none d-md-table-cell text-break"><% if description.empty? %><span class="text-body-secondary">None</span><% else %><%= h(description) %><% end %></td>
-          <td class="d-none d-md-table-cell text-end text-nowrap"><%= snapshot ? h(bytes(snapshot.disk_bytes)) : "-" %></td>
-          <td class="text-end">
-            <% if snapshot %>
-            <div class="d-inline-flex gap-1 text-nowrap">
-              <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_revert_<%= h(snapshot.name) %>"<%= busy || vm.protected? ? " disabled" : "" %>>Roll back</button>
-              <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_delete_snapshot_<%= h(snapshot.name) %>"<%= busy ? " disabled" : "" %>>Delete</button>
-            </div>
-            <% end %>
-          </td>
-        </tr>
-        <% end %>
-      </tbody>
-    </table>
-  </div>
-  <% if vm.protected? && !page.snapshots.empty? %>
-  <p class="form-text">Protection is on. Turn it off on the Overview tab to roll back.</p>
-  <% end %>
-
-  <% if plan = page.snapshot_schedule %>
-  <% schedule = plan.schedule %>
-  <% schedule_path = Hotdish::Web::SnapshotsPresenter.schedule_path(vm.name) %>
-  <div class="border-top pt-3 mt-4">
-    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-      <h3 class="h6 mb-0">Schedule</h3>
+    <div class="d-flex gap-1 ms-auto">
       <% if plan.custom? %>
-      <%= label_badge("Custom", "warning") %>
-      <% else %>
-      <%= label_badge("Uses defaults") %>
+      <form method="post" action="<%= h(schedule_path) %>/reset">
+        <%= csrf_field(env) %>
+        <input type="hidden" name="tab" value="protect">
+        <button class="btn btn-sm btn-outline-secondary" type="submit">Go back to defaults</button>
+      </form>
       <% end %>
-      <div class="d-flex gap-1 ms-auto">
-        <% if plan.custom? %>
-        <form method="post" action="<%= h(schedule_path) %>/reset">
-          <%= csrf_field(env) %>
-          <input type="hidden" name="tab" value="protect">
-          <button class="btn btn-sm btn-outline-secondary" type="submit">Go back to defaults</button>
-        </form>
-        <% end %>
-        <a class="btn btn-sm btn-outline-secondary" href="<%= h(schedule_path) %>">Edit</a>
-      </div>
+      <a class="btn btn-sm btn-outline-secondary" href="<%= h(schedule_path) %>">Edit</a>
     </div>
-    <p class="mb-1"><%= h(schedule.summary) %>.<% unless schedule.off? %> <%= h(schedule.running_text) %><% if next_at = plan.next_at %> Next one <span title="<%= h(timestamp(next_at)) %>"><%= h(time_ago(next_at)) %></span>.<% end %><% end %></p>
-    <p class="text-body-secondary mb-1"><%= h(schedule.retention_text) %> Snapshots you take by hand are never deleted for you.</p>
-    <% if last = plan.last_run %>
-    <p class="text-body-secondary mb-1"><%= h(Hotdish::Web::SnapshotsPresenter.last_run_text(last)) %> <span title="<%= h(timestamp(last.started_at)) %>"><%= h(time_ago(last.started_at)) %></span><% if job_id = last.job_id %> <a href="/jobs/<%= job_id %>">Open job</a><% end %></p>
-    <% end %>
-    <ul class="form-text mt-3 mb-0">
-      <li>Snapshots live on the same host as the VM, so a dead host takes them with it. They don't replace backups.</li>
-      <li>Each snapshot slows disk access a little for as long as it exists.</li>
-      <li>Snapshots move with the VM when you move it to another host.</li>
-      <li>Taking, deleting or rolling back to a snapshot makes the next backup a full one.</li>
-    </ul>
   </div>
+  <p class="mb-1"><%= h(schedule.summary) %>.<% unless schedule.off? %> <%= h(schedule.running_text) %><% if next_at = plan.next_at %> Next one <span title="<%= h(timestamp(next_at)) %>"><%= h(time_ago(next_at)) %></span>.<% end %><% end %></p>
+  <p class="text-body-secondary mb-1"><%= h(schedule.retention_text) %> Snapshots you take by hand are never deleted for you.</p>
+  <% if last = plan.last_run %>
+  <p class="text-body-secondary mb-1"><%= h(Hotdish::Web::SnapshotsPresenter.last_run_text(last)) %> <span title="<%= h(timestamp(last.started_at)) %>"><%= h(time_ago(last.started_at)) %></span><% if job_id = last.job_id %> <a href="/jobs/<%= job_id %>">Open job</a><% end %></p>
   <% end %>
-</section>
-
-<% page.snapshots.each_with_index do |snapshot, index| %>
-<% newer = page.snapshots.size - index - 1 %>
-<% unless vm.protected? %>
-<div class="modal fade" id="modal_revert_<%= h(snapshot.name) %>" tabindex="-1" aria-labelledby="modal_revert_<%= h(snapshot.name) %>_title" aria-hidden="true">
-  <div class="modal-dialog">
-    <form class="modal-content" method="post" action="<%= h(base) %>/snapshots/<%= h(URI.encode_path_segment(snapshot.name)) %>/revert" data-confirm-name="<%= h(vm.name) %>">
-      <%= csrf_field(env) %>
-      <input type="hidden" name="tab" value="protect">
-      <div class="modal-header">
-        <h2 class="modal-title h5" id="modal_revert_<%= h(snapshot.name) %>_title">Roll back <%= h(vm.name) %></h2>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
-      <div class="modal-body">
-        <p>If <%= h(vm.name) %> is running, it's powered off without a clean shutdown and started again as it was at <%= h(timestamp(snapshot.created_at)) %>. Anything changed since is lost.</p>
-        <% if newer > 0 %>
-        <p><%= newer == 1 ? "The newer snapshot is" : "The #{newer} newer snapshots are" %> deleted as well.</p>
-        <% end %>
-        <label class="form-label" for="revert_confirm_<%= h(snapshot.name) %>">Type <span class="fw-medium"><%= h(vm.name) %></span> to confirm the rollback</label>
-        <input class="form-control" id="revert_confirm_<%= h(snapshot.name) %>" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-        <button type="submit" class="btn btn-danger" disabled>Roll back</button>
-      </div>
-    </form>
-  </div>
-</div>
-<% end %>
-<div class="modal fade" id="modal_delete_snapshot_<%= h(snapshot.name) %>" tabindex="-1" aria-labelledby="modal_delete_snapshot_<%= h(snapshot.name) %>_title" aria-hidden="true">
-  <div class="modal-dialog">
-    <form class="modal-content" method="post" action="<%= h(base) %>/snapshots/<%= h(URI.encode_path_segment(snapshot.name)) %>/delete">
-      <%= csrf_field(env) %>
-      <input type="hidden" name="tab" value="protect">
-      <div class="modal-header">
-        <h2 class="modal-title h5" id="modal_delete_snapshot_<%= h(snapshot.name) %>_title">Delete snapshot</h2>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
-      <div class="modal-body">
-        <p class="mb-0">Deletes the snapshot from <%= h(timestamp(snapshot.created_at)) %>, so you can't roll back to it anymore. <%= h(vm.name) %> keeps its current data.</p>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-        <button type="submit" class="btn btn-danger">Delete snapshot</button>
-      </div>
-    </form>
-  </div>
+  <ul class="form-text mt-3 mb-0">
+    <li>Snapshots live on the same host as the VM, so a dead host takes them with it. They don't replace backups.</li>
+    <li>Each snapshot slows disk access a little for as long as it exists.</li>
+    <li>Snapshots move with the VM when you move it to another host.</li>
+    <li>Taking, deleting or rolling back to a snapshot makes the next backup a full one.</li>
+  </ul>
 </div>
 <% end %>

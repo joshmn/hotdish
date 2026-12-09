@@ -96,6 +96,19 @@ module Hotdish
         rows
       end
 
+      def self.takers(vm_id : Int64) : Hash(String, String)
+        found = {} of String => String
+        Hotdish.db.reader.query("SELECT params, actor FROM jobs WHERE vm_id = ? AND kind = 'snapshot.create' ORDER BY id DESC LIMIT 200", vm_id) do |rs|
+          rs.each do
+            params = rs.read(String)
+            actor = rs.read(String)
+            name = (JSON.parse(params)["snapshot"]?.try(&.as_s?) rescue nil)
+            found[name] ||= actor if name
+          end
+        end
+        found
+      end
+
       MINUTES = (0..55).step(5).to_a
 
       def self.minutes(current : String?) : Array(Int32)

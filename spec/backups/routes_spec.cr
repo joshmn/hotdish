@@ -220,9 +220,14 @@ describe "backup pages" do
     counts = -> { {"backups", "backup_schedules", "drills", "audit_log", "settings"}.map { |table| Hotdish.db.reader.query_one("SELECT COUNT(*) FROM #{table}", as: Int64) } }
     before = counts.call
     changes = Hotdish.db.reader.query_one("SELECT total_changes()", as: Int64)
-    ["/backups", "/backups/vms/web01", "/backups/vms/web02", "/backups/key"].each do |path|
+    ["/backups", "/backups/key", "/backups/usage"].each do |path|
       reply = RouteSupport.call("GET", path)
       reply.status.should eq(200)
+    end
+    ["web01", "web02"].each do |name|
+      reply = RouteSupport.call("GET", "/backups/vms/#{name}")
+      reply.status.should eq(301)
+      reply.headers["Location"].should eq("/vms/#{name}/protect#schedule")
     end
     RouteSupport.call("GET", "/api/v1/vms/web01/backups").status.should eq(200)
     counts.call.should eq(before)
@@ -239,5 +244,34 @@ describe "html restore" do
     RouteSupport.call("POST", "/backups/#{backup_id}/restore", "mode=in_place&typed_name=web01").status.should eq(302)
     BackupSpecSupport.wait_idle
     host.restores.size.should eq(1)
+  end
+end
+
+describe "backup storage page" do
+  it "adds up the bucket by VM, keeps deleted VMs and counts the panel database apart" do
+    RouteSupport.setup
+    Hotdish.db.writer.exec("INSERT INTO vms (id, host_id, name, mac, image_id, vcpus, ram_mb, disk_gb, status) VALUES (41, 1, 'web01', '52:54:00:00:04:01', 1, 2, 2048, 20, 'ready')")
+    first = RouteSupport.good_backup(41_i64, "web01")
+    second = RouteSupport.good_backup(41_i64, "web01")
+    gone = RouteSupport.good_backup(41_i64, "old-db")
+    Hotdish.db.writer.exec("UPDATE backups SET size_bytes = 3000000000, manifest = NULL WHERE id = ?", first)
+    Hotdish.db.writer.exec("UPDATE backups SET size_bytes = 1000000000, manifest = NULL, incremental = 1 WHERE id = ?", second)
+    Hotdish.db.writer.exec("UPDATE backups SET size_bytes = 4000000000, manifest = NULL, vm_id = NULL, vm_name = 'old-db', started_at = unixepoch() - 40 * 86400 WHERE id = ?", gone)
+    Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_name, kind, object_prefix, status, size_bytes) VALUES (1, 'panel', 'database', 'db/1', 'succeeded', 5000000)")
+    usage = Hotdish::Web::BackupUsage.build
+    usage.rows.map(&.name).should eq(["old-db", "web01"])
+    usage.rows.first.deleted.should be_true
+    usage.rows.last.full.should eq(1)
+    usage.rows.last.changes.should eq(1)
+    usage.total.should eq(8_000_000_000)
+    usage.month.should eq(4_000_000_000)
+    usage.database.should eq(5_000_000)
+    usage.share(usage.rows.first).should eq("50%")
+    reply = RouteSupport.call("GET", "/backups/usage")
+    reply.status.should eq(200)
+    reply.body.should contain("Backup storage")
+    reply.body.should contain(%(<span class="fw-medium">old-db</span> <span class="small text-body-secondary">deleted</span>))
+    reply.body.should contain("Sent in the last 30 days")
+    RouteSupport.call("GET", "/backups").body.should contain(%(<a href="/backups/usage">See what uses the space</a>))
   end
 end
