@@ -6,10 +6,11 @@ require "../data_disk_names"
 require "../rescue_state"
 require "./virsh"
 require "./parsers"
+require "./disk_inventory"
 
 module Hotdish
   class LocalHost < Host
-    DATA_DISK_TARGETS = ("b".."z").map { |letter| "vd#{letter}" }
+    DATA_DISK_TARGETS = DiskInventory::DATA_DISK_TARGETS
     DATA_DISK_MAX_GB  = 65536_i64
 
     property data_disk_detach_wait : Time::Span = 15.seconds
@@ -42,7 +43,7 @@ module Hotdish
         File.delete?(path)
         raise error
       end
-      @disk_mutex.synchronize { @disk_sizes.delete(path) }
+      disk_inventory.invalidate(path)
       HostTypes::DiskAttach.new(target, live)
     end
 
@@ -63,7 +64,7 @@ module Hotdish
                 Shell.run!("qemu-img", ["resize", path, wanted.to_s], timeout: 5.minutes) unless wanted == current
                 false
               end
-      @disk_mutex.synchronize { @disk_sizes.delete(path) }
+      disk_inventory.invalidate(path)
       grown
     end
 
@@ -86,7 +87,7 @@ module Hotdish
         Virsh.run!(["detach-disk", name, configured.target, "--config"], timeout: Virsh::DEFAULT_TIMEOUT)
       end
       File.delete?(path)
-      @disk_mutex.synchronize { @disk_sizes.delete(path) }
+      disk_inventory.invalidate(path)
     end
 
     def data_disks_ready? : Bool

@@ -201,7 +201,7 @@ module Hotdish
       listed.each do |file|
         path = File.join(Paths.disks, file)
         File.delete?(path)
-        @disk_mutex.synchronize { @disk_sizes.delete(path) }
+        disk_inventory.invalidate(path)
       end
     end
 

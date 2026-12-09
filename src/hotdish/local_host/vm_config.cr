@@ -124,34 +124,5 @@ module Hotdish
         raise Host::Error.new("the VM's definition isn't readable: #{error.message}")
       end
     end
-
-    def vm_config(name : String) : HostTypes::VmConfig
-      inactive = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
-      live = domain_up?(name) ? Virsh.run!(["dumpxml", name], timeout: Virsh::QUICK).stdout : nil
-      info = domain(name) || raise NotFound.new("no domain named #{name}")
-      HostTypes::VmConfig.new(
-        saved: VmConfigXml.read(inactive),
-        running: live.try { |text| VmConfigXml.read(text) },
-        autostart: info.autostart,
-        kvm: VmConfigXml.kvm?(inactive)
-      )
-    end
-
-    def change_vm_config(name : String, change : HostTypes::VmConfigChange) : HostTypes::VmConfig
-      inactive = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
-      updated = inactive
-      change.cpu_mode.try { |mode| updated = VmConfigXml.with_cpu_mode(updated, mode) }
-      change.watchdog.try { |on| updated = VmConfigXml.with_watchdog(updated, on) }
-      change.return_memory.try { |on| updated = VmConfigXml.with_return_memory(updated, on) }
-      Virsh.run!(["define", "/dev/stdin"], input: updated, timeout: Virsh::QUICK) unless updated == inactive
-      change.autostart.try do |on|
-        Virsh.run!(on ? ["autostart", name] : ["autostart", "--disable", name], timeout: Virsh::QUICK)
-      end
-      config = vm_config(name)
-      if change.return_memory && !config.saved.return_memory
-        raise Error.new("#{@name}'s libvirt dropped the setting to give freed memory back, so it's older than 6.9. Upgrade libvirt and QEMU on #{@name} to use it")
-      end
-      config
-    end
   end
 end
