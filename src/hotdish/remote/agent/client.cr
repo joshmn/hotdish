@@ -126,7 +126,7 @@ module Hotdish
             @replaying = true
           end
           @synced.set(false)
-          transport.send(Protocol::Hello.new(@version, @link.host_id, @link.host_name, @events.last_acked_seq, @host.arch, @events.pending_count, @events.epoch, checkins: true))
+          transport.send(Protocol::Hello.new(@version, @link.host_id, @link.host_name, @events.last_acked_seq, @host.arch, @events.pending_count, @events.epoch, checkins: true, build: Hotdish::BUILD))
           @watch.connected!
           check_renewal
           heard = Time.instant

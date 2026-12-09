@@ -1,0 +1,12 @@
+#!/bin/sh
+if [ -n "$HOTDISH_BUILD" ]; then
+  printf '%s' "$HOTDISH_BUILD"
+  exit 0
+fi
+cd "$(dirname "$0")/.." 2>/dev/null || exit 0
+sha=$(git rev-parse --short HEAD 2>/dev/null) || exit 0
+if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+  printf '%s-dirty' "$sha"
+else
+  printf '%s' "$sha"
+fi

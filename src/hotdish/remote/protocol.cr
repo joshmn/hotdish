@@ -14,6 +14,7 @@ module Hotdish
         epoch : String = "",
         checkins : Bool = false,
         protocol : Int32 = PROTOCOL_VERSION,
+        build : String = "",
         type : String = "hello" do
         include JSON::Serializable
       end

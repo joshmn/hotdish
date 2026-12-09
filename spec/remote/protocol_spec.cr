@@ -59,3 +59,20 @@ describe Hotdish::Remote::Protocol do
     Hotdish::Remote.version_at_least?("0.10.0", "0.9.0").should be_true
   end
 end
+
+describe "build ids" do
+  it "flags an agent on the panel's version but another build" do
+    Hotdish::Remote.different_build?("0.1.55", "abc1234", "0.1.55", "def5678").should be_true
+    Hotdish::Remote.different_build?("0.1.55", "abc1234", "0.1.55", "abc1234").should be_false
+    Hotdish::Remote.different_build?("0.1.54", "abc1234", "0.1.55", "def5678").should be_false
+    Hotdish::Remote.different_build?("0.1.55", nil, "0.1.55", "def5678").should be_false
+    Hotdish::Remote.different_build?("0.1.55", "abc1234", "0.1.55", "").should be_false
+  end
+
+  it "reads an old hello without a build and shows the version with its build" do
+    hello = Hotdish::Remote::Protocol::Hello.from_json(%({"version":"0.1.50","host_id":2,"host_name":"rack","last_acked_seq":0}))
+    hello.build.should eq("")
+    Hotdish.version_text("0.1.55", "abc1234").should eq("0.1.55 (abc1234)")
+    Hotdish.version_text("0.1.55", "").should eq("0.1.55")
+  end
+end

@@ -5,7 +5,8 @@ COPY shard.yml shard.lock ./
 RUN shards install --production
 COPY . .
 ARG CRYSTAL_OPT=--release
-RUN shards build hotdish --production $CRYSTAL_OPT --static --no-debug
+ARG HOTDISH_BUILD=
+RUN HOTDISH_BUILD="$HOTDISH_BUILD" shards build hotdish --production $CRYSTAL_OPT --static --no-debug
 
 FROM alpine:3.21 AS runtime-base
 RUN apk add --no-cache openssh-client openssh-keygen sshpass openssl tar zstd age ca-certificates tzdata \

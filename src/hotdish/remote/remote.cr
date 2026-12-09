@@ -51,6 +51,11 @@ module Hotdish
     class_property panel_role : Role = Role::All
     class_property panel_firewall : String = "/etc/hotdish/hotdish.nft"
 
+    def self.different_build?(version : String?, build : String?, panel_version : String = Hotdish::VERSION, panel_build : String = Hotdish::BUILD) : Bool
+      return false if version.nil? || build.nil? || build.empty? || panel_build.empty?
+      version == panel_version && build != panel_build
+    end
+
     def self.behind_panel?(version : String?, panel : String = Hotdish::VERSION) : Bool
       return false if version.nil? || version.strip.empty?
       !version_at_least?(version, panel)

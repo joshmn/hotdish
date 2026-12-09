@@ -2,10 +2,10 @@
 <p class="text-body-secondary">This host runs inside the panel, so there's no separate agent, certificate or connection to manage.</p>
 <dl class="row mb-0">
   <dt class="col-sm-4 col-lg-3">Connection</dt><dd class="col-sm-8 col-lg-9">Runs inside the panel</dd>
-  <dt class="col-sm-4 col-lg-3">Version</dt><dd class="col-sm-8 col-lg-9"><%= h(Hotdish::VERSION) %>, upgraded along with the panel</dd>
+  <dt class="col-sm-4 col-lg-3">Version</dt><dd class="col-sm-8 col-lg-9"><%= h(Hotdish.version_text) %>, upgraded along with the panel</dd>
 </dl>
 <% else %>
-<p class="text-body-secondary"><%= h(row.agent_version || "An unknown version") %> is running, and the panel is <%= h(Hotdish::VERSION) %>. Upgrading restarts the agent. Your VMs keep running.</p>
+<p class="text-body-secondary"><%= h(row.agent_version || "An unknown version") %> is running, and the panel is <%= h(Hotdish.version_text) %>. Upgrading restarts the agent. Your VMs keep running.</p>
 <dl class="row mb-3">
   <dt class="col-sm-4 col-lg-3">Connection</dt><dd class="col-sm-8 col-lg-9"><%= state_badge(row.status) %></dd>
   <dt class="col-sm-4 col-lg-3">Connects over</dt><dd class="col-sm-8 col-lg-9">Encrypted WebSocket, authenticated with a client certificate (mTLS)</dd>
@@ -13,7 +13,7 @@
   <dt class="col-sm-4 col-lg-3">Backlog</dt><dd class="col-sm-8 col-lg-9"><%= row.behind_events > 0 ? "#{row.behind_events} #{row.behind_events == 1 ? "event" : "events"} behind" : "Caught up" %></dd>
   <dt class="col-sm-4 col-lg-3">Version</dt>
   <dd class="col-sm-8 col-lg-9">
-    <%= h(row.agent_version || "-") %> <span class="text-body-secondary fw-normal">(panel is <%= h(Hotdish::VERSION) %>)</span>
+    <%= h(row.version_text) %> <span class="text-body-secondary fw-normal">(panel is <%= h(Hotdish.version_text) %>)</span>
     <% if row.too_old? %><%= label_badge("Too old to connect (needs #{min_version})", "warning") %><% elsif row.behind_panel? %><%= label_badge("Behind the panel", "warning") %><% end %>
   </dd>
   <dt class="col-sm-4 col-lg-3">Certificate</dt>
