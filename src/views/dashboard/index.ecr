@@ -1,53 +1,80 @@
 <%= page_head("Dashboard", %(<a class="btn btn-primary ms-auto" href="/vms/new">New VM</a>)) %>
 
-<section class="mb-5" data-attention>
+<div class="row g-5">
+<div class="col-xl-8 d-flex flex-column gap-5">
+
+<section data-attention>
   <% if attention.empty? %>
-  <h2 class="h5 mb-3">Needs attention</h2>
+  <h2 class="h5 mb-2">Needs attention</h2>
   <div class="border-top border-bottom py-5 text-center">
     <h3 class="h5">All quiet</h3>
     <p class="text-body-secondary mb-0">Hosts are connected, no backup has failed its last run and no alerts are firing. Enjoy it while it lasts.</p>
   </div>
   <% else %>
-  <h2 class="h5 mb-3">Needs attention <span class="text-body-secondary fw-normal"><%= attention.size %></span></h2>
-  <ul class="list-group list-group-flush border-top">
-    <% attention.each do |item| %>
-    <li class="list-group-item px-0 d-flex flex-wrap align-items-center gap-3">
-      <span class="dot bg-<%= h(item.kind) %>"></span>
-      <div class="flex-grow-1"><div class="fw-medium"><%= h(item.title) %></div><div class="text-body-secondary"><%= h(item.detail) %></div></div>
-      <a class="btn btn-sm btn-outline-secondary" href="<%= h(item.href) %>"><%= h(item.action) %></a>
-    </li>
+  <h2 class="h5 mb-2">Needs attention <span class="text-body-secondary fw-normal"><%= attention.size %></span></h2>
+  <ul class="list-group list-group-flush border-top border-bottom">
+    <% attention.first(Hotdish::Web::DashboardPresenter::ATTENTION_SHOWN).each do |item| %>
+    <%= render "src/views/dashboard/_attention_item.ecr" %>
     <% end %>
   </ul>
+  <% if attention.size > Hotdish::Web::DashboardPresenter::ATTENTION_SHOWN %>
+  <details class="border-bottom">
+    <summary class="py-2 text-body-secondary"><%= attention.size - Hotdish::Web::DashboardPresenter::ATTENTION_SHOWN %> more</summary>
+    <ul class="list-group list-group-flush border-top">
+      <% attention.skip(Hotdish::Web::DashboardPresenter::ATTENTION_SHOWN).each do |item| %>
+      <%= render "src/views/dashboard/_attention_item.ecr" %>
+      <% end %>
+    </ul>
+  </details>
+  <% end %>
   <% end %>
 </section>
 
-<section class="mb-5">
-  <div class="d-flex align-items-baseline gap-3 mb-3">
-    <h2 class="h5 mb-0">Hosts</h2>
-    <a class="ms-auto py-1" href="/hosts">All hosts</a>
+<section>
+  <div class="d-flex flex-wrap align-items-baseline gap-3 mb-2">
+    <h2 class="h5 mb-0">Room on your hosts</h2>
+    <a class="ms-auto" href="/system/defaults">Overcommit settings</a>
+    <a href="/hosts">All hosts</a>
   </div>
   <div class="table-responsive">
-    <table class="table table-hover align-middle mb-0">
-      <thead><tr><th>Name</th><th>Status</th><th class="col-2">CPU</th><th class="col-2">Memory</th><th class="col-2">Disk</th><th class="d-none d-xl-table-cell">Network</th><th class="d-none d-xl-table-cell">Load</th><th class="text-end">VMs</th></tr></thead>
+    <table class="table align-middle mb-0">
+      <thead class="small"><tr><th class="ps-0 text-body-secondary">Host</th><th class="text-body-secondary">vCPUs free</th><th class="text-body-secondary">Memory free</th><th class="text-body-secondary">Storage free</th><th class="text-end text-body-secondary">VMs</th><th class="text-end pe-0 text-body-secondary">Room for</th></tr></thead>
       <tbody>
+        <% if hosts.empty? %>
+        <tr><td class="ps-0 text-body-secondary" colspan="6">No hosts yet. <a href="/hosts/new">Add one</a>.</td></tr>
+        <% end %>
         <% hosts.each do |host| %>
-        <% stats = host.stats %>
         <% vm_count = rows.count { |row| row.host_name == host.name } %>
-        <% disk = stats.try { |current| current.disks.find { |entry| entry.mount == "/" } || current.disks.first? } %>
-        <% cpu = stats.try(&.cpu_percent) %>
-        <% memory = stats.try(&.memory_percent) %>
-        <% storage = disk.try(&.percent) %>
-        <% receive = stats ? stats.network.reject { |entry| entry.interface == "lo" }.sum(&.rx_bps) : nil %>
-        <% send = stats ? stats.network.reject { |entry| entry.interface == "lo" }.sum(&.tx_bps) : nil %>
+        <% room = rooms[host.id]? %>
         <tr data-host="<%= host.id %>">
-          <td class="fw-medium"><a href="/hosts/<%= host.id %>"><%= h(host.name) %></a><div class="fw-normal text-body-secondary small"><%= h(stats ? "#{stats.cpu_count} vCPUs, #{bytes(stats.memory_total_kb * 1024)} RAM" : "No stats yet") %></div></td>
-          <td><%= state_badge(host.status) %></td>
-          <td><div class="d-flex align-items-center gap-2"><div class="progress flex-grow-1" role="progressbar" aria-label="CPU" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= (cpu || 0.0).round.to_i %>" data-host-bar="cpu"><div class="<%= Hotdish::Web::DashboardPresenter.bar_class(cpu) %>" style="width:<%= (cpu || 0.0).clamp(0.0, 100.0).round(1) %>%"></div></div><span class="text-nowrap" data-host-metric="cpu"><%= h(cpu ? percent(cpu) : "-") %></span></div></td>
-          <td><div class="d-flex align-items-center gap-2"><div class="progress flex-grow-1" role="progressbar" aria-label="Memory" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= (memory || 0.0).round.to_i %>" data-host-bar="ram"><div class="<%= Hotdish::Web::DashboardPresenter.bar_class(memory) %>" style="width:<%= (memory || 0.0).clamp(0.0, 100.0).round(1) %>%"></div></div><span class="text-nowrap" data-host-metric="ram_detail"><%= h(stats ? "#{bytes(stats.memory_used_kb * 1024)} of #{bytes(stats.memory_total_kb * 1024)}" : "-") %></span></div></td>
-          <td><div class="d-flex align-items-center gap-2"><div class="progress flex-grow-1" role="progressbar" aria-label="Disk" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= (storage || 0.0).round.to_i %>" data-host-bar="disk"><div class="<%= Hotdish::Web::DashboardPresenter.bar_class(storage) %>" style="width:<%= (storage || 0.0).clamp(0.0, 100.0).round(1) %>%"></div></div><span class="text-nowrap" data-host-metric="disk_detail"><%= h(disk ? "#{bytes(disk.used_bytes)} of #{bytes(disk.total_bytes)}" : "-") %></span></div></td>
-          <td class="d-none d-xl-table-cell text-nowrap"><span class="text-body-secondary">In</span> <span data-host-metric="net_rx"><%= h(rate(receive)) %></span><br><span class="text-body-secondary">Out</span> <span data-host-metric="net_tx"><%= h(rate(send)) %></span></td>
-          <td class="d-none d-xl-table-cell" data-live="host:<%= host.id %>|load1|number"><%= h(stats ? stats.load1 : "-") %></td>
+          <td class="ps-0 text-nowrap">
+            <a class="fw-medium" href="/hosts/<%= host.id %>"><%= h(host.name) %></a>
+            <% if host.online? %>
+            <div class="small text-body-secondary"><%= h(room ? "#{room.vcpus.total} threads, #{bytes(room.ram_mb.total * 1024 * 1024)}" : (host.stats.try { |stats| "#{stats.cpu_count} threads, #{bytes(stats.memory_total_kb * 1024)}" } || "No stats yet")) %></div>
+            <% elsif host.status == "offline" %>
+            <div class="small text-warning-emphasis"><%= host.last_seen_at ? "Quiet for #{h(since_words(host.last_seen_at))}" : "Never checked in" %></div>
+            <% else %>
+            <div class="small"><%= state_badge(host.status) %></div>
+            <% end %>
+          </td>
+          <% if room %>
+          <td><% room_key = "cpu"; room_unit = 1_i64; measure = room.vcpus %><%= render "src/views/dashboard/_room_bar.ecr" %></td>
+          <td><% room_key = "ram"; room_unit = 1024_i64 * 1024; measure = room.ram_mb %><%= render "src/views/dashboard/_room_bar.ecr" %></td>
+          <td><% room_key = "disk"; room_unit = 1_i64; measure = room.disk_bytes %><%= render "src/views/dashboard/_room_bar.ecr" %></td>
+          <% else %>
+          <td colspan="3" class="text-body-secondary"><%= host.online? ? "Not read yet. Hot Dish checks every 2 minutes." : "Offline, so there's nothing to show." %></td>
+          <% end %>
           <td class="text-end"><%= vm_count %></td>
+          <% fit = room && host.online? && host.accepts_new_vms ? Hotdish::Web::CapacityPresenter.fit(room, medium) : nil %>
+          <% if !host.online? || room.nil? %>
+          <td class="text-end pe-0 text-body-secondary">-</td>
+          <% elsif !host.accepts_new_vms %>
+          <td class="text-end pe-0 text-body-secondary">Paused</td>
+          <% elsif fit %>
+          <td class="text-end pe-0 text-nowrap"><%= fit.count == Hotdish::Web::CapacityPresenter::MAX_FITS ? "#{fit.count}+" : fit.count %> <%= h(fit.preset.label) %><div class="small text-body-secondary"><%= fit.preset.vcpus %> vCPU, <%= h(bytes(fit.preset.ram_mb * 1024 * 1024)) %>, <%= fit.preset.disk_gb %> GB</div></td>
+          <% else %>
+          <td class="text-end pe-0 text-nowrap"><span class="text-warning-emphasis">None</span><div class="small text-body-secondary">Out of <%= h(room.limited_by || "room") %></div></td>
+          <% end %>
         </tr>
         <% end %>
       </tbody>
@@ -55,29 +82,31 @@
   </div>
 </section>
 
-<section class="mb-5" data-vm-table>
-  <div class="d-flex align-items-baseline gap-3 mb-3">
-    <h2 class="h5 mb-0">VMs</h2>
-    <a class="ms-auto py-1" href="/vms">All VMs</a>
+<section data-vm-table>
+  <div class="d-flex align-items-baseline gap-3 mb-2">
+    <h2 class="h5 mb-0">Busiest VMs right now</h2>
+    <a class="ms-auto" href="/vms"><%= rows.empty? ? "All VMs" : "All #{rows.size} VMs" %></a>
   </div>
   <div class="table-responsive">
     <table class="table table-hover align-middle mb-0">
-      <thead><tr><th>Name</th><th>State</th><th>IP</th><th class="d-none d-lg-table-cell">Tailscale IP</th><th class="text-end">CPU</th><th class="text-end d-none d-md-table-cell">RAM</th><th class="d-none d-xl-table-cell">Last backup</th><th class="d-none d-xl-table-cell">Next backup</th></tr></thead>
+      <thead class="small"><tr><th class="ps-0 text-body-secondary">Name</th><% if hosts.size > 1 %><th class="text-body-secondary">Host</th><% end %><th class="text-end text-body-secondary">CPU</th><th class="text-end text-body-secondary">Memory</th><th class="text-end d-none d-md-table-cell text-body-secondary">Network out</th><th class="text-end d-none d-lg-table-cell text-body-secondary pe-0">Last backup</th></tr></thead>
       <tbody>
         <% if rows.empty? %>
-        <tr><td class="text-body-secondary" colspan="8">No VMs yet. <a href="/vms/new">Make the first one</a>.</td></tr>
+        <tr><td class="text-body-secondary ps-0" colspan="6">No VMs yet. <a href="/vms/new">Make the first one</a>.</td></tr>
         <% end %>
-        <% rows.each do |row| %>
+        <% busiest.each do |row| %>
         <% stats = row.stats %>
         <tr data-vm-row="<%= h(row.vm.name) %>" data-status="<%= h(row.state == "moving" ? "moving" : row.vm.status) %>" data-desired="<%= h(row.vm.desired_state) %>" data-ram-total-kb="<%= row.vm.ram_mb * 1024 %>">
-          <td class="fw-medium"><a href="<%= h(Hotdish::Web::VMPresenter.path(row.vm.name)) %>"><%= h(row.vm.name) %></a></td>
-          <td data-vm-field="state"><%= state_badge(row.state == "shut_off" ? "stopped" : row.state) %></td>
-          <td class="font-monospace small"><span data-vm-field="ip_address"><%= h(row.vm.ip_address || (row.vm.ipv6_address ? "" : "-")) %></span><% if v6 = row.vm.ipv6_address %><div class="text-body-secondary text-break"><%= h(v6) %></div><% end %></td>
-          <td class="d-none d-lg-table-cell font-monospace small" data-vm-field="tailscale_ip"><%= h(row.vm.tailscale_ip || "-") %></td>
+          <td class="ps-0"><a class="fw-medium" href="<%= h(Hotdish::Web::VMPresenter.path(row.vm.name)) %>"><%= h(row.vm.name) %></a></td>
+          <% if hosts.size > 1 %><td><%= h(row.host_name) %></td><% end %>
           <td class="text-end" data-live="vm:<%= h(row.vm.name) %>|cpu_percent|percent"><%= h(stats ? percent(stats.cpu_percent) : "-") %></td>
-          <td class="text-end d-none d-md-table-cell text-nowrap" data-vm-field="ram"><%= h(stats && (used = stats.memory_used_kb) ? "#{bytes(used * 1024)} of #{bytes(row.vm.ram_mb * 1024 * 1024)}" : bytes(row.vm.ram_mb * 1024 * 1024)) %></td>
-          <td class="d-none d-xl-table-cell text-body-secondary text-nowrap"><%= row.last_backup ? h(timestamp(row.last_backup)) : "Never" %></td>
-          <td class="d-none d-xl-table-cell text-body-secondary text-nowrap"><%= row.next_backup ? h(timestamp(row.next_backup)) : "Not scheduled" %></td>
+          <td class="text-end text-nowrap" data-vm-field="ram"><%= h(stats && (used = stats.memory_used_kb) ? bytes_pair(used * 1024, row.vm.ram_mb * 1024 * 1024) : bytes(row.vm.ram_mb * 1024 * 1024)) %></td>
+          <td class="text-end d-none d-md-table-cell text-nowrap" data-live="vm:<%= h(row.vm.name) %>|net_tx_bps|rate"><%= h(stats ? rate(stats.net_tx_bps) : "-") %></td>
+          <% if row.backup_failed %>
+          <td class="text-end d-none d-lg-table-cell pe-0 text-danger-emphasis">Failed</td>
+          <% else %>
+          <td class="text-end d-none d-lg-table-cell pe-0 text-body-secondary text-nowrap"><%= row.last_backup ? h(time_ago(row.last_backup)) : "Never" %></td>
+          <% end %>
         </tr>
         <% end %>
       </tbody>
@@ -85,29 +114,40 @@
   </div>
 </section>
 
-<section>
-  <div class="d-flex align-items-baseline gap-3 mb-3">
-    <h2 class="h5 mb-0">Recent activity</h2>
-    <a class="ms-auto py-1" href="/jobs">All activity</a>
+</div>
+<div class="col-xl-4">
+
+<aside aria-labelledby="activity_title">
+  <div class="d-flex align-items-baseline gap-3 mb-2">
+    <h2 class="h5 mb-0" id="activity_title">Activity</h2>
+    <a class="ms-auto" href="/jobs">All activity</a>
   </div>
-  <div class="table-responsive">
-    <table class="table table-hover align-middle mb-0">
-      <thead><tr><th>What</th><th>Target</th><th>Result</th><th>By</th><th class="text-end">When</th></tr></thead>
-      <tbody>
-        <% if recent.empty? %>
-        <tr><td class="text-body-secondary" colspan="5">No jobs have run yet.</td></tr>
-        <% end %>
-        <% recent.each do |job| %>
+  <% if recent.empty? %>
+  <p class="text-body-secondary border-top pt-2">No jobs have run yet.</p>
+  <% end %>
+  <% recent.group_by { |entry| Time.unix(entry.at).to_local.to_s("%Y-%m-%d") }.each_with_index do |(day, entries), day_index| %>
+  <h3 class="small fw-medium text-body-secondary border-bottom py-2 mb-0<%= day_index > 0 ? " mt-2" : "" %>"><%= h(Hotdish::Web::DashboardPresenter.day_label(day)) %></h3>
+  <ol class="list-unstyled mb-0">
+    <% entries.each do |entry| %>
+    <% job = entry.job %>
+    <li class="d-flex gap-3 py-2 border-bottom">
+      <span class="font-monospace text-body-secondary flex-shrink-0"><%= h(Time.unix(entry.at).to_local.to_s("%H:%M")) %></span>
+      <div class="flex-grow-1 min-w-0">
+        <% if batch = entry.batch %>
+        <div><a href="/backups">Backups, <%= batch.count %> VMs</a></div>
+        <div class="small text-body-secondary"><% Hotdish::Web::DashboardPresenter.batch_parts(batch).each_with_index do |(text, bad), index| %><%= index > 0 ? ", " : "" %><% if bad %><span class="text-danger-emphasis"><%= h(text) %></span><% else %><%= h(text) %><% end %><% end %></div>
+        <% else %>
         <% about = job.subject %>
-        <tr>
-          <td class="fw-medium"><a href="/jobs/<%= job.id %>"><%= h(Hotdish::Web::JobText.label(job.kind)) %></a></td>
-          <td><% if subject_path = Hotdish::Web::JobSubjects.lookup(about, subject_paths) %><a href="<%= h(subject_path) %>"><%= h(about.label) %></a><% else %><%= h(about.label) %><% end %></td>
-          <td><%= state_badge(job.status) %></td>
-          <td><%= h(job.actor) %></td>
-          <td class="text-end text-body-secondary text-nowrap"><%= h(time_ago(job.created_at)) %></td>
-        </tr>
+        <% line = Hotdish::Web::DashboardPresenter.activity(job) %>
+        <div><a href="/jobs/<%= job.id %>"><%= h(Hotdish::Web::JobText.label(job.kind)) %></a> <% if subject_path = Hotdish::Web::JobSubjects.lookup(about, subject_paths) %><a class="link-body-emphasis" href="<%= h(subject_path) %>"><%= h(about.label) %></a><% else %><%= h(about.label) %><% end %></div>
+        <div class="small text-break <%= line.failed ? "text-danger-emphasis" : "text-body-secondary" %>"><%= h(line.text) %></div>
         <% end %>
-      </tbody>
-    </table>
-  </div>
-</section>
+      </div>
+    </li>
+    <% end %>
+  </ol>
+  <% end %>
+</aside>
+
+</div>
+</div>

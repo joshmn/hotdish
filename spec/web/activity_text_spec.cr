@@ -59,3 +59,49 @@ describe Hotdish::Web::ActivityText do
   end
 end
 
+describe "dashboard activity batches" do
+  it "folds scheduled backups that started together into one entry and keeps manual ones single" do
+    vm = add_vm
+    base = 1_700_000_000_i64
+    backup(vm, 31_i64, "scheduled", "succeeded", base, 1_000_000_000_i64)
+    backup(vm, 32_i64, "scheduled", "succeeded", base + 30, 500_000_000_i64)
+    backup(vm, 33_i64, "scheduled", "failed", base + 90)
+    backup(vm, 34_i64, "manual", "succeeded", base + 100, 10_i64)
+    jobs = [
+      job(35_i64, "vm.resize", "succeeded", base + 400),
+      job(34_i64, "backup", "succeeded", base + 100),
+      job(33_i64, "backup", "failed", base + 90),
+      job(32_i64, "backup", "succeeded", base + 30),
+      job(31_i64, "backup", "succeeded", base),
+    ]
+    entries = Hotdish::Web::DashboardPresenter.activity_entries(jobs)
+    entries.size.should eq(3)
+    entries[0].job.id.should eq(35_i64)
+    entries[1].job.id.should eq(34_i64)
+    entries[1].batch.should be_nil
+    batch = entries[2].batch.not_nil!
+    entries[2].at.should eq(base)
+    {batch.count, batch.done, batch.failed, batch.running}.should eq({3, 2, 1, 0})
+    Hotdish::Web::DashboardPresenter.batch_parts(batch).should eq([{"2 done", false}, {"1 failed", true}, {"1.4 GB sent", false}])
+    html = WebSpec.render_dashboard([WebSpec.host], [] of Hotdish::Web::VmRow, entries: entries)
+    html.should contain(%(<a href="/backups">Backups, 3 VMs</a>))
+    html.should contain(%(2 done, <span class="text-danger-emphasis">1 failed</span>, 1.4 GB sent))
+  end
+
+  it "stops at the entry limit" do
+    jobs = (1..20).map { |index| job(index.to_i64, "vm.resize", "succeeded", 1_700_000_000_i64 - index) }
+    Hotdish::Web::DashboardPresenter.activity_entries(jobs, 5).size.should eq(5)
+  end
+end
+
+describe "dashboard host check-in warning" do
+  it "warns about a quiet host before the offline alert would fire" do
+    row = Hotdish::Web::Routes::Hosts::Row.new(2_i64, "pv-03", "remote", "offline", Hotdish::VERSION, "amd64", Time.utc.to_unix - 60, 0_i64, 6_i64, false, false, false, "")
+    item = Hotdish::Web::DashboardPresenter.host_items(row).first
+    item.kind.should eq("warning")
+    item.title.should eq("pv-03 hasn't checked in for 1 minute")
+    item.detail.should eq("Its 6 VMs may still be fine. Hot Dish raises an alert if it's still quiet after 2 minutes.")
+    late = row.copy_with(last_seen_at: Time.utc.to_unix - 600)
+    Hotdish::Web::DashboardPresenter.host_items(late).first.kind.should eq("danger")
+  end
+end

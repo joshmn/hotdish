@@ -799,54 +799,84 @@ describe "vm page" do
 end
 
 describe "dashboard" do
-  it "renders the hosts table, the VM table and the activity list with live hooks" do
+  it "renders room on each host, the busiest VMs and the activity list with live hooks" do
     vm = WebSpec.vm
     stats = WebSpec.domain_stats
-    html = WebSpec.render_dashboard([WebSpec.host(stats: WebSpec.host_stats)], [WebSpec.row(vm, stats: stats)], recent: [WebSpec.job(7_i64, "failed")])
+    gib = 1024_i64 * 1024 * 1024
+    cap = Hotdish::HostTypes::Capacity.new("/var/lib/hotdish/host", 1000_i64 * gib, 800_i64 * gib, 300_i64 * gib, 16384_i64, 8192_i64, 8, 6, 100_i64 * gib)
+    room = Hotdish::Web::CapacityPresenter.build(1_i64, cap, 1_700_000_000_i64, WebSpec.host_stats, Hotdish::VMs::Capacity::Pending.new(0, 0_i64, 0_i64), 9, true, Hotdish::Web::CapacityPresenter.preset)
+    html = WebSpec.render_dashboard([WebSpec.host(stats: WebSpec.host_stats)], [WebSpec.row(vm, stats: stats)], recent: [WebSpec.job(7_i64, "failed")], rooms: {1_i64 => room})
     html.should contain(%(<tr data-host="1">))
-    html.should contain(%(data-host-bar="cpu"))
-    html.should contain(%(data-host-bar="ram"))
-    html.should contain(%(data-host-bar="disk"))
-    html.should contain(%(aria-label="CPU" aria-valuemin="0" aria-valuemax="100" aria-valuenow="33"))
-    html.should contain("33.3%")
-    html.should contain("8 GB of 16 GB")
-    html.should contain("233 GB of 931 GB")
-    html.should contain(%(width:50.0%))
-    html.should contain(%(data-live="host:1|load1|number"))
-    html.should contain(%(data-host-metric="net_rx"))
+    html.should contain(%(<th class="text-body-secondary">vCPUs free</th>))
+    html.should contain(%(data-host-room="cpu"><span class="fw-medium">26</span> <span class="text-body-secondary">of 32</span>))
+    html.should contain(%(data-host-room="ram"><span class="fw-medium">6 GB</span> <span class="text-body-secondary">of 14 GB</span>))
+    html.should_not contain("progress")
+    html.should contain("1 Medium<div class=\"small text-body-secondary\">2 vCPU, 4 GB, 40 GB</div>")
+    html.should contain(%(data-live="vm:web01|net_tx_bps|rate"))
+    html.should contain(%(<th class="text-end d-none d-md-table-cell text-body-secondary">Network out</th>))
+    html.should contain(%(<span class="font-monospace text-body-secondary flex-shrink-0">))
+    html.should contain(%(<div class="small text-break text-danger-emphasis">Failed))
     html.should contain(%(data-live="vm:web01|cpu_percent|percent"))
     html.should contain(%(data-vm-row="web01"))
     html.should contain("13%")
-    html.should contain("10.0.0.5")
-    html.should contain("Not scheduled")
     html.should contain(%(href="/jobs/7">Creating VM</a>))
     html.should contain("All quiet")
     html.should_not contain("Active alerts")
   end
 
-  it "warns on the bars once a host is busy" do
-    busy = Hotdish::HostTypes::HostStats.new(
-      1_700_000_200_i64, 95.0, 8, 16_777_216_i64, 12_582_912_i64, 0.5, 0.4, 0.3, 86_400_i64,
-      [Hotdish::HostTypes::DiskUsage.new("/", "/dev/sda1", 1_000_000_000_000_i64, 900_000_000_000_i64)],
-      10_i64, 20_i64, [] of Hotdish::HostTypes::NetRate, [] of Hotdish::HostTypes::Temperature, [] of Hotdish::HostTypes::RaidArray, true
-    )
-    html = WebSpec.render_dashboard([WebSpec.host(stats: busy)], [] of Hotdish::Web::VmRow)
-    html.should contain(%(class="progress-bar bg-danger" style="width:95.0%"))
-    html.should contain(%(class="progress-bar bg-warning" style="width:75.0%"))
-    html.should contain(%(class="progress-bar bg-danger" style="width:90.0%"))
+  it "says when a host has no room, isn't taking VMs or hasn't been checked yet" do
+    gib = 1024_i64 * 1024 * 1024
+    full = Hotdish::HostTypes::Capacity.new("/var/lib/hotdish/host", 1000_i64 * gib, 800_i64 * gib, 0_i64, 16384_i64, 14336_i64, 8, 0, 100_i64 * gib)
+    none = Hotdish::VMs::Capacity::Pending.new(0, 0_i64, 0_i64)
+    medium = Hotdish::Web::CapacityPresenter.preset
+    rooms = {1_i64 => Hotdish::Web::CapacityPresenter.build(1_i64, full, 0_i64, nil, none, 9, true, medium)}
+    html = WebSpec.render_dashboard([WebSpec.host, WebSpec.host("pv2", id: 2_i64)], [] of Hotdish::Web::VmRow, rooms: rooms)
+    html.should contain("None")
+    html.should contain("Out of memory")
+    html.should contain("Not read yet")
+    closed = {1_i64 => Hotdish::Web::CapacityPresenter.build(1_i64, full, 0_i64, nil, none, 9, false, medium)}
+    WebSpec.render_dashboard([WebSpec.host.copy_with(accepts_new_vms: false)], [] of Hotdish::Web::VmRow, rooms: closed).should contain(%(<td class="text-end pe-0 text-body-secondary">Paused</td>))
+  end
+
+  it "falls back to a smaller size when a Medium won't fit, and warns when storage is nearly full" do
+    gib = 1024_i64 * 1024 * 1024
+    none = Hotdish::VMs::Capacity::Pending.new(0, 0_i64, 0_i64)
+    tight = Hotdish::HostTypes::Capacity.new("/var/lib/hotdish/host", 1000_i64 * gib, 100_i64 * gib, 0_i64, 16384_i64, 12288_i64, 8, 0, 100_i64 * gib)
+    room = Hotdish::Web::CapacityPresenter.build(1_i64, tight, 0_i64, nil, none, 9, true, Hotdish::Web::CapacityPresenter.preset)
+    room.fits.should eq(0)
+    fit = Hotdish::Web::CapacityPresenter.fit(room, Hotdish::Web::CapacityPresenter.preset).not_nil!
+    fit.preset.label.should eq("Small")
+    fit.count.should eq(1)
+    html = WebSpec.render_dashboard([WebSpec.host], [] of Hotdish::Web::VmRow, rooms: {1_i64 => room})
+    html.should contain("1 Small")
+    html.should contain(%(<div class="small text-warning-emphasis">Disk is 90% full</div>))
+  end
+
+  it "puts the busiest VMs first" do
+    quiet = WebSpec.row(WebSpec.vm(name: "quiet"), stats: WebSpec.domain_stats("quiet").copy_with(cpu_percent: 1.0))
+    busy = WebSpec.row(WebSpec.vm(name: "busy"), stats: WebSpec.domain_stats("busy").copy_with(cpu_percent: 80.0))
+    idle = WebSpec.row(WebSpec.vm(name: "idle"))
+    Hotdish::Web::DashboardPresenter.busiest([quiet, idle, busy]).map(&.vm.name).should eq(["busy", "quiet", "idle"])
+  end
+
+  it "labels activity days" do
+    today = Time.local(2026, 12, 8, 10, 0, 0)
+    Hotdish::Web::DashboardPresenter.day_label("2026-12-08", today).should eq("Today")
+    Hotdish::Web::DashboardPresenter.day_label("2026-12-07", today).should eq("Yesterday")
+    Hotdish::Web::DashboardPresenter.day_label("2026-12-01", today).should eq("Dec 1")
   end
 
   it "lists what needs attention with one action each" do
     items = [
-      Hotdish::Web::DashboardPresenter::Attention.new("danger", "db01 failed its last backup", "6h ago.", "/backups/vms/db01", "Open backups"),
+      Hotdish::Web::DashboardPresenter::Attention.new("danger", "Backup of db01 failed", "It failed 6h ago.", "/jobs/4", "See the log"),
       Hotdish::Web::DashboardPresenter::Attention.new("warning", "pv1 isn't hardened", "Review it.", "/hosts/2/security", "Review"),
     ]
     html = WebSpec.render_dashboard([WebSpec.host], [] of Hotdish::Web::VmRow, items)
     html.should contain("Needs attention")
-    html.should contain(%(<span class="dot bg-danger"></span>))
-    html.should contain(%(<span class="dot bg-warning"></span>))
-    html.should contain("db01 failed its last backup")
-    html.should contain(%(href="/backups/vms/db01">Open backups</a>))
+    html.should contain(%(<span class="dot bg-danger flex-shrink-0"></span>))
+    html.should contain(%(<span class="dot bg-warning flex-shrink-0"></span>))
+    html.should contain("Backup of db01 failed")
+    html.should contain(%(href="/jobs/4">See the log</a>))
     html.should_not contain("All quiet")
   end
 

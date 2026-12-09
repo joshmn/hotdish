@@ -52,9 +52,17 @@
     return `${String(Number(size.toFixed(size < 10 ? 1 : 0)))} ${UNITS[unit]}`;
   };
 
-  const formatPercent = (value) => (Number.isFinite(Number(value)) ? `${String(Number(Number(value).toFixed(1)))}%` : "-");
+  const formatPair = (part, whole) => {
+    const left = formatBytes(part);
+    const right = formatBytes(whole);
+    const [number, unit] = left.split(" ");
+    return right.endsWith(` ${unit}`) ? `${number} of ${right}` : `${left} of ${right}`;
+  };
+
+  const formatPercent = (value) => (Number.isFinite(Number(value)) ? `${Math.round(Number(value))}%` : "-");
 
   const setBadge = (cell, state) => {
+    if (!cell) return;
     const key = String(state || "unknown").replace(/ /g, "_");
     const words = (LABELS[key] || key).replace(/_/g, " ");
     const label = words.charAt(0).toUpperCase() + words.slice(1);
@@ -89,32 +97,36 @@
     if (element) element.textContent = value;
   };
 
-  const wireHost = (section) => {
-    const id = section.dataset.host;
+  const usage = (section, stats) => {
+    if (Number.isFinite(Number(stats.cpu_percent))) {
+      text(section, "cpu", formatPercent(stats.cpu_percent));
+      bar(section, "cpu", stats.cpu_percent);
+    }
+    if (stats.memory_total_kb > 0) {
+      const memory = (stats.memory_used_kb * 100) / stats.memory_total_kb;
+      text(section, "ram", formatPercent(memory));
+      bar(section, "ram", memory);
+      text(section, "ram_detail", `${formatBytes(stats.memory_used_kb * 1024)} of ${formatBytes(stats.memory_total_kb * 1024)}`);
+    }
+    const disks = stats.disks || [];
+    const disk = disks.find((entry) => entry.mount === "/") || disks[0];
+    if (disk && disk.total_bytes > 0) {
+      const used = (disk.used_bytes * 100) / disk.total_bytes;
+      text(section, "disk", formatPercent(used));
+      bar(section, "disk", used);
+      text(section, "disk_detail", `${formatBytes(disk.used_bytes)} of ${formatBytes(disk.total_bytes)}`);
+    }
+    const links = (stats.network || []).filter((entry) => entry.interface !== "lo");
+    text(section, "net_rx", `${formatBytes(links.reduce((sum, entry) => sum + entry.rx_bps, 0))}/s`);
+    text(section, "net_tx", `${formatBytes(links.reduce((sum, entry) => sum + entry.tx_bps, 0))}/s`);
+  };
+
+  const wireHost = (row) => {
+    const id = row.dataset.host;
     api.subscribe(`host:${id}`, (message) => {
       if (message.type !== "stats" || !message.data) return;
       const stats = message.data;
-      if (Number.isFinite(Number(stats.cpu_percent))) {
-        text(section, "cpu", formatPercent(stats.cpu_percent));
-        bar(section, "cpu", stats.cpu_percent);
-      }
-      if (stats.memory_total_kb > 0) {
-        const memory = (stats.memory_used_kb * 100) / stats.memory_total_kb;
-        text(section, "ram", formatPercent(memory));
-        bar(section, "ram", memory);
-        text(section, "ram_detail", `${formatBytes(stats.memory_used_kb * 1024)} of ${formatBytes(stats.memory_total_kb * 1024)}`);
-      }
-      const disks = stats.disks || [];
-      const disk = disks.find((entry) => entry.mount === "/") || disks[0];
-      if (disk && disk.total_bytes > 0) {
-        const used = (disk.used_bytes * 100) / disk.total_bytes;
-        text(section, "disk", formatPercent(used));
-        bar(section, "disk", used);
-        text(section, "disk_detail", `${formatBytes(disk.used_bytes)} of ${formatBytes(disk.total_bytes)}`);
-      }
-      const links = (stats.network || []).filter((entry) => entry.interface !== "lo");
-      text(section, "net_rx", `${formatBytes(links.reduce((sum, entry) => sum + entry.rx_bps, 0))}/s`);
-      text(section, "net_tx", `${formatBytes(links.reduce((sum, entry) => sum + entry.tx_bps, 0))}/s`);
+      usage(row, stats);
     });
   };
 
@@ -124,10 +136,12 @@
     const cell = field(row, "ram");
     const total = Number(row.dataset.ramTotalKb);
     if (!cell || !total) return;
-    cell.textContent =
-      usedKb === null || usedKb === undefined
-        ? formatBytes(total * 1024)
-        : `${formatBytes(usedKb * 1024)} of ${formatBytes(total * 1024)}`;
+    const known = usedKb !== null && usedKb !== undefined;
+    if (cell.dataset.ramFormat === "used") {
+      cell.textContent = known ? formatBytes(usedKb * 1024) : "-";
+      return;
+    }
+    cell.textContent = known ? formatPair(usedKb * 1024, total * 1024) : formatBytes(total * 1024);
   };
 
   const wireVm = (row) => {

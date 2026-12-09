@@ -1,0 +1,5 @@
+<li class="list-group-item px-0 d-flex align-items-center gap-3">
+  <span class="dot bg-<%= h(item.kind) %> flex-shrink-0"></span>
+  <div class="flex-grow-1 min-w-0"><div class="fw-medium"><%= h(item.title) %></div><div class="text-body-secondary"><%= h(item.detail) %></div></div>
+  <a class="btn btn-sm btn-outline-secondary flex-shrink-0" href="<%= h(item.href) %>"><%= h(item.action) %></a>
+</li>

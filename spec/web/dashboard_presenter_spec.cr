@@ -49,12 +49,12 @@ describe Hotdish::Web::DashboardPresenter do
     local = Hotdish::Web::Routes::Hosts::Row.new(1_i64, "local", "local", "offline", nil, nil, nil, 0_i64, 0_i64, false, false, false, "", needs_hardening: true)
     items = attention([local, offline, old])
     titles(items).should eq([
-      "pv1 is offline",
+      "pv1 hasn't checked in for 4 minutes",
       "pv2 is on agent 0.1.0, the panel is on #{Hotdish::VERSION}",
       "pv2 isn't hardened",
     ])
     items.first.kind.should eq("danger")
-    items.first.detail.should contain("4 min ago")
+    items.first.detail.should eq("It has no VMs. The numbers here are the last ones it sent.")
     items[1].href.should eq("/hosts/3/agent")
     items[2].href.should eq("/hosts/3/security")
   end
@@ -66,13 +66,16 @@ describe Hotdish::Web::DashboardPresenter do
     Hotdish::Settings.set_secret("s3.secret_key", "SK")
     bad = add_vm("db01")
     good = add_vm("web01")
-    Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, error, started_at, finished_at) VALUES (1, ?, 'db01', 'scheduled', 'a/', 'failed', 'S3 refused the upload with a 403', 100, 110)", bad.id)
+    Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, started_at, finished_at) VALUES (1, ?, 'db01', 'scheduled', 'z/', 'succeeded', ?, ?)", bad.id, Time.utc.to_unix - 2 * 86400, Time.utc.to_unix - 2 * 86400)
+    Hotdish.db.writer.exec("INSERT INTO jobs (id, host_id, kind, status, actor) VALUES (41, 1, 'backup', 'failed', 'schedule')")
+    Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, error, job_id, started_at, finished_at) VALUES (1, ?, 'db01', 'scheduled', 'a/', 'failed', 'S3 refused the upload with a 403', 41, ?, ?)", bad.id, Time.utc.to_unix - 60, Time.utc.to_unix - 50)
     Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, error, started_at, finished_at) VALUES (1, ?, 'web01', 'scheduled', 'b/', 'failed', 'oops', 100, 110)", good.id)
     Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, started_at, finished_at) VALUES (1, ?, 'web01', 'scheduled', 'c/', 'succeeded', 200, 210)", good.id)
     items = attention(vms: rows_for([bad, good]))
-    titles(items).should eq(["db01 failed its last backup"])
-    items.first.detail.should contain("S3 refused the upload with a 403.")
-    items.first.href.should eq("/backups/vms/db01")
+    titles(items).should eq(["Backup of db01 failed"])
+    items.first.detail.should eq("S3 refused the upload with a 403. The last good backup is 2 days old.")
+    items.first.href.should eq("/jobs/41")
+    items.first.action.should eq("See the log")
   end
 
   it "says so when VMs exist but S3 isn't set up" do
@@ -113,5 +116,53 @@ describe Hotdish::Web::DashboardPresenter do
     allocated = Hotdish::Web::DashboardPresenter.allocated
     allocated[1_i64].vcpus.should eq(4)
     allocated[1_i64].ram_mb.should eq(8192)
+  end
+
+  it "says when a failed backup has no log and no good backup before it" do
+    Hotdish::Settings.set("s3.bucket", "bkt")
+    Hotdish::Settings.set("s3.endpoint", "http://127.0.0.1:9")
+    Hotdish::Settings.set_secret("s3.access_key", "AK")
+    Hotdish::Settings.set_secret("s3.secret_key", "SK")
+    vm = add_vm("db01")
+    Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, started_at, finished_at) VALUES (1, ?, 'db01', 'scheduled', 'a/', 'failed', ?, ?)", vm.id, Time.utc.to_unix - 3600, Time.utc.to_unix - 3600)
+    item = attention(vms: rows_for([vm])).first
+    item.detail.should eq("It failed 1 h ago. There's no good backup yet.")
+    item.href.should eq("/backups/vms/db01")
+    item.action.should eq("Open backups")
+  end
+
+  it "warns when a host's storage is nearly full" do
+    gib = 1024_i64 * 1024 * 1024
+    cap = Hotdish::HostTypes::Capacity.new("/var/lib/hotdish/host", 1000_i64 * gib, 140_i64 * gib, 0_i64, 16384_i64, 0_i64, 8, 0, 100_i64 * gib)
+    room = Hotdish::Web::CapacityPresenter.build(2_i64, cap, 0_i64, nil, Hotdish::VMs::Capacity::Pending.new(0, 0_i64, 0_i64), 9, true, Hotdish::Web::CapacityPresenter.preset)
+    item = Hotdish::Web::DashboardPresenter.attention([host_row("pv2")], [] of Hotdish::Web::AlertRow, [] of Hotdish::Web::VmRow, {2_i64 => room}).first
+    item.kind.should eq("warning")
+    item.title.should eq("pv2 storage is 86% full")
+    item.detail.should start_with("140 GB free.")
+    item.href.should eq("/hosts/2")
+  end
+
+  it "describes each job in the activity list" do
+    base = WebSpec.job(1_i64, "succeeded").copy_with(actor: "josh", started_at: 100_i64, finished_at: 292_i64)
+    Hotdish::Web::DashboardPresenter.activity_line(base).text.should eq("Done in 3 min 12 s, by josh")
+    failed = Hotdish::Web::DashboardPresenter.activity_line(base.copy_with(status: "failed", error: "403 Forbidden from the bucket"))
+    failed.text.should eq("Failed: 403 Forbidden from the bucket.")
+    failed.failed.should be_true
+    running = base.copy_with(status: "running", kind: "backup", percent: 40.0)
+    Hotdish::Web::DashboardPresenter.activity_line(running).text.should eq("Running, 40% done, by josh")
+    Hotdish::Web::DashboardPresenter.activity_line(base.copy_with(status: "waiting")).text.should eq("Waiting for a free slot, by josh")
+  end
+end
+
+describe "storage fill estimate" do
+  it "estimates days left from a week of growth" do
+    day = 86400_i64
+    gib = 1024.0 * 1024 * 1024
+    presenter = Hotdish::Web::DashboardPresenter
+    presenter.fill_days_between({0_i64, 100 * gib}, {day * 7, 170 * gib}, (90 * gib).to_i64).should eq(9)
+    presenter.fill_days_between({0_i64, 100 * gib}, {day, 170 * gib}, (90 * gib).to_i64).should be_nil
+    presenter.fill_days_between({0_i64, 170 * gib}, {day * 7, 100 * gib}, (90 * gib).to_i64).should be_nil
+    presenter.fill_days_between({0_i64, 100 * gib}, {day * 7, 100.001 * gib}, (900 * gib).to_i64).should be_nil
+    presenter.fill_days_between(nil, nil, 1_i64).should be_nil
   end
 end

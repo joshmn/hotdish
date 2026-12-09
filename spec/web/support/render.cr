@@ -72,9 +72,12 @@ module WebSpec
     io.to_s
   end
 
-  def render_dashboard(hosts : Array(Hotdish::Web::HostRow), rows : Array(Hotdish::Web::VmRow), attention : Array(Hotdish::Web::DashboardPresenter::Attention) = [] of Hotdish::Web::DashboardPresenter::Attention, recent : Array(Hotdish::Jobs::Job) = [] of Hotdish::Jobs::Job) : String
+  def render_dashboard(hosts : Array(Hotdish::Web::HostRow), rows : Array(Hotdish::Web::VmRow), attention : Array(Hotdish::Web::DashboardPresenter::Attention) = [] of Hotdish::Web::DashboardPresenter::Attention, recent : Array(Hotdish::Jobs::Job) = [] of Hotdish::Jobs::Job, rooms : Hash(Int64, Hotdish::Web::CapacityPresenter::HostRoom) = {} of Int64 => Hotdish::Web::CapacityPresenter::HostRoom, entries : Array(Hotdish::Web::DashboardPresenter::ActivityEntry)? = nil) : String
     env = self.env
+    medium = Hotdish::Web::CapacityPresenter.preset
+    busiest = Hotdish::Web::DashboardPresenter.busiest(rows)
     subject_paths = Hotdish::Web::JobSubjects.paths_for(recent)
+    recent = entries || recent.map { |job| Hotdish::Web::DashboardPresenter::ActivityEntry.new(job.created_at, job) }
     io = IO::Memory.new
     ECR.embed "src/views/dashboard/index.ecr", io
     io.to_s

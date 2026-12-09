@@ -1,0 +1,9 @@
+<% free_units = {measure.limit - measure.given, 0_i64}.max %>
+<% free_low = measure.limit > 0 && free_units * 10 < measure.limit %>
+<% disk_full = room_key == "disk" && measure.nearly_full? %>
+<% free_text = room_key == "cpu" ? free_units.to_s : bytes(free_units * room_unit) %>
+<% limit_text = room_key == "cpu" ? measure.limit.to_s : bytes(measure.limit * room_unit) %>
+<div class="text-nowrap" data-host-room="<%= h(room_key) %>"><span class="fw-medium<%= free_low || disk_full ? " text-warning-emphasis" : "" %>"><%= h(free_units.zero? ? "None" : free_text) %></span> <span class="text-body-secondary">of <%= h(limit_text) %></span></div>
+<% if disk_full && (pct = measure.physical_percent) %>
+<div class="small text-warning-emphasis">Disk is <%= pct.round.to_i %>% full</div>
+<% end %>
