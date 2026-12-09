@@ -45,9 +45,26 @@ module Hotdish
 
       def self.create(vm : VMs::VM, description : String?, actor : Audit::Actor, automatic : Bool = false) : Created
         text = clean_description(description)
+        done = Channel(HostTypes::SnapshotInfo | Exception).new(1)
+        job_id, taken = queue_create(vm, text, actor, automatic, done)
+        select
+        when outcome = done.receive
+          raise outcome if outcome.is_a?(Exception)
+          Created.new(outcome, job_id, taken)
+        when timeout(sync_wait)
+          Created.new(nil, job_id, taken)
+        end
+      end
+
+      def self.create_without_waiting(vm : VMs::VM, description : String?, actor : Audit::Actor) : Created
+        text = clean_description(description)
+        job_id, taken = queue_create(vm, text, actor, false, Channel(HostTypes::SnapshotInfo | Exception).new(1))
+        Created.new(nil, job_id, taken)
+      end
+
+      private def self.queue_create(vm : VMs::VM, text : String, actor : Audit::Actor, automatic : Bool, done : Channel(HostTypes::SnapshotInfo | Exception)) : {Int64, String}
         details = {"description" => text}
         details["automatic"] = "yes" if automatic
-        done = Channel(HostTypes::SnapshotInfo | Exception).new(1)
         taken = ""
         job_id = refusable("snapshot.create", vm, actor, details) do |current, host|
           existing = host.list_snapshots(current.name)
@@ -63,13 +80,7 @@ module Hotdish
           Audit.record("snapshot.create", actor, current.name, details.merge({"job_id" => queued.to_s}))
           queued
         end
-        select
-        when outcome = done.receive
-          raise outcome if outcome.is_a?(Exception)
-          Created.new(outcome, job_id, taken)
-        when timeout(sync_wait)
-          Created.new(nil, job_id, taken)
-        end
+        {job_id, taken}
       end
 
       def self.revert(vm : VMs::VM, snapshot : String, typed_name : String?, actor : Audit::Actor) : Int64

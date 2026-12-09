@@ -57,7 +57,7 @@ describe "vm list" do
     html.should contain(%(href="/vms?view=running">Running <span class="text-body-secondary fw-normal">2</span>))
     html.should contain(%(href="/vms?view=stopped">Stopped <span class="text-body-secondary fw-normal">1</span>))
     html.should contain(%(<span class="dot bg-secondary"></span>Stopped))
-    html.should contain("text-danger-emphasis\">Failed</td>")
+    html.should contain("text-danger-emphasis text-nowrap\">Failed</td>")
   end
 
   it "keeps the search text and the other filters in the tab links" do

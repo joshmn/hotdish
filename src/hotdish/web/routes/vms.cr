@@ -12,6 +12,8 @@ require "../presenters/api"
 require "../presenters/pages"
 require "../presenters/delete_preview"
 require "../presenters/setup_steps"
+require "../presenters/vm_list"
+require "../presenters/bulk_actions"
 require "../presenters/placement_presenter"
 require "../presenters/new_vm_sections"
 require "../../vms/service"
@@ -56,6 +58,14 @@ module Hotdish
 
           post "/vms" do |env|
             create(env)
+          end
+
+          post "/vms/bulk" do |env|
+            bulk(env)
+          end
+
+          post "/api/v1/vms/bulk" do |env|
+            api_bulk(env)
           end
 
           get "/vms/:name" do |env|
@@ -572,24 +582,23 @@ module Hotdish
           title = "VMs"
           nav = "vms"
           hosts = VMPresenter.host_rows
-          state_filter = env.params.query["state"]?.try(&.strip) || ""
-          host_filter = env.params.query["host"]?.try(&.to_i64?)
-          query = env.params.query["q"]?.try(&.strip) || ""
-          view = env.params.query["view"]?.try(&.strip) || "all"
-          view = "all" unless {"running", "stopped", "attention"}.includes?(view)
+          list = VmList::Params.from(env.params.query)
+          os_labels = VMPresenter.os_labels
+          now = Time.utc.to_unix
           all_rows = VMPresenter.rows(Hotdish::VMs::Repo.all)
-          states = all_rows.map(&.state).uniq!.sort!
+          systems = VmList.systems(all_rows, os_labels)
+          systems << list.system unless list.system.empty? || systems.includes?(list.system)
           counts = {
             "all"       => all_rows.size,
             "running"   => all_rows.count { |row| row.state == "running" },
             "stopped"   => all_rows.count { |row| row.state == "shut_off" },
             "attention" => all_rows.count(&.needs_attention?),
           }
-          rows = all_rows.select do |row|
-            (state_filter.empty? || row.state == state_filter) && (host_filter.nil? || row.vm.host_id == host_filter) &&
-              VMPresenter.view_match?(row, view) && VMPresenter.query_match?(row, query)
-          end
-          filtered = !state_filter.empty? || !host_filter.nil? || !query.empty? || view != "all"
+          rows = VmList.sort(VmList.filter(all_rows, list, os_labels, now), list)
+          filtered = list.filtered?
+          since = Hotdish::VMs::Repo.state_changed_all
+          failed_times = VmList.failed_at(rows.select(&.backup_failed).map(&.vm.id))
+          step_notes = rows.select { |row| row.state == "provisioning" }.to_h { |row| {row.vm.id, SetupSteps.progress_for(row.vm, VmList.os_label(row, os_labels))} }
           left_alone = Hotdish::VMs::Import.ignored
           skipped = left_alone.map(&.uuid).to_set
           outside = hosts.flat_map do |host|
@@ -598,8 +607,26 @@ module Hotdish
             domains.map { |domain| {host, domain} }
           end
           host_names = hosts.to_h { |host| {host.id, host.name} }
-          env.set "scripts", "js/vms.js"
+          env.set "scripts", "js/vms.js js/vm_list.js"
           render "src/views/vms/index.ecr", "src/views/layout.ecr"
+        end
+
+        def self.bulk(env : HTTP::Server::Context) : String
+          fields = Params.from_form(env.params.body)
+          back = VmList::Params.from(env.params.body).path
+          begin
+            outcome = BulkActions.run(Params.text(fields, "action") || "", Params.list(fields, "vm_names") || [] of String, actor(env))
+            redirect_with(env, back, outcome.flash_kind, outcome.flash_text)
+          rescue error : Hotdish::VMs::ValidationError
+            redirect_with(env, back, "danger", VMPresenter.sentence(error.message))
+          end
+        end
+
+        def self.api_bulk(env : HTTP::Server::Context) : String
+          Api.call(env) do
+            fields = Params.from_request(env)
+            BulkActions.run(Params.text(fields, "action") || "", Params.list(fields, "vm_names") || [] of String, actor(env)).to_json
+          end
         end
 
         def self.new_page(env : HTTP::Server::Context, form : CreateForm = CreateForm.defaults, errors : Array(String) = [] of String) : String

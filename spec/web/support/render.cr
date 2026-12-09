@@ -46,10 +46,13 @@ module WebSpec
     Hotdish::Jobs::Job.new(id, 1_i64, 1_i64, vm_name, kind, status, "copying disk", percent, nil, nil, nil, nil, "{}", error, log, "admin", 1_700_000_000_i64, 1_700_000_010_i64, nil)
   end
 
-  def render_vms_index(rows : Array(Hotdish::Web::VmRow), hosts : Array(Hotdish::Web::HostRow) = [host], states : Array(String) = ["running"], state_filter : String = "", host_filter : Int64? = nil, filtered : Bool = false, query : String = "", view : String = "all", counts : Hash(String, Int32)? = nil, outside : Array({Hotdish::Web::HostRow, Hotdish::HostTypes::DomainInfo}) = [] of {Hotdish::Web::HostRow, Hotdish::HostTypes::DomainInfo}, left_alone : Array(Hotdish::VMs::Import::Ignored) = [] of Hotdish::VMs::Import::Ignored) : String
+  def render_vms_index(rows : Array(Hotdish::Web::VmRow), hosts : Array(Hotdish::Web::HostRow) = [host], states : Array(String) = ["running"], state_filter : String = "", host_filter : Int64? = nil, filtered : Bool = false, query : String = "", view : String = "all", counts : Hash(String, Int32)? = nil, outside : Array({Hotdish::Web::HostRow, Hotdish::HostTypes::DomainInfo}) = [] of {Hotdish::Web::HostRow, Hotdish::HostTypes::DomainInfo}, left_alone : Array(Hotdish::VMs::Import::Ignored) = [] of Hotdish::VMs::Import::Ignored, sort : String = "name", dir : String = "asc", system_filter : String = "", backups_filter : String = "", since : Hash(Int64, Int64) = {} of Int64 => Int64, now : Int64 = Time.utc.to_unix, failed_times : Hash(Int64, Int64) = {} of Int64 => Int64, step_notes : Hash(Int64, String?) = {} of Int64 => String?) : String
     env = self.env
     host_names = hosts.to_h { |entry| {entry.id, entry.name} }
     counts ||= {"all" => rows.size, "running" => rows.count { |row| row.state == "running" }, "stopped" => rows.count { |row| row.state == "shut_off" }, "attention" => rows.count(&.needs_attention?)}
+    list = Hotdish::Web::VmList::Params.new(query, host_filter, state_filter, view, system_filter, backups_filter, sort, dir)
+    os_labels = {} of Int64 => String
+    systems = Hotdish::Web::VmList.systems(rows, os_labels)
     io = IO::Memory.new
     ECR.embed "src/views/vms/index.ecr", io
     io.to_s

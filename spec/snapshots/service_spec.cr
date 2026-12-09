@@ -52,6 +52,56 @@ describe Hotdish::Snapshots::Service do
       host.snapshots("web01").size.should eq(1)
     end
 
+    it "queues a snapshot without waiting for it" do
+      host = SnapshotSpec.setup(1.0)
+      service.sync_wait = 5.seconds
+      vm = WebHttp.vm("web01")
+      started = Time.instant
+      created = service.create_without_waiting(vm, "  nightly\nrun  ", actor)
+      (Time.instant - started).should be < 1.second
+      created.snapshot.should be_nil
+      created.name.should match(Hotdish::Snapshots::Service::NAME_PATTERN)
+      host.snapshots("web01").should be_empty
+      Hotdish::Jobs.wait_for_idle(10.seconds).should be_true
+      SnapshotSpec.job_status(created.job_id).should eq("succeeded")
+      Hotdish::Jobs.find(created.job_id).not_nil!.kind.should eq("snapshot.create")
+      host.snapshots("web01").map(&.name).should eq([created.name])
+      host.snapshots("web01").first.description.should eq("nightly run")
+      SnapshotSpec.audit("snapshot.create").should eq(1)
+      SnapshotSpec.audit("snapshot.created").should eq(1)
+    end
+
+    it "gives the same refusals as the waiting version, and audits them" do
+      host = SnapshotSpec.setup
+      vm = WebHttp.vm("web01")
+      5.times { |index| host.add_snapshot("web01", "hd-2026120112000#{index}Z") }
+      error = expect_raises(Hotdish::Snapshots::LimitError) { service.create_without_waiting(vm, nil, actor) }
+      error.message.should eq("web01 already has 5 snapshots. Delete one first.")
+      SnapshotSpec.audit("snapshot.create", "failed").should eq(1)
+      expect_raises(Hotdish::Snapshots::ValidationError, /at most 200 characters/) { service.create_without_waiting(vm, "a" * 201, actor) }
+    end
+
+    it "refuses a VM that's busy or still being created" do
+      SnapshotSpec.setup
+      busy = WebHttp.vm("web01")
+      Hotdish::VMs::Locks.try_hold(busy.host_id, busy.name).should be_true
+      begin
+        expect_raises(Hotdish::VMs::BusyError) { service.create_without_waiting(busy, nil, actor) }
+      ensure
+        Hotdish::VMs::Locks.release(busy.host_id, busy.name)
+      end
+      fresh = WebHttp.vm("db01", "provisioning")
+      expect_raises(Hotdish::VMs::Error, /still being created/) { service.create_without_waiting(fresh, nil, actor) }
+    end
+
+    it "leaves the waiting version alone" do
+      host = SnapshotSpec.setup
+      vm = WebHttp.vm("web01")
+      created = service.create(vm, "same as ever", actor)
+      created.snapshot.not_nil!.description.should eq("same as ever")
+      host.snapshots("web01").size.should eq(1)
+    end
+
     it "refuses a sixth snapshot with a plain message" do
       host = SnapshotSpec.setup
       vm = WebHttp.vm("web01")
