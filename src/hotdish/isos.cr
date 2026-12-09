@@ -90,6 +90,24 @@ module Hotdish
           SQL
       end
 
+      def self.users_for(ids : Array(Int64)) : Hash(Int64, Array(String))
+        found = {} of Int64 => Array(String)
+        return found if ids.empty?
+        marks = Array.new(ids.size, "?").join(", ")
+        args = ids + ids
+        Hotdish.db.reader.query_each(<<-SQL, args: args.map(&.as(DB::Any))) do |rs|
+          SELECT i.iso_id, i.drivers_iso_id, v.name FROM vm_iso_installs i JOIN vms v ON v.id = i.vm_id
+          WHERE i.ejected_at IS NULL AND (i.iso_id IN (#{marks}) OR i.drivers_iso_id IN (#{marks})) ORDER BY v.name
+          SQL
+          iso_id = rs.read(Int64?)
+          drivers_id = rs.read(Int64?)
+          name = rs.read(String)
+          (found[iso_id] ||= [] of String) << name if iso_id && ids.includes?(iso_id)
+          (found[drivers_id] ||= [] of String) << name if drivers_id && drivers_id != iso_id && ids.includes?(drivers_id)
+        end
+        found
+      end
+
       def self.set_ready(id : Int64, size : Int64, sha256 : String) : Nil
         Hotdish.db.writer.exec("UPDATE isos SET status = 'ready', size_bytes = ?, sha256 = ?, error = NULL, upload_id = NULL, updated_at = unixepoch() WHERE id = ?", size, sha256, id)
       end

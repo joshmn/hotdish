@@ -304,6 +304,7 @@ module Hotdish
           host_vm_count = Hotdish::VMs::Repo.for_host(network.host_id).size
           recent_jobs = Hotdish::Jobs.for_subject(Hotdish::Jobs::Subject::PRIVATE_NETWORK, network.id, 20)
           subject_paths = JobSubjects.paths_for(recent_jobs)
+          recent_places = Hotdish::Jobs::Slots.places(recent_jobs.select(&.waiting?).map(&.id))
           render "src/views/private_networks/show.ecr", "src/views/layout.ecr"
         end
 

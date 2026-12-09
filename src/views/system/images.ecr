@@ -194,7 +194,7 @@
       <tbody>
         <% customs.each do |image| %>
         <% choice = systems.find { |entry| entry.id == image.name } %>
-        <% users = Hotdish::VMs::CustomImages.users(image) %>
+        <% users = custom_users.fetch(image.id, [] of String) %>
         <% label = Hotdish::VMs::Images.label_for(image) %>
         <tr>
           <td><span class="fw-medium"><%= h(label) %></span><% if choice.try(&.default?) %> <%= label_badge("Default", "primary") %><% end %><div class="small text-body-secondary"><span class="font-monospace"><%= h(image.name) %></span>, <%= h(image.arch) %></div></td>
