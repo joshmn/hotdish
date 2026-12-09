@@ -4,6 +4,7 @@ require "socket"
 require "../host"
 require "../os_profiles"
 require "../data_disk_names"
+require "../vms/guest_scripts/disk_remount"
 require "../guest_watchdog"
 require "../guest_net/routing"
 
@@ -143,7 +144,7 @@ module Hotdish
       def self.data_mounts(spec : HostTypes::ProvisionSpec) : Array(String)
         spec.data_disks.select(&.formatted).map do |disk|
           raise Error.new(DataDiskNames::RULES) unless DataDiskNames.valid?(disk.name)
-          DataDiskNames.remount_script(disk.name)
+          VMs::GuestScripts::DiskRemount.build(disk.name)
         end
       end
 

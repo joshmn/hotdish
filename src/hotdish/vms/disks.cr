@@ -2,6 +2,9 @@ require "json"
 require "./service"
 require "./guest_os"
 require "./iso_installs"
+require "./guest_scripts/disk_format"
+require "./guest_scripts/disk_grow"
+require "./guest_scripts/disk_release"
 require "../data_disk_names"
 require "../backups/chain_reset"
 
@@ -150,7 +153,7 @@ module Hotdish
             end
             raise Error.new("#{current.name} has to be running with its guest agent answering before Hot Dish can format #{name}")
           end
-          result = host.exec(current.name, ["/bin/sh", "-c", format_script(name, filesystem_for(current))], timeout: 5.minutes)
+          result = host.exec(current.name, ["/bin/sh", "-c", GuestScripts::DiskFormat.build(name, filesystem_for(current))], timeout: 5.minutes)
           unless result.exit_code == 0
             raise Error.new("couldn't format #{name}: #{guest_reason(result)}")
           end
@@ -195,60 +198,6 @@ module Hotdish
         ]
       end
 
-      def self.format_script(name : String, filesystem : String = "ext4") : String
-        raise ValidationError.new(DataDiskNames::RULES) unless DataDiskNames.valid?(name)
-        raise ValidationError.new("extra disks can only be formatted as ext4 or xfs") unless {"ext4", "xfs", AUTO}.includes?(filesystem)
-        device = DataDiskNames.by_id(name)
-        mount = DataDiskNames.mount_point(name)
-        pick = if filesystem == AUTO
-                 <<-SH
-                   if command -v mkfs.ext4 >/dev/null 2>&1; then fs=ext4; elif command -v mkfs.xfs >/dev/null 2>&1; then fs=xfs; else echo "the VM has neither mkfs.ext4 nor mkfs.xfs. Install e2fsprogs and try again" >&2; exit 7; fi
-                   SH
-               else
-                 <<-SH
-                   fs=#{filesystem}
-                   if ! command -v mkfs.$fs >/dev/null 2>&1; then echo "mkfs.$fs isn't installed in the VM. Install #{filesystem == "xfs" ? "xfsprogs" : "e2fsprogs"} and try again" >&2; exit 7; fi
-                   SH
-               end
-        <<-SH
-          set -eu
-          if [ "$(uname -s)" != Linux ]; then echo "Hot Dish only formats disks inside Linux" >&2; exit 8; fi
-          dev=#{device}
-          i=0
-          while [ ! -b "$dev" ] && [ "$i" -lt 10 ]; do udevadm settle 2>/dev/null || true; sleep 1; i=$((i+1)); done
-          if [ ! -b "$dev" ]; then echo "the disk still isn't visible inside the VM" >&2; exit 3; fi
-          if blkid -p "$dev" >/dev/null 2>&1; then echo "the disk already has something on it, so Hot Dish left it alone" >&2; exit 4; fi
-          if blkid -L #{name} >/dev/null 2>&1; then echo "another disk in the VM already has the label #{name}" >&2; exit 5; fi
-          #{pick}
-          if [ "$fs" = xfs ]; then mkfs.xfs -q -L #{name} "$dev"; pass=0; else mkfs.ext4 -q -L #{name} "$dev"; pass=2; fi
-          mkdir -p #{mount}
-          grep -q '^LABEL=#{name} ' /etc/fstab || echo "LABEL=#{name} #{mount} $fs defaults,nofail 0 $pass" >> /etc/fstab
-          systemctl daemon-reload 2>/dev/null || true
-          mount #{mount}
-          SH
-      end
-
-      def self.grow_script(name : String) : String
-        raise ValidationError.new(DataDiskNames::RULES) unless DataDiskNames.valid?(name)
-        device = DataDiskNames.by_id(name)
-        mount = DataDiskNames.mount_point(name)
-        <<-SH
-          set -eu
-          dev=#{device}
-          fs=$(blkid -o value -s TYPE "$dev" 2>/dev/null || true)
-          case "$fs" in
-            ext2|ext3|ext4) resize2fs "$dev" ;;
-            xfs)
-              if ! mountpoint -q #{mount}; then echo "#{mount} isn't mounted, and XFS only grows while mounted" >&2; exit 9; fi
-              xfs_growfs #{mount} ;;
-            btrfs)
-              if ! mountpoint -q #{mount}; then echo "#{mount} isn't mounted, and btrfs only grows while mounted" >&2; exit 9; fi
-              btrfs filesystem resize max #{mount} ;;
-            *) echo "Hot Dish doesn't know how to grow a ${fs:-blank} filesystem" >&2; exit 10 ;;
-          esac
-          SH
-      end
-
       def self.manual_grow(vm : VM, disk : Disk) : String
         case filesystem_for(vm)
         when "xfs" then "sudo xfs_growfs #{disk.mount_point}"
@@ -257,24 +206,12 @@ module Hotdish
         end
       end
 
-      def self.release_script(name : String) : String
-        raise ValidationError.new(DataDiskNames::RULES) unless DataDiskNames.valid?(name)
-        mount = DataDiskNames.mount_point(name)
-        <<-SH
-          set -u
-          if mountpoint -q #{mount}; then umount #{mount} || { echo "#{mount} is in use" >&2; exit 6; }; fi
-          sed -i '\\#^LABEL=#{name} #{mount} #d' /etc/fstab
-          systemctl daemon-reload 2>/dev/null || true
-          rmdir #{mount} 2>/dev/null || true
-          SH
-      end
-
       private def self.grow_filesystem(host : Host, vm : VM, disk : Disk, live : Bool) : String
         manual = manual_grow(vm, disk)
         unless live && host.agent_ping(vm.name)
           return "To grow the filesystem, run #{manual} inside #{vm.name} after it starts."
         end
-        result = host.exec(vm.name, ["/bin/sh", "-c", grow_script(disk.name)], timeout: 5.minutes)
+        result = host.exec(vm.name, ["/bin/sh", "-c", GuestScripts::DiskGrow.build(disk.name)], timeout: 5.minutes)
         if result.exit_code == 0
           "The filesystem at #{disk.mount_point} grew with it."
         else
@@ -287,7 +224,7 @@ module Hotdish
       private def self.release_mount(host : Host, vm : VM, disk : Disk) : Nil
         info = host.domain(vm.name)
         return unless info && info.state.up? && host.agent_ping(vm.name)
-        result = host.exec(vm.name, ["/bin/sh", "-c", release_script(disk.name)], timeout: 1.minute)
+        result = host.exec(vm.name, ["/bin/sh", "-c", GuestScripts::DiskRelease.build(disk.name)], timeout: 1.minute)
         return if result.exit_code == 0
         raise Error.new("couldn't unmount #{disk.name} inside #{vm.name}: #{guest_reason(result)}. Stop whatever is using #{disk.mount_point}, or shut #{vm.name} down, and try again")
       end

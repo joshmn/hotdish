@@ -1,3 +1,4 @@
+require "../guest_scripts/ssh_keys"
 require "../service"
 require "../netplan"
 require "../guest_os"
@@ -7,41 +8,6 @@ module Hotdish
     module Service
       OUTPUT_LIMIT    = 4096
       TAILSCALE_RANGE = IPv4::Cidr.parse("100.64.0.0/10")
-
-      DEMOTE_CLOUD_INIT_NETPLAN = GuestOs::DEMOTE_CLOUD_INIT_NETPLAN
-
-      AUTHORIZE_KEY_SCRIPT = <<-'BASH'
-        set -euo pipefail
-        user="$1"
-        key="$2"
-        blob="$3"
-        home=$(getent passwd "$user" | cut -d: -f6)
-        if [ -z "$home" ]; then echo "no such user: $user" >&2; exit 1; fi
-        group=$(id -gn "$user")
-        install -d -m 700 -o "$user" -g "$group" "$home/.ssh"
-        file="$home/.ssh/authorized_keys"
-        touch "$file"
-        if [ -s "$file" ] && [ -n "$(tail -c 1 "$file")" ]; then printf '\n' >> "$file"; fi
-        if ! awk -v blob="$blob" 'BEGIN { found = 1 } { line = " " $0 " "; if (index(line, " " blob " ") > 0) found = 0 } END { exit found }' "$file"; then
-          printf '%s\n' "$key" >> "$file"
-        fi
-        chown "$user:$group" "$file"
-        chmod 600 "$file"
-        BASH
-
-      REVOKE_KEY_SCRIPT = <<-'BASH'
-        set -euo pipefail
-        user="$1"
-        blob="$2"
-        home=$(getent passwd "$user" | cut -d: -f6)
-        if [ -z "$home" ]; then echo "no such user: $user" >&2; exit 1; fi
-        file="$home/.ssh/authorized_keys"
-        if [ ! -f "$file" ]; then exit 0; fi
-        tmp=$(mktemp)
-        awk -v blob="$blob" '{ line = " " $0 " "; if (index(line, " " blob " ") == 0) print }' "$file" > "$tmp"
-        cat "$tmp" > "$file"
-        rm -f "$tmp"
-        BASH
 
       def self.change_ip(vm : VM, address : String?, actor : Audit::Actor, family : Int32? = nil) : Int64
         details = {"requested" => address.presence || "next free"}
@@ -154,7 +120,7 @@ module Hotdish
       def self.push_ssh_key(vm : VM, key_id : Int64, actor : Audit::Actor) : Nil
         key = SSHKeys.find?(key_id) || raise ValidationError.new("that SSH key doesn't exist")
         guarded(vm, actor, "vm.push_ssh_key", {"key" => key.name, "fingerprint" => key.fingerprint}) do |current|
-          result = guest_script(current, AUTHORIZE_KEY_SCRIPT, [guest_user(current), key.public_key, key_blob(key.public_key)])
+          result = guest_script(current, GuestScripts::SSHKeys::AUTHORIZE, [guest_user(current), key.public_key, key_blob(key.public_key)])
           raise Error.new("couldn't add the key to #{current.name}: #{result.stderr.strip.presence || "exit #{result.exit_code}"}") unless result.success?
         end
       end
@@ -162,7 +128,7 @@ module Hotdish
       def self.revoke_ssh_key(vm : VM, key_id : Int64, actor : Audit::Actor) : Nil
         key = SSHKeys.find?(key_id) || raise ValidationError.new("that SSH key doesn't exist")
         guarded(vm, actor, "vm.revoke_ssh_key", {"key" => key.name, "fingerprint" => key.fingerprint}) do |current|
-          result = guest_script(current, REVOKE_KEY_SCRIPT, [guest_user(current), key_blob(key.public_key)])
+          result = guest_script(current, GuestScripts::SSHKeys::REVOKE, [guest_user(current), key_blob(key.public_key)])
           raise Error.new("couldn't remove the key from #{current.name}: #{result.stderr.strip.presence || "exit #{result.exit_code}"}") unless result.success?
         end
       end

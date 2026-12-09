@@ -59,36 +59,36 @@ describe "guest key scripts" do
   key_b = "ssh-ed25519 AAAAblobB desktop"
 
   it "appends a key to a file with no trailing newline without gluing lines together" do
-    status, content = run_key_script(Hotdish::VMs::Service::AUTHORIZE_KEY_SCRIPT, ["ubuntu", key_b, "AAAAblobB"], key_a)
+    status, content = run_key_script(Hotdish::VMs::GuestScripts::SSHKeys::AUTHORIZE, ["ubuntu", key_b, "AAAAblobB"], key_a)
     status.success?.should be_true
     content.should eq("#{key_a}\n#{key_b}\n")
   end
 
   it "creates the file and is idempotent" do
-    status, content = run_key_script(Hotdish::VMs::Service::AUTHORIZE_KEY_SCRIPT, ["ubuntu", key_a, "AAAAblobA"], nil)
+    status, content = run_key_script(Hotdish::VMs::GuestScripts::SSHKeys::AUTHORIZE, ["ubuntu", key_a, "AAAAblobA"], nil)
     status.success?.should be_true
     content.should eq("#{key_a}\n")
-    status, content = run_key_script(Hotdish::VMs::Service::AUTHORIZE_KEY_SCRIPT, ["ubuntu", key_a, "AAAAblobA"], content)
+    status, content = run_key_script(Hotdish::VMs::GuestScripts::SSHKeys::AUTHORIZE, ["ubuntu", key_a, "AAAAblobA"], content)
     content.should eq("#{key_a}\n")
   end
 
   it "does not treat a blob that is only a substring of another key as present" do
     longer = "ssh-ed25519 AAAAblobAextra other\n"
-    _, content = run_key_script(Hotdish::VMs::Service::AUTHORIZE_KEY_SCRIPT, ["ubuntu", key_a, "AAAAblobA"], longer)
+    _, content = run_key_script(Hotdish::VMs::GuestScripts::SSHKeys::AUTHORIZE, ["ubuntu", key_a, "AAAAblobA"], longer)
     content.should eq("#{longer}#{key_a}\n")
   end
 
   it "revokes keys with an options prefix and leaves the others" do
     existing = "#{key_b}\ncommand=\"/bin/true\",no-pty ssh-ed25519 AAAAblobA laptop\n#{key_a}\n"
-    status, content = run_key_script(Hotdish::VMs::Service::REVOKE_KEY_SCRIPT, ["ubuntu", "AAAAblobA"], existing)
+    status, content = run_key_script(Hotdish::VMs::GuestScripts::SSHKeys::REVOKE, ["ubuntu", "AAAAblobA"], existing)
     status.success?.should be_true
     content.should eq("#{key_b}\n")
   end
 
   it "revokes cleanly when the key is the only line or the file is missing" do
-    _, content = run_key_script(Hotdish::VMs::Service::REVOKE_KEY_SCRIPT, ["ubuntu", "AAAAblobA"], key_a)
+    _, content = run_key_script(Hotdish::VMs::GuestScripts::SSHKeys::REVOKE, ["ubuntu", "AAAAblobA"], key_a)
     content.should eq("")
-    status, _ = run_key_script(Hotdish::VMs::Service::REVOKE_KEY_SCRIPT, ["ubuntu", "AAAAblobA"], nil)
+    status, _ = run_key_script(Hotdish::VMs::GuestScripts::SSHKeys::REVOKE, ["ubuntu", "AAAAblobA"], nil)
     status.success?.should be_true
   end
 end
@@ -218,11 +218,11 @@ describe Hotdish::VMs::Service do
       key = VMSpec.seed_key("laptop")
       service.push_ssh_key(vm, key.id, VMSpec.actor)
       push = host.execs.last
-      push[0, 3].should eq(["/bin/bash", "-c", Hotdish::VMs::Service::AUTHORIZE_KEY_SCRIPT])
+      push[0, 3].should eq(["/bin/bash", "-c", Hotdish::VMs::GuestScripts::SSHKeys::AUTHORIZE])
       push[4, 3].should eq(["ubuntu", key.public_key, "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqetwdRsQSdUQ7CgrKHZxkY5vQS0cYQ7vYUJPnWvA"])
       service.revoke_ssh_key(vm, key.id, VMSpec.actor)
       revoke = host.execs.last
-      revoke[2].should eq(Hotdish::VMs::Service::REVOKE_KEY_SCRIPT)
+      revoke[2].should eq(Hotdish::VMs::GuestScripts::SSHKeys::REVOKE)
       revoke[4, 2].should eq(["ubuntu", "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqetwdRsQSdUQ7CgrKHZxkY5vQS0cYQ7vYUJPnWvA"])
       Hotdish.db.reader.scalar("SELECT COUNT(*) FROM audit_log WHERE action IN ('vm.push_ssh_key', 'vm.revoke_ssh_key') AND result = 'ok'").as(Int64).should eq(2)
     end
@@ -237,7 +237,7 @@ describe Hotdish::VMs::Service do
     end
 
     it "has bash scripts that parse" do
-      [Hotdish::VMs::Service::AUTHORIZE_KEY_SCRIPT, Hotdish::VMs::Service::REVOKE_KEY_SCRIPT, Hotdish::VMs::Service::DEMOTE_CLOUD_INIT_NETPLAN].each do |script|
+      [Hotdish::VMs::GuestScripts::SSHKeys::AUTHORIZE, Hotdish::VMs::GuestScripts::SSHKeys::REVOKE, Hotdish::VMs::GuestOs::DEMOTE_CLOUD_INIT_NETPLAN].each do |script|
         status = Process.run("bash", ["-n", "-c", script])
         status.success?.should be_true
       end

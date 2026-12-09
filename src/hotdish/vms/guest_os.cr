@@ -1,5 +1,6 @@
 require "../os_profiles"
 require "../guest_net/keyfile"
+require "../guest_net/scripts"
 require "./errors"
 require "./vm"
 require "./images"
