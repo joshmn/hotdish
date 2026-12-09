@@ -55,7 +55,7 @@ module WebSpec
     io.to_s
   end
 
-  def render_vms_new(form : Hotdish::Web::CreateForm, errors : Array(String) = [] of String, hosts : Array(Hotdish::Web::HostRow) = [host], images : Array(Hotdish::VMs::Image) = Hotdish::VMs::Images.enabled, saved_scripts : Array(Hotdish::VMs::Script) = [] of Hotdish::VMs::Script, keys : Array(Hotdish::SSHKeys::Key) = [key], free_addresses : Array(Hotdish::Web::FreeAddress) = [Hotdish::Web::FreeAddress.new("10.0.0.20", 1_i64, "10.0.0.0/24")], ip_truncated : Bool = false, private_choices : Array(Hotdish::Web::PrivateChoice) = [] of Hotdish::Web::PrivateChoice, firewalls : Array(Hotdish::Firewalls::Firewall) = [] of Hotdish::Firewalls::Firewall) : String
+  def render_vms_new(form : Hotdish::Web::CreateForm, errors : Array(String) = [] of String, hosts : Array(Hotdish::Web::HostRow) = [host], images : Array(Hotdish::VMs::Image) = Hotdish::VMs::Images.enabled, saved_scripts : Array(Hotdish::VMs::Script) = [] of Hotdish::VMs::Script, keys : Array(Hotdish::SSHKeys::Key) = [key], free_addresses : Array(Hotdish::Web::FreeAddress) = [Hotdish::Web::FreeAddress.new("10.0.0.20", 1_i64, "10.0.0.0/24")], ip_truncated : Bool = false, private_choices : Array(Hotdish::Web::PrivateChoice) = [] of Hotdish::Web::PrivateChoice, firewalls : Array(Hotdish::Firewalls::Firewall) = [] of Hotdish::Firewalls::Firewall, placement : Hotdish::Web::PlacementPresenter::Result? = nil) : String
     env = self.env
     io = IO::Memory.new
     ECR.embed "src/views/vms/new.ecr", io

@@ -9,6 +9,8 @@ require "../presenters/job_text"
 require "../presenters/vm_presenter"
 require "../presenters/api"
 require "../presenters/pages"
+require "../presenters/placement_presenter"
+require "../presenters/new_vm_sections"
 require "../../vms/service"
 require "../../vms/import"
 require "../../vms/service/guest"
@@ -38,7 +40,9 @@ module Hotdish
           end
 
           get "/vms/new" do |env|
-            new_page(env, CreateForm.defaults.copy_with(name: Hotdish::VMs::NameIdeas.suggest))
+            wanted = env.params.query["host"]?.try(&.strip).presence
+            host_id = wanted.try { |value| VMPresenter.host_rows.find { |row| row.id.to_s == value || row.name == value }.try(&.id) }
+            new_page(env, CreateForm.defaults.copy_with(name: Hotdish::VMs::NameIdeas.suggest, host_id: host_id))
           end
 
           get "/vms/new/name" do |env|
@@ -262,6 +266,14 @@ module Hotdish
 
           get "/api/v1/os" do |env|
             Api.call(env) { {os: VMPresenter.os_json}.to_json }
+          end
+
+          get "/api/v1/vms/placement" do |env|
+            Api.call(env) do
+              env.response.headers["Cache-Control"] = "no-store"
+              fields = Params.from_form(env.params.query)
+              PlacementPresenter.from_fields(fields, VMPresenter.host_rows).to_json
+            end
           end
 
           get "/api/v1/vms/:name" do |env|
@@ -583,7 +595,8 @@ module Hotdish
           free_addresses, ip_truncated = VMPresenter.free_addresses(nil)
           free_addresses = free_addresses.select { |free| open_ids.includes?(free.host_id) }
           private_choices = VMPresenter.private_choices.select { |choice| open_ids.includes?(choice.host_id) }
-          env.set "scripts", "js/vms.js"
+          placement = PlacementPresenter.for_form(form, hosts)
+          env.set "scripts", "js/vms.js js/new_vm.js"
           render "src/views/vms/new.ecr", "src/views/layout.ecr"
         end
 

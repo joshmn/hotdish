@@ -166,6 +166,18 @@ module Hotdish
         "#{gb}G"
       end
 
+      def self.ram_text(raw : String) : String
+        (mb = ram_mb(raw)) ? size_text(mb) : raw
+      rescue Hotdish::VMs::ValidationError
+        raw
+      end
+
+      def self.disk_text(raw : String) : String
+        (gb = disk_gb(raw)) ? "#{gb} GB" : raw
+      rescue Hotdish::VMs::ValidationError
+        raw
+      end
+
       def self.size_text(mb : Int64) : String
         mb >= 1024 ? "#{(mb / 1024.0).round(1).to_s.chomp(".0")} GB" : "#{mb} MB"
       end

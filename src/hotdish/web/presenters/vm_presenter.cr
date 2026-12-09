@@ -98,9 +98,36 @@ module Hotdish
         rest.empty? ? base : "#{base}?#{rest}"
       end
 
-      def self.size_preset(vcpus : String, ram : String, disk : String) : String
-        found = SIZE_PRESETS.find { |(_key, _label, cpus, memory, storage)| vcpus.strip == cpus.to_s && ram.strip.upcase == memory && disk.strip.upcase == storage }
-        found ? found[0] : "custom"
+      record SizeChoice, key : String, label : String, vcpus : Int32, ram : String, disk : String, others : Array(String), group : String do
+        def text : String
+          "#{vcpus} vCPU, #{ram.chomp("G").chomp("M")} #{ram.ends_with?("M") ? "MB" : "GB"}, #{disk.chomp("G")} GB"
+        end
+
+        def option_text : String
+          return "#{label}: #{text}" if group == "standard"
+          also = case others.size
+                 when 0 then ""
+                 when 1 then " and #{others.first}"
+                 else        " and #{others.size} more"
+                 end
+          "#{text} (#{label.sub("Same as", "same as")}#{also})"
+        end
+      end
+
+      def self.size_choices : Array(SizeChoice)
+        rows = Hotdish.db.reader.query_all("SELECT name, vcpus, ram_mb, disk_gb FROM vms WHERE status IN ('ready', 'provisioning') ORDER BY name", as: {String, Int32, Int64, Int64})
+        groups = rows.group_by { |(_name, cpus, ram_mb, disk_gb)| {cpus, ram_mb, disk_gb} }
+        yours = groups.to_a.sort_by { |(size, _members)| {size[0], size[1], size[2]} }.map_with_index do |(size, members), index|
+          names = members.map(&.[0])
+          SizeChoice.new("same-#{index}", "Same as #{names.first}", size[0], Params.mb_label(size[1]), Params.gb_label(size[2]), names[1..], "yours")
+        end
+        standard = SIZE_PRESETS.map { |(key, label, cpus, ram, disk)| SizeChoice.new(key, label, cpus, ram, disk, [] of String, "standard") }
+        yours + standard
+      end
+
+      def self.size_preset(vcpus : String, ram : String, disk : String, choices : Array(SizeChoice) = size_choices) : String
+        found = choices.find { |choice| vcpus.strip == choice.vcpus.to_s && ram.strip.upcase == choice.ram && disk.strip.upcase == choice.disk }
+        found ? found.key : "custom"
       end
 
       def self.view_match?(row : VmRow, view : String) : Bool
@@ -203,6 +230,15 @@ module Hotdish
         version = Hotdish::OsProfiles.find?(choice.id).try(&.version) || ""
         {id: choice.id, label: choice.label, family: choice.group, family_label: choice.group_label, version: version,
          username: choice.username, arches: choice.arches, default: choice.default?, custom: choice.custom?, behaves_like: choice.behaves_like}
+      end
+
+      def self.image_note(os_label : String, os_id : String?, host_id : Int64?, host_name : String?, cached : Hash(Int64, Array(String))) : String
+        listed = host_id ? cached[host_id]? : nil
+        unless host_id && host_name && listed && os_id
+          return "The first VM to use #{os_label} on a host waits while that host downloads it."
+        end
+        return "#{os_label} is already on #{host_name}, so there's no download wait." if listed.includes?(os_id)
+        "The first VM using #{os_label} on #{host_name} waits while the host downloads it."
       end
 
       def self.os_choices(keep : Hotdish::VMs::Image? = nil) : Array(Hotdish::VMs::Systems::Choice)

@@ -95,17 +95,17 @@ describe "vm list" do
 end
 
 describe "new vm form" do
-  it "renders the fields, csrf and the operating system picker grouped by family" do
+  it "renders the fields, csrf and every system as a tile" do
     html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults)
     html.should contain(%(name="_csrf" value="csrf-token-value"))
     html.should contain(%(action="/vms"))
-    html.should contain(%(<select class="form-select" id="vm_os" name="os">))
-    html.should contain(%(<option value="ubuntu-24.04" selected>Ubuntu 24.04 LTS</option>))
-    html.should contain(%(<optgroup label="Debian">))
-    html.should contain(%(<option value="almalinux-9">AlmaLinux 9</option>))
-    html.should contain(%(<optgroup label="Rocky Linux">))
-    html.should contain(%(<option value="fedora-45">Fedora 45</option>))
-    html.scan(/<option value="ubuntu-24\.04"/).size.should eq(1)
+    html.should_not contain(%(<select class="form-select" id="vm_os"))
+    html.should match(/value="ubuntu-24\.04"[^>]* data-os-choice data-label="Ubuntu 24\.04 LTS" checked>/)
+    html.should match(/value="almalinux-9"[^>]* data-os-choice/)
+    html.should match(/value="fedora-45"[^>]* data-os-choice/)
+    html.scan(/value="ubuntu-24\.04"/).size.should eq(1)
+    html.should contain("Lowercase letters, numbers and hyphens. It's also the hostname.")
+    html.should contain(%(on a host waits while that host downloads it.</span> <a href="/vms/new/iso">Install from an ISO instead</a>))
     html.should contain(%(name="vcpus"))
     html.should contain(%(name="ram"))
     html.should contain(%(name="disk"))
@@ -118,21 +118,107 @@ describe "new vm form" do
 
   it "offers size cards, the review card and an advanced section" do
     html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults.copy_with(vcpus: "4", ram: "8G", disk: "80G"))
-    html.should contain(%(id="size_large" value="large" autocomplete="off" data-size-preset data-vcpus="4" data-ram="8G" data-disk="80G" checked))
-    html.should contain(%(<div class="row g-3 d-none" data-size-custom>))
+    html.should contain(%(<option value="large" data-vcpus="4" data-ram="8G" data-disk="80G" selected>Large: 4 vCPU, 8 GB, 80 GB</option>))
+    html.should contain(%(<div class="row g-3 mt-1 d-none" data-size-custom>))
     html.should contain(%(<button class="btn btn-primary w-100" type="submit" form="new_vm_form">Create VM</button>))
-    html.should contain(%(data-review="size">4 vCPU, 8G, 80G</dd>))
+    html.should contain(%(data-review="size">4 vCPU, 8 GB, 80 GB</dd>))
     html.should contain(%(data-review="address">10.0.0.20</dd>))
-    html.should contain(%(class="accordion-button collapsed"))
+    html.should contain(%( collapsed" type="button" data-bs-toggle="collapse"))
+    html.should contain(%(<span>Edit</span></button>))
+    html.should_not contain("accordion")
+    html.should_not contain(%(href="/vms">Cancel</a>))
+    html.should contain(%(<div class="form-text text-center mt-2">Usually ready in about a minute</div>))
+    html.should contain(%(<details class="mt-3 border-top pt-3 d-none" open data-terminal>))
     custom = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults.copy_with(vcpus: "3"))
-    custom.should contain(%(id="size_custom" value="custom" autocomplete="off" data-size-preset checked))
-    custom.should contain(%(<div class="row g-3" data-size-custom>))
+    custom.should contain(%(<option value="custom" selected>Custom, pick your own</option>))
+    custom.should contain(%(<div class="row g-3 mt-1" data-size-custom>))
   end
 
-  it "opens the advanced section when there are errors or non default choices" do
-    WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, ["Not enough RAM."]).should contain(%(class="accordion-button" type="button"))
-    picked = Hotdish::Web::CreateForm.defaults.copy_with(password_mode: "generate")
-    WebSpec.render_vms_new(picked).should contain(%(class="accordion-collapse collapse show"))
+  it "opens only the section an error is about" do
+    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, ["Not enough RAM."])
+    html.scan(/class="collapse show"/).size.should eq(0)
+    html.scan(/ collapsed" type="button" data-bs-toggle="collapse"/).size.should eq(7)
+    password = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, ["type a password"])
+    password.should contain(%(<div id="setting_password" class="collapse show">))
+    password.should contain(%(<div id="setting_addresses" class="collapse">))
+    password.scan(/class="collapse show"/).size.should eq(1)
+    both = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, ["no firewall named web", "10.0.0.9 isn't in any online host's IP pool"])
+    both.should contain(%(<div id="setting_firewall" class="collapse show">))
+    both.should contain(%(<div id="setting_addresses" class="collapse show">))
+    both.scan(/class="collapse show"/).size.should eq(2)
+  end
+
+  it "has one collapse row per setting with its current value as a summary" do
+    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults.copy_with(password_mode: "generate"))
+    ["ssh_keys", "addresses", "private_networks", "firewall", "startup", "password", "protection"].each do |key|
+      html.should contain(%(data-bs-target="#setting_#{key}"))
+      html.should contain(%(data-setting-summary="#{key}"))
+    end
+    html.should contain(%(data-setting-summary="ssh_keys">laptop</span>))
+    html.should contain(%(data-setting-summary="password">Generated, shown once</span>))
+    html.should contain(%(data-setting-summary="firewall">None, all incoming traffic</span>))
+    html.should contain(%(data-setting-summary="protection">On</span>))
+    html.should contain(%(data-next-address="10.0.0.20"><span class="font-monospace" data-summary-address>10.0.0.20</span><span data-summary-rest> and an IPv6 from the host&#39;s block</span></span>))
+    v4 = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults.copy_with(ip_version: "ipv4", extra_ipv4: "2"))
+    v4.should contain(%(data-summary-address>10.0.0.20</span><span data-summary-rest> only, no IPv6, plus 2 extra</span>))
+    v6 = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults.copy_with(ip_version: "ipv6"))
+    v6.should contain(%(data-summary-address></span><span data-summary-rest>An IPv6 from the host&#39;s block, no IPv4</span>))
+    html.should_not contain("Advanced:")
+  end
+
+  it "shows the systems as tiles with a radio, the family and the version" do
+    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults)
+    html.should contain(%(data-os-tiles))
+    html.should match(/<input class="form-check-input me-2" type="radio" name="os" id="vm_os_0" value="ubuntu-24.04" autocomplete="off" data-os-choice data-label="Ubuntu 24.04 LTS" checked>Ubuntu\n/)
+    html.should contain(%(<span class="d-block small text-body-secondary ps-4">24.04 LTS</span>))
+    html.should contain(%(<label class="choice-tile d-block h-100 rounded px-3 py-2" for="vm_os_0">))
+    html.scan(/name="os"/).size.should eq(9)
+    picked = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults.copy_with(os: "debian-13"))
+    picked.should match(/value="debian-13"[^>]* data-os-choice[^>]* checked/)
+    picked.should_not match(/value="ubuntu-24.04"[^>]* checked/)
+  end
+
+  it "keeps the host picker out of the page with one host and shows radios with more" do
+    WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults).should_not contain(%(name="host_id"))
+    hosts = [WebSpec.host, WebSpec.host("pv1", "remote", id: 2_i64), WebSpec.host("pv2", "remote", "offline", id: 3_i64)]
+    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults.copy_with(host_id: 2_i64), hosts: hosts)
+    html.should contain(%(<fieldset class="mb-4" data-host-select>))
+    html.should contain(%(type="radio" name="host_id" id="vm_host_auto" value=""))
+    html.should match(/type="radio" name="host_id" id="vm_host_2" value="2"[^>]* checked/)
+    html.should match(/type="radio" name="host_id" id="vm_host_3" value="3"[^>]* disabled/)
+    html.should contain("Pick for me")
+    html.should_not contain(%(<select class="form-select" id="vm_host"))
+  end
+
+  it "explains each host from the placement and names the pick" do
+    hosts = [WebSpec.host, WebSpec.host("pv1", "remote", id: 2_i64)]
+    entries = [
+      Hotdish::Web::PlacementPresenter::Entry.new(1_i64, "local", false, true, "full", "41 GB disk free, not enough for 40 GB", "2 vCPU, 4 GB memory, 41 GB disk free", nil, nil, nil, nil, nil, nil, false),
+      Hotdish::Web::PlacementPresenter::Entry.new(2_i64, "pv1", true, true, "ok", nil, "22 vCPU, 34 GB memory, 700 GB disk free", "Last checked 12 min ago", nil, nil, nil, nil, nil, true),
+    ]
+    placement = Hotdish::Web::PlacementPresenter::Result.new(entries, 2_i64)
+    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, hosts: hosts, placement: placement)
+    html.should contain("goes to pv1, the one with the most room")
+    html.should contain(%(data-host-info>41 GB disk free, not enough for 40 GB</span>))
+    html.should contain(%(data-host-info>22 vCPU, 34 GB memory, 700 GB disk free. Last checked 12 min ago</span>))
+    html.should contain(%(data-review="host">pv1, best fit</dd>))
+    none = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, hosts: hosts, placement: Hotdish::Web::PlacementPresenter::Result.new(entries, nil))
+    none.should contain("no host has room for this size")
+  end
+
+  it "draws the after bars from the placement and keeps a terminal block" do
+    shares_now = Hotdish::Web::PlacementPresenter::Shares.new(50.0, 40.0, 30.0)
+    shares_after = Hotdish::Web::PlacementPresenter::Shares.new(55.0, 50.0, 40.0)
+    left = Hotdish::Web::PlacementPresenter::Free.new(8_i64, 30_i64 * 1024, 300_i64)
+    entry = Hotdish::Web::PlacementPresenter::Entry.new(1_i64, "local", true, true, "ok", nil, "summary", nil, left, left, shares_now, shares_after, 1_700_000_000_i64, false)
+    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, placement: Hotdish::Web::PlacementPresenter::Result.new([entry], 1_i64))
+    html.should contain(%(<span data-after-host>local</span> after this VM))
+    html.should_not contain("progress-stacked")
+    html.should contain(%(<dt class="col-6 fw-normal text-body-secondary">Memory free</dt><dd class="col-6 text-end mb-1" data-after-left="ram">30 GB</dd>))
+    html.should contain(%(data-terminal))
+    html.should contain(%(data-terminal-copy))
+    html.should contain(%(data-review="name"))
+    WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults).should contain(%(class="border-top pt-3 mb-3 d-none" data-after))
   end
 
   it "offers startup scripts as checkboxes and keeps the picked ones" do
@@ -143,17 +229,17 @@ describe "new vm form" do
     html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, saved_scripts: scripts)
     html.should contain(%(name="script_ids[]" value="3"))
     html.should contain("in name order. Prefix names with 10-, 20- and so on to control the order.")
-    html.should_not match(/name="script_ids\[\]" value="\d" checked/)
+    html.should_not match(/name="script_ids\[\]" value="\d"[^>]* checked/)
     picked = Hotdish::Web::CreateForm.from_fields(Hotdish::Web::Params.from_form(HTTP::Params.parse("name=a&script_ids%5B%5D=4")))
     picked_html = WebSpec.render_vms_new(picked, saved_scripts: scripts)
-    picked_html.should match(/name="script_ids\[\]" value="4" checked/)
-    picked_html.should_not match(/name="script_ids\[\]" value="3" checked/)
+    picked_html.should match(/name="script_ids\[\]" value="4"[^>]* checked/)
+    picked_html.should_not match(/name="script_ids\[\]" value="3"[^>]* checked/)
   end
 
   it "checks every SSH key by default and honors a narrowed list" do
-    WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults).should match(/name="ssh_key_ids\[\]" value="1" checked/)
+    WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults).should match(/name="ssh_key_ids\[\]" value="1"[^>]* checked/)
     narrowed = Hotdish::Web::CreateForm.from_fields(Hotdish::Web::Params.from_form(HTTP::Params.parse("name=a&ssh_keys_sent=1")))
-    WebSpec.render_vms_new(narrowed).should_not match(/name="ssh_key_ids\[\]" value="1" checked/)
+    WebSpec.render_vms_new(narrowed).should_not match(/name="ssh_key_ids\[\]" value="1"[^>]* checked/)
   end
 
   it "shows the host select with more than one host" do
@@ -181,7 +267,7 @@ describe "new vm form" do
     hosts = [WebSpec.host, WebSpec.host("pv1", "remote", id: 2_i64)]
     form = Hotdish::Web::CreateForm.defaults.copy_with(private_network_ids: [3_i64])
     html = WebSpec.render_vms_new(form, hosts: hosts, private_choices: choices)
-    html.should match(/name="private_network_ids\[\]" value="3" checked/)
+    html.should match(/name="private_network_ids\[\]" value="3"[^>]* checked/)
     html.should contain(%(data-private-network data-host-id="2"))
     html.should contain("on pv1")
     html.should_not contain("10.200.3.0/24")

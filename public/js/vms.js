@@ -70,12 +70,27 @@
     sync();
   };
 
+  const hostValue = (control) => {
+    if (control.matches("select")) return control.value;
+    const chosen = control.querySelector("input[type=radio]:checked");
+    return chosen ? chosen.value : "";
+  };
+
+  const setHostValue = (control, value) => {
+    if (control.matches("select")) {
+      control.value = value;
+      return;
+    }
+    const radio = Array.from(control.querySelectorAll("input[type=radio]")).find((input) => input.value === value && !input.disabled);
+    if (radio) radio.checked = true;
+  };
+
   const wireHostFilter = (hostSelect) => {
     const form = hostSelect.closest("form");
     const select = form ? form.querySelector("[data-ip-select]") : null;
     if (!select) return;
     const filter = () => {
-      const host = hostSelect.value;
+      const host = hostValue(hostSelect);
       Array.from(select.options).forEach((option) => {
         const hidden = host !== "" && option.dataset.hostId !== host;
         option.hidden = hidden;
@@ -270,7 +285,7 @@
     const choices = Array.from(form.querySelectorAll("[data-private-network]"));
     if (choices.length === 0) return;
     const filter = () => {
-      const host = hostSelect.value;
+      const host = hostValue(hostSelect);
       choices.forEach((choice) => {
         const hidden = host !== "" && choice.dataset.hostId !== host;
         choice.classList.toggle("d-none", hidden);
@@ -282,9 +297,9 @@
       const box = choice.querySelector("input[type=checkbox]");
       if (!box) return;
       box.addEventListener("change", () => {
-        if (box.checked && hostSelect.value === "") {
-          hostSelect.value = choice.dataset.hostId;
-          hostSelect.dispatchEvent(new Event("change"));
+        if (box.checked && hostValue(hostSelect) === "") {
+          setHostValue(hostSelect, choice.dataset.hostId);
+          hostSelect.dispatchEvent(new Event("change", { bubbles: true }));
         }
       });
     });
@@ -315,74 +330,6 @@
     sync();
   };
 
-  const wireNewVm = (form) => {
-    const review = (key) => document.querySelector(`[data-review="${key}"]`);
-    const setReview = (key, value) => {
-      const element = review(key);
-      if (element) element.textContent = value;
-    };
-    const field = (id) => form.querySelector(`#${id}`);
-    const custom = form.querySelector("[data-size-custom]");
-    const presets = Array.from(form.querySelectorAll("[data-size-preset]"));
-
-    const showSize = () => {
-      const memory = field("vm_ram").value.trim();
-      const disk = field("vm_disk").value.trim();
-      setReview("size", `${field("vm_vcpus").value} vCPU, ${memory}, ${disk}`);
-    };
-
-    const pickSize = () => {
-      const chosen = presets.find((radio) => radio.checked);
-      if (!chosen) return;
-      const isCustom = chosen.value === "custom";
-      if (custom) custom.classList.toggle("d-none", !isCustom);
-      if (!isCustom) {
-        field("vm_vcpus").value = chosen.dataset.vcpus;
-        field("vm_ram").value = chosen.dataset.ram;
-        field("vm_disk").value = chosen.dataset.disk;
-      }
-      showSize();
-    };
-
-    const showSystem = () => {
-      const select = field("vm_os");
-      const option = select && select.options[select.selectedIndex];
-      if (option) setReview("os", option.textContent);
-    };
-
-    const showHost = () => {
-      const select = field("vm_host");
-      if (!select) return;
-      const option = select.options[select.selectedIndex];
-      setReview("host", select.value === "" ? "Best fit" : option.textContent);
-    };
-
-    const showAddress = () => {
-      const pick = form.querySelector("[data-ip-mode][value=pick]");
-      const select = form.querySelector("[data-ip-select]");
-      const next = form.querySelector("[data-ip-next]");
-      if (pick && pick.checked && select) setReview("address", select.value);
-      else setReview("address", capitalize(next && next.textContent.trim() ? next.textContent.trim() : "none free"));
-    };
-
-    presets.forEach((radio) => radio.addEventListener("change", pickSize));
-    ["vm_vcpus", "vm_ram", "vm_disk"].forEach((id) => field(id).addEventListener("input", showSize));
-    const system = field("vm_os");
-    if (system) system.addEventListener("change", showSystem);
-    const host = field("vm_host");
-    if (host) host.addEventListener("change", () => {
-      showHost();
-      showAddress();
-    });
-    form.addEventListener("change", (event) => {
-      if (event.target.matches && event.target.matches("[data-ip-mode], [data-ip-select]")) showAddress();
-    });
-    showSize();
-    showSystem();
-    showHost();
-    showAddress();
-  };
-
   const init = () => {
     document.querySelectorAll("[data-password-choice]").forEach(wirePasswordChoice);
     document.querySelectorAll("[data-ip-picker]").forEach(wireIpPicker);
@@ -394,7 +341,6 @@
     document.querySelectorAll("[data-console]").forEach(wireConsole);
     document.querySelectorAll("[data-vm-state]").forEach(wireVmState);
     document.querySelectorAll("[data-run-form]").forEach(wireRun);
-    document.querySelectorAll("[data-new-vm]").forEach(wireNewVm);
     wireSparks();
     wireSubmitOnChange();
     wireProtectSwitch();
