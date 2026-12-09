@@ -216,7 +216,7 @@ module Hotdish
             address: Params.address(fields),
             firmware: Params.text(fields, "firmware").try { |raw| raw == "auto" ? nil : raw },
             tpm: tpm,
-            protected: Params.bool(Params.text(fields, "protected"), true),
+            protected: Params.bool_or(Params.text(fields, "protected"), true),
             firewall_ids: Params.firewall_ids(fields)
           )
         end
