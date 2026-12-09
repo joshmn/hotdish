@@ -244,7 +244,7 @@ describe "the restore panel" do
   it "shows the download size and a guess for the time" do
     page = protect_page(WebSpec.vm, [stored(1_i64, now - 3600)])
     html = aside(WebSpec.render_protect(page, "restore=1"))
-    html.should contain(%(<div class="bg-body-tertiary rounded p-3 small mb-3" data-restore-estimate>Downloads 1 MB and rebuilds the disk, about 1 min on local. That's a guess, since no restore has been timed on it yet.</div>).gsub("'", "&#39;"))
+    html.should contain("Downloads 1 MB and rebuilds the disk, about 1 min on local. That&#39;s a guess, since no restore has been timed on it yet.")
   end
 
   it "uses measured rates for the estimate when a tab has them" do

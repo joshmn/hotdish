@@ -121,7 +121,7 @@
       if (estimate) {
         var map = estimates();
         var key = replacing && vmHost ? vmHost : (host ? host.value : "");
-        if (map[key]) estimate.textContent = map[key];
+        estimate.textContent = map[key] || estimate.getAttribute("data-restore-fallback") || "";
       }
     }
 
@@ -142,6 +142,7 @@
     function open(link) {
       form.setAttribute("action", link.getAttribute("data-restore-action") || "");
       form.setAttribute("data-restore-estimates", link.getAttribute("data-restore-estimates") || "{}");
+      if (estimate) estimate.setAttribute("data-restore-fallback", link.getAttribute("data-restore-fallback") || "");
       var label = panel.querySelector("[data-restore-label]");
       if (label) label.textContent = link.getAttribute("data-restore-label") || "";
       var age = panel.querySelector("[data-restore-age]");
