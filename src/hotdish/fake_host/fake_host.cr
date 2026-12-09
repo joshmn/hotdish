@@ -433,6 +433,42 @@ module Hotdish
       end
     end
 
+    def hardware : HostTypes::Hardware?
+      gib = 1024_i64 * 1024 * 1024
+      HostTypes::Hardware.new(
+        cpu_model: "AMD EPYC 7443P 24-Core Processor",
+        sockets: 1,
+        cores: 24,
+        threads: 48,
+        base_mhz: 2850.0,
+        max_mhz: 4035.0,
+        virtualization: true,
+        sys_vendor: "Supermicro",
+        product_name: "AS -1114S-WN10RT",
+        board_vendor: "Supermicro",
+        board_name: "H12SSW-NTR",
+        bios_version: "2.5",
+        bios_date: "09/14/2022",
+        memory_total_bytes: 64_i64 * gib,
+        dimm_count: 4,
+        memory_type: "DDR4",
+        memory_speed_mts: 3200,
+        ecc: true,
+        disks: [
+          HostTypes::HardwareDisk.new("nvme0n1", "SAMSUNG MZQL21T9HCJR-00A07", 1_920_383_410_176_i64, false, true, "S64GNE0R500123"),
+          HostTypes::HardwareDisk.new("nvme1n1", "SAMSUNG MZQL21T9HCJR-00A07", 1_920_383_410_176_i64, false, true, "S64GNE0R500124"),
+          HostTypes::HardwareDisk.new("sda", "ST8000NM017B-2TJ103", 8_001_563_222_016_i64, true, false, "WWZ1ABCD"),
+        ],
+        nics: [
+          HostTypes::HardwareNic.new("eno1", "3c:ec:ef:12:34:56", 10000, "ixgbe", true),
+          HostTypes::HardwareNic.new("eno2", "3c:ec:ef:12:34:57", nil, "ixgbe", false),
+        ],
+        gpus: [
+          HostTypes::HardwareGpu.new("0000:c4:00.0", "1a03", "2000", "ASPEED Technology, Inc. ASPEED Graphics Family"),
+        ]
+      )
+    end
+
     def capacity : HostTypes::Capacity
       domains = @mutex.synchronize { @domains.values }
       HostTypes::Capacity.new(
@@ -444,7 +480,11 @@ module Hotdish
         memory_allocated_mb: domains.sum(0_i64, &.ram_mb),
         cpu_count: 32,
         vcpus_allocated: domains.sum(0, &.vcpus),
-        scratch_free_bytes: 600_000_000_000_i64
+        scratch_free_bytes: 600_000_000_000_i64,
+        cpu_model: "AMD EPYC 7443P 24-Core Processor",
+        os_name: "Ubuntu 24.04.1 LTS",
+        kernel_running: "6.8.0-45-generic",
+        kernel_installed: "6.8.0-49-generic"
       )
     end
 

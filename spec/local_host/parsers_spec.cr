@@ -491,3 +491,15 @@ describe Hotdish::LocalHost::Parsers::Du do
     })
   end
 end
+
+describe Hotdish::LocalHost::Parsers::HostFacts do
+  it "reads the cpu model, the os name and the newest kernel" do
+    facts = Hotdish::LocalHost::Parsers::HostFacts
+    facts.cpu_model("processor\t: 0\nvendor_id\t: AuthenticAMD\nmodel name\t: AMD EPYC 7443P 24-Core Processor\n").should eq("AMD EPYC 7443P 24-Core Processor")
+    facts.cpu_model("processor\t: 0\n").should be_nil
+    facts.os_name(%(NAME="Ubuntu"\nPRETTY_NAME="Ubuntu 24.04.1 LTS"\nID=ubuntu\n)).should eq("Ubuntu 24.04.1 LTS")
+    facts.os_name("ID=alpine\n").should be_nil
+    facts.newest_kernel(["6.8.0-45-generic", "6.8.0-49-generic", "6.8.0-9-generic", "extra"]).should eq("6.8.0-49-generic")
+    facts.newest_kernel([] of String).should be_nil
+  end
+end

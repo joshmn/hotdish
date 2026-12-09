@@ -153,7 +153,63 @@ module Hotdish
       memory_allocated_mb : Int64,
       cpu_count : Int32,
       vcpus_allocated : Int32,
-      scratch_free_bytes : Int64 do
+      scratch_free_bytes : Int64,
+      cpu_model : String? = nil,
+      os_name : String? = nil,
+      kernel_running : String? = nil,
+      kernel_installed : String? = nil do
+      include JSON::Serializable
+    end
+
+    record HardwareDisk,
+      name : String,
+      model : String? = nil,
+      size_bytes : Int64? = nil,
+      rotational : Bool? = nil,
+      nvme : Bool = false,
+      serial : String? = nil do
+      include JSON::Serializable
+    end
+
+    record HardwareNic,
+      name : String,
+      mac : String? = nil,
+      speed_mbps : Int32? = nil,
+      driver : String? = nil,
+      up : Bool? = nil do
+      include JSON::Serializable
+    end
+
+    record HardwareGpu,
+      address : String,
+      vendor_id : String,
+      device_id : String,
+      name : String? = nil do
+      include JSON::Serializable
+    end
+
+    record Hardware,
+      cpu_model : String? = nil,
+      sockets : Int32? = nil,
+      cores : Int32? = nil,
+      threads : Int32? = nil,
+      base_mhz : Float64? = nil,
+      max_mhz : Float64? = nil,
+      virtualization : Bool? = nil,
+      sys_vendor : String? = nil,
+      product_name : String? = nil,
+      board_vendor : String? = nil,
+      board_name : String? = nil,
+      bios_version : String? = nil,
+      bios_date : String? = nil,
+      memory_total_bytes : Int64? = nil,
+      dimm_count : Int32? = nil,
+      memory_type : String? = nil,
+      memory_speed_mts : Int32? = nil,
+      ecc : Bool? = nil,
+      disks : Array(HardwareDisk) = [] of HardwareDisk,
+      nics : Array(HardwareNic) = [] of HardwareNic,
+      gpus : Array(HardwareGpu) = [] of HardwareGpu do
       include JSON::Serializable
     end
 

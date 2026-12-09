@@ -8,6 +8,7 @@ require "./parsers"
 require "./cloud_init"
 require "./guest_agent"
 require "./host_sampler"
+require "./hardware"
 require "./domain_sampler"
 require "./serial_session"
 require "./streamer"
@@ -60,9 +61,12 @@ module Hotdish
     property bridge_filter_switch : String = "/proc/sys/net/bridge/bridge-nf-call-iptables"
     property bridge_filter6_switch : String = "/proc/sys/net/bridge/bridge-nf-call-ip6tables"
     property forward6_dir : String = "/etc/hotdish/vm6"
+    property os_release_path : String = "/etc/os-release"
+    property kernel_modules_dir : String = "/lib/modules"
     getter proc_root : String = "/proc"
     getter agent : GuestAgent = GuestAgent.new
     getter host_sampler : HostSampler = HostSampler.new
+    getter hardware_probe : HardwareProbe = HardwareProbe.new
     getter domain_sampler : DomainSampler = DomainSampler.new
     getter image_fetcher : ImageFetcher = ImageFetcher.new
 
@@ -77,6 +81,7 @@ module Hotdish
     def proc_root=(value : String) : String
       @proc_root = value
       host_sampler.proc_root = value
+      hardware_probe.proc_root = value
       value
     end
 
@@ -603,8 +608,23 @@ module Hotdish
         memory_allocated_mb: domains.sum(0_i64, &.max_memory_kb) // 1024,
         cpu_count: cpu_count,
         vcpus_allocated: domains.sum(0, &.vcpus),
-        scratch_free_bytes: scratch_free
+        scratch_free_bytes: scratch_free,
+        cpu_model: read_fact { Parsers::HostFacts.cpu_model(File.read(File.join(proc_root, "cpuinfo"))) },
+        os_name: read_fact { Parsers::HostFacts.os_name(File.read(os_release_path)) },
+        kernel_running: read_fact { File.read(File.join(proc_root, "sys", "kernel", "osrelease")).strip.presence },
+        kernel_installed: read_fact { Parsers::HostFacts.newest_kernel(Dir.children(kernel_modules_dir)) }
       )
+    end
+
+    def hardware : HostTypes::Hardware?
+      hardware_probe.kvm_device = kvm_device
+      hardware_probe.probe
+    end
+
+    private def read_fact(& : -> String?) : String?
+      yield
+    rescue File::Error
+      nil
     end
 
     def backup_chains? : Bool

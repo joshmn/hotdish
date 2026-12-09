@@ -491,6 +491,13 @@ module Hotdish
         call("capacity", nil, Capacity)
       end
 
+      def hardware : Hardware?
+        call("hardware", nil, Hardware)
+      rescue error : Host::Error
+        raise error unless old_agent?(error)
+        nil
+      end
+
       def backup(request : BackupRequest, reporter : Jobs::Reporter) : BackupResult
         job_call(reporter, "backup", BackupResult) { |job_id| Protocol::Params::Backup.new(job_id: job_id, request: request) }
       end

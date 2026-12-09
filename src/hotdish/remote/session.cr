@@ -137,6 +137,7 @@ module Hotdish
         restart_dedupe(hello)
         Hotdish.db.writer.exec("UPDATE hosts SET outdated = 0, cert_fingerprint_previous = CASE WHEN cert_fingerprint = ? THEN NULL ELSE cert_fingerprint_previous END WHERE id = ?", @fingerprint, @host_id)
         Hosts.register(@remote)
+        Monitoring::Sampler.forget_hardware(@host_id)
         @liveness.seen(@host_id)
         Hotdish.db.writer.exec("UPDATE hosts SET agent_version = ?, arch = ?, status = 'catching_up', last_seen_at = unixepoch(), behind_events = ? WHERE id = ?", hello.version, hello.arch, hello.pending_events, @host_id)
         Events.publish("host:#{@host_id}", "status", {status: "catching_up"})

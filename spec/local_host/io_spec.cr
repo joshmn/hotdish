@@ -408,6 +408,49 @@ describe "Hotdish::LocalHost#capacity" do
     capacity.disk_allocated_virtual_bytes.should eq(8589934592_i64 * 2)
   end
 
+  it "reports the cpu model, system and kernels" do
+    harness = SpecSupport::Harness.new
+    proc = fake_proc(harness.root)
+    harness.host.proc_root = proc
+    File.write(File.join(proc, "cpuinfo"), "processor\t: 0\nmodel name\t: AMD EPYC 7443P 24-Core Processor\n")
+    Dir.mkdir_p(File.join(proc, "sys", "kernel"))
+    File.write(File.join(proc, "sys", "kernel", "osrelease"), "6.8.0-45-generic\n")
+    release = File.join(harness.root, "os-release")
+    File.write(release, %(PRETTY_NAME="Ubuntu 24.04.1 LTS"\n))
+    harness.host.os_release_path = release
+    modules = File.join(harness.root, "modules")
+    Dir.mkdir_p(File.join(modules, "6.8.0-45-generic"))
+    Dir.mkdir_p(File.join(modules, "6.8.0-49-generic"))
+    harness.host.kernel_modules_dir = modules
+    Dir.mkdir_p(Hotdish::Paths.disks)
+    Dir.mkdir_p(Hotdish::Paths.scratch)
+    harness.runner.on("virsh", "-c", "qemu:///system", "list", stdout: "")
+    harness.runner.on("df", stdout: "1B-blocks Avail\n10 5\n")
+    harness.runner.on("nproc", stdout: "4\n")
+    capacity = harness.host.capacity
+    capacity.cpu_model.should eq("AMD EPYC 7443P 24-Core Processor")
+    capacity.os_name.should eq("Ubuntu 24.04.1 LTS")
+    capacity.kernel_running.should eq("6.8.0-45-generic")
+    capacity.kernel_installed.should eq("6.8.0-49-generic")
+  end
+
+  it "leaves the facts empty when the files are missing" do
+    harness = SpecSupport::Harness.new
+    harness.host.proc_root = fake_proc(harness.root)
+    harness.host.os_release_path = File.join(harness.root, "nope")
+    harness.host.kernel_modules_dir = File.join(harness.root, "nope-dir")
+    Dir.mkdir_p(Hotdish::Paths.disks)
+    Dir.mkdir_p(Hotdish::Paths.scratch)
+    harness.runner.on("virsh", "-c", "qemu:///system", "list", stdout: "")
+    harness.runner.on("df", stdout: "1B-blocks Avail\n10 5\n")
+    harness.runner.on("nproc", stdout: "4\n")
+    capacity = harness.host.capacity
+    capacity.cpu_model.should be_nil
+    capacity.os_name.should be_nil
+    capacity.kernel_running.should be_nil
+    capacity.kernel_installed.should be_nil
+  end
+
   it "caches virtual sizes by mtime" do
     harness = SpecSupport::Harness.new
     harness.host.proc_root = fake_proc(harness.root)

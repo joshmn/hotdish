@@ -24,6 +24,79 @@ module Hotdish
         Runtime.every(-> { Checkins.sample }, "monitoring-sampler") { tick }
         Runtime.every(60.seconds, "monitoring-agents") { check_agents_everywhere }
         Runtime.every(5.minutes, "monitoring-tailscale") { poll_tailscale }
+        Runtime.every(2.minutes, "monitoring-capacity") { sample_capacity_everywhere }
+        Runtime.every(5.minutes, "monitoring-images") { sample_images_everywhere }
+      end
+
+      def self.sample_images_everywhere : Nil
+        Hosts.all.each do |host|
+          next unless host.online?
+          key = "images:#{host.id}"
+          next if Monitoring.in_flight?(key)
+          spawn(name: "monitoring-images-#{host.id}") { sample_images(host) }
+        end
+      end
+
+      def self.sample_images(host : Host) : Array(String)?
+        Monitoring.with_timeout(disk_timeout, "images:#{host.id}") { VMs::CachedImages.refresh(host) }
+      rescue error
+        Log.warn(exception: error) { "couldn't list images on host #{host.id}" }
+        nil
+      end
+
+      def self.sample_capacity_everywhere : Nil
+        Hosts.all.each do |host|
+          next unless host.online?
+          key = "capacity:#{host.id}"
+          next if Monitoring.in_flight?(key)
+          spawn(name: "monitoring-capacity-#{host.id}") { sample_capacity(host) }
+        end
+      end
+
+      def self.sample_capacity(host : Host, now : Int64 = Monitoring.now_unix) : HostTypes::Capacity?
+        capacity = Monitoring.with_timeout(disk_timeout, "capacity:#{host.id}") { host.capacity }
+        return unless capacity
+        Monitoring.store.store_capacity(host.id, capacity, now)
+        store_facts(host.id, capacity)
+        sample_hardware(host) unless hardware_known?(host.id)
+        Events.publish("host:#{host.id}", "capacity", capacity)
+        capacity
+      rescue error
+        Log.warn(exception: error) { "couldn't read capacity on host #{host.id}" }
+        nil
+      end
+
+      @@hardware_known = Set(Int64).new
+      @@hardware_mutex = Mutex.new
+
+      def self.hardware_known?(host_id : Int64) : Bool
+        @@hardware_mutex.synchronize { @@hardware_known.includes?(host_id) }
+      end
+
+      def self.forget_hardware(host_id : Int64) : Nil
+        @@hardware_mutex.synchronize { @@hardware_known.delete(host_id) }
+      end
+
+      def self.sample_hardware(host : Host) : HostTypes::Hardware?
+        @@hardware_mutex.synchronize { @@hardware_known << host.id }
+        hardware = host.hardware
+        store_hardware(host.id, hardware) if hardware
+        hardware
+      rescue error
+        forget_hardware(host.id)
+        Log.warn(exception: error) { "couldn't read hardware on host #{host.id}" }
+        nil
+      end
+
+      def self.store_hardware(host_id : Int64, hardware : HostTypes::Hardware) : Nil
+        Hotdish.db.writer.exec("UPDATE hosts SET hardware_json = ?, hardware_at = unixepoch() WHERE id = ?", hardware.to_json, host_id)
+      end
+
+      def self.store_facts(host_id : Int64, capacity : HostTypes::Capacity) : Nil
+        return if capacity.cpu_model.nil? && capacity.os_name.nil? && capacity.kernel_running.nil? && capacity.kernel_installed.nil?
+        Hotdish.db.writer.exec(
+          "UPDATE hosts SET cpu_model = COALESCE(?, cpu_model), os_name = COALESCE(?, os_name), kernel_running = COALESCE(?, kernel_running), kernel_installed = COALESCE(?, kernel_installed) WHERE id = ?",
+          capacity.cpu_model, capacity.os_name, capacity.kernel_running, capacity.kernel_installed, host_id)
       end
 
       def self.tick : Nil

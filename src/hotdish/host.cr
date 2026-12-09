@@ -352,6 +352,10 @@ module Hotdish
     abstract def domain_stats : Array(DomainStats)
     abstract def capacity : Capacity
 
+    def hardware : Hardware?
+      nil
+    end
+
     abstract def backup(request : BackupRequest, reporter : Jobs::Reporter) : BackupResult
     abstract def restore(request : RestoreRequest, reporter : Jobs::Reporter) : Nil
     abstract def cancel_domain_job(name : String) : Nil

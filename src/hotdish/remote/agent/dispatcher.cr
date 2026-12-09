@@ -138,6 +138,7 @@ module Hotdish
           when "host_stats"        then @host.host_stats.to_json
           when "domain_stats"      then @host.domain_stats.to_json
           when "capacity"          then @host.capacity.to_json
+          when "hardware"          then @host.hardware.to_json
           when "backup"
             p = params(request, Protocol::Params::Backup)
             job(p[:job_id], "backup", p[:request].vm_name) { |reporter| @host.backup(p[:request], reporter) }.to_json
