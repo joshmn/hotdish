@@ -48,7 +48,14 @@
       body: new URLSearchParams(new FormData(form)),
       credentials: "same-origin"
     })
-      .then(response => response.json())
+      .then(response => response.text().then(text => {
+        try {
+          return JSON.parse(text);
+        } catch (error) {
+          const reason = text.trim() || `the panel answered ${response.status}`;
+          return { ok: false, message: `The test didn't run: ${reason}.` };
+        }
+      }))
       .then(data => show(data.ok, data.message))
       .catch(() => show(false, "The test didn't finish. Check your connection, then try again."))
       .finally(() => {
@@ -62,13 +69,6 @@
     if (!input) return;
     const submit = document.querySelector(input.dataset.confirmSubmit);
     if (submit) submit.disabled = input.value !== input.dataset.confirmValue;
-  });
-
-  document.addEventListener("change", event => {
-    const target = event.target;
-    if (!target.matches || !target.matches("[data-submit-on-change]")) return;
-    const form = target.closest("form");
-    if (form) form.requestSubmit();
   });
 
   document.addEventListener("hidden.bs.modal", event => {

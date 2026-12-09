@@ -315,7 +315,7 @@
     radios.forEach((radio) => {
       radio.addEventListener("change", () => {
         if (!radio.checked) return;
-        mode = radio.value;
+        setMode(radio.value);
         term.reset();
         connect();
       });

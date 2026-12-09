@@ -286,6 +286,13 @@
     }
   });
 
+  document.addEventListener("change", (event) => {
+    const target = event.target;
+    if (!target.matches || !target.matches("[data-submit-on-change]")) return;
+    const form = target.closest("form");
+    if (form) form.requestSubmit();
+  });
+
   document.addEventListener("hidden.bs.modal", (event) => {
     event.target.querySelectorAll("form[data-confirm-name]").forEach((form) => {
       form.reset();
