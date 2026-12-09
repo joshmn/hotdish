@@ -691,6 +691,7 @@ module Hotdish
             conn.exec("DELETE FROM private_networks WHERE host_id = ?", id)
             conn.exec("DELETE FROM metrics_1m WHERE host_id = ?", id)
             conn.exec("DELETE FROM metrics_1h WHERE host_id = ?", id)
+            conn.exec("DELETE FROM bandwidth_daily WHERE host_id = ?", id)
             conn.exec("UPDATE alerts SET host_id = NULL WHERE host_id = ?", id)
             conn.exec("DELETE FROM hosts WHERE id = ?", id)
           end

@@ -53,7 +53,7 @@
           <% bw.usage.each do |usage| %>
           <tr>
             <td class="ps-0 fw-medium">
-              <% if Hotdish::VMs::Repo.find_by_name?(usage.name) %>
+              <% unless usage.deleted %>
               <a href="<%= h(Hotdish::Web::VMPresenter.path(usage.name, "/monitoring?month=#{bw.month}#bandwidth")) %>"><%= h(usage.name) %></a>
               <% else %>
               <%= h(usage.name) %> <span class="text-body-secondary fw-normal">(deleted)</span>
