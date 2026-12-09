@@ -1,3 +1,5 @@
+require "../guest_scripts/ssh_keys"
+require "../guest_scripts/network_migration"
 require "json"
 require "../service"
 require "../restarts"
@@ -13,35 +15,6 @@ module Hotdish
       record ImportPick, name : String, username : String
 
       GIB = 1024_i64 * 1024 * 1024
-
-      ADD_KEY = <<-'SH'
-        set -e
-        home=$(getent passwd "$1" | cut -d: -f6)
-        [ -n "$home" ] || exit 3
-        key=$(cat)
-        install -d -m 700 -o "$1" -g "$(id -gn "$1")" "$home/.ssh"
-        touch "$home/.ssh/authorized_keys"
-        grep -qxF "$key" "$home/.ssh/authorized_keys" || printf '%s\n' "$key" >> "$home/.ssh/authorized_keys"
-        chown "$1:$(id -gn "$1")" "$home/.ssh/authorized_keys"
-        chmod 600 "$home/.ssh/authorized_keys"
-        SH
-
-      BACKUP_NETWORK = <<-'SH'
-        set -e
-        rm -rf "$1.hotdish-backup"
-        cp -a "$1" "$1.hotdish-backup"
-        find "$1" -maxdepth 1 -type f ! -name "$2" -delete
-        SH
-
-      RESTORE_NETWORK = <<-'SH'
-        set -e
-        rm -rf "$1"
-        cp -a "$1.hotdish-backup" "$1"
-        SH
-
-      CLOUD_INIT_NETWORK_OFF = <<-'SH'
-        if [ -d /etc/cloud/cloud.cfg.d ]; then printf 'network: {config: disabled}\n' > /etc/cloud/cloud.cfg.d/99-hotdish-network.cfg; fi
-        SH
 
       class_property import_agent_wait : Time::Span = 3.minutes
 
@@ -221,7 +194,7 @@ module Hotdish
 
       private def self.add_panel_key(host : Host, vm : VM) : Nil
         raise Error.new("no login user was picked") if vm.username.empty?
-        result = host.exec(vm.name, ["/bin/sh", "-c", ADD_KEY, "hotdish", vm.username], Keys.ssh_public_key, 30.seconds)
+        result = host.exec(vm.name, ["/bin/sh", "-c", GuestScripts::SSHKeys::ADD_PANEL_KEY, "hotdish", vm.username], Keys.ssh_public_key, 30.seconds)
         raise Error.new(result.stderr.strip.presence || "exit #{result.exit_code}") unless result.success?
       end
 
@@ -231,12 +204,12 @@ module Hotdish
         dir = File.dirname(path)
         main = addresses.find(&.is_primary) || addresses.first? || raise Error.new("it has no addresses on record")
         reporter.phase("switching #{vm.name}'s network settings, the old ones go to #{dir}.hotdish-backup")
-        run_guest(host, vm, ["/bin/sh", "-c", BACKUP_NETWORK, "hotdish", dir, File.basename(path)])
+        run_guest(host, vm, ["/bin/sh", "-c", GuestScripts::NetworkMigration::BACKUP, "hotdish", dir, File.basename(path)])
         write_network(host, vm, addresses)
-        run_guest(host, vm, ["/bin/sh", "-c", CLOUD_INIT_NETWORK_OFF])
+        run_guest(host, vm, ["/bin/sh", "-c", GuestScripts::NetworkMigration::DISABLE_CLOUD_INIT])
         apply_network(host, vm, reporter)
         return if wait_for_address(host, vm.name, main.address)
-        run_guest(host, vm, ["/bin/sh", "-c", RESTORE_NETWORK, "hotdish", dir])
+        run_guest(host, vm, ["/bin/sh", "-c", GuestScripts::NetworkMigration::RESTORE, "hotdish", dir])
         GuestOs.apply_main(host, vm, profile, netplan_timeout)
         raise Error.new("#{vm.name} didn't answer on #{main.address} with the new settings, so its old ones are back")
       end
