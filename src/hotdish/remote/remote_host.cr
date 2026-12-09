@@ -112,11 +112,15 @@ module Hotdish
         return false unless reporter
         case event.op
         when "log"
-          event.line.try { |line| reporter.log(line) }
+          event.line.try { |line| reporter.relay(job_line(event, line)) }
         when "progress"
           event.progress.try { |progress| reporter.progress(progress) }
         end
         true
+      end
+
+      def job_line(event : Protocol::JobEvent, line : String) : Jobs::Line
+        Jobs::Line.new(line, event.at_ms || Jobs::Line.now_ms, id, name, event.ref.try(&.[0, 64]), event.ref ? event.seq : nil)
       end
 
       def reporter?(job_id : Int64) : Bool

@@ -1,3 +1,5 @@
+require "./lines"
+
 module Hotdish
   module Jobs
     class Cancelled < Exception
@@ -20,6 +22,10 @@ module Hotdish
       abstract def log(line : String) : Nil
       abstract def progress(progress : Progress) : Nil
       abstract def cancelled? : Bool
+
+      def relay(line : Line) : Nil
+        log(line.text)
+      end
 
       def phase(name : String) : Nil
         progress(Progress.new(name))

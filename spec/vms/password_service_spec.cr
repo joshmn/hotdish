@@ -21,7 +21,7 @@ end
 private def stored_text : String
   parts = [] of String
   Hotdish.db.reader.query_each("SELECT details FROM audit_log") { |rs| parts << rs.read(String) }
-  Hotdish.db.reader.query_each("SELECT params || ' ' || log || ' ' || COALESCE(error, '') FROM jobs") { |rs| parts << rs.read(String) }
+  Hotdish.db.reader.query_each("SELECT params || ' ' || log || ' ' || COALESCE(error, '') || ' ' || COALESCE((SELECT group_concat(line, ' ') FROM job_lines WHERE job_id = jobs.id), '') FROM jobs") { |rs| parts << rs.read(String) }
   Hotdish.db.reader.query_each("SELECT COALESCE(created_with, '') || ' ' || notes FROM vms") { |rs| parts << rs.read(String) }
   parts.join("\n")
 end

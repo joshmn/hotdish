@@ -19,7 +19,7 @@ module Hotdish
       SEQUENCE_KEY = "agent_backup_seq"
       KEEP_RUNS    = 12
 
-      record StoredRun, started_at : Int64, finished_at : Int64?, status : String do
+      record StoredRun, started_at : Int64, finished_at : Int64?, status : String, ref : String? = nil do
         include JSON::Serializable
       end
 
@@ -33,7 +33,7 @@ module Hotdish
           -> : Remote::AgentConfig? { client.configs.load },
           -> { client.watch.connected? },
           -> { client.watch.last_connected },
-          ->(kind : String, vm_name : String?) { Remote::Agent::JobReporter.new(nil, kind, vm_name, ->(_event : Remote::Protocol::JobEvent) { }, ->(event : Remote::Protocol::JobEvent) { client.emit("job", event); nil }) })
+          ->(kind : String, vm_name : String?) { Remote::Agent::JobReporter.new(nil, kind, vm_name, ->(event : Remote::Protocol::JobEvent) { client.emit_live("job", event) }, ->(event : Remote::Protocol::JobEvent) { client.emit("job", event); nil }) })
         scheduler.recover
         Runtime.every(1.minute, "backups-agent-scheduler") { scheduler.tick }
       end
@@ -62,14 +62,24 @@ module Hotdish
       def recover : Nil
         runs = load_runs
         changed = false
-        runs.each_value do |list|
+        runs.each do |vm_name, list|
           list.map! do |run|
             next run unless run.status == "running"
             changed = true
-            StoredRun.new(run.started_at, run.finished_at || Remote.now, "failed")
+            settle_interrupted(vm_name, run)
+            StoredRun.new(run.started_at, run.finished_at || Remote.now, "failed", run.ref)
           end
         end
         save_runs(runs) if changed
+      end
+
+      private def settle_interrupted(vm_name : String, run : StoredRun) : Nil
+        ref = run.ref || return
+        reporter = @reporters.call("backup", vm_name)
+        reporter.ref = ref
+        reporter.started_at = run.started_at
+        reporter.log("the agent stopped in the middle of this backup, so it didn't finish")
+        reporter.finish("failed", "the agent stopped in the middle of this backup")
       end
 
       def tick(now : Time = Time.local) : Int32
@@ -112,21 +122,24 @@ module Hotdish
         request = HostTypes::BackupRequest.new(vm_name, prefix, target, recipient, {"scheduled_by" => "agent"}, plan)
         reporter = @reporters.call("backup", vm_name)
         started_at = now.to_unix
+        reporter.started_at = started_at
+        ref = reporter.ref
         began = Time.instant
         ended = -> { started_at + (Time.instant - began).total_seconds.to_i64 }
-        add_run(vm_name, StoredRun.new(started_at, nil, "running"))
+        add_run(vm_name, StoredRun.new(started_at, nil, "running", ref))
+        reporter.announce
         reporter.log("can't reach the panel, so the agent is backing up #{vm_name} on its own")
         begin
           result = @runner.call(request, reporter)
-          add_run(vm_name, StoredRun.new(started_at, ended.call, "succeeded"))
+          add_run(vm_name, StoredRun.new(started_at, ended.call, "succeeded", ref))
           reporter.finish("succeeded", nil, JSON.parse(result.to_json))
         rescue ex : Jobs::Cancelled
-          add_run(vm_name, StoredRun.new(started_at, ended.call, "cancelled"))
+          add_run(vm_name, StoredRun.new(started_at, ended.call, "cancelled", ref))
           reporter.finish("cancelled", "cancelled")
         rescue ex
           message = ex.message || ex.class.name
           Log.warn { "the scheduled backup of #{vm_name} failed: #{message}" }
-          add_run(vm_name, StoredRun.new(started_at, ended.call, "failed"))
+          add_run(vm_name, StoredRun.new(started_at, ended.call, "failed", ref))
           reporter.finish("failed", message)
         end
       end

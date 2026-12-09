@@ -263,7 +263,7 @@ module Hotdish
       def self.adopt_on_boot : Nil
         if incoming = Settings.string(INCOMING).to_i64?
           Hotdish.db.writer.exec("UPDATE jobs SET status = 'succeeded', error = NULL, finished_at = unixepoch() WHERE id = ? AND status IN ('queued', 'running', 'waiting')", incoming)
-          Hotdish.db.writer.exec("UPDATE jobs SET log = log || ? WHERE id = ?", "#{Time.local.to_s("%H:%M:%S")} the panel came up on its new machine\n", incoming)
+          Jobs::DatabaseReporter.new(incoming).log("the panel came up on its new machine") if Jobs.find(incoming)
           Settings.delete(INCOMING)
           Log.info { "this panel was moved here by job #{incoming}" }
         end

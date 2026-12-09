@@ -368,7 +368,7 @@ describe Hotdish::Remote::Join::Watcher do
       Hotdish::Remote::Join.pending.should be_empty
       Hotdish::Remote::Join.status(Hotdish::Remote::Join.find(created.row.id).not_nil!).should eq("connected")
       Hotdish.db.reader.query_one("SELECT address FROM hosts WHERE id = ?", rig.host_id, as: String?).should eq("203.0.113.20")
-      log = Hotdish.db.reader.query_one("SELECT log FROM jobs WHERE id = ?", job_id, as: String)
+      log = Hotdish::Jobs.find(job_id).not_nil!.log
       log.should contain("rack is connected")
       log.should contain("automatic hardening is off")
     ensure
@@ -386,7 +386,7 @@ describe Hotdish::Remote::Join::Watcher do
       Hotdish.db.writer.exec("UPDATE host_joins SET status = 'running', step = 'bridge' WHERE id = ?", created.row.id)
       job_id = Hotdish::Remote::Join::Watcher.start(created.row.id, "quiet", Hotdish::Audit::Actor.new("josh"))
       SpecSupport.eventually(5.seconds) { Hotdish.db.reader.query_one("SELECT status FROM jobs WHERE id = ?", job_id, as: String) == "failed" }
-      log = Hotdish.db.reader.query_one("SELECT log FROM jobs WHERE id = ?", job_id, as: String)
+      log = Hotdish::Jobs.find(job_id).not_nil!.log
       log.should contain("no word from the host")
       log.should contain("puts its old network back by itself within 3 minutes")
     ensure

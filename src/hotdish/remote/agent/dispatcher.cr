@@ -361,6 +361,7 @@ module Hotdish
             yield reporter
           ensure
             @mutex.synchronize { @jobs.delete(job_id) if @jobs[job_id]?.same?(reporter) }
+            @persist.call(Protocol::JobEvent.new("lines", job_id, ref: reporter.ref, lines: reporter.entries.to_a)) unless reporter.entries.empty?
           end
         end
 
