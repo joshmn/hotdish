@@ -75,20 +75,20 @@
 <% elsif page.state == "shutting_down" %>
 <p class="text-body-secondary">Shutting down. How long that takes is up to the VM, usually under a minute. If it hangs, Force off pulls the plug.</p>
 <% end %>
-<dl class="row row-cols-2 row-cols-md-4 row-cols-xl-7 g-3 mb-4">
-  <div class="col"><dt>State</dt><dd><span data-vm-state="<%= h(vm.name) %>" data-vm-status="<%= h(page.state == "moving" ? "moving" : vm.status) %>" data-vm-desired="<%= h(vm.desired_state) %>"><%= state_dot(page.state == "shut_off" ? "stopped" : page.state) %></span></dd></div>
-  <div class="col"><dt>Host</dt><dd><a href="/hosts/<%= vm.host_id %>"><%= h(page.host_name) %></a></dd></div>
+<dl class="row row-cols-2 row-cols-md-4 g-3 mb-4">
+  <div class="col col-xl"><dt>State</dt><dd><span data-vm-state="<%= h(vm.name) %>" data-vm-status="<%= h(page.state == "moving" ? "moving" : vm.status) %>" data-vm-desired="<%= h(vm.desired_state) %>"><%= state_dot(page.state == "shut_off" ? "stopped" : page.state) %></span><% if since = page.state_duration %><span class="text-body-secondary" data-vm-since>, <%= h(since) %></span><% end %></dd></div>
+  <div class="col col-xl"><dt>Host</dt><dd><a href="/hosts/<%= vm.host_id %>"><%= h(page.host_name) %></a></dd></div>
   <% if ip = vm.ip_address %>
-  <div class="col"><dt>Public IP</dt><dd class="font-monospace"><%= h(ip) %></dd></div>
+  <div class="col col-xl"><dt>Public IP</dt><dd class="font-monospace"><%= h(ip) %></dd></div>
   <% elsif vm.ipv6_address %>
-  <div class="col"><dt>Public IP</dt><dd class="text-body-secondary">None (IPv6 only)</dd></div>
+  <div class="col col-xl"><dt>Public IP</dt><dd class="text-body-secondary">None (IPv6 only)</dd></div>
   <% else %>
-  <div class="col"><dt>Public IP</dt><dd class="font-monospace">-</dd></div>
+  <div class="col col-xl"><dt>Public IP</dt><dd class="font-monospace">-</dd></div>
   <% end %>
-  <div class="col"><dt>Tailscale</dt><dd class="font-monospace"><%= h(vm.tailscale_ip || "-") %></dd></div>
-  <div class="col"><dt>System</dt><dd><%= h(page.image_name) %></dd></div>
-  <div class="col"><dt>Size</dt><dd><%= vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(vm.ram_mb)) %>, <%= vm.disk_gb + page.data_disk_gb %> GB<% unless page.data_disks.empty? %><span class="d-block small text-body-secondary"><%= h(page.disk_text) %></span><% end %></dd></div>
-  <div class="col"><dt>Last backup</dt>
+  <div class="col col-xl"><dt>Tailscale</dt><dd class="font-monospace"><%= h(vm.tailscale_ip || "-") %></dd></div>
+  <div class="col col-xl"><dt>System</dt><dd><%= h(page.image_name) %></dd></div>
+  <div class="col col-xl"><dt>Size</dt><dd><%= vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(vm.ram_mb)) %>, <%= vm.disk_gb + page.data_disk_gb %> GB<% unless page.data_disks.empty? %><span class="d-block small text-body-secondary"><%= h(page.disk_text) %></span><% end %></dd></div>
+  <div class="col col-xl"><dt>Last backup</dt>
     <% if page.last_backup_failed? %>
     <dd class="text-danger-emphasis">Failed <%= h(time_ago(page.last_backup.try { |backup| backup.finished_at || backup.started_at })) %></dd>
     <% elsif success = page.last_success %>

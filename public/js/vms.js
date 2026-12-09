@@ -136,6 +136,19 @@
     });
   };
 
+  const wireConnectSwap = (button) => {
+    const input = document.querySelector(button.dataset.connectSwap);
+    if (!input) return;
+    button.addEventListener("click", () => {
+      const command = button.dataset.command;
+      const label = button.dataset.otherLabel;
+      button.dataset.command = input.value;
+      button.dataset.otherLabel = button.textContent;
+      input.value = command;
+      button.textContent = label;
+    });
+  };
+
   const wireJobReload = (element) => {
     const api = hd();
     if (!api || element.dataset.reloadBound === "1") return;
@@ -221,12 +234,18 @@
     const api = hd();
     if (!api) return;
     let status = element.dataset.vmStatus || "ready";
+    const since = element.parentElement ? element.parentElement.querySelector("[data-vm-since]") : null;
+    const shown = element.textContent.trim().toLowerCase();
+    const paint = (state) => {
+      setBadge(element, state);
+      if (since) since.classList.toggle("d-none", element.textContent.trim().toLowerCase() !== shown);
+    };
     api.subscribe(`vm:${element.dataset.vmState}`, (message) => {
       if (message.type === "state" && message.data) {
         status = message.data.status || status;
-        if (status !== "ready") setBadge(element, status);
+        if (status !== "ready") paint(status);
       } else if (message.type === "stats" && isStats(message.data) && status === "ready") {
-        setBadge(element, liveState(message.data.state, element.dataset.vmDesired));
+        paint(liveState(message.data.state, element.dataset.vmDesired));
       }
     });
   };
@@ -330,7 +349,103 @@
     sync();
   };
 
+  const bytesText = (value) => {
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let size = Number(value) || 0;
+    let unit = 0;
+    while (size >= 1024 && unit < units.length - 1) {
+      size /= 1024;
+      unit += 1;
+    }
+    if (unit === 0) return `${Math.round(size)} B`;
+    const rounded = size < 10 ? size.toFixed(1).replace(/\.0$/, "") : String(Math.round(size));
+    return `${rounded} ${units[unit]}`;
+  };
+
+  const agoText = (unix) => {
+    const seconds = Math.max(0, Math.round(Date.now() / 1000 - unix));
+    if (seconds < 90) return "just now";
+    if (seconds < 5400) return `${Math.round(seconds / 60)} min ago`;
+    if (seconds < 129600) return `${Math.round(seconds / 3600)} h ago`;
+    return `${Math.round(seconds / 86400)} days ago`;
+  };
+
+  const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+
+  const mono = (text) => ({ mono: text });
+
+  const monoList = (values) =>
+    values.flatMap((value, index) => (index === 0 ? [mono(value)] : [", ", mono(value)]));
+
+  const fillList = (list, lines) => {
+    list.replaceChildren(
+      ...lines.map((line) => {
+        const item = document.createElement("li");
+        (Array.isArray(line) ? line : [line]).forEach((part) => {
+          if (typeof part === "string") {
+            item.appendChild(document.createTextNode(part));
+          } else {
+            const code = document.createElement("span");
+            code.className = "font-monospace";
+            code.textContent = part.mono;
+            item.appendChild(code);
+          }
+        });
+        return item;
+      })
+    );
+  };
+
+  const deleteLines = (data) => {
+    const goes = [];
+    const stays = [];
+    const disks = data.disks.map((disk) => (disk.name === "main" ? `${disk.size_gb} GB` : `${disk.name} ${disk.size_gb} GB`));
+    goes.push(`The VM and ${data.disks.length === 1 ? "its disk" : "its disks"} on ${data.host}: ${disks.join(", ")}`);
+    if (data.snapshots == null) {
+      goes.push("Its snapshots. Hot Dish couldn't reach the host to count them");
+    } else if (data.snapshots.count > 0) {
+      goes.push(`${plural(data.snapshots.count, "snapshot", "snapshots")}, newest "${data.snapshots.newest}" from ${agoText(data.snapshots.newest_at)}`);
+    }
+    if (data.addresses.length > 0) {
+      goes.push([...monoList(data.addresses), ` ${data.addresses.length === 1 ? "goes" : "go"} back to the pool for the next VM`]);
+    }
+    if (data.tailscale != null) {
+      const label = data.tailscale.ip ? ["Its Tailscale device, ", mono(data.tailscale.ip)] : ["Its Tailscale device"];
+      if (data.tailscale.removed) goes.push(label);
+      else stays.push([...label, ". Remove it in Tailscale, or set an OAuth client under Integrations so Hot Dish can"]);
+    }
+    if (data.backups.count > 0) {
+      stays.push(
+        `${plural(data.backups.count, "backup", "backups")} in your bucket, ${bytesText(data.backups.bytes)}, newest ${agoText(data.backups.newest_at)}. You can restore one as a new VM later`
+      );
+    } else {
+      stays.push("No backups. Nothing of this VM is kept");
+    }
+    return { goes, stays };
+  };
+
+  const wireDeletePreview = (root) => {
+    const modal = root.closest(".modal");
+    if (!modal) return;
+    let loaded = false;
+    modal.addEventListener("show.bs.modal", () => {
+      if (loaded) return;
+      fetch(root.dataset.deletePreview, { headers: { Accept: "application/json" }, credentials: "same-origin" })
+        .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
+        .then((data) => {
+          const { goes, stays } = deleteLines(data);
+          fillList(root.querySelector("[data-delete-goes]"), goes);
+          fillList(root.querySelector("[data-delete-stays]"), stays);
+          root.querySelector("[data-delete-fallback]").classList.add("d-none");
+          root.querySelector("[data-delete-lists]").classList.remove("d-none");
+          loaded = true;
+        })
+        .catch(() => {});
+    });
+  };
+
   const init = () => {
+    document.querySelectorAll("[data-delete-preview]").forEach(wireDeletePreview);
     document.querySelectorAll("[data-password-choice]").forEach(wirePasswordChoice);
     document.querySelectorAll("[data-ip-picker]").forEach(wireIpPicker);
     document.querySelectorAll("[data-host-select]").forEach(wireHostFilter);
@@ -341,6 +456,7 @@
     document.querySelectorAll("[data-console]").forEach(wireConsole);
     document.querySelectorAll("[data-vm-state]").forEach(wireVmState);
     document.querySelectorAll("[data-run-form]").forEach(wireRun);
+    document.querySelectorAll("[data-connect-swap]").forEach(wireConnectSwap);
     wireSparks();
     wireSubmitOnChange();
     wireProtectSwitch();

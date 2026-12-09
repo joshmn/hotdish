@@ -28,8 +28,8 @@ describe "extra disks on the web" do
     browser = WebBrowser.session
     reply = browser.post("/vms/web01/disks", {"name" => "data", "size" => "50G"})
     reply.status.should eq(302)
-    reply.location.to_s.should eq("/vms/web01/settings#disks")
-    settings = browser.get("/vms/web01/settings").body
+    reply.location.to_s.should eq("/vms/web01/settings/resources#disks")
+    settings = browser.get("/vms/web01/settings/resources").body
     settings.should contain("Extra disks")
     settings.should contain("/dev/disk/by-id/virtio-data")
     settings.should contain("id=\"modal_disk_remove_data\"")

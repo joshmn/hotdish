@@ -5,7 +5,9 @@
     <%= side_nav(settings_items, page.section, "VM settings sections") %>
   </div>
   <div class="col-lg-8 col-xl-6">
-    <% if page.section == "access" %>
+    <% if page.section == "details" %>
+    <%= render "src/views/vms/_settings_details.ecr" %>
+    <% elsif page.section == "access" %>
     <%= render "src/views/vms/_settings_access.ecr" %>
     <% elsif page.section == "setup" %>
     <%= render "src/views/vms/_settings_setup.ecr" %>

@@ -3,6 +3,7 @@ require "http/params"
 require "./records"
 require "./vm_page"
 require "./job_text"
+require "./activity_text"
 require "./job_subjects"
 require "./snapshots_presenter"
 require "./bandwidth_presenter"
@@ -39,7 +40,7 @@ module Hotdish
         "snapshot.delete", "snapshot.revert", "backup.complete", "backup.restored", "backup.restore",
       ]
       SETTINGS_SECTIONS = [
-        {"resources", "Resources"}, {"access", "Access"}, {"setup", "VM setup"}, {"manage", "Move, reinstall, delete"},
+        {"details", "Details"}, {"resources", "Resources"}, {"access", "Access"}, {"setup", "VM setup"}, {"manage", "Move, reinstall, delete"},
       ]
       MOVED   = {"bandwidth" => {"monitoring", "bandwidth"}}
       RANGES  = Hotdish::Monitoring::Period.keys
@@ -49,6 +50,12 @@ module Hotdish
         {"Memory usage", "percent", [{"Memory", "mem"}]},
         {"Network", "bytes_per_second", [{"In", "net_rx"}, {"Out", "net_tx"}]},
         {"Disk", "bytes_per_second", [{"Read", "disk_read"}, {"Write", "disk_write"}]},
+      ]
+      OVERVIEW_RANGE  = "24h"
+      OVERVIEW_RANGES = {"1h" => "1 h", "24h" => "24 h", "7d" => "7 d", "30d" => "30 d", "90d" => "90 d"}
+      OVERVIEW_CHARTS = [
+        {"CPU", "percent", [{"CPU", "cpu"}]},
+        {"Network", "bytes_per_second", [{"out", "net_tx"}, {"in", "net_rx"}]},
       ]
       ADDRESS_LIMIT  = 512
       OUTPUT_SNIPPET = 500
@@ -401,6 +408,13 @@ module Hotdish
         end
       end
 
+      def self.overview_charts(vm : Hotdish::VMs::VM, range : String, from : Int64? = nil, to : Int64? = nil) : Array(ChartSpec)
+        OVERVIEW_CHARTS.map do |(title, unit, lines)|
+          entries = lines.map { |(label, metric)| {url: chart_url(vm, metric, range, from, to), label: label, metric: metric} }
+          ChartSpec.new(title, unit, entries.to_json)
+        end
+      end
+
       def self.details_summary(raw : String) : String
         parsed = JSON.parse(raw).as_h?
         return "" unless parsed
@@ -427,12 +441,14 @@ module Hotdish
       end
 
       def self.activity(history : Array(HistoryRow), jobs : Array(Hotdish::Jobs::Job)) : Array(ActivityRow)
+        facts = ActivityText.backup_facts(jobs.select(&.kind.==("backup")).map(&.id))
         rows = jobs.map do |job|
-          ActivityRow.new(job.started_at || job.created_at, JobText.label(job.kind), "", "/jobs/#{job.id}", job.status, job.actor, job.source_ip)
+          ActivityRow.new(job.started_at || job.created_at, ActivityText.job_text(job, facts[job.id]?), "", "/jobs/#{job.id}", job.status, job.actor, job.source_ip)
         end
         history.each do |entry|
           next if JOB_AUDITED.includes?(entry.action)
-          rows << ActivityRow.new(entry.ts, audit_label(entry.action), entry.summary, nil, entry.result, entry.actor, entry.source_ip)
+          label = audit_label(entry.action)
+          rows << ActivityRow.new(entry.ts, entry.result == "failed" ? "#{label} failed" : label, entry.summary, nil, entry.result, entry.actor, entry.source_ip)
         end
         rows.sort_by { |row| -row.ts }.first(ACTIVITY_LIMIT)
       end
@@ -443,6 +459,15 @@ module Hotdish
         page.backup_schedule = Hotdish::Backups::Service.schedule(vm.id)
         page.next_backup_at = Hotdish::Backups::Service.last_and_next_all([vm.id])[vm.id]?.try(&.[1])
         page.host_neighbours = Hotdish::VMs::Repo.for_host(vm.host_id).count { |other| other.id != vm.id }
+        page.last_drill = Hotdish::Backups::Store.last_drill(vm.id)
+      end
+
+      EVENTS_SHOWN = 5
+
+      def self.load_overview_extras(page : VmPage, vm : Hotdish::VMs::VM, now : Time = Time.utc) : Nil
+        unix = now.to_unix
+        month = Hotdish::Monitoring::Bandwidth.month_start(now)
+        page.month_out_bytes = Hotdish::Monitoring::Bandwidth.total(vm.host_id, "vm:#{vm.name}", month.to_unix, month.shift(months: 1).to_unix, unix).tx
       end
 
       def self.console_text(vm : Hotdish::VMs::VM) : String
@@ -590,8 +615,10 @@ module Hotdish
         section = "setup" if tab == "run" && section.nil?
         tab = VmPage::TAB_ALIASES.fetch(tab, tab)
         tab = "overview" unless tab_keys.includes?(tab)
+        range = (Time.utc.to_unix - vm.created_at < 86_400 ? "1h" : OVERVIEW_RANGE) if tab == "overview" && range.empty? && from.nil? && to.nil?
         range, range_from, range_to, range_error = resolve_period(range, from, to)
         page = VmPage.new(vm, tab, range)
+        page.state_since = Hotdish::VMs::Repo.state_changed_at(vm.id)
         page.section = settings_section(section)
         page.range_from = range_from
         page.range_to = range_to
@@ -620,11 +647,12 @@ module Hotdish
         end
         case tab
         when "overview"
-          page.sparks = sparks(vm)
+          page.charts = overview_charts(vm, range, range_from, range_to)
           page.history = history(vm.name, vm.created_at)
           page.jobs = Hotdish::Jobs.for_vm(vm.id, 20)
           page.activity = activity(page.history, page.jobs)
           page.disk_use = DiskUsePresenter.for(vm, vm.disk_gb + page.data_disk_gb, page.state == "running")
+          load_overview_extras(page, vm)
         when "monitoring"
           page.charts = charts(vm, range, range_from, range_to)
           page.bandwidth = BandwidthPresenter.view(vm.host_id, "vm:#{vm.name}", month)

@@ -1,0 +1,43 @@
+<% path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<section id="details">
+  <h2 class="h5 mb-3">Details</h2>
+  <dl class="row mb-0">
+    <dt class="col-sm-4 fw-normal text-body-secondary">Login user</dt><dd class="col-sm-8 font-monospace"><%= h(vm.username) %></dd>
+    <% if v6 = vm.ipv6_address %>
+    <dt class="col-sm-4 fw-normal text-body-secondary">IPv6 address</dt>
+    <dd class="col-sm-8">
+      <div class="input-group input-group-sm">
+        <label class="visually-hidden" for="vm_ipv6_value">IPv6 address</label>
+        <input class="form-control font-monospace" id="vm_ipv6_value" type="text" readonly value="<%= h(v6) %>">
+        <button class="btn btn-outline-secondary" type="button" data-copy="#vm_ipv6_value">Copy</button>
+      </div>
+    </dd>
+    <% end %>
+    <dt class="col-sm-4 fw-normal text-body-secondary">Startup</dt>
+    <dd class="col-sm-8"><%= h(([vm.baseline? ? "Guest baseline" : "No baseline"] + page.script_names).join(", ")) %></dd>
+    <dt class="col-sm-4 fw-normal text-body-secondary">Created</dt><dd class="col-sm-8"><%= h(timestamp(vm.created_at)) %></dd>
+    <dt class="col-sm-4 fw-normal text-body-secondary">Defaults at creation</dt>
+    <dd class="col-sm-8 mb-0">
+      <% if created_with = Hotdish::VMs::CreatedWith.for(vm.id) %>
+      <details>
+        <summary class="text-body-secondary">Defaults as they were when this VM was made<%= created_with["version"]? ? ", Hot Dish #{h(created_with["version"])}" : "" %></summary>
+        <dl class="row small mt-2 mb-0">
+          <% Hotdish::VMs::CreatedWith::LABELS.each do |key, label| %>
+          <dt class="col-7 fw-normal text-body-secondary"><%= h(label) %></dt><dd class="col-5 mb-1"><%= h(created_with[key]?.presence || "-") %></dd>
+          <% end %>
+        </dl>
+      </details>
+      <% else %>
+      <span class="text-body-secondary">Not recorded. This VM was made before Hot Dish kept a copy, or it was adopted.</span>
+      <% end %>
+    </dd>
+  </dl>
+  <h3 class="h6 mt-4 mb-2" id="notes"><label for="vm_notes">Notes</label></h3>
+  <form method="post" action="<%= h(path) %>/notes">
+    <%= csrf_field(env) %>
+    <input type="hidden" name="tab" value="settings">
+    <input type="hidden" name="section" value="details">
+    <textarea class="form-control mb-2" id="vm_notes" name="notes" rows="4"><%= h(vm.notes) %></textarea>
+    <button class="btn btn-outline-secondary" type="submit">Save notes</button>
+  </form>
+</section>

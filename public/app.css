@@ -10,6 +10,10 @@
 
 .spark { position: relative; height: 2.5rem; min-width: 0; overflow: hidden; }
 
+.chart-marker { max-width: 100%; }
+
+.chart-marker__label { overflow: hidden; text-overflow: ellipsis; }
+
 .firewall-rules { min-width: 40rem; }
 
 .tabs-scroll { scrollbar-width: none; }

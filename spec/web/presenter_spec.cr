@@ -180,13 +180,18 @@ describe Hotdish::Web::VMPresenter do
     page = Hotdish::Web::VMPresenter.page(vm, "settings", "1h")
     page.tab.should eq("settings")
     page.ssh_keys.should eq([] of Hotdish::SSHKeys::Key)
-    page.sparks.should be_empty
+    page.charts.should be_empty
     page.host_name.should eq("local")
-    page.section.should eq("resources")
-    Hotdish::Web::VMPresenter.page(vm, "settings", "1h", section: "bogus").section.should eq("resources")
+    page.section.should eq("details")
+    Hotdish::Web::VMPresenter.page(vm, "settings", "1h", section: "bogus").section.should eq("details")
     Hotdish::Web::VMPresenter.page(vm, "settings", "1h", section: "access").section.should eq("access")
     Hotdish::Web::VMPresenter.page(vm, "bogus", "9y").tab.should eq("overview")
-    Hotdish::Web::VMPresenter.page(vm, "overview", "9y").sparks.size.should eq(4)
+    overview = Hotdish::Web::VMPresenter.page(vm, "overview", "9y")
+    overview.charts.map(&.title).should eq(["CPU", "Network"])
+    overview.sparks.should be_empty
+    Hotdish::Web::VMPresenter.page(vm.copy_with(created_at: Time.utc.to_unix - 200_000), "overview", "").range.should eq("24h")
+    Hotdish::Web::VMPresenter.page(vm.copy_with(created_at: Time.utc.to_unix - 600), "overview", "").range.should eq("1h")
+    Hotdish::Web::VMPresenter.page(vm, "monitoring", "").range.should eq("1h")
   end
 
   it "maps the old tab keys onto the new tabs and sections" do
@@ -232,11 +237,11 @@ describe Hotdish::Web::VMPresenter do
     Hotdish::Audit.record("vm.run_command", Hotdish::Audit::Actor.new("admin"), "web01", result: Hotdish::Audit::Result::Failed)
     job = WebSpec.job(kind: "backup", status: "succeeded")
     rows = Hotdish::Web::VMPresenter.activity(Hotdish::Web::VMPresenter.history("web01", 0_i64), [job])
-    rows.map(&.what).sort.should eq(["Backup", "Reboot", "Run command"])
-    rows.find!(&.what.==("Backup")).href.should eq("/jobs/7")
+    rows.map(&.what).sort.should eq(["Backup finished", "Reboot", "Run command failed"])
+    rows.find!(&.what.==("Backup finished")).href.should eq("/jobs/7")
     rows.find!(&.what.==("Reboot")).href.should be_nil
-    rows.find!(&.what.==("Run command")).result.should eq("failed")
-    Hotdish::Web::VMPresenter.page(vm, "overview", "1h").activity.map(&.what).sort.should eq(["Reboot", "Run command"])
+    rows.find!(&.what.==("Run command failed")).result.should eq("failed")
+    Hotdish::Web::VMPresenter.page(vm, "overview", "1h").activity.map(&.what).sort.should eq(["Reboot", "Run command failed"])
   end
 
   it "caps the activity list" do

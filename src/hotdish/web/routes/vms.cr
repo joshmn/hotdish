@@ -7,8 +7,10 @@ require "../presenters/records"
 require "../presenters/vm_page"
 require "../presenters/job_text"
 require "../presenters/vm_presenter"
+require "../presenters/vm_events"
 require "../presenters/api"
 require "../presenters/pages"
+require "../presenters/delete_preview"
 require "../presenters/setup_steps"
 require "../presenters/placement_presenter"
 require "../presenters/new_vm_sections"
@@ -215,6 +217,15 @@ module Hotdish
             cancel_restart(env)
           end
 
+          get "/api/v1/vms/:name/events" do |env|
+            Api.vm(env) do |vm|
+              from, to = VmEvents.window(env.params.query["from"]?, env.params.query["to"]?)
+              {events: VmEvents.for(vm, from, to)}.to_json
+            rescue error : VmEvents::SpanError
+              Api.fail(env, 400, error.message.to_s)
+            end
+          end
+
           get "/api/v1/vms/:name/config" do |env|
             Api.vm(env) { |vm| config_json(vm, Hotdish::VMs::Service.config(vm)).to_json }
           end
@@ -381,6 +392,13 @@ module Hotdish
               job_id = Hotdish::VMs::Service.run_scripts(vm, Params.script_ids(Params.from_request(env)), actor(env))
               env.response.status_code = 202
               {job_id: job_id}.to_json
+            end
+          end
+
+          get "/api/v1/vms/:name/delete-preview" do |env|
+            Api.vm(env) do |vm|
+              host_name = Hotdish::Hosts.get?(vm.host_id).try(&.name) || "its host"
+              Hotdish::Web::DeletePreview.build(vm, host_name).to_json
             end
           end
 

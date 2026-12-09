@@ -32,7 +32,10 @@
 <section class="border-top pt-4 mb-5" id="speed-limits">
   <h2 class="h5 mb-1">Speed limits</h2>
   <p class="text-body-secondary">Caps on how much of the host's disk and network this VM can use, so it can't starve the other VMs. 0 means no limit. Changes apply immediately, no restart.</p>
-  <% limits = Hotdish::VMs::Limits.to_hash(Hotdish::VMs::Limits.for(vm.id)) %>
+  <% current_limits = Hotdish::VMs::Limits.for(vm.id) %>
+  <% limits = Hotdish::VMs::Limits.to_hash(current_limits) %>
+  <% limit_lines = Hotdish::VMs::Limits.describe(current_limits) %>
+  <p class="fw-medium"><%= limit_lines.empty? ? "No speed limits." : h(limit_lines.join(", ").sub(/\A./, &.upcase) + ".") %></p>
   <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/limits">
     <%= csrf_field(env) %>
     <input type="hidden" name="tab" value="settings">

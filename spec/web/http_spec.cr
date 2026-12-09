@@ -33,6 +33,19 @@ describe "vm web over HTTP" do
     browser.post_json("/api/v1/vms/web01/delete", %({"name": "web01"})).status.should eq(422)
   end
 
+  it "previews what a delete removes and keeps" do
+    vm = WebHttp.vm("web01")
+    Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, size_bytes, started_at, finished_at) VALUES (1, ?, 'web01', 'manual', 'p1', 'succeeded', 2048, 100, 160)", vm.id)
+    reply = WebBrowser.session.get("/api/v1/vms/web01/delete-preview")
+    reply.status.should eq(200)
+    reply.json["name"].as_s.should eq("web01")
+    reply.json["disks"][0]["size_gb"].as_i.should eq(vm.disk_gb)
+    reply.json["backups"]["count"].as_i.should eq(1)
+    reply.json["backups"]["bytes"].as_i.should eq(2048)
+    reply.json["backups"]["newest_at"].as_i.should eq(160)
+    Hotdish::VMs::Repo.find_by_name?("web01").should_not be_nil
+  end
+
   it "needs the typed name to clean up a failed VM" do
     WebHttp.vm("web01", "failed")
     browser = WebBrowser.session
@@ -163,7 +176,7 @@ describe "vm web over HTTP" do
       "/vms/web01/run"                         => "/vms/web01/settings/setup",
       "/vms/web01?tab=settings"                => "/vms/web01/settings",
       "/vms/web01?tab=settings&section=access" => "/vms/web01/settings/access",
-      "/vms/web01/settings/resources"          => "/vms/web01/settings",
+      "/vms/web01/settings/details"            => "/vms/web01/settings",
       "/vms/web01?tab=nope"                    => "/vms/web01",
     }.each do |from, to|
       reply = browser.get(from)
@@ -196,7 +209,7 @@ describe "vm web over HTTP" do
     before = WebHttp.table_counts
     ["/", "/vms", "/vms/new", "/vms/web01", "/vms/web01/monitoring", "/vms/web01/console", "/vms/web01/settings/setup",
      "/vms/web01/protect", "/vms/web01/settings", "/vms/web01/settings/access", "/vms/web01/network", "/jobs", "/scripts", "/scripts/new",
-     "/system/network", "/system/drift", "/api/v1/vms", "/api/v1/vms/web01", "/api/v1/ips", "/api/v1/scripts", "/api/v1/drift", "/api/v1/jobs"].each do |path|
+     "/system/network", "/system/drift", "/api/v1/vms", "/api/v1/vms/web01", "/api/v1/vms/web01/delete-preview", "/api/v1/ips", "/api/v1/scripts", "/api/v1/drift", "/api/v1/jobs"].each do |path|
       browser.get(path).status.should eq(200)
     end
     WebHttp.table_counts.should eq(before)

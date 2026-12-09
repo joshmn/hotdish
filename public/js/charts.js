@@ -6,6 +6,7 @@
   var AXIS_SIZE = 72;
   var DAY = 86400;
   var SELECT_MIN_PX = 8;
+  var MARKER_HIT_PX = 6;
   var DEFAULT_RANGE = "1h";
   var LIVE_MAX = 3600;
   var MIN_SPAN = 60;
@@ -113,7 +114,7 @@
 
   var UNITS = {
     percent: {
-      format: function (value) { return round(value, 1) + "%"; },
+      format: function (value) { return Math.round(value) + "%"; },
       tick: function (value) { return round(value, 1) + "%"; },
       scale: function (max) {
         if (max > 100) return niceScale(max, 10, 100);
@@ -251,13 +252,18 @@
     var unit = unitFor(options.unit);
     var height = options.height || DEFAULT_HEIGHT;
     var legend = options.legend || null;
-    var state = { data: null, plot: null, windowSeconds: options.windowSeconds || null, spanSeconds: options.spanSeconds || null, fixed: options.fixed || null, step: 60, scale: unit.scale(0), cursor: null };
+    var summary = options.summary || null;
+    var offset = Number(options.seriesOffset) || 0;
+    var markersUrl = options.markersUrl || null;
+    var state = { data: null, plot: null, windowSeconds: options.windowSeconds || null, spanSeconds: options.spanSeconds || null, fixed: options.fixed || null, step: 60, scale: unit.scale(0), cursor: null, markers: [] };
+    var tip = null;
 
     function destroy() {
       if (state.plot) {
         state.plot.destroy();
         state.plot = null;
       }
+      if (tip) tip.classList.add("d-none");
     }
 
     function width() {
@@ -304,8 +310,21 @@
       }
       var total = values.reduce(function (sum, value) { return sum + value; }, 0);
       var peak = values.reduce(function (top, value) { return Math.max(top, value); }, 0);
-      stats.textContent = "average " + unit.format(total / values.length) + ", peak " + unit.format(peak);
+      if (options.statsAverageOnly) {
+        var span = spanLabel();
+        stats.textContent = ", " + (span ? span + " average " : "average ") + unit.format(total / values.length);
+      } else {
+        stats.textContent = "average " + unit.format(total / values.length) + ", peak " + unit.format(peak);
+      }
       stats.classList.remove("d-none");
+    }
+
+    function spanLabel() {
+      var seconds = state.fixed ? null : state.spanSeconds || state.windowSeconds;
+      if (!seconds) return "";
+      if (seconds % 86400 === 0) return seconds / 86400 + " d";
+      if (seconds % 3600 === 0) return seconds / 3600 + " h";
+      return "";
     }
 
     function paintLegend() {
@@ -313,13 +332,186 @@
       if (!cells.length) return;
       var colors = theme().series;
       Array.prototype.forEach.call(legend.querySelectorAll(".chart__swatch"), function (swatch, index) {
-        swatch.style.backgroundColor = colors[index % colors.length];
+        swatch.style.backgroundColor = colors[(index + offset) % colors.length];
       });
       cells.forEach(function (cell, index) {
         var column = state.data ? state.data[index + 1] : [];
         var value = state.cursor === null ? lastValue(column) : column[state.cursor];
         cell.textContent = typeof value === "number" ? unit.format(value) : "-";
       });
+    }
+
+    function stamp(ts) {
+      return new Date(ts * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    }
+
+    function paintSummary() {
+      if (!summary) return;
+      if (!state.data || state.data[0].length === 0) {
+        summary.textContent = "";
+        return;
+      }
+      if (summary.childElementCount !== series.length + 1) {
+        summary.textContent = "";
+        var lead = document.createElement("span");
+        summary.appendChild(lead);
+        series.forEach(function () {
+          var item = document.createElement("span");
+          item.className = "d-inline-flex align-items-center gap-1 ms-2";
+          if (series.length > 1) {
+            var swatch = document.createElement("span");
+            swatch.className = "chart__swatch";
+            item.appendChild(swatch);
+            var name = document.createElement("span");
+            item.appendChild(name);
+          }
+          var value = document.createElement("span");
+          value.className = "text-body";
+          item.appendChild(value);
+          summary.appendChild(item);
+        });
+      }
+      var colors = theme().series;
+      summary.children[0].textContent = state.cursor === null ? (series.length > 1 ? "" : "now") : stamp(state.data[0][state.cursor]);
+      series.forEach(function (entry, index) {
+        var item = summary.children[index + 1];
+        var column = state.data[index + 1];
+        var value = state.cursor === null ? lastValue(column) : column[state.cursor];
+        var text = typeof value === "number" ? unit.format(value) : "-";
+        if (series.length > 1) {
+          item.children[0].style.backgroundColor = colors[(index + offset) % colors.length];
+          item.children[1].textContent = entry.label || "";
+          item.children[2].textContent = text;
+        } else {
+          item.children[0].textContent = text;
+        }
+      });
+    }
+
+    function markerBounds() {
+      if (state.fixed) return [state.fixed[0], state.fixed[1]];
+      var now = Math.floor(Date.now() / 1000);
+      return [now - (state.spanSeconds || state.windowSeconds || DAY), now];
+    }
+
+    function fetchMarkers() {
+      if (!markersUrl) return Promise.resolve([]);
+      var bounds = markerBounds();
+      var url = new URL(markersUrl, window.location.href);
+      url.searchParams.set("from", String(Math.floor(bounds[0])));
+      url.searchParams.set("to", String(Math.ceil(bounds[1])));
+      return fetch(url.pathname + url.search, { credentials: "same-origin", headers: { Accept: "application/json" } })
+        .then(function (response) { return response.ok ? response.json() : []; })
+        .then(function (body) {
+          var list = Array.isArray(body) ? body : (body && body.events) || [];
+          return list.filter(function (item) { return item && typeof item.ts === "number" && isFinite(item.ts); });
+        })
+        .catch(function () { return []; });
+    }
+
+    function refreshMarkers() {
+      if (!markersUrl) return Promise.resolve();
+      return fetchMarkers().then(function (list) {
+        state.markers = list;
+        if (state.plot) state.plot.redraw();
+      });
+    }
+
+    function nearMarker(u) {
+      var left = u.cursor.left;
+      if (left === undefined || left === null || left < 0 || !state.markers.length) return null;
+      var found = null;
+      var best = MARKER_HIT_PX + 1;
+      state.markers.forEach(function (marker) {
+        if (marker.ts < u.scales.x.min || marker.ts > u.scales.x.max) return;
+        var distance = Math.abs(u.valToPos(marker.ts, "x") - left);
+        if (distance < best) {
+          best = distance;
+          found = marker;
+        }
+      });
+      return found;
+    }
+
+    function ensureTip() {
+      if (!tip) {
+        tip = document.createElement("div");
+        tip.className = "chart-marker position-absolute z-3 pe-none text-nowrap rounded border bg-body px-2 py-1 small shadow-sm d-none";
+        tip.setAttribute("role", "tooltip");
+        var label = document.createElement("div");
+        label.className = "chart-marker__label fw-medium";
+        var time = document.createElement("div");
+        time.className = "text-body-secondary";
+        tip.appendChild(label);
+        tip.appendChild(time);
+      }
+      if (tip.parentNode !== el) el.appendChild(tip);
+      return tip;
+    }
+
+    function paintMarker(u) {
+      var marker = nearMarker(u);
+      u.over.style.cursor = marker && marker.href ? "pointer" : "";
+      if (!marker) {
+        if (tip) tip.classList.add("d-none");
+        return;
+      }
+      var box = ensureTip();
+      box.children[0].textContent = marker.label || marker.kind || "";
+      box.children[1].textContent = stamp(marker.ts);
+      box.classList.remove("d-none");
+      var over = u.over.getBoundingClientRect();
+      var root = el.getBoundingClientRect();
+      var x = over.left - root.left + u.valToPos(marker.ts, "x");
+      var left = Math.max(0, Math.min(x - box.offsetWidth / 2, el.clientWidth - box.offsetWidth));
+      box.style.left = left + "px";
+      box.style.top = Math.max(0, over.top - root.top + 4) + "px";
+    }
+
+    var MARKER_WORDS = { backup: "Backup", resize: "Resize", disk: "Disk", snapshot: "Snapshot", move: "Move", restore: "Restore", crash: "Crash" };
+
+    function markerWord(marker) {
+      if (marker.kind === "power") return String(marker.label || "Power").split(" ")[0];
+      return MARKER_WORDS[marker.kind] || String(marker.label || "").split(" ")[0];
+    }
+
+    function drawMarkers(u, color, text, font) {
+      if (!state.markers.length) return;
+      var ctx = u.ctx;
+      var ratio = window.devicePixelRatio || 1;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height);
+      ctx.clip();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1, Math.round(ratio));
+      ctx.setLineDash([4 * ratio, 4 * ratio]);
+      state.markers.forEach(function (marker) {
+        if (marker.ts < u.scales.x.min || marker.ts > u.scales.x.max) return;
+        var x = Math.round(u.valToPos(marker.ts, "x", true));
+        ctx.beginPath();
+        ctx.moveTo(x, u.bbox.top);
+        ctx.lineTo(x, u.bbox.top + u.bbox.height);
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+      ctx.fillStyle = text;
+      ctx.font = font.replace(/^(\d+)px/, function (all, size) { return Math.round(Number(size) * ratio) + "px"; });
+      ctx.textBaseline = "top";
+      var lastRight = -Infinity;
+      state.markers
+        .filter(function (marker) { return marker.ts >= u.scales.x.min && marker.ts <= u.scales.x.max; })
+        .map(function (marker) { return { x: Math.round(u.valToPos(marker.ts, "x", true)), word: markerWord(marker) }; })
+        .sort(function (a, b) { return a.x - b.x; })
+        .forEach(function (entry) {
+          var labelWidth = ctx.measureText(entry.word).width;
+          var left = entry.x + 4 * ratio;
+          if (left + labelWidth > u.bbox.left + u.bbox.width) left = entry.x - 4 * ratio - labelWidth;
+          if (left < lastRight + 6 * ratio || left < u.bbox.left) return;
+          ctx.fillText(entry.word, left, u.bbox.top + 2 * ratio);
+          lastRight = left + labelWidth;
+        });
+      ctx.restore();
     }
 
     function seriesMin() {
@@ -357,7 +549,7 @@
       return {
         width: width(),
         height: height,
-        padding: [8, 8, 0, 0],
+        padding: [markersUrl ? 20 : 8, 8, 0, 0],
         legend: { show: false },
         cursor: {
           drag: { x: !!options.onSelect, y: false, setScale: false },
@@ -367,7 +559,10 @@
           setCursor: [function (u) {
             state.cursor = u.cursor.idx === null || u.cursor.idx === undefined ? null : u.cursor.idx;
             paintLegend();
+            paintSummary();
+            if (markersUrl) paintMarker(u);
           }],
+          draw: [function (u) { drawMarkers(u, colors.muted, colors.body, colors.font); }],
           setSelect: [function (u) {
             if (!options.onSelect) return;
             var left = u.select.left;
@@ -415,7 +610,7 @@
           })
         ],
         series: [{}].concat(series.map(function (entry, index) {
-          var color = colors.series[index % colors.series.length];
+          var color = colors.series[(index + offset) % colors.series.length];
           return {
             label: entry.label || "",
             stroke: color,
@@ -432,12 +627,20 @@
       el.textContent = "";
       paintLegend();
       paintStats();
+      paintSummary();
       if (!state.data || state.data[0].length === 0) {
         message(el, "No data in this range.");
         return;
       }
       state.plot = new uPlot(plotOptions(), state.data, el);
       if (options.onReset) state.plot.over.addEventListener("dblclick", options.onReset);
+      if (markersUrl) {
+        var plot = state.plot;
+        plot.over.addEventListener("click", function () {
+          var marker = nearMarker(plot);
+          if (marker && typeof marker.href === "string" && /^\/(?!\/)/.test(marker.href)) window.location.assign(marker.href);
+        });
+      }
     }
 
     function fetchSeries(entry) {
@@ -452,8 +655,10 @@
     }
 
     function update() {
-      return Promise.all(series.map(fetchSeries))
-        .then(function (all) {
+      return Promise.all([Promise.all(series.map(fetchSeries)), fetchMarkers()])
+        .then(function (result) {
+          var all = result[0];
+          state.markers = result[1];
           state.step = all.reduce(function (step, entry) { return Math.max(step, entry.step); }, 1);
           state.data = align(all.map(function (entry) { return withGaps(entry.points, state.step); }));
           state.cursor = null;
@@ -486,6 +691,7 @@
         state.plot.setData(state.data);
         paintLegend();
         paintStats();
+        paintSummary();
       } else {
         draw();
       }
@@ -547,6 +753,7 @@
       redraw: draw,
       destroy: destroy,
       setPeriod: setPeriod,
+      refreshMarkers: refreshMarkers,
       title: options.title || "",
       live: function () { return !!state.windowSeconds; },
       fixed: function () { return !!state.fixed; },
@@ -795,6 +1002,10 @@
         unit: el.getAttribute("data-unit"),
         legend: el.parentElement.querySelector("[data-chart-legend]"),
         stats: el.parentElement.querySelector("[data-chart-stats]"),
+        summary: el.parentElement.querySelector("[data-chart-summary]"),
+        markersUrl: el.getAttribute("data-markers-url"),
+        seriesOffset: Number(el.getAttribute("data-series-offset")) || 0,
+        statsAverageOnly: el.hasAttribute("data-stats-average"),
         height: Number(el.getAttribute("data-height")) || options.height || 190,
         windowSeconds: view.windowSeconds,
         spanSeconds: view.spanSeconds,
@@ -842,7 +1053,10 @@
     }
 
     setInterval(function () {
-      handles.forEach(function (handle) { if (!handle.live() && !handle.fixed()) handle.update(); });
+      handles.forEach(function (handle) {
+        if (!handle.live() && !handle.fixed()) handle.update();
+        else if (handle.live()) handle.refreshMarkers();
+      });
     }, REFRESH_MS);
 
     if (window.Hotdish && typeof window.Hotdish.onReconnect === "function") {

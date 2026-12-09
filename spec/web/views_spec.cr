@@ -285,23 +285,26 @@ describe "new vm form" do
 end
 
 describe "vm page" do
-  it "renders the overview with power buttons, protection and sparklines" do
+  it "renders the overview with power buttons, protection and charts" do
     vm = WebSpec.vm(notes: XSS)
     pg = page(vm, "overview")
-    pg.sparks = [Hotdish::Web::Spark.new("cpu", "CPU", "percent", [1.0, 2.5]), Hotdish::Web::Spark.new("net", "Network", "rate", [] of Float64)]
+    pg.charts = Hotdish::Web::VMPresenter.overview_charts(vm, "24h")
     html = WebSpec.render_vm_show(pg)
     html.should contain(">web01</h1>")
     html.should contain(%(action="/vms/web01/stop"))
     html.should contain(%(action="/vms/web01/force-off"))
     html.should contain(%(action="/vms/web01/reboot"))
     html.should_not contain(%(action="/vms/web01/start"))
-    html.should contain(%(data-protect-switch))
-    html.should contain(%(data-confirm-name="web01"))
-    html.should contain(%(data-spark="cpu"))
-    html.should contain(%(data-points="[1.0,2.5]"))
+    html.should_not contain(%(data-protect-switch))
+    html.should_not contain(%(<h2 class="h5 mb-3">Details</h2>))
+    html.should_not contain(%(action="/vms/web01/notes"))
+    html.should contain(%(data-chart-title="CPU"))
+    html.should_not contain("data-spark")
     html.should contain("ubuntu")
     html.should contain("100.64.0.9")
-    clean(html)
+    html.should_not contain("<script>alert")
+    details = page(vm, "settings")
+    clean(WebSpec.render_vm_show(details))
     html.should contain(%(<button class="dropdown-item" type="submit" disabled>Stop</button>))
     html.should contain(%(<button class="dropdown-item" type="submit" disabled>Force off</button>))
     html.should contain(%(<span class="dot bg-success"></span>Running))
@@ -334,20 +337,36 @@ describe "vm page" do
     html.scan(/text-danger-emphasis">Failed /).size.should eq(2)
   end
 
-  it "renders the activity table with job links and escaped actions" do
+  it "lists the latest activity as events with job links, who did it and failures in red" do
     pg = page(WebSpec.vm, "history")
     pg.activity = [
       Hotdish::Web::ActivityRow.new(1_700_000_300_i64, "Backup", "", "/jobs/9", "succeeded", "schedule", nil),
-      Hotdish::Web::ActivityRow.new(1_700_000_200_i64, "Reboot", XSS, nil, "ok", "admin", "203.0.113.9"),
-      Hotdish::Web::ActivityRow.new(1_700_000_100_i64, "Run command", "", nil, "failed", "admin", nil),
-    ]
+      Hotdish::Web::ActivityRow.new(1_700_000_200_i64, XSS, "", nil, "ok", "admin", "203.0.113.9"),
+      Hotdish::Web::ActivityRow.new(1_700_000_100_i64, "Run command failed", "", nil, "failed", "admin", nil),
+    ] + (1..4).map { |index| Hotdish::Web::ActivityRow.new(1_600_000_000_i64 - index, "Old #{index}", "", nil, "ok", "admin", nil) }
     html = WebSpec.render_vm_show(pg)
-    html.should contain(%(<a href="/jobs/9">Backup</a>))
-    html.should contain(%(<span class="dot bg-success"></span>Succeeded))
-    html.should contain(%(<span class="dot bg-success"></span>Done))
-    html.should contain(%(<span class="dot bg-danger"></span>Failed))
-    html.should contain("from 203.0.113.9")
+    html.should contain(%(<h2 class="h5 mb-0">Events</h2>))
+    html.should contain(%(href="/audit?target=web01">Audit log</a>))
+    html.should contain(%(<a class="link-body-emphasis" href="/jobs/9">Backup</a></span>))
+    html.should contain(%(<span class="text-body-secondary">by admin from 203.0.113.9</span>))
+    html.should contain(%(<span class="text-danger-emphasis">Run command failed <span class="text-body-secondary">by admin</span>))
+    html.should contain("Old 1")
+    html.should contain("Old 2")
+    html.should_not contain("Old 3")
+    html.should_not contain("by schedule")
     clean(html)
+  end
+
+  it "says when things happened in short local times" do
+    now = Time.local(2026, 12, 8, 14, 0, 0)
+    Hotdish::Web::VmPage.event_when(Time.local(2026, 12, 8, 9, 12, 0).to_unix, now).should eq("Today 09:12")
+    Hotdish::Web::VmPage.event_when(Time.local(2026, 12, 7, 16, 15, 0).to_unix, now).should eq("Yest. 16:15")
+    Hotdish::Web::VmPage.event_when(Time.local(2026, 12, 6, 1, 0, 0).to_unix, now).should eq("Dec 6 01:00")
+    Hotdish::Web::VmPage.next_when(Time.local(2026, 12, 9, 1, 0, 0).to_unix, now).should eq("Tonight at 01:00")
+    Hotdish::Web::VmPage.next_when(Time.local(2026, 12, 8, 20, 0, 0).to_unix, now).should eq("Tonight at 20:00")
+    Hotdish::Web::VmPage.next_when(Time.local(2026, 12, 8, 15, 0, 0).to_unix, now).should eq("Today at 15:00")
+    Hotdish::Web::VmPage.next_when(Time.local(2026, 12, 9, 9, 0, 0).to_unix, now).should eq("Tomorrow at 09:00")
+    Hotdish::Web::VmPage.next_when(Time.local(2026, 12, 11, 1, 0, 0).to_unix, now).should eq("Dec 11 at 01:00")
   end
 
   it "points rescue mode at the protect tab and puts the steps there" do
@@ -627,6 +646,7 @@ describe "vm page" do
 
   it "renders the settings tab with resize, keys and a disabled delete while protected" do
     pg = page(WebSpec.vm, "settings")
+    pg.section = "resources"
     html = WebSpec.render_vm_show(pg)
     html.should contain(%(action="/vms/web01/resize"))
     html.should_not contain("Save and restart")
@@ -638,7 +658,13 @@ describe "vm page" do
 
   it "splits the settings tab into sections with their own links" do
     html = WebSpec.render_vm_show(page(WebSpec.vm, "settings"))
-    html.should contain(%(<a class="nav-link active" href="/vms/web01/settings" aria-current="page">Resources</a>))
+    html.should contain(%(<a class="nav-link active" href="/vms/web01/settings" aria-current="page">Details</a>))
+    html.should contain(%(href="/vms/web01/settings/resources">Resources</a>))
+    html.should contain(%(<section id="details">))
+    html.should contain(%(<dt class="col-sm-4 fw-normal text-body-secondary">Login user</dt>))
+    html.should contain(%(<h3 class="h6 mt-4 mb-2" id="notes"><label for="vm_notes">Notes</label></h3>))
+    html.should contain(%(action="/vms/web01/notes"))
+    html.should contain(%(<input type="hidden" name="section" value="details">))
     html.should contain(%(href="/vms/web01/settings/access">Access</a>))
     html.should contain(%(href="/vms/web01/settings/setup">VM setup</a>))
     html.should contain(%(href="/vms/web01/settings/manage">Move, reinstall, delete</a>))

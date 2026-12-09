@@ -66,10 +66,13 @@ describe "the restart banner" do
     html.should_not contain(%(action="/vms/web01/restart/cancel"))
   end
 
-  it "shows up on every tab and keeps the tab the form came from" do
-    html = WebSpec.render_vm_show(pending_page([cpu], tab: "monitoring"))
+  it "shows the full notice on the overview and one line with a link on every other tab" do
+    html = WebSpec.render_vm_show(pending_page([cpu]))
     html.should contain(%(id="pending-restart"))
-    html.should contain(%(name="tab" value="monitoring"))
+    html.should_not contain("data-restart-line")
+    html = WebSpec.render_vm_show(pending_page([cpu], tab: "monitoring"))
+    html.should_not contain(%(id="pending-restart"))
+    html.should contain(%(<div class="alert alert-warning py-2 mb-4" role="status" data-restart-line>1 change needs a restart. <a class="alert-link" href="/vms/web01#pending-restart">Review</a></div>))
   end
 
   it "shows a scheduled time with a way to cancel it, and says protected VMs are never forced off" do

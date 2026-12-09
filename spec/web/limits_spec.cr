@@ -24,16 +24,18 @@ private def page_for(vm : Hotdish::VMs::VM, tab : String) : Hotdish::Web::VmPage
   page.host_name = "local"
   page.image_name = "ubuntu-24.04"
   page.state = "running"
+  page.section = "resources"
   page
 end
 
 describe "vm speed limits on the web" do
-  it "shows the current limits on the overview" do
+  it "sums up the current limits on the settings tab, not the overview" do
     limits_setup
     vm = WebHttp.vm("web01")
-    WebSpec.render_vm_show(page_for(vm, "overview")).should contain("No speed limits.")
+    WebSpec.render_vm_show(page_for(vm, "settings")).should contain("No speed limits.")
     Hotdish::VMs::Limits.save(vm.id, Hotdish::HostTypes::VmLimits.new(disk_read_mbps: 50, net_out_mbit: 100))
-    WebSpec.render_vm_show(page_for(vm, "overview")).should contain("Disk reads up to 50 MB/s, uploads up to 100 Mbit/s")
+    WebSpec.render_vm_show(page_for(vm, "settings")).should contain("Disk reads up to 50 MB/s, uploads up to 100 Mbit/s.")
+    WebSpec.render_vm_show(page_for(vm, "overview")).should_not contain("Disk reads up to")
   end
 
   it "has a form with plain labels and units on the settings tab" do
@@ -56,7 +58,7 @@ describe "vm speed limits on the web" do
       "net_in_mbit" => "200", "net_in_burst_mb" => "20", "net_out_mbit" => "0", "net_out_burst_mb" => "0",
     })
     reply.status.should eq(302)
-    reply.location.should eq("/vms/web01/settings#speed-limits")
+    reply.location.should eq("/vms/web01/settings/resources#speed-limits")
     host.limit_calls.last.should eq(Hotdish::HostTypes::VmLimits.new(disk_read_mbps: 80, net_in_mbit: 200, net_in_burst_mb: 20))
     Hotdish::VMs::Limits.for(vm.id).net_in_mbit.should eq(200)
   end

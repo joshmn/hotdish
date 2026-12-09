@@ -75,10 +75,11 @@ describe "IPv6 on the Network page" do
 end
 
 describe "IPv6 on VM pages" do
-  it "shows the IPv6 address on the overview and in lists" do
+  it "shows the IPv6 address in the details and in lists" do
     vm = WebSpec.vm.copy_with(ipv6_address: "2001:db8:5:6::a1")
     page = v6_page(vm)
-    page.tab = "overview"
+    page.tab = "settings"
+    page.section = "details"
     html = WebSpec.render_vm_show(page)
     html.should contain("IPv6 address")
     html.should contain(%(value="2001:db8:5:6::a1"))

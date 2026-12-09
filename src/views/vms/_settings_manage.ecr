@@ -41,13 +41,21 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <p>Removes <%= h(vm.name) %> and all its disks from the host and frees its IP address. Backups in S3 stay.</p>
-        <label class="form-label" for="delete_confirm">Type <span class="fw-medium"><%= h(vm.name) %></span> to confirm</label>
+        <div data-delete-preview="/api/v1/vms/<%= h(URI.encode_path_segment(vm.name)) %>/delete-preview">
+          <p data-delete-fallback>Removes <%= h(vm.name) %> and all its disks from the host and frees its IP address. Backups in S3 stay.</p>
+          <div class="d-none" data-delete-lists>
+            <h3 class="h6 mb-1">Goes away</h3>
+            <ul class="mb-3" data-delete-goes></ul>
+            <h3 class="h6 mb-1">Stays</h3>
+            <ul class="mb-3" data-delete-stays></ul>
+          </div>
+        </div>
+        <label class="form-label" for="delete_confirm">Type <strong><%= h(vm.name) %></strong> to confirm</label>
         <input class="form-control" id="delete_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-        <button type="submit" class="btn btn-danger" disabled>Delete VM</button>
+        <button type="submit" class="btn btn-danger" disabled>Delete <%= h(vm.name) %></button>
       </div>
     </form>
   </div>
