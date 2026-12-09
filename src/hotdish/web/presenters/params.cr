@@ -134,6 +134,13 @@ module Hotdish
         raise Hotdish::VMs::ValidationError.new("#{raw} isn't yes or no")
       end
 
+      def self.bool_or(raw : String?, default : Bool) : Bool
+        text = raw.try(&.strip.downcase)
+        return true if TRUE_VALUES.includes?(text)
+        return false if FALSE_VALUES.includes?(text)
+        default
+      end
+
       def self.size_mb(raw : String, default_unit : String, label : String) : Float64
         match = SIZE_PATTERN.match(raw)
         raise Hotdish::VMs::ValidationError.new("#{label} should be a size like 4G or 512M") unless match

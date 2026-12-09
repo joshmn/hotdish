@@ -132,11 +132,16 @@ module Hotdish
           {
             default: Hotdish::VMs::Systems.default_id,
             systems: Hotdish::VMs::Systems.all,
-            custom:  Hotdish::VMs::CustomImages.all.map { |image| custom_json(image) },
+            custom:  custom_list,
           }
         end
 
-        def self.custom_json(image : Hotdish::VMs::Image) : NamedTuple
+        def self.custom_list : Array
+          users = Hotdish::VMs::CustomImages.users_by_image
+          Hotdish::VMs::CustomImages.all.map { |image| custom_json(image, users.fetch(image.id, [] of String)) }
+        end
+
+        def self.custom_json(image : Hotdish::VMs::Image, used_by : Array(String) = Hotdish::VMs::CustomImages.users(image)) : NamedTuple
           algorithm, _, hex = image.checksum.partition(':')
           {
             id:           image.name,
@@ -152,7 +157,7 @@ module Hotdish
             created_by:   image.created_by,
             created_at:   image.created_at,
             updated_at:   image.updated_at,
-            used_by:      Hotdish::VMs::CustomImages.users(image),
+            used_by:      used_by,
           }
         end
 
@@ -192,6 +197,7 @@ module Hotdish
           systems = Hotdish::VMs::Systems.all
           builtin = systems.reject(&.custom?)
           customs = Hotdish::VMs::CustomImages.all
+          custom_users = Hotdish::VMs::CustomImages.users_by_image
           servers = hosts
           wanted = env.params.query["host"]?.try(&.to_i64?)
           server = servers.find { |choice| choice.id == wanted } || servers.first?

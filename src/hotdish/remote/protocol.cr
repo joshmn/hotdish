@@ -302,7 +302,14 @@ module Hotdish
         ref : String? = nil,
         result : JSON::Any? = nil,
         started_at : Int64? = nil,
-        finished_at : Int64? = nil do
+        finished_at : Int64? = nil,
+        seq : Int64? = nil,
+        at_ms : Int64? = nil,
+        lines : Array(LogLine)? = nil do
+        include JSON::Serializable
+      end
+
+      record LogLine, seq : Int64, at_ms : Int64, line : String do
         include JSON::Serializable
       end
 

@@ -253,6 +253,9 @@
     var height = options.height || DEFAULT_HEIGHT;
     var legend = options.legend || null;
     var summary = options.summary || null;
+    var totals = options.totals || null;
+    var capacity = Number(options.capacity) || 0;
+    var capacityUnit = options.capacityUnit || "";
     var offset = Number(options.seriesOffset) || 0;
     var markersUrl = options.markersUrl || null;
     var state = { data: null, plot: null, windowSeconds: options.windowSeconds || null, spanSeconds: options.spanSeconds || null, fixed: options.fixed || null, step: 60, scale: unit.scale(0), cursor: null, markers: [] };
@@ -317,6 +320,91 @@
         stats.textContent = "average " + unit.format(total / values.length) + ", peak " + unit.format(peak);
       }
       stats.classList.remove("d-none");
+    }
+
+    function seriesTotals(column) {
+      var xs = state.data[0];
+      var limit = state.step * GAP_STEPS;
+      var sum = 0;
+      var count = 0;
+      var peak = null;
+      var area = 0;
+      column.forEach(function (value, index) {
+        if (typeof value !== "number") return;
+        sum += value;
+        count += 1;
+        if (peak === null || value > peak) peak = value;
+        var next = index + 1 < xs.length ? xs[index + 1] - xs[index] : state.step;
+        area += value * Math.min(next, limit);
+      });
+      return count ? { average: sum / count, peak: peak, total: area } : null;
+    }
+
+    function formatCapacity(value) {
+      if (capacityUnit === "bytes") return formatBytes(value);
+      return String(round(value, value < 10 ? 1 : 0)) + " " + capacityUnit;
+    }
+
+    function withShare(value) {
+      if (!capacity) return unit.format(value);
+      return unit.format(value) + " (" + formatCapacity(value / 100 * capacity) + ")";
+    }
+
+    function totalsCell(tag, text, className) {
+      var cell = document.createElement(tag);
+      cell.textContent = text;
+      if (className) cell.className = className;
+      return cell;
+    }
+
+    function paintTotals() {
+      if (!totals) return;
+      var rows = state.data ? series.map(function (entry, index) { return { entry: entry, index: index, figures: seriesTotals(state.data[index + 1]) }; }).filter(function (row) { return row.figures; }) : [];
+      totals.textContent = "";
+      if (!rows.length) {
+        totals.classList.add("d-none");
+        return;
+      }
+      var rate = unit === UNITS.bytes_per_second;
+      var labelled = series.length > 1;
+      var columns = [];
+      if (rate) columns.push({ title: "Total", value: function (figures) { return formatBytes(figures.total); } });
+      columns.push({ title: "Average", value: function (figures) { return withShare(figures.average); } });
+      columns.push({ title: "Peak", value: function (figures) { return withShare(figures.peak); } });
+      if (capacity) columns.push({ title: "Size", value: function () { return formatCapacity(capacity); } });
+      var head = document.createElement("thead");
+      var headRow = document.createElement("tr");
+      if (labelled) headRow.appendChild(totalsCell("th", "", "ps-0"));
+      columns.forEach(function (column, index) {
+        headRow.appendChild(totalsCell("th", column.title, "fw-normal text-body-secondary" + (!labelled && index === 0 ? " ps-0" : "")));
+      });
+      head.appendChild(headRow);
+      var body = document.createElement("tbody");
+      var colors = theme().series;
+      rows.forEach(function (row) {
+        var tr = document.createElement("tr");
+        if (labelled) {
+          var name = document.createElement("th");
+          name.className = "fw-normal text-body-secondary ps-0";
+          name.scope = "row";
+          var label = document.createElement("span");
+          label.className = "d-inline-flex align-items-center gap-2";
+          var swatch = document.createElement("span");
+          swatch.className = "chart__swatch";
+          swatch.style.backgroundColor = colors[(row.index + offset) % colors.length];
+          label.appendChild(swatch);
+          label.appendChild(document.createTextNode(row.entry.label || ""));
+          name.appendChild(label);
+          tr.appendChild(name);
+        }
+        columns.forEach(function (column, index) {
+          tr.appendChild(totalsCell("td", column.value(row.figures), "fw-medium" + (!labelled && index === 0 ? " ps-0" : "")));
+        });
+        body.appendChild(tr);
+      });
+      totals.appendChild(head);
+      totals.appendChild(body);
+      totals.classList.remove("d-none");
     }
 
     function spanLabel() {
@@ -628,6 +716,7 @@
       paintLegend();
       paintStats();
       paintSummary();
+      paintTotals();
       if (!state.data || state.data[0].length === 0) {
         message(el, "No data in this range.");
         return;
@@ -654,9 +743,13 @@
         .then(function (body) { return { points: body.points || [], step: body.step || 60 }; });
     }
 
+    var requested = 0;
+
     function update() {
+      var ticket = ++requested;
       return Promise.all([Promise.all(series.map(fetchSeries)), fetchMarkers()])
         .then(function (result) {
+          if (ticket !== requested) return;
           var all = result[0];
           state.markers = result[1];
           state.step = all.reduce(function (step, entry) { return Math.max(step, entry.step); }, 1);
@@ -664,7 +757,12 @@
           state.cursor = null;
           draw();
         })
-        .catch(function (error) { message(el, error instanceof ChartError ? error.message : "Couldn't load this chart."); });
+        .catch(function (error) {
+          if (ticket !== requested) return;
+          destroy();
+          state.data = null;
+          message(el, error instanceof ChartError ? error.message : "Couldn't load this chart.");
+        });
     }
 
     function append(ts, values) {
@@ -692,6 +790,7 @@
         paintLegend();
         paintStats();
         paintSummary();
+        paintTotals();
       } else {
         draw();
       }
@@ -1003,6 +1102,9 @@
         legend: el.parentElement.querySelector("[data-chart-legend]"),
         stats: el.parentElement.querySelector("[data-chart-stats]"),
         summary: el.parentElement.querySelector("[data-chart-summary]"),
+        totals: el.parentElement.querySelector("[data-chart-totals]"),
+        capacity: el.getAttribute("data-capacity"),
+        capacityUnit: el.getAttribute("data-capacity-unit"),
         markersUrl: el.getAttribute("data-markers-url"),
         seriesOffset: Number(el.getAttribute("data-series-offset")) || 0,
         statsAverageOnly: el.hasAttribute("data-stats-average"),

@@ -74,7 +74,7 @@
             <div class="d-flex gap-1 justify-content-sm-end">
               <% if restore_target %>
               <% if readiness.ready? %>
-              <a class="btn btn-sm <%= chosen ? "btn-outline-primary" : "btn-outline-secondary" %>" href="<%= h(listing.path(points_base, restore: stored.id)) %>#restore" <%= chosen ? %(aria-current="true" ) : "" %>data-restore-open data-restore-id="<%= stored.id %>" data-restore-action="/backups/<%= stored.id %>/restore" data-restore-label="<%= h(restore_target.when_label) %>" data-restore-age="<%= h(restore_target.age) %>" data-restore-host="<%= restore_target.host_id %>" data-restore-estimates="<%= h(restore_target.estimates.to_json) %>"><%= chosen ? "Selected" : "Restore" %></a>
+              <a class="btn btn-sm <%= chosen ? "btn-outline-primary" : "btn-outline-secondary" %>" href="<%= h(listing.path(points_base, restore: stored.id)) %>#restore" <%= chosen ? %(aria-current="true" ) : "" %>data-restore-open data-restore-id="<%= stored.id %>" data-restore-action="/backups/<%= stored.id %>/restore" data-restore-label="<%= h(restore_target.when_label) %>" data-restore-age="<%= h(restore_target.age) %>" data-restore-host="<%= restore_target.host_id %>" data-restore-estimates="<%= h(restore_target.estimates.to_json) %>" data-restore-fallback="<%= h("Downloads #{bytes(restore_target.bytes)} and rebuilds the disk.") %>"><%= chosen ? "Selected" : "Restore" %></a>
               <% else %>
               <button class="btn btn-sm btn-outline-secondary" type="button" disabled>Restore</button>
               <% end %>

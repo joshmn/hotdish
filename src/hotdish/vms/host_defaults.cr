@@ -25,10 +25,13 @@ module Hotdish
         cpu_mode_override(host_id) || Settings.string("vm.cpu_mode")
       end
 
+      def self.check_cpu_mode!(mode : String?) : Nil
+        return unless mode && !HostTypes::CPU_MODES.includes?(mode)
+        raise ValidationError.new("the CPU model must be #{HostTypes::CPU_MODES.join(" or ")}, or empty to follow the default")
+      end
+
       def self.set_cpu_mode(host_id : Int64, mode : String?, actor : Audit::Actor) : String
-        if mode && !HostTypes::CPU_MODES.includes?(mode)
-          raise ValidationError.new("the CPU model must be #{HostTypes::CPU_MODES.join(" or ")}, or empty to follow the default")
-        end
+        check_cpu_mode!(mode)
         name = host_name!(host_id)
         Hotdish.db.writer.exec("UPDATE hosts SET cpu_mode = ? WHERE id = ?", mode, host_id)
         Audit.record("host.cpu_mode", actor, target: "host:#{name}", details: {"cpu_mode" => mode || "default"})

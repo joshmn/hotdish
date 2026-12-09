@@ -1,6 +1,7 @@
 require "kemal"
 require "json"
 require "../helpers"
+require "../error_pages"
 require "../auth_handler"
 require "../../remote/enrollment"
 require "../../remote/controller"
@@ -255,9 +256,13 @@ module Hotdish
               if accepts.nil? && memory.nil? && !cpu_given
                 raise Hotdish::VMs::ValidationError.new("say what to change: accepts_new_vms or return_memory as true or false, or cpu_mode as host-model, host-passthrough or empty for the default")
               end
-              accepts.try { |raw| Hotdish::VMs::Intake.set(row.id, Params.bool(raw, true), actor(env)) }
-              memory.try { |raw| Hotdish::VMs::HostDefaults.set_return_memory(row.id, Params.bool(raw, true), actor(env)) }
-              Hotdish::VMs::HostDefaults.set_cpu_mode(row.id, Params.text(fields, "cpu_mode").presence, actor(env)) if cpu_given
+              accepts_value = accepts.try { |raw| Params.bool(raw, true) }
+              memory_value = memory.try { |raw| Params.bool(raw, true) }
+              cpu_mode = Params.text(fields, "cpu_mode").presence
+              Hotdish::VMs::HostDefaults.check_cpu_mode!(cpu_mode) if cpu_given
+              accepts_value.try { |value| Hotdish::VMs::Intake.set(row.id, value, actor(env)) }
+              memory_value.try { |value| Hotdish::VMs::HostDefaults.set_return_memory(row.id, value, actor(env)) }
+              Hotdish::VMs::HostDefaults.set_cpu_mode(row.id, cpu_mode, actor(env)) if cpu_given
               updated = rows.find { |entry| entry.id == row.id } || row
               {host: updated.to_json_hash}.to_json
             end
@@ -488,10 +493,7 @@ module Hotdish
         def self.panel_move_page(env : HTTP::Server::Context, error : String? = nil, address : String? = nil) : String
           id = env.params.url["id"]?.try(&.to_i64?)
           target = id.try { |value| Remote::PanelMove.target(value) }
-          unless target
-            env.response.status_code = 404
-            return ""
-          end
+          return ErrorPages.not_found(env) unless target
           title = "Move the panel to #{target.name}"
           nav = "hosts"
           refusal = Remote::PanelMove.refusal(target.id)
@@ -689,6 +691,7 @@ module Hotdish
             conn.exec("DELETE FROM private_networks WHERE host_id = ?", id)
             conn.exec("DELETE FROM metrics_1m WHERE host_id = ?", id)
             conn.exec("DELETE FROM metrics_1h WHERE host_id = ?", id)
+            conn.exec("DELETE FROM bandwidth_daily WHERE host_id = ?", id)
             conn.exec("UPDATE alerts SET host_id = NULL WHERE host_id = ?", id)
             conn.exec("DELETE FROM hosts WHERE id = ?", id)
           end

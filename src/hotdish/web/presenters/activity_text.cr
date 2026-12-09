@@ -37,6 +37,7 @@ module Hotdish
         line = error.try(&.lines.first?.try(&.strip)) || ""
         return if line.empty?
         sentence = line.split(/(?<=[.!?])\s/, 2).first.rstrip('.')
+        return if sentence.empty?
         sentence = "#{sentence[0, REASON_LIMIT].rstrip}..." if sentence.size > REASON_LIMIT
         sentence[0].upcase + sentence[1..]
       end

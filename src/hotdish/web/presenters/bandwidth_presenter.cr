@@ -3,7 +3,7 @@ require "../../monitoring/bandwidth"
 
 module Hotdish
   module Web
-    record BandwidthUsage, name : String, rx : Float64, tx : Float64
+    record BandwidthUsage, name : String, rx : Float64, tx : Float64, deleted : Bool = false
 
     record BandwidthView,
       today : Hotdish::Monitoring::Bandwidth::Totals,
@@ -44,7 +44,7 @@ module Hotdish
           day = day.shift(days: 1)
         end
         month_total = days.reduce(Hotdish::Monitoring::Bandwidth::Totals.zero) { |sum, entry| sum + Hotdish::Monitoring::Bandwidth::Totals.new(entry.rx, entry.tx) }
-        usage = subject ? [] of BandwidthUsage : bandwidth.by_subject(host_id, selected.to_unix, selected_end.to_unix, unix).map { |row| BandwidthUsage.new(row.subject.lchop("vm:"), row.rx, row.tx) }
+        usage = subject ? [] of BandwidthUsage : usage_rows(host_id, selected.to_unix, selected_end.to_unix, unix)
         BandwidthView.new(
           today: bandwidth.total(host_id, subject, today, today + Hotdish::Monitoring::Bandwidth::DAY, unix),
           this_month: bandwidth.total(host_id, subject, current.to_unix, following.to_unix, unix),
@@ -56,6 +56,15 @@ module Hotdish
           days_json: rows.to_json,
           usage: usage
         )
+      end
+
+      def self.usage_rows(host_id : Int64, from : Int64, to : Int64, now : Int64) : Array(BandwidthUsage)
+        rows = Hotdish::Monitoring::Bandwidth.by_subject(host_id, from, to, now)
+        live = Hotdish.db.reader.query_all("SELECT name FROM vms", as: String).to_set
+        rows.map do |row|
+          name = row.subject.lchop("vm:")
+          BandwidthUsage.new(name, row.rx, row.tx, !live.includes?(name))
+        end
       end
     end
   end

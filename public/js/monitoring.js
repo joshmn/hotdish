@@ -2,12 +2,6 @@
   "use strict";
 
   function bandwidthPage() {
-    document.addEventListener("change", function (event) {
-      var target = event.target;
-      if (!target.matches || !target.matches("[data-submit-on-change]")) return;
-      var form = target.closest("form");
-      if (form) form.requestSubmit();
-    });
     if (!window.HotdishCharts || typeof window.uPlot === "undefined") return;
     document.querySelectorAll("[data-bandwidth-chart]").forEach(function (el) {
       var rows = [];

@@ -62,14 +62,19 @@ module Hotdish
           end
 
           get "/api/v1/isos" do |env|
-            Api.call(env) { {isos: Hotdish::Isos::Repo.all_ready.map { |iso| iso_json(iso) }}.to_json }
+            Api.call(env) do
+              isos = Hotdish::Isos::Repo.all_ready
+              users = Hotdish::Isos::Repo.users_for(isos.map(&.id))
+              {isos: isos.map { |iso| iso_json(iso, users.fetch(iso.id, [] of String)) }}.to_json
+            end
           end
 
           get "/api/v1/hosts/:id/isos" do |env|
             Api.call(env) do
               host = api_host(env)
               listing = Hotdish::Isos.listing(host)
-              {host: host.name, folder: listing.folder, free_bytes: listing.free_bytes, error: listing.error, isos: listing.isos.map { |iso| iso_json(iso) }}.to_json
+              users = Hotdish::Isos::Repo.users_for(listing.isos.map(&.id))
+              {host: host.name, folder: listing.folder, free_bytes: listing.free_bytes, error: listing.error, isos: listing.isos.map { |iso| iso_json(iso, users.fetch(iso.id, [] of String)) }}.to_json
             end
           end
 
@@ -162,7 +167,7 @@ module Hotdish
           end
         end
 
-        def self.iso_json(iso : Hotdish::Isos::Iso) : NamedTuple
+        def self.iso_json(iso : Hotdish::Isos::Iso, used_by : Array(String) = Hotdish::Isos::Repo.users(iso.id)) : NamedTuple
           {
             id:         iso.id,
             host_id:    iso.host_id,
@@ -176,7 +181,7 @@ module Hotdish
             error:      iso.error,
             created_by: iso.created_by,
             created_at: iso.created_at,
-            used_by:    Hotdish::Isos::Repo.users(iso.id),
+            used_by:    used_by,
           }
         end
 
@@ -216,7 +221,7 @@ module Hotdish
             address: Params.address(fields),
             firmware: Params.text(fields, "firmware").try { |raw| raw == "auto" ? nil : raw },
             tpm: tpm,
-            protected: Params.bool(Params.text(fields, "protected"), true),
+            protected: Params.bool_or(Params.text(fields, "protected"), true),
             firewall_ids: Params.firewall_ids(fields)
           )
         end

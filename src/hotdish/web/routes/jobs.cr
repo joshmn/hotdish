@@ -57,7 +57,8 @@ module Hotdish
           get "/api/v1/jobs/:id/log" do |env|
             Api.call(env) do
               job = find!(env)
-              {job_id: job.id, status: job.status, log: job.log}.to_json
+              lines = job.lines.map { |line| {at_ms: line.at_ms, source: line.source, line: line.text} }
+              {job_id: job.id, status: job.status, log: job.log, lines: lines}.to_json
             end
           end
 

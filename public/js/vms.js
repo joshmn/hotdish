@@ -119,15 +119,6 @@
     filter();
   };
 
-  const wireSubmitOnChange = () => {
-    document.addEventListener("change", (event) => {
-      const target = event.target;
-      if (!target.matches || !target.matches("[data-submit-on-change]")) return;
-      const form = target.closest("form");
-      if (form) form.requestSubmit();
-    });
-  };
-
   const wireProtectSwitch = () => {
     document.addEventListener("hidden.bs.modal", (event) => {
       document.querySelectorAll("[data-protect-switch]").forEach((toggle) => {
@@ -286,7 +277,15 @@
       submit.disabled = true;
       api
         .post(`/api/v1/vms/${encodeURIComponent(form.dataset.vm)}/exec`, { command })
-        .then((response) => response.json().then((body) => ({ ok: response.ok, body })))
+        .then((response) => response.text().then((text) => {
+          let body;
+          try {
+            body = JSON.parse(text);
+          } catch (error) {
+            body = { error: text.trim() || `the panel answered ${response.status}` };
+          }
+          return { ok: response.ok, body };
+        }))
         .then(({ ok, body }) => {
           if (ok) showResult(body);
           else showError(capitalize(String(body.error || "No reason was given")) + ".");
@@ -458,7 +457,6 @@
     document.querySelectorAll("[data-run-form]").forEach(wireRun);
     document.querySelectorAll("[data-connect-swap]").forEach(wireConnectSwap);
     wireSparks();
-    wireSubmitOnChange();
     wireProtectSwitch();
   };
 

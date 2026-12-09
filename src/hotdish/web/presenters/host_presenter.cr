@@ -36,6 +36,7 @@ module Hotdish
       property vms : Array(HostVm) = [] of HostVm
       property jobs : Array(Hotdish::Jobs::Job) = [] of Hotdish::Jobs::Job
       property job_paths : Hash({String, Int64}, String) = {} of {String, Int64} => String
+      property job_places : Hash(Int64, Hotdish::Jobs::Slots::Place) = {} of Int64 => Hotdish::Jobs::Slots::Place
       property allocated_vcpus : Int32 = 0
       property allocated_ram_mb : Int64 = 0
       property charts : Array(ChartSpec) = [] of ChartSpec
@@ -75,6 +76,12 @@ module Hotdish
       property pool : StoragePool? = nil
       property addresses : AddressSummary? = nil
       property hardware : HardwarePresenter::Report? = nil
+      property iso_connected : Bool = false
+      property isos : Hotdish::Isos::Listing? = nil
+      property iso_users : Hash(Int64, Array(String)) = {} of Int64 => Array(String)
+      property iso_folder : String = ""
+      property iso_folder_set : String? = nil
+      property iso_default_folder : String = ""
 
       def initialize(@row : Routes::Hosts::Row, @tab : String = "overview", @range : String = "1h")
       end
@@ -369,8 +376,10 @@ module Hotdish
           page.health = health(row.id)
         when "hardware"
           page.hardware = HardwarePresenter.load(row.id)
+        when "isos"
+          load_isos(page)
         when "charts"
-          page.charts = charts(row.id, range, range_from, range_to)
+          page.charts = charts(row.id, range, range_from, range_to, page.stats)
           page.bandwidth = BandwidthPresenter.view(row.id, nil, month)
         when "storage"
           load_smart(page, live)
@@ -385,11 +394,26 @@ module Hotdish
         when "jobs"
           page.jobs = Hotdish::Jobs.for_subject(Hotdish::Jobs::Subject::HOST, row.id, 50)
           page.job_paths = JobSubjects.paths_for(page.jobs)
+          page.job_places = Hotdish::Jobs::Slots.places(page.jobs.select(&.waiting?).map(&.id))
         when "ips"
           page.blocks = Hotdish::VMs::IpPool.subnets(row.id).map { |subnet| SubnetBlock.new(subnet, Hotdish::VMs::IpPool.addresses(subnet.id)) }
           page.vm_names = machines.to_h { |machine| {machine.id, machine.name} }
         end
         page
+      end
+
+      def self.load_isos(page : HostPage) : Nil
+        id = page.row.id
+        page.iso_folder_set = Hotdish::Isos.host_folder(id)
+        page.iso_default_folder = Hotdish::Isos.default_folder
+        page.iso_folder = page.iso_folder_set || page.iso_default_folder
+        host = Hotdish::Hosts.get?(id)
+        page.iso_connected = !host.nil?
+        return unless host
+        listing = Hotdish::Isos.listing(host)
+        page.isos = listing
+        page.iso_folder = listing.folder
+        page.iso_users = Hotdish::Isos::Repo.users_for(listing.isos.map(&.id))
       end
 
       def self.load_disk_uses(page : HostPage, machines : Array(Hotdish::VMs::VM)) : Nil
@@ -476,10 +500,11 @@ module Hotdish
         end
       end
 
-      def self.charts(host_id : Int64, range : String, from : Int64? = nil, to : Int64? = nil) : Array(ChartSpec)
+      def self.charts(host_id : Int64, range : String, from : Int64? = nil, to : Int64? = nil, stats : HostTypes::HostStats? = nil) : Array(ChartSpec)
         specs = CHARTS.map do |(title, unit, lines)|
           entries = lines.map { |(label, metric)| series_entry(host_id, metric, label, range, from, to) }
-          ChartSpec.new(title, unit, entries.to_json)
+          capacity, capacity_unit = VMPresenter.chart_capacity(lines.first[1], stats.try(&.cpu_count), "threads", stats.try { |current| current.memory_total_kb * 1024 })
+          ChartSpec.new(title, unit, entries.to_json, capacity: capacity, capacity_unit: capacity_unit)
         end
         specs.concat(temperature_charts(host_id, range, from, to))
         specs

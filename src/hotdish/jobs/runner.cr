@@ -1,5 +1,6 @@
 require "json"
 require "./reporter"
+require "./lines"
 require "./resume"
 require "./subject"
 require "./slots"
@@ -27,7 +28,7 @@ module Hotdish
       eta_seconds : Int64?,
       params : String,
       error : String?,
-      log : String,
+      legacy_log : String,
       actor : String,
       created_at : Int64,
       started_at : Int64?,
@@ -44,6 +45,14 @@ module Hotdish
           rs.read(String?), rs.read(Float64?), rs.read(Int64?), rs.read(Int64?), rs.read(Int64?), rs.read(Int64?),
           rs.read(String), rs.read(String?), rs.read(String), rs.read(String), rs.read(Int64), rs.read(Int64?), rs.read(Int64?),
           rs.read(String?), rs.read(String?), rs.read(String?), rs.read(Int64?), rs.read(String?))
+      end
+
+      def log : String
+        Lines.text(id, legacy_log, created_at)
+      end
+
+      def lines : Array(Line)
+        Lines.for(id)
       end
 
       def subject : Subject
@@ -98,8 +107,11 @@ module Hotdish
     end
 
     class DatabaseReporter < Reporter
+      SKEW = 60_i64
+
       getter job_id : Int64
       property? cancelled : Bool = false
+      @day_of : Int64? = nil
 
       def initialize(@job_id : Int64)
       end
@@ -109,9 +121,28 @@ module Hotdish
       end
 
       def log(line : String) : Nil
-        stamped = "#{Time.local.to_s("%H:%M:%S")} #{line}"
-        Hotdish.db.writer.exec("UPDATE jobs SET log = log || ? WHERE id = ?", stamped + "\n", job_id)
-        Events.publish(topic, "log", {line: stamped})
+        relay(Line.new(line))
+      end
+
+      def relay(line : Line) : Nil
+        placed = place(line)
+        return unless Lines.insert(Hotdish.db.writer, job_id, placed)
+        Events.publish(topic, "log", {line: Lines.format(placed, day_of), at_ms: placed.at_ms, source: placed.source})
+      end
+
+      def store(line : Line) : Bool
+        Lines.insert(Hotdish.db.writer, job_id, place(line))
+      end
+
+      private def place(line : Line) : Line
+        return line unless line.host_id
+        earliest = (day_of - SKEW) * 1000
+        latest = Line.now_ms + SKEW * 1000
+        line.at_ms.in?(earliest..latest) ? line : line.copy_with(at_ms: line.at_ms.clamp(earliest, latest))
+      end
+
+      private def day_of : Int64
+        @day_of ||= Hotdish.db.reader.query_one?("SELECT created_at FROM jobs WHERE id = ?", job_id, as: Int64) || Time.utc.to_unix
       end
 
       def progress(progress : Progress) : Nil
@@ -157,7 +188,7 @@ module Hotdish
       reporter = DatabaseReporter.new(id)
       @@mutex.synchronize { @@reporters[id] = reporter }
       @@running.add(1)
-      spawn(name: "job-#{id}") { execute(reporter, host_id, vm_name, started: !heavy.nil?, waiting: waiting, &block) }
+      spawn(name: "job-#{id}") { execute(reporter, kind, host_id, vm_name, started: !heavy.nil?, waiting: waiting, &block) }
       id
     end
 
@@ -165,7 +196,7 @@ module Hotdish
       reporter = DatabaseReporter.new(job.id)
       @@mutex.synchronize { @@reporters[job.id] = reporter }
       @@running.add(1)
-      spawn(name: "job-#{job.id}") { execute(reporter, job.host_id, job.vm_name, started: true, waiting: true, &block) }
+      spawn(name: "job-#{job.id}") { execute(reporter, job.kind, job.host_id, job.vm_name, started: true, waiting: true, &block) }
     end
 
     def self.resume(job : Job, handler : Resume::Handler, &block : DatabaseReporter -> Nil) : Nil
@@ -183,7 +214,7 @@ module Hotdish
       end
       spawn(name: "job-#{job.id}") do
         begin
-          execute(reporter, job.host_id, job.vm_name, resumed: true, &block)
+          execute(reporter, job.kind, job.host_id, job.vm_name, resumed: true, &block)
         ensure
           Resume.release(job.id)
           begin
@@ -295,15 +326,21 @@ module Hotdish
     end
 
     def self.orphaned : Array(Job)
-      Hotdish.db.reader.query_all("SELECT #{Job::COLUMNS} FROM jobs WHERE status IN ('queued', 'running') ORDER BY id") { |rs| Job.from_rs(rs) }
+      Hotdish.db.reader.query_all("SELECT #{Job::COLUMNS} FROM jobs WHERE status IN ('queued', 'running') AND (command_id IS NULL OR command_id NOT LIKE 'agent:%') ORDER BY id") { |rs| Job.from_rs(rs) }
     end
 
-    def self.finish(id : Int64, status : String, error : String? = nil) : Nil
-      Hotdish.db.writer.exec("UPDATE jobs SET status = ?, error = ?, finished_at = unixepoch() WHERE id = ?", status, error, id)
+    def self.finish(id : Int64, status : String, error : String? = nil, at : Int64? = nil) : Nil
+      Hotdish.db.writer.exec("UPDATE jobs SET status = ?, error = ?, finished_at = COALESCE(?, unixepoch()) WHERE id = ?", status, error, at, id)
       Events.publish("job:#{id}", "status", {status: status, error: error})
     end
 
-    private def self.execute(reporter : DatabaseReporter, host_id : Int64, vm_name : String?, resumed : Bool = false, started : Bool = false, waiting : Bool = false, & : DatabaseReporter -> Nil) : Nil
+    private def self.execute(reporter : DatabaseReporter, kind : String, host_id : Int64, vm_name : String?, resumed : Bool = false, started : Bool = false, waiting : Bool = false, & : DatabaseReporter -> Nil) : Nil
+      ::Log.with_context(job_id: reporter.job_id, job_kind: kind, host_id: host_id, vm: vm_name) do
+        run(reporter, host_id, vm_name, resumed, started, waiting) { |job_reporter| yield job_reporter }
+      end
+    end
+
+    private def self.run(reporter : DatabaseReporter, host_id : Int64, vm_name : String?, resumed : Bool, started : Bool, waiting : Bool, & : DatabaseReporter -> Nil) : Nil
       id = reporter.job_id
       if waiting
         wait_for_slot(reporter)
@@ -322,7 +359,7 @@ module Hotdish
       reporter.log("cancelled")
       finish(reporter.job_id, "cancelled")
     rescue error
-      Log.error(exception: error) { "job #{reporter.job_id} failed" }
+      Log.error(exception: error) { "job #{reporter.job_id} failed: #{error.message}" }
       reporter.log("failed: #{error.message}")
       finish(reporter.job_id, "failed", error.message)
     ensure

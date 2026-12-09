@@ -12,7 +12,8 @@ module Hotdish
           json.field "level", entry.severity.label.downcase
           json.field "source", entry.source unless entry.source.empty?
           json.field "msg", entry.message
-          entry.data.each { |key, value| json.field key.to_s, value.to_s }
+          entry.context.each { |key, value| json.field key.to_s, value.to_s unless value.raw.nil? || entry.data[key]? }
+          entry.data.each { |key, value| json.field key.to_s, value.to_s unless value.raw.nil? }
           if error = entry.exception
             json.field "error", error.message
             json.field "error_class", error.class.name

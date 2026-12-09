@@ -1,13 +1,12 @@
-<% iso_host = Hotdish::Hosts.get?(row.id) %>
-<% listing = iso_host ? Hotdish::Isos.listing(iso_host) : nil %>
+<% listing = page.isos %>
 <section class="mb-5" id="isos">
   <div class="d-flex flex-wrap align-items-baseline gap-2 mb-1">
     <h2 class="h5 mb-0">ISOs</h2>
     <a class="btn btn-sm btn-outline-secondary ms-auto" href="/vms/new/iso?host=<%= row.id %>">New VM from an ISO</a>
   </div>
-  <p class="text-body-secondary">Install images on <%= h(row.name) %>, for VMs you set up by hand from the Console. They live in <span class="font-monospace"><%= h(listing.try(&.folder) || Hotdish::Isos.folder_for(row.id)) %></span><% if listing && (free = listing.free_bytes) %>, which has <%= h(bytes(free)) %> free<% end %>. You can change the folder <a href="#iso-folder">below</a>.</p>
+  <p class="text-body-secondary">Install images on <%= h(row.name) %>, for VMs you set up by hand from the Console. They live in <span class="font-monospace"><%= h(page.iso_folder) %></span><% if listing && (free = listing.free_bytes) %>, which has <%= h(bytes(free)) %> free<% end %>. You can change the folder <a href="#iso-folder">below</a>.</p>
 
-  <% if iso_host.nil? %>
+  <% if !page.iso_connected %>
   <div class="alert alert-warning" role="alert"><%= h(row.name) %> isn't connected, so there's no ISO list right now.</div>
   <% elsif listing && (problem = listing.error) %>
   <div class="alert alert-warning" role="alert"><%= h(Hotdish::Web::VMPresenter.sentence(problem)) %></div>
@@ -24,7 +23,7 @@
       </thead>
       <tbody>
         <% listing.isos.each do |iso| %>
-        <% users = Hotdish::Isos::Repo.users(iso.id) %>
+        <% users = page.iso_users.fetch(iso.id, [] of String) %>
         <tr>
           <td>
             <div class="font-monospace text-break"><%= h(iso.name) %></div>

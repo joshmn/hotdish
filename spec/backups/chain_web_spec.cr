@@ -54,6 +54,18 @@ describe "backup chains in the panel pages" do
     chain_flash(reply).should contain("Full backup interval has to be a number of days")
   end
 
+  it "refuses a schedule number that isn't a number instead of keeping the old one" do
+    RouteSupport.setup
+    vm_id = BackupSpecSupport.add_vm("web01")
+    RouteSupport.call("POST", "/backups/vms/web01/schedule", "frequency=daily&hour=3&weekday=0&keep_daily=7&keep_weekly=4&drill_interval_days=30")
+    reply = RouteSupport.call("POST", "/backups/vms/web01/schedule", "frequency=daily&hour=abc&weekday=0&keep_daily=9&keep_weekly=4&drill_interval_days=30")
+    chain_flash(reply).should contain("Hour has to be a whole number")
+    chain_flash(reply).should_not contain("Schedule saved")
+    schedule = Hotdish::Backups::Store.schedule(vm_id)
+    schedule.hour.should eq(3)
+    schedule.keep_daily.should eq(7)
+  end
+
   it "lists full, parent, what a restore needs and its size in the api" do
     RouteSupport.setup
     vm_id = BackupSpecSupport.add_vm("web01")

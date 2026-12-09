@@ -89,7 +89,8 @@
     </fieldset>
     <% end %>
 
-    <div class="bg-body-tertiary rounded p-3 small mb-3" data-restore-estimate><%= h(panel_target.estimates[panel_target.host_id]? || "Downloads #{bytes(panel_target.bytes)} and rebuilds the disk.") %></div>
+    <% restore_fallback = "Downloads #{bytes(panel_target.bytes)} and rebuilds the disk." %>
+    <div class="bg-body-tertiary rounded p-3 small mb-3" data-restore-estimate data-restore-fallback="<%= h(restore_fallback) %>"><%= h(panel_target.estimates[panel_target.host_id]? || restore_fallback) %></div>
     <button class="btn btn-primary w-100" type="submit" data-restore-submit<%= panel.ready? && panel.can_new? ? "" : " disabled" %>>Restore as <%= h(panel.restore_name) %></button>
   </form>
 </aside>

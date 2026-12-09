@@ -333,7 +333,7 @@ describe "old agents and your hardening choices" do
     job = Hotdish::Jobs.find(job_id).not_nil!
     job.status.should eq("failed")
     job.error.to_s.should start_with("update elder to change these")
-    Hotdish.db.reader.query_one("SELECT log FROM jobs WHERE id = ?", job_id, as: String).should contain("left elder alone")
+    Hotdish::Jobs.find(job_id).not_nil!.log.should contain("left elder alone")
     Hotdish::HostHardening.automatic(id).should be_nil
     host.actions.should be_empty
     Hotdish.db.reader.query_one("SELECT auto_hardened_at FROM hosts WHERE id = ?", id, as: Int64?).should be_nil

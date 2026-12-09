@@ -146,14 +146,14 @@
 
   const wireVm = (row) => {
     const name = row.dataset.vmRow;
-    let status = row.dataset.status || "ready";
+    if (!row.dataset.status) row.dataset.status = "ready";
     api.subscribe(`vm:${name}`, (message) => {
       const data = message.data || {};
       if (message.type === "state") {
-        status = data.status || status;
-        if (status !== "ready") setBadge(field(row, "state"), status);
+        if (data.status) row.dataset.status = data.status;
+        if (row.dataset.status !== "ready") setBadge(field(row, "state"), row.dataset.status);
       } else if (message.type === "stats") {
-        if (status === "ready" && data.state) setBadge(field(row, "state"), liveState(data.state, row.dataset.desired));
+        if (row.dataset.status === "ready" && data.state) setBadge(field(row, "state"), liveState(data.state, row.dataset.desired));
         setRam(row, data.memory_used_kb);
       }
     });

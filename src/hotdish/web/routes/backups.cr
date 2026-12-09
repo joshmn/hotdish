@@ -1,6 +1,7 @@
 require "json"
 require "uri"
 require "../helpers"
+require "../error_pages"
 require "../../backups/service"
 require "../../backups/scheduler"
 require "../../backups/pruner"
@@ -224,11 +225,7 @@ module Hotdish
           end
 
           post "/backups/key/identity" do |env|
-            if env.current_user.try(&.api_token?)
-              env.response.status_code = 403
-              env.response.content_type = "text/plain"
-              next "the backup key can only be downloaded from a signed-in browser session"
-            end
+            next refuse_token(env) if env.current_user.try(&.api_token?)
             if Web.age_key_confirmed?
               next redirect_with(env, "/backups/key", "warning", "You already marked the key as stored, so it can't be downloaded again. Use the recovery kit if you need a copy.")
             end
@@ -251,6 +248,7 @@ module Hotdish
           end
 
           post "/backups/key/kit" do |env|
+            next refuse_token(env) if env.current_user.try(&.api_token?)
             passphrase = env.params.body["passphrase"]? || ""
             if passphrase.size < 12
               next redirect_with(env, "/backups/key", "danger", "The passphrase needs at least 12 characters.")
@@ -383,8 +381,14 @@ module Hotdish
         NULLABLE = {"max_age_days", "max_size_gb", "full_every_days"}
 
         FIELD_LABELS = {
-          "max_age_days" => "age limit has to be a number of days, or blank for no limit",
-          "max_size_gb"  => "space limit has to be a number of GB, or blank for no limit",
+          "max_age_days"        => "age limit has to be a number of days, or blank for no limit",
+          "max_size_gb"         => "space limit has to be a number of GB, or blank for no limit",
+          "hour"                => "hour has to be a whole number from 0 to 23",
+          "weekday"             => "day of the week has to be picked from the list",
+          "keep_daily"          => "daily backups to keep has to be a whole number",
+          "keep_weekly"         => "weekly backups to keep has to be a whole number",
+          "keep_monthly"        => "monthly backups to keep has to be a whole number",
+          "drill_interval_days" => "days between restore drills has to be a whole number",
         }
 
         def self.schedule_from_form(form : HTTP::Params, current : BK::Schedule) : BK::Schedule
@@ -517,7 +521,9 @@ module Hotdish
         end
 
         def self.int(form : HTTP::Params, key : String, default : Int32) : Int32
-          form[key]?.try(&.strip.to_i?) || default
+          raw = form[key]?
+          return default if raw.nil?
+          blank_int(raw, key) || default
         end
 
         def self.safe_return(path : String?, fallback : String = "/backups") : String
@@ -527,9 +533,13 @@ module Hotdish
         end
 
         def self.not_found(env : HTTP::Server::Context) : String
-          env.response.status_code = 404
+          ErrorPages.not_found(env)
+        end
+
+        def self.refuse_token(env : HTTP::Server::Context) : String
+          env.response.status_code = 403
           env.response.content_type = "text/plain"
-          "not found"
+          "the backup key can only be downloaded from a signed-in browser session"
         end
 
         def self.api_error(env : HTTP::Server::Context, status : Int32, message : String) : String

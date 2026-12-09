@@ -235,7 +235,7 @@ module Hotdish
         parts
       end
 
-      SETUP_KINDS = ["vm.create", "restore"]
+      SETUP_KINDS = SetupSteps::SETUP_KINDS
 
       def self.activity_line(job : Hotdish::Jobs::Job, marks : Array(Hotdish::Jobs::PhaseMark) = [] of Hotdish::Jobs::PhaseMark) : ActivityLine
         by = "by #{job.actor}"

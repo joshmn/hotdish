@@ -45,7 +45,7 @@ module Hotdish
 
       def self.job_reporter(kind : String, vm_name : String? = nil) : JobReporter
         client = @@client || raise Error.new("the agent isn't running on this machine")
-        JobReporter.new(nil, kind, vm_name, ->(_event : Protocol::JobEvent) { }, ->(event : Protocol::JobEvent) { client.emit("job", event); nil })
+        JobReporter.new(nil, kind, vm_name, ->(event : Protocol::JobEvent) { client.emit_live("job", event) }, ->(event : Protocol::JobEvent) { client.emit("job", event); nil })
       end
 
       def self.open_database : Database

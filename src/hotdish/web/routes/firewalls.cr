@@ -195,6 +195,7 @@ module Hotdish
           users = firewall ? Hotdish::Firewalls::Repo.vms(firewall.id) : [] of Hotdish::VMs::VM
           recent_jobs = firewall ? Hotdish::Jobs.for_subject(Hotdish::Jobs::Subject::FIREWALL, firewall.id, 20) : [] of Hotdish::Jobs::Job
           subject_paths = JobSubjects.paths_for(recent_jobs)
+          recent_places = Hotdish::Jobs::Slots.places(recent_jobs.select(&.waiting?).map(&.id))
           action = firewall ? "#{PATH}/#{firewall.id}" : PATH
           env.set "scripts", "js/firewalls.js"
           render "src/views/firewalls/edit.ecr", "src/views/layout.ecr"

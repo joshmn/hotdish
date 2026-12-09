@@ -26,6 +26,7 @@ end
 
 private class Rig
   getter events = [] of Hotdish::Remote::Protocol::JobEvent
+  getter starts = [] of Hotdish::Remote::Protocol::JobEvent
   getter requests = [] of Hotdish::HostTypes::BackupRequest
   property config : Hotdish::Remote::AgentConfig?
   property connected : Bool = false
@@ -47,7 +48,7 @@ private class Rig
       -> : Hotdish::Remote::AgentConfig? { rig.config },
       -> { rig.connected },
       -> { rig.last_connected },
-      ->(kind : String, vm_name : String?) { Hotdish::Remote::Agent::JobReporter.new(nil, kind, vm_name, ->(_event : Hotdish::Remote::Protocol::JobEvent) { }, ->(event : Hotdish::Remote::Protocol::JobEvent) { rig.events << event; nil }) })
+      ->(kind : String, vm_name : String?) { Hotdish::Remote::Agent::JobReporter.new(nil, kind, vm_name, ->(_event : Hotdish::Remote::Protocol::JobEvent) { }, ->(event : Hotdish::Remote::Protocol::JobEvent) { event.op == "start" ? rig.starts << event : rig.events << event; nil }) })
     scheduler.runner = ->(request : Hotdish::HostTypes::BackupRequest, reporter : Hotdish::Jobs::Reporter) do
       rig.requests << request
       if message = rig.fail_with
@@ -95,6 +96,9 @@ private class FakeClient
   def emit(kind : String, payload) : Int64
     @emitted << {kind, payload.to_json}
     1_i64
+  end
+
+  def emit_live(kind : String, payload) : Nil
   end
 end
 
@@ -151,6 +155,8 @@ describe Hotdish::Backups::AgentScheduler do
       request.object_prefix.should match(/\Ahotdish\/web01\/\d{8}T\d{6}Z-1\/\z/)
       rig.events.size.should eq(1)
       event = rig.events.first
+      rig.starts.map(&.ref).should eq([event.ref])
+      rig.starts.first.started_at.should eq(now.to_unix)
       event.op.should eq("status")
       event.status.should eq("succeeded")
       event.kind.should eq("backup")
@@ -248,7 +254,7 @@ describe Hotdish::Backups::AgentScheduler do
       slot = Hotdish::Backups::Due.latest_slot(Hotdish::Backups::AgentScheduler.to_schedule(daily), now).not_nil!.to_unix
       Hotdish::Remote::Agent::State.set(database, Hotdish::Backups::AgentScheduler::RUNS_KEY, %({"web01":[{"started_at":#{slot + 60},"finished_at":null,"status":"running"}]}))
       started = 0
-      scheduler = Hotdish::Backups::AgentScheduler.new(database, -> : Hotdish::Remote::AgentConfig? { agent_config([daily]) }, -> { false }, -> { now.to_unix - 2 * 86_400 }, ->(kind : String, vm_name : String?) { Hotdish::Remote::Agent::JobReporter.new(nil, kind, vm_name, ->(_event : Hotdish::Remote::Protocol::JobEvent) { }, ->(_event : Hotdish::Remote::Protocol::JobEvent) { started += 1; nil }) })
+      scheduler = Hotdish::Backups::AgentScheduler.new(database, -> : Hotdish::Remote::AgentConfig? { agent_config([daily]) }, -> { false }, -> { now.to_unix - 2 * 86_400 }, ->(kind : String, vm_name : String?) { Hotdish::Remote::Agent::JobReporter.new(nil, kind, vm_name, ->(_event : Hotdish::Remote::Protocol::JobEvent) { }, ->(event : Hotdish::Remote::Protocol::JobEvent) { started += 1 if event.op == "status"; nil }) })
       scheduler.runner = ->(request : Hotdish::HostTypes::BackupRequest, _reporter : Hotdish::Jobs::Reporter) { raise Hotdish::Backups::Error.new("not here") }
       scheduler.tick(now + 1.minute).should eq(0)
       scheduler.recover

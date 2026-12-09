@@ -29,7 +29,7 @@ end
 private def secrets_stored : String
   parts = [] of String
   Hotdish.db.reader.query_each("SELECT details FROM audit_log") { |rs| parts << rs.read(String) }
-  Hotdish.db.reader.query_each("SELECT params || ' ' || log FROM jobs") { |rs| parts << rs.read(String) }
+  Hotdish.db.reader.query_each("SELECT params || ' ' || log || ' ' || COALESCE((SELECT group_concat(line, ' ') FROM job_lines WHERE job_id = jobs.id), '') FROM jobs") { |rs| parts << rs.read(String) }
   Hotdish.db.reader.query_each("SELECT COALESCE(created_with, '') FROM vms") { |rs| parts << rs.read(String) }
   Hotdish.db.reader.query_each("SELECT value FROM settings") { |rs| parts << rs.read(String) }
   parts.join("\n")

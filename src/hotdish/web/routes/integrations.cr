@@ -1,6 +1,7 @@
 require "kemal"
 require "uri"
 require "../helpers"
+require "../error_pages"
 require "../auth_handler"
 require "../../host_hardening/policy"
 require "../../remote/remote"
@@ -429,9 +430,7 @@ module Hotdish
         end
 
         def self.not_found(env : HTTP::Server::Context) : String
-          env.response.status_code = 404
-          env.response.content_type = "text/plain"
-          "not found"
+          ErrorPages.not_found(env)
         end
       end
     end

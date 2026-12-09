@@ -18,6 +18,7 @@ module Hotdish
         Kemal.config.shutdown_message = false
         Kemal.config.powered_by_header = false
         add_handler AssetHandler.new
+        add_handler ErrorPageHandler.new
         add_handler SecurityHeadersHandler.new
         add_handler PanelMoveHandler.new
         add_handler AuthHandler.new
@@ -63,14 +64,8 @@ module Hotdish
       end
 
       def self.draw_error_pages : Nil
-        error 404 do |env|
-          ErrorPages.render_for(env, "Page not found", "Nothing lives at this address. The link is old, or whatever was here is gone.", "/", "Go to the dashboard", "not found")
-        end
-        error 403 do |env|
-          ErrorPages.render_for(env, "Not allowed", "Your account isn't allowed to open this page.", "/", "Go to the dashboard", "forbidden")
-        end
-        error 500 do |env|
-          ErrorPages.render_for(env, "That page broke", "The panel hit an error loading this page. The details are in the logs. Try again in a minute.", "/", "Go to the dashboard", "Internal Server Error")
+        error Exception do |env, _|
+          ErrorPages.broken(env)
         end
       end
 

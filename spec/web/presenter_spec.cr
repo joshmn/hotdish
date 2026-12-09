@@ -123,6 +123,19 @@ describe Hotdish::Web::VMPresenter do
     parsed.first["url"].as_s.should contain("range=24h")
   end
 
+  it "gives the cpu and memory charts the VM's size so percentages can show real amounts" do
+    vm = insert_vm("web01")
+    charts = Hotdish::Web::VMPresenter.charts(vm, "1h")
+    charts.map { |chart| {chart.capacity, chart.capacity_unit} }.should eq([{2.0, "vCPU"}, {4096.0 * 1_048_576, "bytes"}, {nil, ""}, {nil, ""}])
+  end
+
+  it "gives the host cpu and memory charts the host's size when it has reported stats" do
+    Hotdish::Web::HostPresenter.charts(1_i64, "1h").first(2).map(&.capacity).should eq([nil, nil])
+    charts = Hotdish::Web::HostPresenter.charts(1_i64, "1h", nil, nil, WebSpec.host_stats)
+    charts.first(2).map { |chart| {chart.capacity, chart.capacity_unit} }.should eq([{8.0, "threads"}, {16_777_216.0 * 1024, "bytes"}])
+    charts[2].capacity.should be_nil
+  end
+
   it "builds chart urls for a custom range" do
     vm = insert_vm("web01")
     url = JSON.parse(Hotdish::Web::VMPresenter.charts(vm, "custom", 1000_i64, 5000_i64)[0].series_json)[0]["url"].as_s

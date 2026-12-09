@@ -23,6 +23,7 @@ describe Hotdish::Web::ActivityText do
     Hotdish::Web::ActivityText.reason("x" * 90).should eq("X" + "x" * 59 + "...")
     Hotdish::Web::ActivityText.reason("  ").should be_nil
     Hotdish::Web::ActivityText.reason(nil).should be_nil
+    Hotdish::Web::ActivityText.reason("...").should be_nil
   end
 
   it "says how long something took in words" do

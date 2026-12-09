@@ -132,7 +132,7 @@
     <% job = entry.job %>
     <li class="d-flex gap-3 py-2 border-bottom">
       <span class="font-monospace text-body-secondary flex-shrink-0"><%= h(Time.unix(entry.at).to_local.to_s("%H:%M")) %></span>
-      <div class="flex-grow-1 min-w-0">
+      <div class="flex-grow-1 text-break">
         <% if batch = entry.batch %>
         <div><a href="/backups">Backups, <%= batch.count %> VMs</a></div>
         <div class="small text-body-secondary"><% Hotdish::Web::DashboardPresenter.batch_parts(batch).each_with_index do |(text, bad), index| %><%= index > 0 ? ", " : "" %><% if bad %><span class="text-danger-emphasis"><%= h(text) %></span><% else %><%= h(text) %><% end %><% end %></div>

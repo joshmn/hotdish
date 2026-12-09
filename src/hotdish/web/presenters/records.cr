@@ -49,7 +49,7 @@ module Hotdish
       end
     end
     record Spark, key : String, label : String, unit : String, points : Array(Float64)
-    record ChartSpec, title : String, unit : String, series_json : String, detail : Bool = false
+    record ChartSpec, title : String, unit : String, series_json : String, detail : Bool = false, capacity : Float64? = nil, capacity_unit : String = ""
     record HistoryRow, ts : Int64, actor : String, action : String, summary : String, result : String, source_ip : String? = nil
     record AlertRow, id : Int64, rule_key : String, subject : String, message : String, started_at : Int64, acknowledged : Bool
 
@@ -147,12 +147,12 @@ module Hotdish
           address,
           ids,
           (Params.list(fields, "script_ids") || [Params.text(fields, "script_id")].compact).compact_map(&.to_i64?),
-          (Params.bool(Params.text(fields, "baseline"), base.baseline) rescue base.baseline),
-          (Params.bool(Params.text(fields, "protected"), true) rescue true),
+          Params.bool_or(Params.text(fields, "baseline"), base.baseline),
+          Params.bool_or(Params.text(fields, "protected"), true),
           (Params.list(fields, "private_network_ids") || [] of String).compact_map(&.to_i64?),
           (Params.list(fields, "firewall_ids") || [] of String).compact_map(&.to_i64?),
           Params.text(fields, "password_mode").try { |mode| mode if PASSWORD_MODES.includes?(mode) } || "none",
-          (Params.bool(Params.text(fields, "ssh_password"), false) rescue false),
+          Params.bool_or(Params.text(fields, "ssh_password"), false),
           {"both", "ipv4", "ipv6"}.includes?(Params.text(fields, "ip_version")) ? Params.text(fields, "ip_version").not_nil! : "both",
           Params.text(fields, "address6"),
           Params.text(fields, "os") || base.os,
