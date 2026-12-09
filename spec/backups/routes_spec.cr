@@ -183,6 +183,13 @@ describe "backup key routes" do
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM audit_log WHERE action = 'backup.key_download'", as: Int64).should eq(0)
   end
 
+  it "refuses bearer token requests for the recovery kit" do
+    RouteSupport.setup
+    reply = RouteSupport.call("POST", "/backups/key/kit", "passphrase=correct-horse-battery", token: true)
+    reply.status.should eq(403)
+    Hotdish.db.reader.query_one("SELECT COUNT(*) FROM audit_log WHERE action = 'backup.recovery_kit'", as: Int64).should eq(0)
+  end
+
   it "no longer answers GET for the identity" do
     RouteSupport.setup
     expect_raises(Kemal::Exceptions::MethodNotAllowed) { RouteSupport.call("GET", "/backups/key/identity") }

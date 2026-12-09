@@ -213,6 +213,15 @@ describe Hotdish::Web::AuthHandler do
     end
   end
 
+  it "keeps full tokens away from the backup key and recovery kit" do
+    HandlerSupport.session
+    raw, _ = Hotdish::Auth::APITokens.create("laptop", "full")
+    headers = {"Authorization" => "Bearer #{raw}"}
+    ["/backups/key", "/backups/key/identity", "/backups/key/kit", "/backups/key/confirm"].each do |path|
+      HandlerSupport.auth(HandlerSupport.context("POST", path, headers)).status.should eq(403)
+    end
+  end
+
   it "does not let a token reach private paths when no admin exists" do
     raw, _ = Hotdish::Auth::APITokens.create("orphan", "full")
     HandlerSupport.auth(HandlerSupport.context("GET", "/api/v1/vms", {"Authorization" => "Bearer #{raw}"})).status.should eq(401)

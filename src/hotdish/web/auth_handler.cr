@@ -60,7 +60,7 @@ module Hotdish
 
       PUBLIC_PREFIXES       = ["/login", "/healthz", "/assets", "/agent", "/join"]
       PENDING_PATHS         = ["/login/totp", "/account/totp/setup", "/logout"]
-      SESSION_ONLY_PREFIXES = ["/account", "/system/tokens", "/api/v1/tokens"]
+      SESSION_ONLY_PREFIXES = ["/account", "/system/tokens", "/api/v1/tokens", "/backups/key"]
       SAFE_METHODS          = ["GET", "HEAD", "OPTIONS"]
 
       def self.public_path?(path : String) : Bool
