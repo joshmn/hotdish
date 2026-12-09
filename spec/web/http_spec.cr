@@ -94,6 +94,24 @@ describe "vm web over HTTP" do
     WebBrowser.session.get("/scripts/9999/edit").status.should eq(404)
   end
 
+  it "keeps a route's own error body and shows the page for unknown paths" do
+    WebBrowser.token.get("/api/v1/vms/ghost").headers["Content-Type"].should contain("application/json")
+    page = WebBrowser.session.get("/nothing-lives-here")
+    page.status.should eq(404)
+    page.body.should contain("Page not found")
+    api = WebBrowser.token.get("/api/v1/nothing-lives-here")
+    api.status.should eq(404)
+    api.body.should eq("not found")
+  end
+
+  it "shows the broken page when a route raises" do
+    get "/spec/raises" { |_| raise "boom" }
+    reply = WebBrowser.session.get("/spec/raises")
+    reply.status.should eq(500)
+    reply.body.should contain("That page broke")
+    reply.body.should_not contain("boom")
+  end
+
   it "answers 409 when the guest agent is dead" do
     WebHttp.vm("web01")
     stub = Hotdish::Hosts.get?(1_i64).as(VMSpec::StubHost)

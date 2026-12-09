@@ -1,6 +1,7 @@
 require "kemal"
 require "json"
 require "../helpers"
+require "../error_pages"
 require "../auth_handler"
 require "../../remote/enrollment"
 require "../../remote/controller"
@@ -488,10 +489,7 @@ module Hotdish
         def self.panel_move_page(env : HTTP::Server::Context, error : String? = nil, address : String? = nil) : String
           id = env.params.url["id"]?.try(&.to_i64?)
           target = id.try { |value| Remote::PanelMove.target(value) }
-          unless target
-            env.response.status_code = 404
-            return ""
-          end
+          return ErrorPages.not_found(env) unless target
           title = "Move the panel to #{target.name}"
           nav = "hosts"
           refusal = Remote::PanelMove.refusal(target.id)

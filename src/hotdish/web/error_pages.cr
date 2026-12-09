@@ -34,6 +34,28 @@ module Hotdish
         env.response.content_type = "text/plain"
         plain
       end
+
+      def self.not_found(env : HTTP::Server::Context) : String
+        env.response.status_code = 404
+        render_for(env, "Page not found", "Nothing lives at this address. The link is old, or whatever was here is gone.", "/", "Go to the dashboard", "not found")
+      end
+
+      def self.broken(env : HTTP::Server::Context) : String
+        env.response.status_code = 500
+        render_for(env, "That page broke", "The panel hit an error loading this page. The details are in the logs. Try again in a minute.", "/", "Go to the dashboard", "Internal Server Error")
+      end
+    end
+
+    class ErrorPageHandler
+      include HTTP::Handler
+
+      def call(context : HTTP::Server::Context) : Nil
+        call_next(context)
+      rescue Kemal::Exceptions::RouteNotFound
+        return if context.response.closed?
+        body = ErrorPages.not_found(context)
+        context.response.print(body)
+      end
     end
   end
 end

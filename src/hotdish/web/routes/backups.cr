@@ -1,6 +1,7 @@
 require "json"
 require "uri"
 require "../helpers"
+require "../error_pages"
 require "../../backups/service"
 require "../../backups/scheduler"
 require "../../backups/pruner"

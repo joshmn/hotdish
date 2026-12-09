@@ -119,6 +119,7 @@ end
 
 Hotdish.setup_logging(Log::Severity::Error, IO::Memory.new)
 Hotdish::Web::App.draw_routes
+Hotdish::Web::App.draw_error_pages
 
 REAL_ROLLUP_HOUR    = Hotdish::Remote::Hooks.rollup_hour
 REAL_RECONCILE_HOST = Hotdish::Remote::Hooks.reconcile_host
