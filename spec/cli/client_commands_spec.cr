@@ -46,7 +46,7 @@ describe Hotdish::CLI::ClientCommands do
       body["disk_gb"].as_i.should eq(40)
       body["address"].as_s.should eq("10.0.0.5")
       body["image"].as_s.should eq("ubuntu-24.04")
-      body["script"].as_s.should eq("rails")
+      body["scripts"].as_a.map(&.as_s).should eq(["rails"])
       body["host"].as_s.should eq("pv1")
       body["baseline"].as_bool.should be_false
       body["protected"].as_bool.should be_false

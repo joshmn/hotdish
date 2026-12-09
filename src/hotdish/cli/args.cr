@@ -20,7 +20,7 @@ module Hotdish
       record Login, url : String, token_stdin : Bool
       record Upgrade, check : Bool, version : String?, force : Bool, allow_downgrade : Bool
       record VMList, json : Bool
-      record VMCreate, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, address : String?, image : String?, script : String?, host : String?, baseline : Bool, protected : Bool, wait : Bool, json : Bool, password : String? = nil, ssh_password : Bool = false, ip_version : String? = nil, address6 : String? = nil, os : String? = nil, iso : String? = nil, drivers : String? = nil, system : String? = nil, firmware : String? = nil, tpm : Bool? = nil, extra_ipv4 : Int32? = nil, extra_ipv6 : Int32? = nil, extra_addresses : Array(String) = [] of String
+      record VMCreate, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, address : String?, image : String?, scripts : Array(String), host : String?, baseline : Bool, protected : Bool, wait : Bool, json : Bool, password : String? = nil, ssh_password : Bool = false, ip_version : String? = nil, address6 : String? = nil, os : String? = nil, iso : String? = nil, drivers : String? = nil, system : String? = nil, firmware : String? = nil, tpm : Bool? = nil, extra_ipv4 : Int32? = nil, extra_ipv6 : Int32? = nil, extra_addresses : Array(String) = [] of String, ssh_keys : Array(String)? = nil, firewalls : Array(String) = [] of String, private_networks : Array(String) = [] of String
       record VMPassword, name : String, source : String, json : Bool
       record VMPower, action : String, name : String, force : Bool, yes : Bool, wait : Bool, json : Bool
       record VMResize, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, restart : Bool, wait : Bool, json : Bool
@@ -234,7 +234,7 @@ module Hotdish
         address = nil
         image = nil
         os = nil
-        script = nil
+        scripts = [] of String
         host = nil
         baseline = true
         protect = true
@@ -252,7 +252,11 @@ module Hotdish
         extra_ipv4 = nil
         extra_ipv6 = nil
         extra_addresses = [] of String
-        banner = "vm create <name> [--cpu 2] [--ram 4G] [--disk 40G] [--ip auto|address] [--ipv6 auto|address] [--extra-ipv4 N] [--extra-ipv6 N] [--extra-ip address] [--only-ipv4|--only-ipv6] [--os id] [--script name] [--host name] [--no-baseline] [--unprotected] [--password-prompt|--password-stdin|--password-hash-stdin|--generate-password] [--ssh-password] [--iso name [--drivers name] [--system linux|windows-11|...] [--firmware uefi|bios] [--tpm|--no-tpm]] [--wait] [--json]"
+        ssh_keys = [] of String
+        no_ssh_keys = false
+        firewalls = [] of String
+        private_networks = [] of String
+        banner = "vm create <name> [--cpu 2] [--ram 4G] [--disk 40G] [--ip auto|address] [--ipv6 auto|address] [--extra-ipv4 N] [--extra-ipv6 N] [--extra-ip address] [--only-ipv4|--only-ipv6] [--os id] [--ssh-key name]... [--no-ssh-keys] [--firewall name]... [--private-network name]... [--script name]... [--host name] [--no-baseline] [--unprotected] [--password-prompt|--password-stdin|--password-hash-stdin|--generate-password] [--ssh-password] [--iso name [--drivers name] [--system linux|windows-11|...] [--firmware uefi|bios] [--tpm|--no-tpm]] [--wait] [--json]"
         parsed = scan(argv, banner) do |parser|
           parser.on("--iso NAME", "install from this ISO by hand instead of using a cloud image") { |value| iso = value }
           parser.on("--drivers NAME", "attach a second ISO as another cd drive, like virtio-win.iso") { |value| drivers = value }
@@ -272,7 +276,11 @@ module Hotdish
           parser.on("--only-ipv6", "no ipv4 address (the vm can't reach ipv4-only sites)") { ip_version = "ipv6" }
           parser.on("--os ID", "operating system id, see hotdish os list") { |value| os = value }
           parser.on("--image NAME", "base image name (--os is the easier way to pick)") { |value| image = value }
-          parser.on("--script NAME", "name of a saved startup script to run on first boot") { |value| script = value }
+          parser.on("--ssh-key NAME", "put this saved ssh key on the vm, repeat it for more (without any, every saved key goes on)") { |value| ssh_keys << value }
+          parser.on("--no-ssh-keys", "put no ssh keys on the vm") { no_ssh_keys = true }
+          parser.on("--firewall NAME", "attach this firewall, repeat it for more") { |value| firewalls << value }
+          parser.on("--private-network NAME", "join this private network, repeat it for more (it has to be on the vm's host)") { |value| private_networks << value }
+          parser.on("--script NAME", "name of a saved startup script to run on first boot, repeat it for more") { |value| scripts << value }
           parser.on("--host NAME", "host to create the vm on") { |value| host = value }
           parser.on("--no-baseline", "skip the baseline script that runs inside the vm") { baseline = false }
           parser.on("--unprotected", "create the vm without delete protection") { protect = false }
@@ -283,6 +291,7 @@ module Hotdish
         end
         name = vm_name!(exactly(parsed, 1, banner).first)
         raise UsageError.new("--ssh-password needs a password to go with it: add --password-prompt, --password-stdin or --generate-password") if ssh_password && password.nil?
+        raise UsageError.new("pick --ssh-key or --no-ssh-keys, not both") if no_ssh_keys && !ssh_keys.empty?
         if iso.nil? && (drivers || system || firmware || !tpm.nil?)
           raise UsageError.new("--drivers, --system, --firmware and --tpm only go with --iso")
         end
@@ -292,7 +301,7 @@ module Hotdish
         if iso && (extra_ipv4 || extra_ipv6 || !extra_addresses.empty?)
           raise UsageError.new("--extra-ipv4, --extra-ipv6 and --extra-ip don't go with --iso, add addresses once it's installed")
         end
-        VMCreate.new(name, vcpus, ram, disk, address, image, script, host, baseline, protect, wait, json, password, ssh_password, ip_version, address6, os, iso, drivers, system, firmware, tpm, extra_ipv4, extra_ipv6, extra_addresses)
+        VMCreate.new(name, vcpus, ram, disk, address, image, scripts, host, baseline, protect, wait, json, password, ssh_password, ip_version, address6, os, iso, drivers, system, firmware, tpm, extra_ipv4, extra_ipv6, extra_addresses, no_ssh_keys ? [] of String : (ssh_keys.empty? ? nil : ssh_keys), firewalls, private_networks)
       end
 
       def self.vm_password(argv : Array(String)) : VMPassword

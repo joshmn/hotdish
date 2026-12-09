@@ -49,7 +49,10 @@ module Hotdish
         body["extra_addresses"] = JSON::Any.new(options.extra_addresses.map { |value| JSON::Any.new(value) }) unless options.extra_addresses.empty?
         options.image.try { |value| body["image"] = JSON::Any.new(value) }
         options.os.try { |value| body["os"] = JSON::Any.new(value) }
-        options.script.try { |value| body["script"] = JSON::Any.new(value) }
+        body["scripts"] = JSON::Any.new(options.scripts.map { |value| JSON::Any.new(value) }) unless options.scripts.empty?
+        options.ssh_keys.try { |names| body["ssh_keys"] = JSON::Any.new(names.map { |value| JSON::Any.new(value) }) }
+        body["firewalls"] = JSON::Any.new(options.firewalls.map { |value| JSON::Any.new(value) }) unless options.firewalls.empty?
+        body["private_networks"] = JSON::Any.new(options.private_networks.map { |value| JSON::Any.new(value) }) unless options.private_networks.empty?
         options.host.try { |value| body["host"] = JSON::Any.new(value) }
         options.password.try { |source| body.merge!(password_body(source)) }
         body["ssh_password"] = JSON::Any.new(true) if options.ssh_password

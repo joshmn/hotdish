@@ -191,7 +191,7 @@ module Hotdish
       end
 
       def self.script_ids(fields : Fields) : Array(Int64)
-        items = list(fields, "script_ids") || [text(fields, "script_id", "script")].compact
+        items = list(fields, "script_ids") || list(fields, "scripts") || [text(fields, "script_id", "script")].compact
         items = items.reject { |item| item.downcase == "none" }
         return [] of Int64 if items.empty?
         scripts = Hotdish::VMs::Scripts.all
@@ -241,11 +241,16 @@ module Hotdish
       end
 
       def self.ssh_key_ids(fields : Fields) : Array(Int64)?
-        items = list(fields, "ssh_key_ids")
+        items = list(fields, "ssh_key_ids") || list(fields, "ssh_keys")
         if items.nil?
           return text(fields, "ssh_keys_sent") ? [] of Int64 : nil
         end
-        items.map { |item| item.to_i64? || raise Hotdish::VMs::ValidationError.new("#{item} isn't an SSH key id") }
+        return [] of Int64 if items.empty?
+        keys = Hotdish::SSHKeys.all
+        items.map do |raw|
+          next raw.to_i64 if raw.to_i64?
+          keys.find { |key| key.name.compare(raw, case_insensitive: true) == 0 }.try(&.id) || raise Hotdish::VMs::ValidationError.new("no SSH key named #{raw}")
+        end.uniq
       end
 
       def self.secret(fields : Fields, key : String) : String?
@@ -316,8 +321,17 @@ module Hotdish
       end
 
       def self.private_network_ids(fields : Fields) : Array(Int64)
-        items = list(fields, "private_network_ids") || [] of String
-        items.map { |raw| raw.to_i64? || raise Hotdish::VMs::ValidationError.new("#{raw} isn't a private network id") }.uniq
+        items = list(fields, "private_network_ids") || list(fields, "private_networks") || [] of String
+        return [] of Int64 if items.empty?
+        networks = Hotdish::PrivateNetworks::Repo.all
+        wanted_host = host_id(fields)
+        items.map do |raw|
+          next raw.to_i64 if raw.to_i64?
+          found = networks.select { |network| network.name == raw && (wanted_host.nil? || network.host_id == wanted_host) }
+          raise Hotdish::VMs::ValidationError.new("no private network named #{raw}") if found.empty?
+          raise Hotdish::VMs::ValidationError.new("more than one host has a private network named #{raw}, name the host too") if found.size > 1
+          found.first.id
+        end.uniq
       end
 
       def self.resize(fields : Fields) : Resize

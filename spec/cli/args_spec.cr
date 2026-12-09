@@ -91,7 +91,7 @@ describe Hotdish::CLI::Args do
     options.disk_gb.should eq(40)
     options.address.should eq("10.0.0.5")
     options.image.should eq("ubuntu-24.04")
-    options.script.should eq("rails")
+    options.scripts.should eq(["rails"])
     options.host.should eq("pv1")
     options.baseline.should be_false
     options.protected.should be_false
