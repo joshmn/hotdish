@@ -242,7 +242,7 @@ module Hotdish
           chosen_image = resolve_image(params.image_id, chosen, params.os)
           v6_note = ipv6_gate(chosen, params)
           wanted = v6_note ? params.copy_with(ip_version: "ipv4", address6: nil) : params
-          new_id, reserved, new_mac = insert_vm(name, wanted, chosen, chosen_image, scripts, firewalls)
+          new_id, reserved, new_mac = insert_vm(name, wanted, chosen, chosen_image, scripts, firewalls, keys)
           {chosen, chosen_image, new_id, reserved, new_mac, v6_note}
         end
 
@@ -332,7 +332,7 @@ module Hotdish
         params.baseline ? scripts.reject(&.builtin?) : scripts
       end
 
-      private def self.insert_vm(name : String, params : CreateParams, host : Host, image : Image, scripts : Array(Script), firewalls : Array(Firewalls::Firewall)) : {Int64, IpPool::Address, String}
+      private def self.insert_vm(name : String, params : CreateParams, host : Host, image : Image, scripts : Array(Script), firewalls : Array(Firewalls::Firewall), keys : Array(SSHKeys::Key) = [] of SSHKeys::Key) : {Int64, IpPool::Address, String}
         Hotdish.db.transaction do |conn|
           raise ValidationError.new("there's already a VM named #{name}") if conn.query_one?("SELECT 1 FROM vms WHERE name = ?", name, as: Int32)
           v6_only = params.ip_version == "ipv6"
@@ -346,6 +346,7 @@ module Hotdish
           Limits.store(conn, id, Limits.defaults)
           Scripts.assign(conn, id, scripts)
           Firewalls::Repo.assign(conn, id, firewalls.map(&.id))
+          SSHKeys.record_for_vm(conn, id, keys)
           reserved = if row_id
                        IpPool.assign(conn, row_id, id, true)
                      else

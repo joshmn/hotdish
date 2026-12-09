@@ -117,8 +117,24 @@ module Hotdish
       end
 
       def self.set_status(id : Int64, status : String) : Nil
-        Hotdish.db.writer.exec("UPDATE vms SET status = ?, updated_at = unixepoch() WHERE id = ?", status, id)
+        Hotdish.db.writer.exec("UPDATE vms SET state_changed_at = CASE WHEN status = ? THEN state_changed_at ELSE unixepoch() END, status = ?, updated_at = unixepoch() WHERE id = ?", status, status, id)
         publish_state(id)
+      end
+
+      def self.state_changed(host_id : Int64, name : String, at : Int64) : Nil
+        Hotdish.db.writer.exec("UPDATE vms SET state_changed_at = ? WHERE host_id = ? AND name = ?", at, host_id, name)
+      end
+
+      def self.state_changed_at(id : Int64) : Int64?
+        Hotdish.db.reader.query_one?("SELECT state_changed_at FROM vms WHERE id = ?", id, as: Int64?)
+      end
+
+      def self.state_changed_all : Hash(Int64, Int64)
+        found = {} of Int64 => Int64
+        Hotdish.db.reader.query_each("SELECT id, state_changed_at FROM vms WHERE state_changed_at IS NOT NULL") do |rs|
+          found[rs.read(Int64)] = rs.read(Int64)
+        end
+        found
       end
 
       def self.set_desired_state(id : Int64, desired_state : String) : Nil

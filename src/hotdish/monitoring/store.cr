@@ -139,10 +139,11 @@ module Hotdish
         @mutex.synchronize { @vms[name]? }
       end
 
-      def observe_vm(host_id : Int64, name : String, up : Bool, now : Int64) : Nil
+      def observe_vm(host_id : Int64, name : String, up : Bool, now : Int64) : Bool
         @mutex.synchronize do
           current = @vm_states[{host_id, name}]?
           @vm_states[{host_id, name}] = VMState.new(up, now) if current.nil? || current.up != up
+          !current.nil? && current.up != up
         end
       end
 

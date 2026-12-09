@@ -116,7 +116,12 @@ module Hotdish
 
       def progress(progress : Progress) : Nil
         Hotdish.db.writer.exec(<<-SQL, progress.phase, progress.percent, progress.bytes_done, progress.bytes_total, progress.rate, progress.eta_seconds, job_id)
-          UPDATE jobs SET phase = ?, percent = ?, bytes_done = ?, bytes_total = ?, rate = ?, eta_seconds = ? WHERE id = ?
+          UPDATE jobs SET phase = ?, percent = ?, bytes_done = ?, bytes_total = COALESCE(?, bytes_total), rate = ?, eta_seconds = ? WHERE id = ?
+          SQL
+        Hotdish.db.writer.exec(<<-SQL, job_id, progress.phase, job_id, progress.phase)
+          INSERT INTO job_phases (job_id, phase, at)
+          SELECT ?, ?, unixepoch()
+          WHERE COALESCE((SELECT phase FROM job_phases WHERE job_id = ? ORDER BY rowid DESC LIMIT 1), '') != ?
           SQL
         Events.publish(topic, "progress", progress)
       end
@@ -217,6 +222,12 @@ module Hotdish
 
     def self.find(id : Int64) : Job?
       Hotdish.db.reader.query_one?("SELECT #{Job::COLUMNS} FROM jobs WHERE id = ?", id) { |rs| Job.from_rs(rs) }
+    end
+
+    record PhaseMark, phase : String, at : Int64
+
+    def self.phases(job_id : Int64) : Array(PhaseMark)
+      Hotdish.db.reader.query_all("SELECT phase, at FROM job_phases WHERE job_id = ? ORDER BY rowid", job_id) { |rs| PhaseMark.new(rs.read(String), rs.read(Int64)) }
     end
 
     def self.set_subject(job_id : Int64, subject : Subject) : Nil

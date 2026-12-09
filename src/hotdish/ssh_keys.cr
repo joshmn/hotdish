@@ -38,6 +38,16 @@ module Hotdish
       Hotdish.db.reader.query_all("SELECT #{COLUMNS} FROM ssh_keys ORDER BY name, id") { |rs| Key.from_rs(rs) }
     end
 
+    def self.record_for_vm(conn : DB::Connection, vm_id : Int64, keys : Array(Key)) : Nil
+      keys.each do |key|
+        conn.exec("INSERT OR IGNORE INTO vm_ssh_keys (vm_id, name, fingerprint) VALUES (?, ?, ?)", vm_id, key.name, key.fingerprint)
+      end
+    end
+
+    def self.names_for_vm(vm_id : Int64) : Array(String)
+      Hotdish.db.reader.query_all("SELECT name FROM vm_ssh_keys WHERE vm_id = ? ORDER BY name", vm_id, as: String)
+    end
+
     def self.find?(id : Int64) : Key?
       Hotdish.db.reader.query_one?("SELECT #{COLUMNS} FROM ssh_keys WHERE id = ?", id) { |rs| Key.from_rs(rs) }
     end

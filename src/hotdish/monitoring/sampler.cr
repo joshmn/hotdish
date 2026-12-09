@@ -80,7 +80,9 @@ module Hotdish
         up = {} of String => Bool
         domains.each { |domain| up[domain.name] = domain.state.up? }
         known_vm_names(host_id).each { |name| up[name] ||= false }
-        up.each { |name, is_up| Monitoring.store.observe_vm(host_id, name, is_up, now) }
+        up.each do |name, is_up|
+          VMs::Repo.state_changed(host_id, name, now) if Monitoring.store.observe_vm(host_id, name, is_up, now)
+        end
         Monitoring.store.retain_vms(host_id, up.keys.to_set)
       end
 
