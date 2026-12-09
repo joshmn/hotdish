@@ -379,7 +379,7 @@ module Hotdish
         when "isos"
           load_isos(page)
         when "charts"
-          page.charts = charts(row.id, range, range_from, range_to)
+          page.charts = charts(row.id, range, range_from, range_to, page.stats)
           page.bandwidth = BandwidthPresenter.view(row.id, nil, month)
         when "storage"
           load_smart(page, live)
@@ -500,10 +500,11 @@ module Hotdish
         end
       end
 
-      def self.charts(host_id : Int64, range : String, from : Int64? = nil, to : Int64? = nil) : Array(ChartSpec)
+      def self.charts(host_id : Int64, range : String, from : Int64? = nil, to : Int64? = nil, stats : HostTypes::HostStats? = nil) : Array(ChartSpec)
         specs = CHARTS.map do |(title, unit, lines)|
           entries = lines.map { |(label, metric)| series_entry(host_id, metric, label, range, from, to) }
-          ChartSpec.new(title, unit, entries.to_json)
+          capacity, capacity_unit = VMPresenter.chart_capacity(lines.first[1], stats.try(&.cpu_count), "threads", stats.try { |current| current.memory_total_kb * 1024 })
+          ChartSpec.new(title, unit, entries.to_json, capacity: capacity, capacity_unit: capacity_unit)
         end
         specs.concat(temperature_charts(host_id, range, from, to))
         specs

@@ -437,6 +437,16 @@ describe "vm page" do
     html.should_not contain("data-from=")
     html.should_not contain(%(name="from"))
     html.should contain(%(class="small text-danger mb-2 d-none"))
+    html.should contain("data-chart-totals")
+  end
+
+  it "hands the chart its size so the totals can show real amounts" do
+    pg = page(WebSpec.vm, "charts")
+    pg.charts = [Hotdish::Web::ChartSpec.new("CPU usage", "percent", "[]", capacity: 2.0, capacity_unit: "vCPU"), Hotdish::Web::ChartSpec.new("Disk", "bytes_per_second", "[]")]
+    html = WebSpec.render_vm_show(pg)
+    html.should contain(%(data-capacity="2.0" data-capacity-unit="vCPU"))
+    html.scan("data-capacity=").size.should eq(1)
+    html.scan("data-chart-totals").size.should eq(2)
   end
 
   it "renders a custom chart range with hidden fields and its error" do

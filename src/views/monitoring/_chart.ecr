@@ -4,7 +4,9 @@
   <% unless chart_note.empty? %>
   <span class="text-body-secondary small"><%= h(chart_note) %></span>
   <% end %>
-  <span class="text-body-secondary small d-none" data-chart-stats></span>
   <div class="ms-auto d-flex flex-wrap gap-3" data-chart-legend></div>
 </div>
-<div class="chart" data-chart data-chart-title="<%= h(chart.title) %>"<%= chart.detail ? " data-chart-detail" : "" %><%= chart.unit == "celsius" ? %( data-height="230") : "" %> data-unit="<%= h(chart.unit) %>" data-series="<%= h(chart.series_json) %>"></div>
+<div class="chart" data-chart data-chart-title="<%= h(chart.title) %>"<%= chart.detail ? " data-chart-detail" : "" %><%= chart.unit == "celsius" ? %( data-height="230") : "" %> data-unit="<%= h(chart.unit) %>" data-series="<%= h(chart.series_json) %>"<% if capacity = chart.capacity %> data-capacity="<%= capacity %>" data-capacity-unit="<%= h(chart.capacity_unit) %>"<% end %>></div>
+<% unless chart.detail %>
+<table class="table table-sm table-borderless w-auto small mt-2 mb-0 d-none" data-chart-totals></table>
+<% end %>

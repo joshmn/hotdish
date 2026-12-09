@@ -404,7 +404,16 @@ module Hotdish
       def self.charts(vm : Hotdish::VMs::VM, range : String, from : Int64? = nil, to : Int64? = nil) : Array(ChartSpec)
         CHARTS.map do |(title, unit, lines)|
           entries = lines.map { |(label, metric)| {url: chart_url(vm, metric, range, from, to), label: label, metric: metric} }
-          ChartSpec.new(title, unit, entries.to_json)
+          capacity, capacity_unit = chart_capacity(lines.first[1], vm.vcpus, "vCPU", vm.ram_mb * 1_048_576_i64)
+          ChartSpec.new(title, unit, entries.to_json, capacity: capacity, capacity_unit: capacity_unit)
+        end
+      end
+
+      def self.chart_capacity(metric : String, cpus : Int32?, cpu_unit : String, memory_bytes : Int64?) : Tuple(Float64?, String)
+        case metric
+        when "cpu" then cpus && cpus > 0 ? {cpus.to_f, cpu_unit} : {nil, ""}
+        when "mem" then memory_bytes && memory_bytes > 0 ? {memory_bytes.to_f, "bytes"} : {nil, ""}
+        else            {nil, ""}
         end
       end
 
