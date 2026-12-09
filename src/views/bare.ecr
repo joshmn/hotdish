@@ -5,15 +5,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title><%= h(title) %> - Hot Dish</title>
 <meta name="color-scheme" content="light dark">
-<link rel="stylesheet" href="/assets/vendor/bootstrap.min.css">
-<link rel="stylesheet" href="/assets/theme.css">
-<link rel="stylesheet" href="/assets/app.css">
-<script src="/assets/theme.js"></script>
+<link rel="stylesheet" href="<%= h(asset("vendor/bootstrap.min.css")) %>">
+<link rel="stylesheet" href="<%= h(asset("theme.css")) %>">
+<link rel="stylesheet" href="<%= h(asset("app.css")) %>">
+<script src="<%= h(asset("theme.js")) %>"></script>
 </head>
 <body>
 <main class="container min-vh-100 d-flex flex-column justify-content-center py-5">
   <div class="col-sm-8 col-md-6 col-lg-4 mx-auto">
-    <div class="d-flex align-items-center gap-2 fs-4 fw-semibold mb-4"><img src="/assets/logo.webp" alt="" width="44" height="32">Hot Dish</div>
+    <div class="d-flex align-items-center gap-2 fs-4 fw-semibold mb-4"><img src="<%= h(asset("logo.webp")) %>" alt="" width="44" height="32">Hot Dish</div>
     <% flashes(env).each do |(kind, message)| %>
     <div class="alert alert-<%= h(kind == "error" ? "danger" : kind) %>" role="alert"><%= h(message) %></div>
     <% end %>

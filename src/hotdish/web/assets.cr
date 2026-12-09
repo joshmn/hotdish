@@ -13,6 +13,7 @@ module Hotdish
       include HTTP::Handler
 
       PREFIX = "/assets/"
+      STAMP  = {{ `date +%s`.stringify.strip }}
 
       CONTENT_TYPES = {
         ".css"   => "text/css; charset=utf-8",
@@ -33,7 +34,7 @@ module Hotdish
         file = Assets.get?(path.lchop(PREFIX.rchop("/")))
         return call_next(context) unless file
         context.response.content_type = CONTENT_TYPES.fetch(File.extname(path), "application/octet-stream")
-        context.response.headers["Cache-Control"] = "public, max-age=3600"
+        context.response.headers["Cache-Control"] = context.request.query_params["v"]? == STAMP ? "public, max-age=31536000, immutable" : "no-cache"
         context.response.headers["X-Content-Type-Options"] = "nosniff"
         context.response.content_length = file.size
         IO.copy(file, context.response) unless context.request.method == "HEAD"

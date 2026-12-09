@@ -38,7 +38,7 @@ describe Hotdish::Web::DashboardPresenter do
     item = attention(alerts: [alert]).first
     item.kind.should eq("danger")
     item.title.should eq("Disk is at 91%")
-    item.detail.should contain("1h ago")
+    item.detail.should contain("1 h ago")
     item.detail.should contain("Acknowledged")
     item.href.should eq("/monitoring")
   end
@@ -54,7 +54,7 @@ describe Hotdish::Web::DashboardPresenter do
       "pv2 isn't hardened",
     ])
     items.first.kind.should eq("danger")
-    items.first.detail.should contain("4m ago")
+    items.first.detail.should contain("4 min ago")
     items[1].href.should eq("/hosts/3/agent")
     items[2].href.should eq("/hosts/3/security")
   end

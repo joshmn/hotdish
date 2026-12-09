@@ -683,7 +683,7 @@ describe "dashboard" do
     html.should contain(%(data-host-metric="net_rx"))
     html.should contain(%(data-live="vm:web01|cpu_percent|percent"))
     html.should contain(%(data-vm-row="web01"))
-    html.should contain("12.5%")
+    html.should contain("13%")
     html.should contain("10.0.0.5")
     html.should contain("Not scheduled")
     html.should contain(%(href="/jobs/7">Creating VM</a>))

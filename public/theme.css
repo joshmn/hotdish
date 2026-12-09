@@ -275,7 +275,7 @@ kbd { font-family: var(--bs-font-monospace); font-size: 0.75rem; color: var(--bs
 
 .toast { --bs-toast-border-color: var(--bs-border-color); --bs-toast-bg: var(--bs-body-bg); --bs-toast-box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 8px 24px rgba(0, 0, 0, 0.16); }
 
-.breadcrumb { --bs-breadcrumb-font-size: 0.8125rem; --bs-breadcrumb-divider-color: var(--bs-tertiary-color); --bs-breadcrumb-item-active-color: var(--bs-secondary-color); --bs-breadcrumb-margin-bottom: 0.5rem; }
+.breadcrumb { --bs-breadcrumb-font-size: 0.8125rem; --bs-breadcrumb-divider-color: var(--bs-tertiary-color); --bs-breadcrumb-item-active-color: var(--bs-secondary-color); --bs-breadcrumb-margin-bottom: 0.5rem; align-items: baseline; }
 
 .accordion { --bs-accordion-border-color: var(--bs-border-color); --bs-accordion-bg: transparent; --bs-accordion-btn-bg: transparent; --bs-accordion-active-bg: transparent; --bs-accordion-active-color: var(--bs-emphasis-color); --bs-accordion-btn-focus-box-shadow: 0 0 0 0.125rem var(--bs-body-bg), 0 0 0 0.25rem var(--bs-primary); --bs-accordion-btn-padding-y: 0.75rem; --bs-accordion-btn-padding-x: 0; --bs-accordion-body-padding-x: 0; --bs-accordion-border-radius: 0; --bs-accordion-inner-border-radius: 0; }
 

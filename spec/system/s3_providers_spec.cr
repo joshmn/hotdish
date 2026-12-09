@@ -136,7 +136,7 @@ describe "s3 provider setting" do
     body.should contain("Account ID")
     body.should contain(%(class="accordion-collapse collapse" id="s3_advanced"))
     body.should contain("data-s3-catalog=")
-    body.should contain(%(src="/assets/js/s3.js"))
+    body.should contain(%(src="/assets/js/s3.js?v=))
     body.should contain(%(name="s3.endpoint"))
     body.should contain(%(name="s3.path_style"))
   end

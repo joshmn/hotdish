@@ -1,6 +1,7 @@
 require "html"
 require "uri"
 require "./current"
+require "./assets"
 require "../remote/panel_move"
 
 module Hotdish
@@ -41,6 +42,10 @@ module Hotdish
         ""
       end
 
+      def asset(path : String) : String
+        "/assets/#{path}?v=#{AssetHandler::STAMP}"
+      end
+
       def bytes(value : Int | Float | Nil) : String
         return "-" unless value
         units = ["B", "KB", "MB", "GB", "TB", "PB"]
@@ -53,12 +58,34 @@ module Hotdish
         unit == 0 ? "#{size.to_i} B" : "#{size.round(size < 10 ? 1 : 0).to_s.chomp(".0")} #{units[unit]}"
       end
 
+      def bytes_pair(part : Int | Float, whole : Int | Float) : String
+        left = bytes(part)
+        right = bytes(whole)
+        number, _, unit = left.partition(' ')
+        right.ends_with?(" #{unit}") ? "#{number} of #{right}" : "#{left} of #{right}"
+      end
+
+      def since_words(unix : Int64 | Int32 | Nil, now : Int64 = Time.utc.to_unix) : String
+        return "ever" unless unix
+        delta = (now - unix.to_i64).clamp(0_i64, Int64::MAX)
+        count, unit = if delta < 60
+                        {delta, "second"}
+                      elsif delta < 3600
+                        {delta // 60, "minute"}
+                      elsif delta < 86400
+                        {delta // 3600, "hour"}
+                      else
+                        {delta // 86400, "day"}
+                      end
+        "#{count} #{count == 1 ? unit : "#{unit}s"}"
+      end
+
       def rate(value : Int | Float | Nil) : String
         value ? "#{bytes(value)}/s" : "-"
       end
 
       def percent(value : Float | Int | Nil) : String
-        value ? "#{value.to_f.round(1).to_s.chomp(".0")}%" : "-"
+        value ? "#{value.to_f.round(:ties_away).to_i}%" : "-"
       end
 
       def time_ago(unix : Int64 | Int32 | Nil) : String
@@ -67,13 +94,14 @@ module Hotdish
         future = delta < 0
         delta = delta.abs
         text = if delta < 60
-                 "#{delta}s"
+                 "#{delta} s"
                elsif delta < 3600
-                 "#{delta // 60}m"
+                 "#{delta // 60} min"
                elsif delta < 86400
-                 "#{delta // 3600}h"
+                 "#{delta // 3600} h"
                else
-                 "#{delta // 86400}d"
+                 days = delta // 86400
+                 days == 1 ? "1 day" : "#{days} days"
                end
         future ? "in #{text}" : "#{text} ago"
       end
@@ -86,10 +114,10 @@ module Hotdish
       def duration(seconds : Int | Float | Nil) : String
         return "-" unless seconds
         total = seconds.to_i64
-        return "#{total}s" if total < 60
-        return (total % 60).zero? ? "#{total // 60}m" : "#{total // 60}m #{total % 60}s" if total < 3600
+        return "#{total} s" if total < 60
+        return (total % 60).zero? ? "#{total // 60} min" : "#{total // 60} min #{total % 60} s" if total < 3600
         minutes = (total % 3600) // 60
-        minutes.zero? ? "#{total // 3600}h" : "#{total // 3600}h #{minutes}m"
+        minutes.zero? ? "#{total // 3600} h" : "#{total // 3600} h #{minutes} min"
       end
 
       def state_dot(state : String) : String

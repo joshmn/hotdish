@@ -6,13 +6,13 @@
 <meta name="csrf-token" content="<%= h(csrf_token(env)) %>">
 <title><%= h(title) %> - Hot Dish</title>
 <meta name="color-scheme" content="light dark">
-<link rel="stylesheet" href="/assets/vendor/bootstrap.min.css">
-<link rel="stylesheet" href="/assets/theme.css">
-<link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="<%= h(asset("vendor/bootstrap.min.css")) %>">
+<link rel="stylesheet" href="<%= h(asset("theme.css")) %>">
+<link rel="stylesheet" href="<%= h(asset("app.css")) %>">
 <% (env.get?("styles").as?(String) || "").split.each do |style| %>
-<link rel="stylesheet" href="/assets/<%= h(style) %>">
+<link rel="stylesheet" href="<%= h(asset(style)) %>">
 <% end %>
-<script src="/assets/theme.js"></script>
+<script src="<%= h(asset("theme.js")) %>"></script>
 </head>
 <body>
 <nav class="navbar border-bottom d-lg-none">
@@ -50,7 +50,7 @@
     </div>
     <main class="col-lg-10 px-4 px-lg-5 pb-5">
       <header class="d-flex align-items-center gap-3 py-3 mb-4 border-bottom">
-        <button class="btn btn-outline-secondary text-start d-none d-md-flex justify-content-between align-items-center gap-5 col-lg-3" type="button" data-palette-open>
+        <button class="btn btn-outline-secondary text-start d-none d-md-flex justify-content-between align-items-center gap-5 text-nowrap" type="button" data-palette-open>
           <span class="text-body-secondary">Search VMs, hosts and jobs</span><kbd data-palette-shortcut>Ctrl K</kbd>
         </button>
         <div class="ms-auto d-flex align-items-center gap-4">
@@ -105,11 +105,11 @@
   </div>
 </div>
 <%= render "src/views/_palette.ecr" %>
-<script src="/assets/vendor/bootstrap.bundle.min.js"></script>
-<script src="/assets/app.js"></script>
-<script src="/assets/js/palette.js"></script>
+<script src="<%= h(asset("vendor/bootstrap.bundle.min.js")) %>"></script>
+<script src="<%= h(asset("app.js")) %>"></script>
+<script src="<%= h(asset("js/palette.js")) %>"></script>
 <% (env.get?("scripts").as?(String) || "").split.each do |script| %>
-<script src="/assets/<%= h(script) %>"<%= script.ends_with?(".mjs") ? %( type="module") : "" %>></script>
+<script src="<%= h(asset(script)) %>"<%= script.ends_with?(".mjs") ? %( type="module") : "" %>></script>
 <% end %>
 </body>
 </html>

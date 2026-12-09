@@ -36,7 +36,7 @@ describe "sign in flow" do
 
   it "shows the logo on the sign in page" do
     Hotdish::Auth.create_user("admin", "correct horse battery")
-    RouteBrowser.new.get("/login").body.should contain(%(src="/assets/logo.webp"))
+    RouteBrowser.new.get("/login").body.should contain(%(src="/assets/logo.webp?v=))
   end
 
   it "rejects a login post without the form token" do

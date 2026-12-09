@@ -358,7 +358,7 @@ describe "not hardened badge and security tab" do
     empty.should contain("</span>Checking</span>")
     empty.should contain("Not checked yet.")
     empty.should_not contain("Harden this host")
-    empty.should contain(%(src="/assets/js/hosts.js"))
+    empty.should contain(%(src="/assets/js/hosts.js?v=))
     empty.should contain(%(action="/hosts/#{id}/harden/undo"))
     empty.should contain(%(id="hardening-choices"))
     Hotdish::HostHardening.cached(id).should be_nil
@@ -366,7 +366,7 @@ describe "not hardened badge and security tab" do
     Hotdish.db.writer.exec("UPDATE hosts SET hardening_checked_at = unixepoch() - 600 WHERE id = ?", id)
     cached = Hotdish::Web::Routes::Hosts.host_page(security_context(id), row)
     cached.should contain("5 things to fix. Harden fixes all of them.")
-    cached.should contain("Checked 10m ago.")
+    cached.should contain("Checked 10 min ago.")
     cached.should contain("</span>Checking again</span>")
     cached.should contain(%(data-bs-target="#modal_harden" disabled>Harden this host</button>))
     fresh = fresh_security(id)

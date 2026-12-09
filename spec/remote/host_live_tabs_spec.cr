@@ -60,7 +60,7 @@ describe "host tabs that read from the host" do
     html.should contain(%(data-host-live-url="/hosts/#{id}/storage/fresh"))
     html.should contain("</span>Checking</span>")
     html.should contain("Not checked yet.")
-    html.should contain(%(src="/assets/js/hosts.js"))
+    html.should contain(%(src="/assets/js/hosts.js?v=))
     html.should_not contain("/dev/sda")
 
     reply = fresh(id, "storage")
@@ -78,7 +78,7 @@ describe "host tabs that read from the host" do
     cached = tab_page(id, "storage")
     host.smart_reads.should eq(1)
     cached.should contain("/dev/sda")
-    cached.should contain("Checked 2h ago.")
+    cached.should contain("Checked 2 h ago.")
     cached.should contain("</span>Checking again</span>")
   ensure
     Hotdish::Hosts.unregister(id) if id

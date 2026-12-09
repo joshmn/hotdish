@@ -147,7 +147,7 @@ describe "host page" do
     html.should contain(%(href="/hosts/#{row.id}/storage">Storage</a>))
     html.should contain(%(href="/hosts/#{row.id}/isos">ISOs</a>))
     html.should contain(%(action="/hosts/#{row.id}/remove"))
-    html.should contain(%(src="/assets/js/system.js"))
+    html.should contain(%(src="/assets/js/system.js?v=))
     html.should contain("csrf-token")
     local = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("settings"), Hotdish::Web::Routes::Hosts.rows.first)
     local.should contain(%(action="/hosts/1/new-vms"))
@@ -207,7 +207,7 @@ describe "host page" do
     end
     Hotdish::Web::Routes::Hosts.host_page(host_tab_context("updates"), row).should contain(%(id="modal_reboot"))
     ["security", "updates"].each do |key|
-      Hotdish::Web::Routes::Hosts.host_page(host_tab_context(key), row).should contain(%(src="/assets/js/hosts.js"))
+      Hotdish::Web::Routes::Hosts.host_page(host_tab_context(key), row).should contain(%(src="/assets/js/hosts.js?v=))
     end
     Hotdish::Web::HostPresenter.group("storage").should eq("settings")
     Hotdish::Web::HostPresenter.group("isos").should eq("settings")

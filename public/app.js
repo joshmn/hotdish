@@ -152,7 +152,7 @@
     const number = Number(value);
     switch (format) {
       case "percent":
-        return Number.isFinite(number) ? `${String(Number(number.toFixed(1)))}%` : "-";
+        return Number.isFinite(number) ? `${Math.round(number)}%` : "-";
       case "bytes":
         return formatBytes(number);
       case "rate":

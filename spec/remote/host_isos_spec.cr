@@ -13,7 +13,7 @@ describe "the ISOs tab on a host" do
     page.should contain(%(action="/hosts/1/isos/virtio"))
     page.should contain(%(data-iso-upload data-host-id="1"))
     page.should contain("/var/lib/hotdish/isos")
-    page.should contain(%(src="/assets/js/isos.js"))
+    page.should contain(%(src="/assets/js/isos.js?v=))
   end
 
   it "shows the whole sha256 with a Copy button" do
