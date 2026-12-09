@@ -1,6 +1,7 @@
 <% vm = page.vm %>
 <% job = page.active_job.not_nil! %>
-<% percent_done = (job.percent || 0.0).clamp(0.0, 100.0) %>
+<% steps = Hotdish::Web::SetupSteps.for_page(page, job) %>
+<% started = job.started_at || job.created_at %>
 <nav aria-label="breadcrumb">
   <ol class="breadcrumb">
     <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
@@ -8,9 +9,9 @@
   </ol>
 </nav>
 <div data-job-id="<%= job.id %>" data-reload-on-finish>
-  <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
     <h1 class="mb-0"><%= h(vm.name) %></h1>
-    <span data-vm-state="<%= h(vm.name) %>" data-vm-status="<%= h(vm.status) %>"><%= state_dot("provisioning") %></span>
+    <%= status_dot("warning", "Setting up") %>
     <div class="ms-auto d-flex flex-wrap gap-2">
       <a class="btn btn-outline-secondary" href="/jobs/<%= job.id %>">Job #<%= job.id %></a>
       <% if Hotdish::Web::JobText.cancellable?(job) %>
@@ -21,43 +22,44 @@
       <% end %>
     </div>
   </div>
+  <p class="text-body-secondary mb-4">Started <%= h(Time.unix(started).to_local.to_s("%H:%M:%S")) %> on <%= h(page.host_name) %>, <%= h(time_ago(started)) %>. You can leave this page, it keeps going.</p>
 
-  <div class="d-flex justify-content-between mb-1">
-    <span data-job-phase><%= h(job.phase) %></span>
-  </div>
-  <div class="progress mb-2" role="progressbar" aria-label="Setup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= percent_done.round.to_i %>" data-job-progress>
-    <div class="progress-bar" style="width: <%= percent_done.round(1) %>%"></div>
-  </div>
-  <% if job.kind == "restore" %>
-  <p class="form-text mb-4">Started <%= h(timestamp(job.started_at || job.created_at)) %>. Hot Dish downloads and decrypts the backup, gives the VM its own IP, MAC address, machine ID and SSH host keys, then boots it.</p>
-  <% else %>
-  <p class="form-text mb-4">Started <%= h(timestamp(job.started_at || job.created_at)) %>. The setup disk (seed ISO) gets deleted once the VM is ready, since it can hold a password hash.</p>
-  <% end %>
+  <div class="alert alert-danger<%= steps.error ? "" : " d-none" %>" role="alert" data-setup-error><%= h(steps.error.to_s) %></div>
 
-  <dl class="row row-cols-2 row-cols-md-4 g-3 mb-4">
-    <div class="col"><dt>Host</dt><dd><a href="/hosts/<%= vm.host_id %>"><%= h(page.host_name) %></a></dd></div>
-    <div class="col"><dt>Public IP</dt><dd class="font-monospace"><%= h(vm.ip_address || "-") %></dd></div>
-    <% if v6 = vm.ipv6_address %>
-    <div class="col">
-      <dt><label for="vm_ipv6_value">IPv6 address</label></dt>
-      <dd>
-        <div class="input-group input-group-sm">
-          <input class="form-control font-monospace" id="vm_ipv6_value" type="text" readonly value="<%= h(v6) %>">
-          <button class="btn btn-outline-secondary" type="button" data-copy="#vm_ipv6_value">Copy</button>
+  <div class="row g-5">
+    <section class="col-lg-5 col-xl-4" aria-labelledby="setup_steps_heading">
+      <h2 class="h5 mb-3" id="setup_steps_heading">Steps</h2>
+      <%= render "src/views/vms/_setup_steps.ecr" %>
+
+      <dl class="row mt-4 mb-3">
+        <dt class="col-4">Public IP</dt><dd class="col-8 font-monospace"><%= h(vm.ip_address || "-") %></dd>
+        <% if v6 = vm.ipv6_address %>
+        <dt class="col-4">IPv6</dt><dd class="col-8 font-monospace text-break"><%= h(v6) %></dd>
+        <% end %>
+        <dt class="col-4">Size</dt><dd class="col-8"><%= vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(vm.ram_mb)) %>, <%= vm.disk_gb + page.data_disk_gb %> GB</dd>
+        <% if (login = vm.username.presence) && job.kind != "restore" %>
+        <dt class="col-4">Login</dt><dd class="col-8 font-monospace mb-0"><%= h(login) %></dd>
+        <% end %>
+      </dl>
+      <% if job.kind == "restore" %>
+      <p class="form-text mb-0">Hot Dish downloads and decrypts the backup, gives the VM its own IP, MAC address, machine ID and SSH host keys, then boots it.</p>
+      <% else %>
+      <p class="form-text mb-0">The setup disk gets deleted once the VM is ready, since it can hold a password hash.</p>
+      <% end %>
+    </section>
+
+    <section class="col-lg-7 col-xl-8" aria-labelledby="setup_log_heading">
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <h2 class="h5 mb-0" id="setup_log_heading">Log</h2>
+        <div class="form-check mb-0 ms-auto">
+          <input class="form-check-input" type="checkbox" id="job_log_follow" checked data-log-follow>
+          <label class="form-check-label" for="job_log_follow">Follow</label>
         </div>
-      </dd>
-    </div>
-    <% end %>
-    <div class="col"><dt>System</dt><dd><%= h(page.image_name) %></dd></div>
-    <div class="col"><dt>Size</dt><dd><%= vm.vcpus %> vCPU, <%= h(Hotdish::Web::Params.size_text(vm.ram_mb)) %> RAM, <%= h(page.disk_text) %></dd></div>
-    <div class="col">
-      <dt>Startup scripts</dt>
-      <dd>
-        <% if !page.script_names.empty? %><%= h(page.script_names.join(", ")) %><%= vm.baseline? ? ", after the guest baseline" : "" %><% elsif vm.baseline? %>Guest baseline<% else %><span class="text-body-secondary">None</span><% end %>
-      </dd>
-    </div>
-  </dl>
-
-  <h2 class="h5 mb-3">Log</h2>
-  <pre class="term bg-black text-light rounded p-3 mb-0 overflow-auto" data-bs-theme="dark" data-job-log tabindex="0" aria-label="Setup log"><%= h(job.log) %></pre>
+        <button class="btn btn-sm btn-outline-secondary" type="button" data-copy="#job_log">Copy</button>
+        <a class="btn btn-sm btn-outline-secondary" href="/jobs/<%= job.id %>/log.txt" download>Download</a>
+      </div>
+      <pre class="term term--fixed bg-black text-light rounded p-3 mb-2 overflow-auto" id="job_log" data-bs-theme="dark" data-job-log tabindex="0" aria-label="Setup log"><%= h(job.log) %></pre>
+      <p class="form-text mb-0">When it's done this page turns into the VM's overview by itself. If a step fails, the step list says which one and the log stays here.</p>
+    </section>
+  </div>
 </div>

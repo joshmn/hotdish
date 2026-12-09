@@ -9,6 +9,7 @@ require "../presenters/job_text"
 require "../presenters/vm_presenter"
 require "../presenters/api"
 require "../presenters/pages"
+require "../presenters/setup_steps"
 require "../presenters/placement_presenter"
 require "../presenters/new_vm_sections"
 require "../../vms/service"
@@ -642,6 +643,7 @@ module Hotdish
           title = vm.name
           nav = "vms"
           env.set "scripts", "vendor/uplot/uPlot.iife.min.js js/charts.js js/vms.js js/system.js"
+          env.set "scripts", "#{env.get("scripts")} js/setup_steps.js" if vm.provisioning? && page.active_job
           env.set "styles", "vendor/uplot/uPlot.min.css"
           render "src/views/vms/show.ecr", "src/views/layout.ecr"
         end

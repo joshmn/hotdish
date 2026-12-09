@@ -33,6 +33,9 @@
 </dl>
 
 <% if failed %>
+<% steps = Hotdish::Web::SetupSteps.for_page(page, failed) %>
+<h2 class="h5 mb-3">Steps</h2>
+<div class="mb-4"><%= render "src/views/vms/_setup_steps.ecr" %></div>
 <h2 class="h5 mb-3">Setup log</h2>
 <pre class="term bg-black text-light rounded p-3 mb-0 overflow-auto" data-bs-theme="dark" tabindex="0" aria-label="Setup log"><%= h(failed.log) %></pre>
 <% end %>

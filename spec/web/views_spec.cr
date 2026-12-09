@@ -380,8 +380,8 @@ describe "vm page" do
     html = WebSpec.render_vm_show(pg)
     html.should contain(%(data-job-id="7"))
     html.should contain("data-job-log")
-    html.should contain("data-job-progress")
-    html.should contain("width: 40.0%")
+    html.should contain(%(<span class="dot bg-warning"></span>Setting up))
+    html.should_not contain("data-job-progress")
     clean(html)
   end
 

@@ -35,6 +35,10 @@ module Hotdish
             show(env)
           end
 
+          get "/jobs/:id/log.txt" do |env|
+            log_text(env)
+          end
+
           post "/jobs/:id/cancel" do |env|
             cancel(env)
           end
@@ -47,6 +51,13 @@ module Hotdish
             Api.call(env) do
               job = find!(env)
               {job: job, place: place_json(job.waiting? ? Hotdish::Jobs::Slots.place(job.id) : nil)}.to_json
+            end
+          end
+
+          get "/api/v1/jobs/:id/log" do |env|
+            Api.call(env) do
+              job = find!(env)
+              {job_id: job.id, status: job.status, log: job.log}.to_json
             end
           end
 
@@ -160,6 +171,16 @@ module Hotdish
           place = job.waiting? ? Hotdish::Jobs::Slots.place(job.id) : nil
           env.set "scripts", "js/vms.js"
           render "src/views/jobs/show.ecr", "src/views/layout.ecr"
+        end
+
+        def self.log_text(env : HTTP::Server::Context) : String
+          job = find(env)
+          return not_found(env) unless job
+          env.response.content_type = "text/plain; charset=utf-8"
+          env.response.headers["Content-Disposition"] = %(attachment; filename="job-#{job.id}-log.txt")
+          env.response.headers["Cache-Control"] = "no-store"
+          env.response.headers["X-Content-Type-Options"] = "nosniff"
+          job.log
         end
 
         def self.request_cancel(env : HTTP::Server::Context, job : Hotdish::Jobs::Job) : Bool
