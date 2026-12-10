@@ -28,9 +28,9 @@ module Hotdish
       end
 
       def self.draw_routes : Nil
-        Routes::Health.draw
-        Routes::Auth.draw
-        Routes::Account.draw
+        Controllers::HealthController.routes
+        Controllers::AuthController.routes
+        Controllers::AccountController.routes
         Routes::Dashboard.draw
         Routes::VMs.draw
         Routes::Snapshots.draw
