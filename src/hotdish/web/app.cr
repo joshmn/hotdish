@@ -38,9 +38,9 @@ module Hotdish
         Controllers::DisksController.routes
         Controllers::JobsController.routes
         Routes::Scripts.draw
-        Routes::Network.draw
-        Routes::PrivateNetworks.draw
-        Routes::Firewalls.draw
+        Controllers::NetworkController.routes
+        Controllers::PrivateNetworksController.routes
+        Controllers::FirewallsController.routes
         Controllers::HostsController.routes
         Routes::Isos.draw
         Routes::Images.draw
