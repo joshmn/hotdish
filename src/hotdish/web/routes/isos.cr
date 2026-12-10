@@ -8,7 +8,7 @@ require "../presenters/vm_presenter"
 require "../../isos"
 require "../../vms/iso_installs"
 require "../../firewalls"
-require "./vms"
+require "../presenters/vm_presenter"
 
 module Hotdish
   module Web
@@ -155,14 +155,14 @@ module Hotdish
               params = iso_params(Params.from_request(env))
               vm, job_id = Hotdish::VMs::IsoInstalls.create(params, actor(env))
               env.response.status_code = 201
-              {job_id: job_id, vm: Hotdish::Web::Routes::VMs.vm_json(vm)}.to_json
+              {job_id: job_id, vm: Hotdish::Web::VMPresenter.current_json(vm)}.to_json
             end
           end
 
           post "/api/v1/vms/:name/eject-iso" do |env|
             Api.vm(env) do |vm|
               ejected = Hotdish::VMs::IsoInstalls.eject(vm, actor(env))
-              {ejected: ejected, vm: Hotdish::Web::Routes::VMs.vm_json(vm)}.to_json
+              {ejected: ejected, vm: Hotdish::Web::VMPresenter.current_json(vm)}.to_json
             end
           end
         end

@@ -60,6 +60,11 @@ module Hotdish
       ADDRESS_LIMIT  = 512
       OUTPUT_SNIPPET = 500
 
+      def self.current_json(vm : Hotdish::VMs::VM) : NamedTuple
+        current = Hotdish::VMs::Repo.find?(vm.id) || vm
+        VMPresenter.json(VMPresenter.rows([current]).first)
+      end
+
       def self.path(name : String, suffix : String = "") : String
         "/vms/#{URI.encode_path_segment(name)}#{suffix}"
       end
