@@ -1,6 +1,6 @@
 require "kemal"
 require "../../../src/hotdish/web/auth_handler"
-require "../../../src/hotdish/web/routes/private_networks"
+require "../../../src/hotdish/web/controllers/private_networks_controller"
 
 Hotdish::Auth.bcrypt_cost = 4
 

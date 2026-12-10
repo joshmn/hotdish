@@ -46,14 +46,14 @@ describe "IPv6 on the Network page" do
   end
 
   it "adds routed and on-link blocks from form fields" do
-    id = Hotdish::Web::Routes::Network.add_ipv6_block(fields({"host_id" => "1", "cidr" => "2a01:4f8:1:2::/64", "gateway" => "2a01:4f8:1:2::2", "dns" => "2a01:4ff:ff00::add:1", "mode" => "routed"}), actor)
+    id = Hotdish::Web::Controllers::NetworkController.new(WebSpec.env).add_ipv6_block(fields({"host_id" => "1", "cidr" => "2a01:4f8:1:2::/64", "gateway" => "2a01:4f8:1:2::2", "dns" => "2a01:4ff:ff00::add:1", "mode" => "routed"}), actor)
     Hotdish::VMs::IpPool.find_subnet?(id).not_nil!.routed.should be_true
-    id = Hotdish::Web::Routes::Network.add_ipv6_block(fields({"host_id" => "1", "cidr" => "2001:db8:5:6::/64", "gateway" => "fe80::1", "dns" => "2606:4700:4700::1111", "mode" => "on_link", "excluded" => "2001:db8:5:6::2"}), actor)
+    id = Hotdish::Web::Controllers::NetworkController.new(WebSpec.env).add_ipv6_block(fields({"host_id" => "1", "cidr" => "2001:db8:5:6::/64", "gateway" => "fe80::1", "dns" => "2606:4700:4700::1111", "mode" => "on_link", "excluded" => "2001:db8:5:6::2"}), actor)
     subnet = Hotdish::VMs::IpPool.find_subnet?(id).not_nil!
     subnet.routed.should be_false
     subnet.excluded.should eq(["2001:db8:5:6::2"])
     expect_raises(Hotdish::VMs::ValidationError, /routed or on_link/) do
-      Hotdish::Web::Routes::Network.add_ipv6_block(fields({"host_id" => "1", "cidr" => "2001:db8:7::/64", "gateway" => "fe80::1", "dns" => "2606:4700:4700::1111", "mode" => "bridged"}), actor)
+      Hotdish::Web::Controllers::NetworkController.new(WebSpec.env).add_ipv6_block(fields({"host_id" => "1", "cidr" => "2001:db8:7::/64", "gateway" => "fe80::1", "dns" => "2606:4700:4700::1111", "mode" => "bridged"}), actor)
     end
   end
 
@@ -68,9 +68,9 @@ describe "IPv6 on the Network page" do
   end
 
   it "only sends people back to a host's IP tab or the Network page" do
-    Hotdish::Web::Routes::Network.back_path(fields({"back" => "/hosts/3/ips#ipv6"})).should eq("/hosts/3/ips#ipv6")
-    Hotdish::Web::Routes::Network.back_path(fields({"back" => "https://evil.example/"})).should eq("/system/network#ipv6")
-    Hotdish::Web::Routes::Network.back_path(fields({"back" => "/hosts/3/ips\nx"})).should eq("/system/network#ipv6")
+    Hotdish::Web::Controllers::NetworkController.new(WebSpec.env).back_path(fields({"back" => "/hosts/3/ips#ipv6"})).should eq("/hosts/3/ips#ipv6")
+    Hotdish::Web::Controllers::NetworkController.new(WebSpec.env).back_path(fields({"back" => "https://evil.example/"})).should eq("/system/network#ipv6")
+    Hotdish::Web::Controllers::NetworkController.new(WebSpec.env).back_path(fields({"back" => "/hosts/3/ips\nx"})).should eq("/system/network#ipv6")
   end
 end
 
