@@ -574,9 +574,9 @@ describe Hotdish::Remote::Installer::LocalBridge do
     Hotdish::Shell.runner = runner
     runner.on("sh", [] of String, stdout: Hotdish::Remote::Installer::Network::SCHEDULED_MARKER)
     runner.on("ip", ["-j", "route", "show", "default"], stdout: network_fixture("default_route.json"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.read_script("eth0")], stdout: network_fixture("static_onlink.txt"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.verify_script("eth0")], stdout: network_fixture("verify_ok.txt"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.stop_rollback_command])
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network::ReadScript.build("eth0")], stdout: network_fixture("static_onlink.txt"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network::VerifyScript.build("eth0")], stdout: network_fixture("verify_ok.txt"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network::StopRollbackScript.build])
     output = IO::Memory.new
     bridge = Hotdish::Remote::Installer::LocalBridge.new(output)
     bridge.net_dir = SpecSupport.tmpdir
@@ -585,7 +585,7 @@ describe Hotdish::Remote::Installer::LocalBridge do
     bridge.run.should eq("br0")
     applied = runner.calls.find { |call| call.command == "sh" && call.args.first?.try(&.ends_with?("apply.sh")) }.not_nil!
     File.exists?(applied.args.first).should be_false
-    runner.ran?("sh", "-c", Hotdish::Remote::Installer::Network.stop_rollback_command).should be_true
+    runner.ran?("sh", "-c", Hotdish::Remote::Installer::Network::StopRollbackScript.build).should be_true
     output.to_s.should contain("goes back by itself in 180 seconds")
   end
 
@@ -594,8 +594,8 @@ describe Hotdish::Remote::Installer::LocalBridge do
     Hotdish::Shell.runner = runner
     runner.on("sh", [] of String, stdout: Hotdish::Remote::Installer::Network::SCHEDULED_MARKER)
     runner.on("ip", ["-j", "route", "show", "default"], stdout: network_fixture("default_route.json"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.read_script("eth0")], stdout: network_fixture("static_onlink.txt"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.verify_script("eth0")], stdout: network_fixture("verify_early.txt"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network::ReadScript.build("eth0")], stdout: network_fixture("static_onlink.txt"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network::VerifyScript.build("eth0")], stdout: network_fixture("verify_early.txt"))
     bridge = Hotdish::Remote::Installer::LocalBridge.new(IO::Memory.new)
     bridge.net_dir = SpecSupport.tmpdir
     bridge.stage_root = SpecSupport.tmpdir
@@ -603,7 +603,7 @@ describe Hotdish::Remote::Installer::LocalBridge do
     bridge.interval = 10.milliseconds
     bridge.limit = 30.milliseconds
     expect_raises(Hotdish::Remote::Installer::Failure, /comes back by itself within 3 minutes/) { bridge.run }
-    runner.ran?("sh", "-c", Hotdish::Remote::Installer::Network.stop_rollback_command).should be_false
+    runner.ran?("sh", "-c", Hotdish::Remote::Installer::Network::StopRollbackScript.build).should be_false
   end
 
   it "keeps the undo armed when the bridge has the address and route but the card never joined it" do
@@ -611,8 +611,8 @@ describe Hotdish::Remote::Installer::LocalBridge do
     Hotdish::Shell.runner = runner
     runner.on("sh", [] of String, stdout: Hotdish::Remote::Installer::Network::SCHEDULED_MARKER)
     runner.on("ip", ["-j", "route", "show", "default"], stdout: network_fixture("default_route.json"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.read_script("eth0")], stdout: network_fixture("static_onlink.txt"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.verify_script("eth0")], stdout: network_fixture("verify_empty_bridge.txt"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network::ReadScript.build("eth0")], stdout: network_fixture("static_onlink.txt"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network::VerifyScript.build("eth0")], stdout: network_fixture("verify_empty_bridge.txt"))
     bridge = Hotdish::Remote::Installer::LocalBridge.new(IO::Memory.new)
     bridge.net_dir = SpecSupport.tmpdir
     bridge.stage_root = SpecSupport.tmpdir
@@ -620,14 +620,14 @@ describe Hotdish::Remote::Installer::LocalBridge do
     bridge.interval = 10.milliseconds
     bridge.limit = 30.milliseconds
     expect_raises(Hotdish::Remote::Installer::Failure, /eth0 isn't part of br0/) { bridge.run }
-    runner.ran?("sh", "-c", Hotdish::Remote::Installer::Network.stop_rollback_command).should be_false
+    runner.ran?("sh", "-c", Hotdish::Remote::Installer::Network::StopRollbackScript.build).should be_false
   end
 
   it "refuses to move a card that VMs use through macvtap, without scheduling anything" do
     runner = SpecSupport::FakeRunner.new
     Hotdish::Shell.runner = runner
     runner.on("ip", ["-j", "route", "show", "default"], stdout: network_fixture("default_route.json"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.read_script("eth0")], stdout: network_fixture("static_macvtap.txt"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network::ReadScript.build("eth0")], stdout: network_fixture("static_macvtap.txt"))
     bridge = Hotdish::Remote::Installer::LocalBridge.new(IO::Memory.new)
     bridge.net_dir = SpecSupport.tmpdir
     bridge.stage_root = SpecSupport.tmpdir
