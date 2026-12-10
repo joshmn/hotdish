@@ -1,5 +1,3 @@
-<% rows = groups.flat_map { |group| group.networks.map { |row| {group.host, row} } } %>
-<% open_form = !error.nil? || rows.empty? %>
 <%= page_head("Network", %(<button class="btn btn-primary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#new_network" aria-expanded="#{open_form}" aria-controls="new_network">New private network</button>)) %>
 <%= section_tabs("network", "private") %>
 

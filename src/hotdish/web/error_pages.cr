@@ -1,3 +1,5 @@
+require "./presenters/application_layout"
+require "./presenters/public_layout"
 require "./framework"
 require "./helpers"
 require "./current"
@@ -27,8 +29,10 @@ module Hotdish
         title = heading
         nav = ""
         if signed_in?(context)
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "vms/not_found.ecr"
         else
+          public_layout = Presenters::PublicLayout.load(context)
           render "vms/not_found.ecr", layout: "bare.ecr"
         end
       rescue

@@ -42,6 +42,7 @@ module Hotdish
           subject_paths = JobSubjects.paths_for(jobs)
           places = places_for(jobs)
           jobs_tab = "recent"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "jobs/index.ecr"
         end
 
@@ -51,6 +52,7 @@ module Hotdish
           now = Time.local
           upcoming = Upcoming.items(now)
           jobs_tab = "upcoming"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "jobs/upcoming.ecr"
         end
 
@@ -62,6 +64,7 @@ module Hotdish
           subject_paths = JobSubjects.paths_for([job])
           place = job.waiting? ? Hotdish::Jobs::Slots.place(job.id) : nil
           context.page.scripts = "js/vms.js"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "jobs/show.ecr"
         end
 

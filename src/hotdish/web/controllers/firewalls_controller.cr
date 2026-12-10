@@ -1,3 +1,5 @@
+require "../forms/firewall_rule"
+require "../presenters/firewall_listing"
 require "../controller"
 require "json"
 require "uri"
@@ -17,21 +19,9 @@ module Hotdish
         PATH          = "/network/firewalls"
         ROW_KEY       = /\Arule_protocol_(\d+)\z/
         SOURCE_KINDS  = {"any", "tailnet", "custom"}
-        BLANK_ROW     = RuleRow.new("tcp", "", "any", "", "")
+        BLANK_ROW     = Forms::FirewallRule.new("tcp", "", "any", "", "")
         PROTOCOL_LIST = [{"tcp", "TCP"}, {"udp", "UDP"}, {"icmp", "ICMP (ping)"}, {"any", "Any"}]
         SOURCE_LIST   = [{"any", "Anywhere"}, {"tailnet", "My tailnet"}, {"custom", "These addresses"}]
-
-        record RuleRow, protocol : String, ports : String, source_kind : String, cidr : String, note : String do
-          def self.from(rule : Hotdish::Firewalls::Rule) : RuleRow
-            new(rule.protocol, rule.ports_text, rule.source_kind, rule.cidr, rule.note)
-          end
-
-          def input : Hotdish::Firewalls::RuleInput
-            Hotdish::Firewalls::RuleInput.new(protocol, ports, source_kind == "custom" ? (cidr.presence || "custom") : source_kind, note)
-          end
-        end
-
-        record Listing, firewall : Hotdish::Firewalls::Firewall, rules : Array(Hotdish::Firewalls::Rule), vms : Array(Hotdish::VMs::VM)
 
         def self.routes : Nil
           Amber::Server.router.draw :web do
@@ -78,7 +68,7 @@ module Hotdish
           Api.call(context) do
             existing = find!()
             name = RequestData.json(context).has_key?("name") ? json_name() : existing.name
-            inputs = RequestData.json(context).has_key?("rules") ? json_rules() : Hotdish::Firewalls::Repo.rules(existing.id).map { |rule| RuleRow.from(rule).input }
+            inputs = RequestData.json(context).has_key?("rules") ? json_rules() : Hotdish::Firewalls::Repo.rules(existing.id).map { |rule| Forms::FirewallRule.from(rule).input }
             firewall, job_ids = Hotdish::Firewalls::Service.update(existing.id, name, inputs, actor(context))
             {firewall: listing_json(listing_for(firewall)), job_ids: job_ids}.to_json
           end
@@ -107,15 +97,15 @@ module Hotdish
           find() || raise Hotdish::Firewalls::NotFoundError.new("no firewall with that ID")
         end
 
-        def listing_for(firewall : Hotdish::Firewalls::Firewall) : Listing
-          Listing.new(firewall, Hotdish::Firewalls::Repo.rules(firewall.id), Hotdish::Firewalls::Repo.vms(firewall.id))
+        def listing_for(firewall : Hotdish::Firewalls::Firewall) : Presenters::FirewallListing
+          Presenters::FirewallListing.new(firewall, Hotdish::Firewalls::Repo.rules(firewall.id), Hotdish::Firewalls::Repo.vms(firewall.id))
         end
 
-        def listings : Array(Listing)
+        def listings : Array(Presenters::FirewallListing)
           Hotdish::Firewalls::Repo.all.map { |firewall| listing_for(firewall) }
         end
 
-        def listing_json(listing : Listing) : NamedTuple
+        def listing_json(listing : Presenters::FirewallListing) : NamedTuple
           {
             id:         listing.firewall.id,
             name:       listing.firewall.name,
@@ -152,14 +142,14 @@ module Hotdish
           value.as_s? || value.as_i64?.try(&.to_s)
         end
 
-        def form_rows : Array(RuleRow)
+        def form_rows : Array(Forms::FirewallRule)
           body = RequestData.form(context)
           indexes = [] of Int32
           body.each { |key, _| ROW_KEY.match(key).try { |match| indexes << match[1].to_i } }
           indexes = indexes.uniq.sort!
           indexes.map do |index|
             kind = body["rule_source_#{index}"]?.try(&.strip) || "any"
-            RuleRow.new(
+            Forms::FirewallRule.new(
               body["rule_protocol_#{index}"]?.try(&.strip) || "",
               body["rule_ports_#{index}"]?.try(&.strip) || "",
               SOURCE_KINDS.includes?(kind) ? kind : "any",
@@ -177,16 +167,17 @@ module Hotdish
           title = "Firewalls"
           nav = "firewalls"
           rows = listings
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "firewalls/index.ecr"
         end
 
         def show : String
           firewall = find()
           return not_found() unless firewall
-          edit_page(firewall, firewall.name, Hotdish::Firewalls::Repo.rules(firewall.id).map { |rule| RuleRow.from(rule) })
+          edit_page(firewall, firewall.name, Hotdish::Firewalls::Repo.rules(firewall.id).map { |rule| Forms::FirewallRule.from(rule) })
         end
 
-        def edit_page(firewall : Hotdish::Firewalls::Firewall?, name : String, rule_rows : Array(RuleRow), error : String? = nil) : String
+        def edit_page(firewall : Hotdish::Firewalls::Firewall?, name : String, rule_rows : Array(Forms::FirewallRule), error : String? = nil) : String
           title = firewall ? firewall.name : "New firewall"
           nav = "firewalls"
           users = firewall ? Hotdish::Firewalls::Repo.vms(firewall.id) : [] of Hotdish::VMs::VM
@@ -195,6 +186,7 @@ module Hotdish
           recent_places = Hotdish::Jobs::Slots.places(recent_jobs.select(&.waiting?).map(&.id))
           action = firewall ? "#{PATH}/#{firewall.id}" : PATH
           context.page.scripts = "js/firewalls.js"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "firewalls/edit.ecr"
         end
 

@@ -39,6 +39,7 @@ module Hotdish
           retention_days = Settings.int("terminal.recording_retention_days")
           title = "Terminal on #{target.name}"
           nav = "hosts"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "terminal/host_confirm.ecr"
         end
 
@@ -65,6 +66,7 @@ module Hotdish
           nav = "hosts"
           context.page.styles = "vendor/xterm/xterm.css"
           context.page.scripts = "vendor/xterm/xterm.js vendor/xterm/addon-fit.js js/terminal.js"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "terminal/host.ecr"
         end
 
@@ -82,6 +84,7 @@ module Hotdish
           back_href = "/hosts/#{target.id}"
           back_label = "Back to #{target.name}"
           context.response.status_code = 404
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "vms/not_found.ecr"
         end
       end

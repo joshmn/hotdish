@@ -26,6 +26,7 @@ module Hotdish
               error = exception.message || "couldn't read the journal"
             end
           end
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "system/logs.ecr"
         end
 

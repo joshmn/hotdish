@@ -62,6 +62,7 @@ module Hotdish
           database = BK::Store.database_backups(1).first?
           deleted = Presenter.deleted_groups
           context.page.scripts = "js/backups.js"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "backups/index.ecr"
         end
 
@@ -70,6 +71,7 @@ module Hotdish
           nav = "backups"
           usage = ::Hotdish::Web::BackupUsage.build
           destination = Presenter.destination
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "backups/usage.ecr"
         end
 
@@ -84,6 +86,7 @@ module Hotdish
           nav = "backups"
           panel = Presenter.panel_for(backup).copy_with(return_to: "/backups/#{backup.id}/restore")
           context.page.scripts = "js/vms.js js/backups.js"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "backups/restore.ecr"
         end
 
@@ -254,6 +257,7 @@ module Hotdish
           end
           confirmed = Web.age_key_confirmed?
           context.page.scripts = "js/backups.js"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "backups/key.ecr"
         end
 

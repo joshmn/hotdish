@@ -121,6 +121,7 @@ module Hotdish
           title = "#{vm.name} snapshot schedule"
           nav = "vms"
           plan = SnapshotsPresenter.schedule_view(vm.id)
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "vms/snapshot_schedule.ecr"
         end
 

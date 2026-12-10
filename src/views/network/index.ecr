@@ -1,6 +1,3 @@
-<% blocks = networks.flat_map { |network| network.blocks.reject(&.subnet.ipv6?).map { |block| {network.host, block} } } %>
-<% open_form = !error.nil? %>
-<% open_addresses = !addr_error.nil? || !picked_host.nil? || (blocks.empty? && error.nil?) %>
 <%= page_head("Network", %(<div class="ms-auto d-flex gap-2"><button class="btn btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#add_subnet" aria-expanded="#{open_form}" aria-controls="add_subnet">Add a subnet</button><button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#add_addresses" aria-expanded="#{open_addresses}" aria-controls="add_addresses">Add IP addresses</button></div>)) %>
 <%= section_tabs("network", "ips") %>
 
@@ -15,7 +12,7 @@
     </thead>
     <tbody>
       <% blocks.each do |(host, block)| %>
-      <% in_use = block.count("used") + block.count("reserved") %>
+      <% in_use = block.in_use %>
       <tr>
         <td class="fw-medium font-monospace"><%= h(block.subnet.cidr) %><% if vlan = block.subnet.vlan %> <%= label_badge("VLAN #{vlan}") %><% end %></td>
         <td><a href="/hosts/<%= host.id %>/ips"><%= h(host.name) %></a></td>

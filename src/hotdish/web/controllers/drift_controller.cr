@@ -59,6 +59,7 @@ module Hotdish
           title = "Drift"
           nav = "drift"
           drifts = DriftPresenter.reports
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "drift/index.ecr"
         end
 

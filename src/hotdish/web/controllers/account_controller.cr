@@ -101,6 +101,7 @@ module Hotdish
           nav = "account"
           user = Hotdish::Auth.find_user(context.current_user.as(Hotdish::Auth::Identity).user_id).as(Hotdish::Auth::User)
           recovery_left = Hotdish::Auth::RecoveryCodes.remaining(user.id)
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "account/show.ecr"
         end
 
@@ -113,6 +114,7 @@ module Hotdish
           rescue Hotdish::Auth::QR::TooLong
             nil
           end
+          public_layout = Presenters::PublicLayout.load(context)
           render "account/totp_setup.ecr", layout: "bare.ecr"
         end
 
@@ -122,8 +124,10 @@ module Hotdish
           continue_path = bare ? "/" : "/account"
           context.response.headers["Cache-Control"] = "no-store"
           if bare
+            public_layout = Presenters::PublicLayout.load(context)
             render "account/recovery_codes.ecr", layout: "bare.ecr"
           else
+            application_layout = Presenters::ApplicationLayout.load(context)
             render "account/recovery_codes.ecr"
           end
         end

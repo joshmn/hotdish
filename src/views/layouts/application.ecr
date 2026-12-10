@@ -54,14 +54,14 @@
           <span class="text-body-secondary">Search VMs, hosts and jobs</span><kbd data-palette-shortcut>Ctrl K</kbd>
         </button>
         <div class="ms-auto d-flex align-items-center gap-4">
-          <% if firing = Web.firing_alerts_badge %>
+          <% if firing = application_layout.firing_alerts %>
           <a class="d-inline-flex align-items-center gap-2 py-1 text-decoration-none" href="/monitoring"><span class="dot bg-danger"></span><%= h(firing) %> <%= firing == "1" ? "alert" : "alerts" %> firing</a>
           <% end %>
-          <% if (running = Web.running_jobs_count) > 0 %>
+          <% if (running = application_layout.running_jobs) > 0 %>
           <a class="d-none d-sm-inline-flex align-items-center gap-2 py-1 text-decoration-none" href="/jobs"><span class="dot bg-warning"></span><%= running %> <%= running == 1 ? "job" : "jobs" %> running</a>
           <% end %>
           <div class="dropdown">
-            <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><%= h(current_user(context).try(&.username) || "Account") %></button>
+            <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><%= h(application_layout.username) %></button>
             <ul class="dropdown-menu dropdown-menu-end">
               <li><h6 class="dropdown-header">Theme</h6></li>
               <li class="px-3 py-1">
@@ -81,26 +81,26 @@
           </div>
         </div>
       </header>
-      <% if panel_move_job = Hotdish::Remote::PanelMove.moving_job %>
+      <% if panel_move_job = application_layout.panel_move_job %>
       <div class="alert alert-info d-flex flex-wrap align-items-center gap-3" role="alert">
         <span class="flex-grow-1">The panel is moving to another machine. Changes wait until it's done.</span>
         <a class="btn btn-sm btn-outline-secondary" href="/jobs/<%= panel_move_job %>">Follow along</a>
       </div>
       <% end %>
-      <% unless Web.age_key_confirmed? || context.request.path == "/backups/key" %>
+      <% if application_layout.backup_key_warning %>
       <div class="alert alert-warning d-flex flex-wrap align-items-center gap-3" role="alert">
         <span class="flex-grow-1">You haven't saved your backup key. Without it, you can't restore any backup.</span>
         <a class="btn btn-sm btn-outline-secondary" href="/backups/key">Save the key</a>
       </div>
       <% end %>
-      <% flashes(context).each do |(kind, message)| %>
+      <% application_layout.flashes.each do |(kind, message)| %>
       <div class="alert alert-<%= h(kind == "error" ? "danger" : kind) %> alert-dismissible" role="alert">
         <%= h(message) %>
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
       </div>
       <% end %>
       <%= content %>
-      <footer class="border-top mt-5 pt-3 small text-body-tertiary">Hot Dish <%= h(Hotdish.version_text) %></footer>
+      <footer class="border-top mt-5 pt-3 small text-body-tertiary">Hot Dish <%= h(application_layout.version) %></footer>
     </main>
   </div>
 </div>

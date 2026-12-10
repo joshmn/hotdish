@@ -11,7 +11,7 @@
       </thead>
       <tbody>
         <% v6_blocks.each do |(v6_host_id, v6_host_name, block)| %>
-        <% in_use = block.count("used") + block.count("reserved") %>
+        <% in_use = block.in_use %>
         <tr>
           <td class="fw-medium font-monospace"><%= h(block.subnet.cidr) %><% if vlan = block.subnet.vlan %> <%= label_badge("VLAN #{vlan}") %><% end %></td>
           <% if v6_show_host %><td><a href="/hosts/<%= v6_host_id %>/ips"><%= h(v6_host_name) %></a></td><% end %>

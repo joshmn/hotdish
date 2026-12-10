@@ -157,6 +157,7 @@ module Hotdish
           server = servers.find { |choice| choice.id == wanted } || servers.first?
           listing = server.try(&.live).try { |live| Hotdish::VMs::HostImages.listing(live) }
           context.page.scripts = "js/images.js"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "system/images.ecr"
         end
 

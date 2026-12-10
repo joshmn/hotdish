@@ -92,11 +92,15 @@ module Hotdish
           hosts = networks.map(&.host)
           picked_host = addr_host || request.query_params["host"]?.try(&.to_i64?)
           picked_host = nil unless picked_host && hosts.any? { |host| host.id == picked_host }
+          blocks = NetworkPresenter.ipv4_rows(networks)
+          open_form = !error.nil?
+          open_addresses = !addr_error.nil? || !picked_host.nil? || (blocks.empty? && error.nil?)
           v6_blocks = NetworkPresenter.ipv6_rows(networks)
           v6_show_host = true
           v6_hosts = hosts
           v6_back = "/system/network#ipv6"
           v6_vm_names = vm_names
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "network/index.ecr"
         end
 

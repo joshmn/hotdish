@@ -44,6 +44,7 @@ module Hotdish
           tokens = Hotdish::Auth::APITokens.all
           context.response.headers["Cache-Control"] = "no-store" if created
           context.page.scripts = "js/system.js"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "system/tokens.ecr"
         end
       end

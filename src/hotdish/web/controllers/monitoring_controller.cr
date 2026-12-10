@@ -51,6 +51,7 @@ module Hotdish
           history = Hotdish::Monitoring::Alerts.history(PAGE_SIZE, (page - 1) * PAGE_SIZE)
           rule_names = Hotdish::Monitoring::Rules.all.to_h { |rule| {rule.key, rule.name} }
           context.page.scripts = PAGE_SCRIPTS
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "monitoring/alerts.ecr"
         end
 
@@ -286,6 +287,7 @@ module Hotdish
           nav = "monitoring"
           rules = Hotdish::Monitoring::Rules.all
           context.page.scripts = PAGE_SCRIPTS
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "monitoring/rules.ecr"
         end
 
@@ -295,6 +297,7 @@ module Hotdish
           channels = Hotdish::Monitoring::AlertChannels.all
           smtp_ready = Hotdish::Mailer.configured?
           context.page.scripts = PAGE_SCRIPTS
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "monitoring/channels.ecr"
         end
 
@@ -309,6 +312,7 @@ module Hotdish
           vms = vm_options
           check = nil.as(Hotdish::Monitoring::Check?)
           context.page.scripts = PAGE_SCRIPTS
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "monitoring/checks.ecr"
         end
 
@@ -317,6 +321,7 @@ module Hotdish
           nav = "monitoring"
           vms = vm_options
           context.page.scripts = PAGE_SCRIPTS
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "monitoring/check_edit.ecr"
         end
 

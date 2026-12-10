@@ -1,3 +1,5 @@
+require "./presenters/application_layout"
+require "./presenters/public_layout"
 require "./framework"
 require "./helpers"
 require "../remote/panel_move"
@@ -10,6 +12,7 @@ module Hotdish
 
       def self.moved(context : HTTP::Server::Context, moved_to : String, moved_url : String?) : String
         title = "This panel moved"
+        public_layout = Presenters::PublicLayout.load(context)
         render "hosts/panel_moved.ecr", layout: "bare.ecr"
       end
     end

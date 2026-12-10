@@ -31,6 +31,7 @@ module Hotdish
           recent = DashboardPresenter.activity_entries(::Hotdish::Jobs.recent(DashboardPresenter::ACTIVITY_SCAN))
           subject_paths = JobSubjects.paths_for(recent.map(&.job))
           context.page.scripts = "js/dashboard.js"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "dashboard/index.ecr"
         end
       end
