@@ -1,3 +1,4 @@
+require "./restore_downloader"
 require "./backups"
 require "./naming"
 require "./manifest"
@@ -46,7 +47,7 @@ module Hotdish
         end
         if Dir.exists?(Paths.disks)
           Dir.each_child(Paths.disks) do |entry|
-            leftover = entry.ends_with?(LocalPipeline::RESTORING_SUFFIX) || entry.ends_with?(LocalPipeline::PIECE_SUFFIX)
+            leftover = entry.ends_with?(RestoreDownloader::RESTORING_SUFFIX) || entry.ends_with?(RestoreDownloader::PIECE_SUFFIX)
             removed += 1 if leftover && File.delete?(File.join(Paths.disks, entry))
           end
         end
