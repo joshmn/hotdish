@@ -26,7 +26,7 @@ module Hotdish
     record HostVmHealth, name : String, desired : String, state : String, agent : String, tailscale : String
 
     class HostPage
-      property row : Routes::Hosts::Row
+      property row : Presenters::HostInventory::Row
       property tab : String
       property range : String
       property range_from : Int64? = nil
@@ -83,7 +83,7 @@ module Hotdish
       property iso_folder_set : String? = nil
       property iso_default_folder : String = ""
 
-      def initialize(@row : Routes::Hosts::Row, @tab : String = "overview", @range : String = "1h")
+      def initialize(@row : Presenters::HostInventory::Row, @tab : String = "overview", @range : String = "1h")
       end
 
       def reboot_required? : Bool
@@ -211,7 +211,7 @@ module Hotdish
         end
       end
 
-      def self.attention(row : Routes::Hosts::Row, outside : Int32 = 0, libvirtd_down : Bool = false) : Array(HostAttention)
+      def self.attention(row : Presenters::HostInventory::Row, outside : Int32 = 0, libvirtd_down : Bool = false) : Array(HostAttention)
         items = [] of HostAttention
         if libvirtd_down
           items << HostAttention.new("libvirtd isn't running", "Hot Dish can't start, stop or change VMs on #{row.name} until it's back. VMs already running keep running.", "link", "Open shell", "/hosts/#{row.id}/terminal")
@@ -347,7 +347,7 @@ module Hotdish
         "#{base}##{target[1]}"
       end
 
-      def self.page(row : Routes::Hosts::Row, tab : String, range : String, month : String? = nil, from : String? = nil, to : String? = nil, fresh : Bool = false) : HostPage
+      def self.page(row : Presenters::HostInventory::Row, tab : String, range : String, month : String? = nil, from : String? = nil, to : String? = nil, fresh : Bool = false) : HostPage
         tab = "overview" unless page_keys.includes?(tab)
         tab = ALIASES.fetch(tab, tab) unless fresh && LIVE_TABS.includes?(tab)
         range, range_from, range_to, range_error = VMPresenter.resolve_period(range, from, to)

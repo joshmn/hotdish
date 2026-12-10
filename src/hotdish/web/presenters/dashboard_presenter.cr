@@ -6,7 +6,7 @@ require "./capacity_presenter"
 require "./setup_steps"
 require "./job_text"
 require "./activity_text"
-require "../routes/hosts"
+require "./host_inventory"
 
 module Hotdish
   module Web
@@ -58,7 +58,7 @@ module Hotdish
         found
       end
 
-      def self.attention(hosts : Array(Routes::Hosts::Row), alerts : Array(AlertRow), vms : Array(VmRow), rooms : Hash(Int64, CapacityPresenter::HostRoom) = {} of Int64 => CapacityPresenter::HostRoom) : Array(Attention)
+      def self.attention(hosts : Array(Presenters::HostInventory::Row), alerts : Array(AlertRow), vms : Array(VmRow), rooms : Hash(Int64, CapacityPresenter::HostRoom) = {} of Int64 => CapacityPresenter::HostRoom) : Array(Attention)
         items = [] of Attention
         checks, others = alerts.partition(&.subject.starts_with?("doctor:"))
         others.each { |alert| items << alert_item(alert) }
@@ -85,7 +85,7 @@ module Hotdish
         Attention.new("danger", alert.message, detail, "/monitoring", "Open alerts")
       end
 
-      def self.host_items(host : Routes::Hosts::Row, now : Int64 = Time.utc.to_unix) : Array(Attention)
+      def self.host_items(host : Presenters::HostInventory::Row, now : Int64 = Time.utc.to_unix) : Array(Attention)
         items = [] of Attention
         return items if host.local?
         path = HostPresenter.path(host.id)
@@ -113,7 +113,7 @@ module Hotdish
         items
       end
 
-      def self.storage_item(host : Routes::Hosts::Row, room : CapacityPresenter::HostRoom) : Attention?
+      def self.storage_item(host : Presenters::HostInventory::Row, room : CapacityPresenter::HostRoom) : Attention?
         disk = room.disk_bytes
         full = disk.physical_percent
         return unless full && disk.nearly_full?
