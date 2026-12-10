@@ -1,25 +1,6 @@
-module Hotdish
-  module Web
-    record CurrentUser,
-      user_id : Int64,
-      username : String,
-      session_id : Int64?,
-      csrf_token : String?,
-      totp_verified : Bool,
-      token_name : String? = nil,
-      scope : String = "full" do
-      def api_token? : Bool
-        !token_name.nil?
-      end
-
-      def can_write? : Bool
-        scope == "full"
-      end
-    end
-  end
-end
+require "../auth/identity"
 
 class HTTP::Server::Context
-  property current_user : Hotdish::Web::CurrentUser? = nil
+  property current_user : Hotdish::Auth::Identity? = nil
   property flash_messages : Array({String, String})? = nil
 end

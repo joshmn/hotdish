@@ -8,7 +8,7 @@ module WebSpec
 
   def env : HTTP::Server::Context
     context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/"), HTTP::Server::Response.new(IO::Memory.new))
-    context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "admin", 1_i64, "csrf-token-value", true)
+    context.current_user = Hotdish::Auth::Identity.new(1_i64, "admin", 1_i64, "csrf-token-value", true)
     context
   end
 

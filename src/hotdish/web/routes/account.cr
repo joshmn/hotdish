@@ -33,14 +33,14 @@ module Hotdish
         def self.account_page(env : HTTP::Server::Context, error : String? = nil, error_form : String = "") : String
           title = "Account and 2FA"
           nav = "account"
-          user = Hotdish::Auth.find_user(env.current_user.as(CurrentUser).user_id).as(Hotdish::Auth::User)
+          user = Hotdish::Auth.find_user(env.current_user.as(Hotdish::Auth::Identity).user_id).as(Hotdish::Auth::User)
           recovery_left = Hotdish::Auth::RecoveryCodes.remaining(user.id)
           render "src/views/account/show.ecr", "src/views/layout.ecr"
         end
 
         def self.setup_page(env : HTTP::Server::Context, secret : String, error : String? = nil) : String
           title = "Set up two-factor"
-          user = env.current_user.as(CurrentUser)
+          user = env.current_user.as(Hotdish::Auth::Identity)
           uri = Hotdish::Auth::TOTP.otpauth_uri(secret, user.username)
           qr = begin
             Hotdish::Auth::QR.svg(uri, "QR code that adds this panel to your authenticator app")
@@ -68,7 +68,7 @@ module Hotdish
         end
 
         def self.check_password(env : HTTP::Server::Context, password : String, action : String) : Symbol
-          current = env.current_user.as(CurrentUser)
+          current = env.current_user.as(Hotdish::Auth::Identity)
           ip = Web.client_ip(env)
           return :locked if Hotdish::Auth::Lockout.locked?(current.username, ip)
           return :busy unless Hotdish::Auth.bcrypt_limiter.take?
@@ -96,7 +96,7 @@ module Hotdish
         end
 
         def self.change_password(env : HTTP::Server::Context) : String?
-          current = env.current_user.as(CurrentUser)
+          current = env.current_user.as(Hotdish::Auth::Identity)
           existing = env.params.body["current_password"]? || ""
           replacement = env.params.body["new_password"]? || ""
           confirmation = env.params.body["confirm_password"]? || ""
@@ -120,7 +120,7 @@ module Hotdish
         end
 
         def self.regenerate_codes(env : HTTP::Server::Context) : String?
-          current = env.current_user.as(CurrentUser)
+          current = env.current_user.as(Hotdish::Auth::Identity)
           verdict = check_password(env, env.params.body["password"]? || "", "auth.recovery_codes_regenerate")
           return refuse_password(env, verdict, "codes", "That password is wrong.") unless verdict == :ok
           unless Hotdish::Auth::TwoFactor.enabled?(current.user_id)
@@ -132,7 +132,7 @@ module Hotdish
         end
 
         def self.setup_page_or_redirect(env : HTTP::Server::Context) : String?
-          current = env.current_user.as(CurrentUser)
+          current = env.current_user.as(Hotdish::Auth::Identity)
           if Hotdish::Auth::TwoFactor.enabled?(current.user_id)
             return redirect_to(env, current.totp_verified ? "/account" : "/login/totp")
           end
@@ -140,7 +140,7 @@ module Hotdish
         end
 
         def self.confirm_setup(env : HTTP::Server::Context) : String?
-          current = env.current_user.as(CurrentUser)
+          current = env.current_user.as(Hotdish::Auth::Identity)
           session_id = current.session_id.as(Int64)
           if Hotdish::Auth::TwoFactor.enabled?(current.user_id)
             return redirect_to(env, current.totp_verified ? "/account" : "/login/totp", 303)
@@ -165,7 +165,7 @@ module Hotdish
           token = Hotdish::Auth::Sessions.verify_totp(session_id)
           Web.set_session_cookie(env, token, session_id)
           if session = Hotdish::Auth::Sessions.find(token)
-            env.current_user = CurrentUser.new(session.user_id, session.username, session.id, session.csrf_token, true)
+            env.current_user = Hotdish::Auth::Identity.new(session.user_id, session.username, session.id, session.csrf_token, true)
           end
           Hotdish::Audit.record("auth.totp_enable", actor(env))
           codes_page(env, codes, true)

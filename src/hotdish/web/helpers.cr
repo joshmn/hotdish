@@ -11,7 +11,7 @@ module Hotdish
         HTML.escape(value.to_s)
       end
 
-      def current_user(env : HTTP::Server::Context) : CurrentUser?
+      def current_user(env : HTTP::Server::Context) : Hotdish::Auth::Identity?
         env.current_user
       end
 

@@ -2,7 +2,7 @@ require "json"
 require "../audit"
 require "../host"
 require "../runtime"
-require "../web/current"
+require "../auth/identity"
 require "./realtime"
 require "./backend"
 require "./cast_writer"
@@ -31,7 +31,7 @@ module Hotdish
         end
       end
 
-      def self.access(user : Web::CurrentUser?, same_origin : Bool) : String?
+      def self.access(user : Auth::Identity?, same_origin : Bool) : String?
         return "not signed in" unless user
         return "tokens can't open a host terminal" if user.api_token?
         return "two-factor verification required" unless user.totp_verified

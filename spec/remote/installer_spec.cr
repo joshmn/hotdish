@@ -18,7 +18,7 @@ def installer_context : HTTP::Server::Context
   request = HTTP::Request.new("POST", "/hosts/install", HTTP::Headers{"Host" => "panel.tailnet.ts.net"})
   response = HTTP::Server::Response.new(IO::Memory.new)
   context = HTTP::Server::Context.new(request, response)
-  context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "josh", nil, "csrf-token", true)
+  context.current_user = Hotdish::Auth::Identity.new(1_i64, "josh", nil, "csrf-token", true)
   context
 end
 
