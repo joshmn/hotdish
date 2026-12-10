@@ -1,7 +1,7 @@
 require "../web/support/http"
 require "../../src/hotdish/fake_host/fake_host"
 require "../../src/hotdish/snapshots"
-require "../../src/hotdish/web/routes/snapshots"
+require "../../src/hotdish/web/controllers/snapshots_controller"
 
 module SnapshotSpec
   FIRST  = "hd-20261201T120000Z"

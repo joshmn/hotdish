@@ -357,7 +357,7 @@ describe "pages inside the layout" do
     dashboard.should contain(%(data-vm-row="web01"))
     dashboard.should contain("/assets/js/dashboard.js")
 
-    new_page = Hotdish::Web::Routes::VMs.new_page(WebSpec.env)
+    new_page = Hotdish::Web::Controllers::VMsController.new(WebSpec.env).new_page
     new_page.should contain("<title>New VM - Hot Dish</title>")
     new_page.should contain("/assets/js/vms.js")
 

@@ -1,5 +1,5 @@
 require "./support/http"
-require "../../src/hotdish/web/routes/rescue"
+require "../../src/hotdish/web/controllers/rescue_controller"
 
 class WebRescueHost < VMSpec::StubHost
   def rescue_enter(name : String, spec : RescueSpec, reporter : Hotdish::Jobs::Reporter) : String

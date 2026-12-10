@@ -1,5 +1,5 @@
 require "./support/http"
-require "../../src/hotdish/web/routes/disks"
+require "../../src/hotdish/web/controllers/disks_controller"
 
 class WebDiskHost < VMSpec::StubHost
   def add_data_disk(name : String, disk : DataDisk) : DiskAttach

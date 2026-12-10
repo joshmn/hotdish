@@ -155,7 +155,7 @@ describe "IPv6 in params and the API" do
     Hotdish::VMs::IpPool.add_ipv6_block(1_i64, "2001:db8:5:6::/64", "fe80::1", ["2606:4700:4700::1111"], false, actor)
     vm = v6_vm
     Hotdish::VMs::IpPool.reserve_ipv6(1_i64, vm.id, "2001:db8:5:6::77", Hotdish::VMs::IpPool::VlanMatch.any, true)
-    json = JSON.parse(Hotdish::Web::Routes::VMs.vm_json(Hotdish::VMs::Repo.find!(vm.id)).to_json)
+    json = JSON.parse(Hotdish::Web::VMPresenter.current_json(Hotdish::VMs::Repo.find!(vm.id)).to_json)
     json["ipv6_address"].as_s.should eq("2001:db8:5:6::77")
     json["ip_address"].raw.should be_nil
   end

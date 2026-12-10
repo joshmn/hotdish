@@ -32,10 +32,10 @@ module Hotdish
         Controllers::AuthController.routes
         Controllers::AccountController.routes
         Controllers::DashboardController.routes
-        Routes::VMs.draw
-        Routes::Snapshots.draw
-        Routes::Rescue.draw
-        Routes::Disks.draw
+        Controllers::VMsController.routes
+        Controllers::SnapshotsController.routes
+        Controllers::RescueController.routes
+        Controllers::DisksController.routes
         Controllers::JobsController.routes
         Routes::Scripts.draw
         Routes::Network.draw
@@ -61,6 +61,7 @@ module Hotdish
         Routes::Terminal.draw
         Routes::Agent.draw
         Routes::Join.draw
+        Controllers::VMsController.page_routes
       end
 
       def self.draw_error_pages : Nil
