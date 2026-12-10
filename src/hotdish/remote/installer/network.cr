@@ -55,44 +55,6 @@ module Hotdish
           end
         end
 
-        def self.read_command(nic : String) : String
-          "sh -c #{Process.quote_posix(read_script(nic))}"
-        end
-
-        def self.read_script(nic : String) : String
-          raise Failure.new("the network card has an odd name (#{nic}), stopping") unless nic.matches?(NIC_FORMAT)
-          quoted = Process.quote_posix(nic)
-          <<-SH
-            S=""
-            [ "$(id -u)" = 0 ] || S="sudo -n"
-            echo "@@addr"
-            ip -j -d addr show dev #{quoted}
-            echo "@@route4"
-            ip -j -4 route show
-            echo "@@route6"
-            ip -j -6 route show
-            echo "@@dns"
-            resolvectl dns #{quoted} 2>/dev/null
-            echo "@@resolv"
-            cat /run/systemd/resolve/resolv.conf 2>/dev/null
-            echo "@@links"
-            ip -j -d link show
-            echo "@@direct"
-            if command -v virsh >/dev/null 2>&1; then
-              for d in $($S virsh -c qemu:///system list --all --name 2>/dev/null); do
-                $S virsh -c qemu:///system dumpxml --inactive "$d" 2>/dev/null | grep -Eq "<source dev=['\\"]#{nic}['\\"]" && echo "$d"
-              done
-            fi
-            echo "@@netplan"
-            for f in /etc/netplan/*.yaml; do
-              [ -f "$f" ] || continue
-              echo "@@file $f"
-              $S cat "$f"
-            done
-            exit 0
-            SH
-        end
-
         def self.default_nic(route_json : String) : String
           routes = JSON.parse(route_json.strip.presence || "[]").as_a? || [] of JSON::Any
           candidates = routes.select { |route| route["dst"]?.try(&.as_s?) == "default" && route["dev"]?.try(&.as_s?) }
@@ -353,118 +315,8 @@ module Hotdish
           end
         end
 
-        def self.netplan_yaml(state : State, bridge : String = BRIDGE_NAME) : String
-          io = IO::Memory.new
-          io << "network:\n"
-          io << "  version: 2\n"
-          io << "  renderer: networkd\n"
-          io << "  ethernets:\n"
-          io << "    #{state.nic}:\n"
-          io << "      dhcp4: false\n"
-          io << "      dhcp6: false\n"
-          io << "      accept-ra: false\n"
-          io << "  bridges:\n"
-          io << "    #{bridge}:\n"
-          io << "      interfaces: [#{state.nic}]\n"
-          io << "      macaddress: \"#{state.mac}\"\n"
-          if state.dhcp4
-            io << "      dhcp4: true\n"
-            io << "      dhcp6: #{state.dhcp6}\n"
-            io << "      dhcp-identifier: #{state.dhcp_identifier}\n" if state.dhcp_identifier
-          else
-            io << "      dhcp4: false\n"
-            io << "      dhcp6: false\n"
-            io << "      addresses:\n"
-            state.addresses.each { |address| io << "        - \"#{address}\"\n" }
-            io << "      routes:\n"
-            state.routes.each do |route|
-              io << "        - to: \"#{route.to}\"\n"
-              io << "          via: \"#{route.via}\"\n"
-              io << "          on-link: true\n" if route.on_link
-              io << "          metric: #{route.metric}\n" if route.metric
-            end
-            io << "      nameservers:\n"
-            io << "        addresses: [#{state.nameservers.join(", ")}]\n"
-            io << "        search: [#{state.search.join(", ")}]\n" unless state.search.empty?
-          end
-          io << "      parameters:\n"
-          io << "        stp: false\n"
-          io << "        forward-delay: 0\n"
-          io.to_s
-        end
-
         def self.backup_dir(timestamp : Int64) : String
           "/etc/netplan/hotdish-backup-#{timestamp}"
-        end
-
-        def self.rollback_script(state : State, timestamp : Int64, bridge : String = BRIDGE_NAME) : String
-          backup = backup_dir(timestamp)
-          lines = [
-            "#!/bin/sh",
-            PATH_LINE,
-            "B=#{Process.quote_posix(backup)}",
-          ]
-          state.files.each do |file|
-            lines << "[ -e \"$B/#{file}\" ] && mv -f \"$B/#{file}\" \"/etc/netplan/#{file}\""
-          end
-          lines << "rm -f #{NETPLAN_FILE}"
-          lines << "if [ -e \"$B/cloud-init-disable.bak\" ]; then cp -a \"$B/cloud-init-disable.bak\" #{CLOUD_INIT_FLAG}; elif [ -e \"$B/cloud-init-flag-created\" ]; then rm -f #{CLOUD_INIT_FLAG}; fi"
-          lines << "rm -f \"$B/cloud-init-disable.bak\" \"$B/cloud-init-flag-created\""
-          lines << "rmdir \"$B\" 2>/dev/null"
-          lines << "[ \"${HOTDISH_NO_APPLY:-0}\" = 1 ] && exit 0"
-          lines << "ip link del #{bridge} 2>/dev/null"
-          lines << "netplan apply"
-          lines << "exit 0"
-          lines.join("\n") + "\n"
-        end
-
-        def self.apply_script(state : State, timestamp : Int64, stage : String, bridge : String = BRIDGE_NAME) : String
-          backup = backup_dir(timestamp)
-          q = ->(text : String) { Process.quote_posix(text) }
-          lines = [
-            "#!/bin/sh",
-            PATH_LINE,
-            "B=#{q.call(backup)}",
-            "STAGE=#{q.call(stage)}",
-            "restore() { HOTDISH_NO_APPLY=1 sh \"$STAGE/rollback.sh\"; rm -f #{ROLLBACK_PATH}; }",
-            "must() { \"$@\" || { echo \"hotdish: that step failed, putting the network files back: $*\" >&2; restore; exit 1; }; }",
-            "must install -d -m 0700 \"$B\"",
-            "must install -m 0700 \"$STAGE/rollback.sh\" #{ROLLBACK_PATH}",
-            "if [ -d /etc/cloud ]; then if [ -e #{CLOUD_INIT_FLAG} ]; then must cp -a #{CLOUD_INIT_FLAG} \"$B/cloud-init-disable.bak\"; else must touch \"$B/cloud-init-flag-created\"; fi; fi",
-          ]
-          state.files.each do |file|
-            lines << "must mv \"/etc/netplan/#{file}\" \"$B/#{file}\""
-          end
-          lines << "must install -m 0600 \"$STAGE/bridge.yaml\" #{NETPLAN_FILE}"
-          lines << "if [ -d /etc/cloud ] && [ ! -e #{CLOUD_INIT_FLAG} ]; then must install -d -m 0755 /etc/cloud/cloud.cfg.d; must install -m 0644 \"$STAGE/cloud-init.cfg\" #{CLOUD_INIT_FLAG}; fi"
-          lines << "must netplan generate"
-          lines << "must systemd-run --quiet --unit=#{ROLLBACK_UNIT} --on-active=#{ROLLBACK_SECONDS} /bin/sh #{ROLLBACK_PATH}"
-          lines << "systemd-run --quiet --unit=#{APPLY_UNIT} --on-active=#{APPLY_DELAY} \"$(command -v netplan)\" apply || { systemctl stop #{ROLLBACK_UNIT}.timer #{ROLLBACK_UNIT}.service; restore; echo \"hotdish: couldn't schedule the network change\" >&2; exit 1; }"
-          lines << "echo #{SCHEDULED_MARKER}"
-          lines.join("\n") + "\n"
-        end
-
-        def self.stop_rollback_command : String
-          "systemctl stop #{ROLLBACK_UNIT}.timer 2>/dev/null; systemctl stop #{ROLLBACK_UNIT}.service 2>/dev/null; rm -f #{ROLLBACK_PATH} && ! systemctl is-active --quiet #{ROLLBACK_UNIT}.timer"
-        end
-
-        def self.verify_command(nic : String, bridge : String = BRIDGE_NAME) : String
-          "sh -c #{Process.quote_posix(verify_script(nic, bridge))}"
-        end
-
-        def self.verify_script(nic : String, bridge : String = BRIDGE_NAME) : String
-          raise Failure.new("the network card has an odd name (#{nic}), stopping") unless nic.matches?(NIC_FORMAT)
-          [
-            "echo @@addr; ip -j addr show dev #{bridge}",
-            "echo @@route4; ip -j -4 route show default",
-            "echo @@route6; ip -j -6 route show default",
-            "echo @@port; ip -j link show dev #{nic}",
-            "echo @@bridge; ip -j link show dev #{bridge}",
-            "echo @@gateway",
-            "gw=$(ip -4 route show default dev #{bridge} | awk '{print $3; exit}')",
-            "if [ -n \"$gw\" ]; then echo \"gw $gw\"; if command -v ping >/dev/null 2>&1; then ping -c1 -W2 -I #{bridge} \"$gw\" >/dev/null 2>&1 && echo ping-ok || echo ping-failed; else echo ping-missing; fi; ip -j neigh show \"$gw\" dev #{bridge}; fi",
-            "exit 0",
-          ].join("; ")
         end
 
         def self.verify(state : State, output : String, bridge : String = BRIDGE_NAME) : String?
@@ -512,3 +364,5 @@ module Hotdish
     end
   end
 end
+
+require "./network/*"

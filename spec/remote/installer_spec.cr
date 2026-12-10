@@ -296,7 +296,7 @@ describe "add server route" do
   end
 end
 
-Network = Hotdish::Remote::Installer::Network
+private alias Network = Hotdish::Remote::Installer::Network
 
 def network_fixture(name : String) : String
   File.read(File.join(__DIR__, "../fixtures/remote/network", name))
@@ -326,7 +326,7 @@ describe Hotdish::Remote::Installer::Network do
   end
 
   it "refuses odd card names" do
-    expect_raises(Hotdish::Remote::Installer::Failure) { Network.read_command("eth0; reboot") }
+    expect_raises(Hotdish::Remote::Installer::Failure) { Network::ReadScript.command("eth0; reboot") }
   end
 
   it "reads a static address with a gateway outside its prefix" do
@@ -342,7 +342,7 @@ describe Hotdish::Remote::Installer::Network do
 
   it "generates the static on-link netplan file" do
     state = Network.read("eth0", network_fixture("static_onlink.txt"))
-    Network.netplan_yaml(state).should eq(<<-YAML + "\n")
+    Network::Netplan.build(state).should eq(<<-YAML + "\n")
       network:
         version: 2
         renderer: networkd
@@ -375,7 +375,7 @@ describe Hotdish::Remote::Installer::Network do
     state = Network.read("ens3", network_fixture("static_normal.txt"))
     state.files.should eq(["00-installer-config.yaml"])
     state.routes.map(&.on_link).should eq([false, false, false])
-    yaml = Network.netplan_yaml(state)
+    yaml = Network::Netplan.build(state)
     YAML.parse(yaml)["network"]["bridges"]["br0"]["addresses"].as_a.map(&.as_s).should eq(["192.0.2.10/24", "2001:db8:1::10/64"])
     yaml.should contain("        - to: \"0.0.0.0/0\"\n          via: \"192.0.2.1\"\n        - to: \"172.16.0.0/16\"")
     yaml.should contain("        - to: \"::/0\"\n          via: \"2001:db8:1::1\"\n          metric: 1024")
@@ -389,7 +389,7 @@ describe Hotdish::Remote::Installer::Network do
     state = Network.read("eth0", network_fixture("dhcp.txt"))
     state.dhcp4.should be_true
     state.original_ip.should eq("198.51.100.23")
-    Network.netplan_yaml(state).should eq(<<-YAML + "\n")
+    Network::Netplan.build(state).should eq(<<-YAML + "\n")
       network:
         version: 2
         renderer: networkd
@@ -435,7 +435,7 @@ describe Hotdish::Remote::Installer::Network do
 
   it "writes a rollback script that puts everything back" do
     state = Network.read("eth0", network_fixture("static_onlink.txt"))
-    script = Network.rollback_script(state, 1_764_600_000_i64)
+    script = Network::RollbackScript.build(state, 1_764_600_000_i64)
     script.should start_with("#!/bin/sh\nexport PATH=")
     script.should contain("B=/etc/netplan/hotdish-backup-1764600000\n")
     script.should contain("[ -e \"$B/50-cloud-init.yaml\" ] && mv -f \"$B/50-cloud-init.yaml\" \"/etc/netplan/50-cloud-init.yaml\"")
@@ -450,7 +450,7 @@ describe Hotdish::Remote::Installer::Network do
 
   it "writes an apply script that validates and arms the undo before applying" do
     state = Network.read("eth0", network_fixture("static_onlink.txt"))
-    script = Network.apply_script(state, 1_764_600_000_i64, "/tmp/hotdish-install.aB3dE9")
+    script = Network::ApplyScript.build(state, 1_764_600_000_i64, "/tmp/hotdish-install.aB3dE9")
     script.should contain("must mv \"/etc/netplan/50-cloud-init.yaml\" \"$B/50-cloud-init.yaml\"")
     script.should contain("must install -m 0600 \"$STAGE/bridge.yaml\" /etc/netplan/60-hotdish-bridge.yaml")
     script.should contain("must netplan generate")
@@ -465,7 +465,7 @@ describe Hotdish::Remote::Installer::Network do
 
   it "generates scripts that parse as shell" do
     state = Network.read("eth0", network_fixture("static_onlink.txt"))
-    [Network.rollback_script(state, 1_i64), Network.apply_script(state, 1_i64, "/tmp/hotdish-install.aB3dE9")].each do |script|
+    [Network::RollbackScript.build(state, 1_i64), Network::ApplyScript.build(state, 1_i64, "/tmp/hotdish-install.aB3dE9")].each do |script|
       output = IO::Memory.new
       status = Process.run("sh", ["-n"], input: IO::Memory.new(script), output: output, error: output)
       status.success?.should be_true
@@ -491,12 +491,12 @@ describe Hotdish::Remote::Installer::Network do
   end
 
   it "checks the card's membership, the bridge's link and the gateway in the verify script" do
-    script = Network.verify_script("eth0")
+    script = Network::VerifyScript.build("eth0")
     script.should contain("ip -j link show dev eth0")
     script.should contain("ip -j link show dev br0")
     script.should contain("ping -c1 -W2 -I br0")
     script.should contain("ip -j neigh show")
-    expect_raises(Hotdish::Remote::Installer::Failure) { Network.verify_script("eth0; reboot") }
+    expect_raises(Hotdish::Remote::Installer::Failure) { Network::VerifyScript.build("eth0; reboot") }
     output = IO::Memory.new
     Process.run("sh", ["-n"], input: IO::Memory.new(script), output: output, error: output).success?.should be_true
   end
@@ -513,7 +513,7 @@ describe Hotdish::Remote::Installer::Network do
   end
 
   it "asks the host about stacked links and direct VMs before the netplan files" do
-    script = Network.read_script("eth0")
+    script = Network::ReadScript.build("eth0")
     script.should contain("ip -j -d link show")
     script.should contain("virsh -c qemu:///system list --all --name")
     script.index!("@@links").should be < script.index!("@@netplan")
