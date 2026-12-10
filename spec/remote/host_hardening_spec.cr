@@ -2,7 +2,7 @@ require "./remote_helper"
 require "../../src/hotdish/remote/installer"
 require "kemal"
 require "../../src/hotdish/web/helpers"
-require "../../src/hotdish/web/routes/hosts"
+require "../../src/hotdish/web/controllers/hosts_controller"
 
 alias HardeningCheck = Hotdish::HostTypes::HardeningCheck
 alias Checklist = Hotdish::HostHardening::Checklist
@@ -93,7 +93,7 @@ def fresh_security(id : Int64) : String
   context = security_context(id)
   context.params.url["id"] = id.to_s
   context.params.url["tab"] = "security"
-  Hotdish::Web::Routes::Hosts.fresh_tab(context)
+  Hotdish::Web::Controllers::HostsController.new(context).fresh_tab
 end
 
 describe Hotdish::HostHardening::Checklist do
@@ -237,7 +237,7 @@ describe "automatic hardening when a host connects" do
     Hotdish::HostHardening.automatic(id).should be_nil
     harden_state(id)[1].should be_nil
     host.actions.should be_empty
-    Hotdish::Web::Routes::Hosts.rows.find { |row| row.id == id }.not_nil!.needs_hardening.should be_true
+    Hotdish::Web::Presenters::HostInventory.rows.find { |row| row.id == id }.not_nil!.needs_hardening.should be_true
     host.checks = real_host_checks
     job_id = Hotdish::HostHardening.automatic(id).not_nil!
     wait_for_job(job_id).status.should eq("succeeded")
@@ -297,7 +297,7 @@ describe "hardening at the end of an install" do
     message.should contain("turn on tailscale ssh")
     message.should contain("Security on its Maintenance tab and press Try again")
     harden_state(id)[2].not_nil!.should contain("turn on tailscale ssh")
-    rows = Hotdish::Web::Routes::Hosts.rows
+    rows = Hotdish::Web::Presenters::HostInventory.rows
     rows.find { |row| row.id == id }.not_nil!.needs_hardening.should be_true
   ensure
     Hotdish::Hosts.unregister(id) if id
@@ -317,13 +317,13 @@ describe "not hardened badge and security tab" do
   it "shows the badge on the hosts list and the host page only when Harden has something to fix" do
     id, host = scripted_host("badge")
     Hotdish::HostHardening.refresh(id, host)
-    html = Hotdish::Web::Routes::Hosts.page(security_context(id))
+    html = Hotdish::Web::Controllers::HostsController.new(security_context(id)).index
     html.should contain(%(href="/hosts/#{id}/security">Not hardened</a>))
-    row = Hotdish::Web::Routes::Hosts.rows.find { |entry| entry.id == id }.not_nil!
-    Hotdish::Web::Routes::Hosts.host_page(security_context(id), row).should contain("Not hardened")
+    row = Hotdish::Web::Presenters::HostInventory.rows.find { |entry| entry.id == id }.not_nil!
+    Hotdish::Web::Controllers::HostsController.new(security_context(id)).host_page(row).should contain("Not hardened")
     fixed = real_host_checks.map { |check| HardeningCheck.new(check.key, check.label, check.fix == "harden" ? true : check.ok, check.detail, check.fix) }
     Hotdish::HostHardening.store(id, fixed)
-    Hotdish::Web::Routes::Hosts.page(security_context(id)).should_not contain("Not hardened")
+    Hotdish::Web::Controllers::HostsController.new(security_context(id)).index.should_not contain("Not hardened")
   ensure
     Hotdish::Hosts.unregister(id) if id
   end
@@ -352,8 +352,8 @@ describe "not hardened badge and security tab" do
 
   it "shows the cached checks right away with Harden off, and loads the fresh ones in the background" do
     id, host = scripted_host("cached")
-    row = Hotdish::Web::Routes::Hosts.rows.find { |entry| entry.id == id }.not_nil!
-    empty = Hotdish::Web::Routes::Hosts.host_page(security_context(id), row)
+    row = Hotdish::Web::Presenters::HostInventory.rows.find { |entry| entry.id == id }.not_nil!
+    empty = Hotdish::Web::Controllers::HostsController.new(security_context(id)).host_page(row)
     empty.should contain(%(data-host-live-url="/hosts/#{id}/security/fresh"))
     empty.should contain("</span>Checking</span>")
     empty.should contain("Not checked yet.")
@@ -364,7 +364,7 @@ describe "not hardened badge and security tab" do
     Hotdish::HostHardening.cached(id).should be_nil
     Hotdish::HostHardening.store(id, host.checks)
     Hotdish.db.writer.exec("UPDATE hosts SET hardening_checked_at = unixepoch() - 600 WHERE id = ?", id)
-    cached = Hotdish::Web::Routes::Hosts.host_page(security_context(id), row)
+    cached = Hotdish::Web::Controllers::HostsController.new(security_context(id)).host_page(row)
     cached.should contain("5 things to fix. Harden fixes all of them.")
     cached.should contain("Checked 10 min ago.")
     cached.should contain("</span>Checking again</span>")

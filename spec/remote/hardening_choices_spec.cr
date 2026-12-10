@@ -2,7 +2,7 @@ require "./remote_helper"
 require "../../src/hotdish/remote/installer"
 require "kemal"
 require "../../src/hotdish/web/helpers"
-require "../../src/hotdish/web/routes/hosts"
+require "../../src/hotdish/web/controllers/hosts_controller"
 
 alias Choices = Hotdish::HostHardening::Choices
 alias Policy = Hotdish::HostHardening::Policy
@@ -229,16 +229,16 @@ describe "hardening with choices" do
 
   it "reads per host choices from the security form and only keeps lists that are used" do
     params = HTTP::Params.parse("ssh_listen=allowlist&ssh_allow=203.0.113.4%0A10.0.0.0%2F8&firewall=default&firewall_allow=443&logs=false&kernel=default")
-    Hotdish::Web::Routes::Hosts.choice_overrides(params).should eq({"ssh_listen" => "allowlist", "logs" => "false", "ssh_allow" => "203.0.113.4\n10.0.0.0/8"})
+    Hotdish::Web::Forms::HardeningChoices.parse(params).should eq({"ssh_listen" => "allowlist", "logs" => "false", "ssh_allow" => "203.0.113.4\n10.0.0.0/8"})
   end
 
   it "doesn't flag a host as not hardened for things you turned off" do
     id, _ = choice_host("badge")
     checks = [Check.new("firewall", "Firewall is active", false, "not loaded", "harden")]
     Hotdish::HostHardening.store(id, checks)
-    Hotdish::Web::Routes::Hosts.rows.find { |row| row.id == id }.not_nil!.needs_hardening.should be_true
+    Hotdish::Web::Presenters::HostInventory.rows.find { |row| row.id == id }.not_nil!.needs_hardening.should be_true
     Policy.save_overrides(id, {"firewall" => "off"})
-    Hotdish::Web::Routes::Hosts.rows.find { |row| row.id == id }.not_nil!.needs_hardening.should be_false
+    Hotdish::Web::Presenters::HostInventory.rows.find { |row| row.id == id }.not_nil!.needs_hardening.should be_false
   ensure
     Hotdish::Hosts.unregister(id) if id
   end
@@ -337,10 +337,10 @@ describe "old agents and your hardening choices" do
     Hotdish::HostHardening.automatic(id).should be_nil
     host.actions.should be_empty
     Hotdish.db.reader.query_one("SELECT auto_hardened_at FROM hosts WHERE id = ?", id, as: Int64?).should be_nil
-    row = Hotdish::Web::Routes::Hosts.rows.find { |candidate| candidate.id == id }.not_nil!
+    row = Hotdish::Web::Presenters::HostInventory.rows.find { |candidate| candidate.id == id }.not_nil!
     row.choices_blocked.should be_true
     Hotdish.db.writer.exec("UPDATE hosts SET hardening_choices_ok = 1 WHERE id = ?", id)
-    Hotdish::Web::Routes::Hosts.rows.find { |candidate| candidate.id == id }.not_nil!.choices_blocked.should be_false
+    Hotdish::Web::Presenters::HostInventory.rows.find { |candidate| candidate.id == id }.not_nil!.choices_blocked.should be_false
   ensure
     Hotdish::Hosts.unregister(id) if id
   end

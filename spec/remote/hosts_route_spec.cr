@@ -1,13 +1,13 @@
 require "./rigs"
 require "kemal"
 require "../../src/hotdish/web/helpers"
-require "../../src/hotdish/web/routes/hosts"
+require "../../src/hotdish/web/controllers/hosts_controller"
 
-describe Hotdish::Web::Routes::Hosts do
+describe Hotdish::Web::Controllers::HostsController do
   it "lists hosts with vm counts and connection state for the JSON api" do
     id = SpecSupport.add_remote_host("rack", "ff" * 32, "online")
     Hotdish.db.writer.exec("UPDATE hosts SET agent_version = '0.0.1', behind_events = 5 WHERE id = ?", id)
-    rows = Hotdish::Web::Routes::Hosts.rows
+    rows = Hotdish::Web::Presenters::HostInventory.rows
     rows.map(&.name).should eq(["local", "rack"])
     rack = rows.last
     rack.outdated?.should be_true
@@ -23,7 +23,7 @@ describe Hotdish::Web::Routes::Hosts do
     Hotdish.db.writer.exec("INSERT INTO metrics_1m (host_id, subject, metric, ts, avg, max) VALUES (?, 'host', 'cpu', 1, 1, 1)", id)
     Hotdish.db.writer.exec("INSERT INTO subnets (host_id, cidr, gateway, dns) VALUES (?, '10.0.0.0/24', '10.0.0.1', '[]')", id)
     Hotdish.db.writer.exec("INSERT INTO private_networks (host_id, name, cidr) VALUES (?, 'backend', '10.200.1.0/24')", id)
-    Hotdish::Web::Routes::Hosts.delete_host(id)
+    Hotdish::Hosts::Removal.delete(id)
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM private_networks WHERE host_id = ?", id, as: Int64).should eq(0)
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM hosts WHERE id = ?", id, as: Int64).should eq(0)
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE host_id = ?", id, as: Int64).should eq(0)
@@ -42,7 +42,7 @@ end
 describe "hosts page" do
   it "renders the list with the add form and a remove confirmation per remote host" do
     SpecSupport.add_remote_host("rack", "aa" * 32, "online")
-    html = Hotdish::Web::Routes::Hosts.page(host_context)
+    html = Hotdish::Web::Controllers::HostsController.new(host_context).index
     html.should contain("Hosts")
     html.should contain("rack")
     html.should contain("/hosts/2/remove")
@@ -54,23 +54,23 @@ describe "hosts page" do
     SpecSupport.remote_paths
     SpecSupport.real_shell
     token = Hotdish::Remote::Enrollment.create_token("shelf", Hotdish::Audit::Actor.system)
-    html = Hotdish::Web::Routes::Hosts.page(host_context, nil, "", token, "shelf")
+    html = Hotdish::Web::Controllers::HostsController.new(host_context).index(nil, "", token, "shelf")
     html.should contain("hotdish agent enroll #{token} --panel https://panel.tailnet.ts.net:8041")
   end
 
   it "escapes names" do
     SpecSupport.add_remote_host("<b>x</b>", nil)
-    Hotdish::Web::Routes::Hosts.page(host_context).should_not contain("<b>x</b>")
+    Hotdish::Web::Controllers::HostsController.new(host_context).index.should_not contain("<b>x</b>")
   end
 
   it "refuses removal of the local host, a wrong confirmation and a host with VMs" do
-    remote = Hotdish::Web::Routes::Hosts::Row.new(2_i64, "rack", "remote", "online", "0.1.0", "amd64", nil, 0_i64, 0_i64, false, false, false, "")
-    local = Hotdish::Web::Routes::Hosts::Row.new(1_i64, "local", "local", "online", nil, nil, nil, 0_i64, 3_i64, false, false, false, "")
-    busy = Hotdish::Web::Routes::Hosts::Row.new(3_i64, "shelf", "remote", "online", "0.1.0", "amd64", nil, 0_i64, 2_i64, false, false, false, "")
-    Hotdish::Web::Routes::Hosts.removal_error(local, "local").not_nil!.should contain("local host")
-    Hotdish::Web::Routes::Hosts.removal_error(remote, "nope").not_nil!.should contain("Type rack")
-    Hotdish::Web::Routes::Hosts.removal_error(busy, "shelf").not_nil!.should contain("2 VMs")
-    Hotdish::Web::Routes::Hosts.removal_error(remote, "rack").should be_nil
+    remote = Hotdish::Web::Presenters::HostInventory::Row.new(2_i64, "rack", "remote", "online", "0.1.0", "amd64", nil, 0_i64, 0_i64, false, false, false, "")
+    local = Hotdish::Web::Presenters::HostInventory::Row.new(1_i64, "local", "local", "online", nil, nil, nil, 0_i64, 3_i64, false, false, false, "")
+    busy = Hotdish::Web::Presenters::HostInventory::Row.new(3_i64, "shelf", "remote", "online", "0.1.0", "amd64", nil, 0_i64, 2_i64, false, false, false, "")
+    Hotdish::Web::Presenters::HostInventory.removal_error(local, "local").not_nil!.should contain("local host")
+    Hotdish::Web::Presenters::HostInventory.removal_error(remote, "nope").not_nil!.should contain("Type rack")
+    Hotdish::Web::Presenters::HostInventory.removal_error(busy, "shelf").not_nil!.should contain("2 VMs")
+    Hotdish::Web::Presenters::HostInventory.removal_error(remote, "rack").should be_nil
   end
 end
 
@@ -87,9 +87,9 @@ end
 describe "host page" do
   it "renders every tab for the local host and a remote host" do
     SpecSupport.add_remote_host("rack", "aa" * 32, "online")
-    Hotdish::Web::Routes::Hosts.rows.each do |row|
+    Hotdish::Web::Presenters::HostInventory.rows.each do |row|
       Hotdish::Web::HostPresenter::TABS.each do |(key, _)|
-        html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context(key), row)
+        html = Hotdish::Web::Controllers::HostsController.new(host_tab_context(key)).host_page(row)
         html.should contain(row.name)
         html.should contain("Host sections")
       end
@@ -97,26 +97,26 @@ describe "host page" do
   end
 
   it "renders the monitoring tab with presets, a custom range and its chart urls" do
-    row = Hotdish::Web::Routes::Hosts.rows.first
-    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("charts&range=6h"), row)
+    row = Hotdish::Web::Presenters::HostInventory.rows.first
+    html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("charts&range=6h")).host_page(row)
     html.should contain(%(class="btn btn-sm btn-outline-secondary active" type="submit" name="range" value="6h"))
     html.should contain(%(name="range" value="custom"))
     html.should contain(%(action="/hosts/#{row.id}/charts"))
     html.should contain("range=6h")
     html.should contain(%(data-monitoring="host" data-host-id="#{row.id}" data-range="6h">))
     now = Time.utc.to_unix
-    custom = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("charts&from=#{now - 7200}&to=#{now - 3600}"), row)
+    custom = Hotdish::Web::Controllers::HostsController.new(host_tab_context("charts&from=#{now - 7200}&to=#{now - 3600}")).host_page(row)
     custom.should contain(%(class="btn btn-sm btn-outline-secondary active" type="submit" name="range" value="custom"))
     custom.should contain(%(data-range="custom" data-from="#{now - 7200}" data-to="#{now - 3600}"))
     custom.should contain("from=#{now - 7200}&amp;to=#{now - 3600}")
-    bad = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("charts&from=#{now}&to=#{now - 600}"), row)
+    bad = Hotdish::Web::Controllers::HostsController.new(host_tab_context("charts&from=#{now}&to=#{now - 600}")).host_page(row)
     bad.should contain(%(class="btn btn-sm btn-outline-secondary active" type="submit" name="range" value="1h"))
     bad.should contain("The end has to be after the start.")
   end
 
   it "says the local agent runs inside the panel and shows no connection details" do
-    row = Hotdish::Web::Routes::Hosts.rows.first
-    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("agent"), row)
+    row = Hotdish::Web::Presenters::HostInventory.rows.first
+    html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("agent")).host_page(row)
     html.should contain("Runs inside the panel")
     html.should_not contain("mTLS")
     html.should_not contain("Remove host")
@@ -125,8 +125,8 @@ describe "host page" do
 
   it "shows the remote agent details and the upgrade action, and nothing that moved to Settings" do
     SpecSupport.add_remote_host("rack", "aa" * 32, "online")
-    row = Hotdish::Web::Routes::Hosts.rows.last
-    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("agent"), row)
+    row = Hotdish::Web::Presenters::HostInventory.rows.last
+    html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("agent")).host_page(row)
     html.should contain("mTLS")
     html.should contain(">Upgrade agent</button>")
     html.should_not contain(%(action="/hosts/#{row.id}/s3"))
@@ -136,8 +136,8 @@ describe "host page" do
 
   it "puts the new VMs switch, the S3 key and Remove host on the Settings tab, with the settings sections beside them" do
     SpecSupport.add_remote_host("rack", "aa" * 32, "online")
-    row = Hotdish::Web::Routes::Hosts.rows.last
-    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("settings"), row)
+    row = Hotdish::Web::Presenters::HostInventory.rows.last
+    html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("settings")).host_page(row)
     html.should contain(%(<a class="nav-link active" href="/hosts/#{row.id}/settings" aria-current="page">Settings</a>))
     html.should contain(%(action="/hosts/#{row.id}/new-vms"))
     html.should contain("Accept new VMs")
@@ -149,7 +149,7 @@ describe "host page" do
     html.should contain(%(action="/hosts/#{row.id}/remove"))
     html.should contain(%(src="/assets/js/system.js?v=))
     html.should contain("csrf-token")
-    local = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("settings"), Hotdish::Web::Routes::Hosts.rows.first)
+    local = Hotdish::Web::Controllers::HostsController.new(host_tab_context("settings")).host_page(Hotdish::Web::Presenters::HostInventory.rows.first)
     local.should contain(%(action="/hosts/1/new-vms"))
     local.should contain("uses the panel's own S3 settings")
     local.should_not contain(%(action="/hosts/1/s3"))
@@ -163,7 +163,7 @@ describe "host page" do
     job = Hotdish::Jobs.find(harden).not_nil!
     job.subject.should eq(Hotdish::Jobs::Subject.new("host", 1_i64, "local"))
     job.source_ip.should eq("203.0.113.9")
-    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("jobs"), Hotdish::Web::Routes::Hosts.rows.first)
+    html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("jobs")).host_page(Hotdish::Web::Presenters::HostInventory.rows.first)
     html.should contain("/jobs/#{harden}")
     html.should contain("from 203.0.113.9")
     html.should_not contain("/jobs/#{vm_job}")
@@ -172,12 +172,12 @@ describe "host page" do
   it "has six tabs with Hardware on its own and Bandwidth folded into Monitoring" do
     Hotdish::Web::HostPresenter.tab_keys.should eq(["overview", "charts", "maintenance", "hardware", "ips", "settings"])
     Hotdish::Web::VMPresenter.tab_keys.should_not contain("bandwidth")
-    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("overview"), Hotdish::Web::Routes::Hosts.rows.first)
+    html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("overview")).host_page(Hotdish::Web::Presenters::HostInventory.rows.first)
     html.should_not contain(%(id="hardware"))
     html.should_not contain(%(id="temperatures"))
     html.should_not contain(%(id="interfaces"))
     html.should contain(%(<a class="nav-link" href="/hosts/1/hardware">Hardware</a>))
-    hardware = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("hardware"), Hotdish::Web::Routes::Hosts.rows.first)
+    hardware = Hotdish::Web::Controllers::HostsController.new(host_tab_context("hardware")).host_page(Hotdish::Web::Presenters::HostInventory.rows.first)
     hardware.should contain(%(<a class="nav-link active" href="/hosts/1/hardware" aria-current="page">Hardware</a>))
     hardware.should contain(%(id="hardware"))
     hardware.should contain(%(id="temperatures"))
@@ -203,8 +203,8 @@ describe "host page" do
     cap = Hotdish::HostTypes::Capacity.new("/var/lib/hotdish/host", 1800_i64 * gib, 1120_i64 * gib, 1100_i64 * gib, 131072_i64, 0_i64, 48, 0, 100_i64 * gib)
     Hotdish::Monitoring.store.store_capacity(1_i64, cap, Time.utc.to_unix)
     fields = Hotdish::Web::Params::Fields{"addresses" => "203.0.113.10-12", "gateway" => "203.0.113.1", "dns" => "1.1.1.1"}
-    Hotdish::Web::Routes::Hosts.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
-    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("overview"), Hotdish::Web::Routes::Hosts.rows.first)
+    Hotdish::Web::Controllers::HostsController.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
+    html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("overview")).host_page(Hotdish::Web::Presenters::HostInventory.rows.first)
     html.should contain("2 of 3 checks pass")
     html.should contain(%(href="/hosts/1/security">Review</a>))
     html.should contain("Updates waiting on a reboot")
@@ -227,7 +227,7 @@ describe "host page" do
   end
 
   it "puts outside VMs and a stopped libvirtd in Needs attention" do
-    row = Hotdish::Web::Routes::Hosts::Row.new(2_i64, "rack", "remote", "online", Hotdish::VERSION, "amd64", nil, 0_i64, 0_i64, true, false, false, "")
+    row = Hotdish::Web::Presenters::HostInventory::Row.new(2_i64, "rack", "remote", "online", Hotdish::VERSION, "amd64", nil, 0_i64, 0_i64, true, false, false, "")
     items = Hotdish::Web::HostPresenter.attention(row, 3, true)
     items.map(&.title).should eq(["libvirtd isn't running", "3 VMs on rack aren't in Hot Dish yet"])
     items[1].path.should eq("/hosts/2/bring-in")
@@ -252,10 +252,10 @@ describe "host page" do
       cpu_model: "AMD EPYC 7443P 24-Core Processor", os_name: "Ubuntu 24.04.1 LTS", kernel_running: "6.8.0-45-generic", kernel_installed: "6.8.0-49-generic")
     Hotdish::Monitoring::Sampler.store_facts(1_i64, cap)
     Hotdish::HostHardening.store(1_i64, [Hotdish::HostTypes::HardeningCheck.new("ssh_key_only", "SSH is key-only", true, "", "harden")])
-    row = Hotdish::Web::Routes::Hosts.rows.first
+    row = Hotdish::Web::Presenters::HostInventory.rows.first
     row.cpu_model.should eq("AMD EPYC 7443P 24-Core Processor")
     row.kernel_installed.should eq("6.8.0-49-generic")
-    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("overview"), row)
+    html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("overview")).host_page(row)
     html.should contain("Ubuntu 24.04, kernel 6.8")
     html.should contain("Kernel update waiting on a reboot")
     html.should contain("6.8.0-49 installed, running 6.8.0-45")
@@ -264,11 +264,11 @@ describe "host page" do
     html.should contain(%(class="dropdown-item" href="#{Hotdish::Web::HostPresenter.path(1_i64, "maintenance")}">Maintenance</a>))
     html.should contain(%(href="/vms/new?host=1">New VM here</a>))
     Hotdish::Monitoring::Sampler.store_facts(1_i64, Hotdish::HostTypes::Capacity.new("/x", 1_i64, 1_i64, 0_i64, 1_i64, 0_i64, 1, 0, 1_i64))
-    Hotdish::Web::Routes::Hosts.rows.first.os_name.should eq("Ubuntu 24.04.1 LTS")
+    Hotdish::Web::Presenters::HostInventory.rows.first.os_name.should eq("Ubuntu 24.04.1 LTS")
   end
 
   it "shows the hardware the agent reported on the Hardware tab, and says when it hasn't" do
-    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("hardware"), Hotdish::Web::Routes::Hosts.rows.first)
+    html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("hardware")).host_page(Hotdish::Web::Presenters::HostInventory.rows.first)
     html.should contain(%(<section class="mb-5" id="hardware">))
     html.should contain("Not reported yet.")
     gib = 1024_i64 * 1024 * 1024
@@ -280,7 +280,7 @@ describe "host page" do
       nics: [Hotdish::HostTypes::HardwareNic.new("eno1", "3c:ec:ef:12:34:56", 10000, "ixgbe", true)],
       gpus: [Hotdish::HostTypes::HardwareGpu.new("0000:c4:00.0", "1a03", "2000", "ASPEED Technology, Inc. ASPEED Graphics Family")])
     Hotdish::Monitoring::Sampler.store_hardware(1_i64, hardware)
-    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("hardware"), Hotdish::Web::Routes::Hosts.rows.first)
+    html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("hardware")).host_page(Hotdish::Web::Presenters::HostInventory.rows.first)
     html.should contain("AMD EPYC 7443P, 1 socket, 24 cores, 48 threads, up to 4.0 GHz, virtualization on")
     html.should contain("128 GB, 8 x DDR4-3200 ECC")
     html.should contain("Supermicro AS -1114S-WN10RT, board H12SSW-NTR")
@@ -347,7 +347,7 @@ describe "host page" do
   end
 
   it "splits Maintenance into security, updates, agent and jobs sections" do
-    row = Hotdish::Web::Routes::Hosts.rows.first
+    row = Hotdish::Web::Presenters::HostInventory.rows.first
     expected = {
       "maintenance" => {"security", ["security", "hardening-choices"]},
       "security"    => {"security", ["security", "hardening-choices"]},
@@ -357,16 +357,16 @@ describe "host page" do
     }
     all_ids = ["security", "hardening-choices", "updates", "reboot", "agent", "jobs"]
     expected.each do |key, (section, ids)|
-      html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context(key), row)
+      html = Hotdish::Web::Controllers::HostsController.new(host_tab_context(key)).host_page(row)
       html.should contain(%(<a class="nav-link active" href="/hosts/1/security" aria-current="page">Maintenance</a>))
       html.should contain(%(<a class="nav-link active" href="/hosts/1/#{section}" aria-current="page">))
       ["security", "updates", "agent", "jobs"].each { |item| html.should contain(%(href="/hosts/1/#{item}")) }
       ids.each { |id| html.should contain(%(id="#{id}")) }
       (all_ids - ids).each { |id| html.should_not contain(%(id="#{id}")) }
     end
-    Hotdish::Web::Routes::Hosts.host_page(host_tab_context("updates"), row).should contain(%(id="modal_reboot"))
+    Hotdish::Web::Controllers::HostsController.new(host_tab_context("updates")).host_page(row).should contain(%(id="modal_reboot"))
     ["security", "updates"].each do |key|
-      Hotdish::Web::Routes::Hosts.host_page(host_tab_context(key), row).should contain(%(src="/assets/js/hosts.js?v=))
+      Hotdish::Web::Controllers::HostsController.new(host_tab_context(key)).host_page(row).should contain(%(src="/assets/js/hosts.js?v=))
     end
     Hotdish::Web::HostPresenter.group("storage").should eq("settings")
     Hotdish::Web::HostPresenter.group("isos").should eq("settings")
@@ -375,9 +375,9 @@ describe "host page" do
   end
 
   it "keeps the storage and ISO pages under Settings" do
-    row = Hotdish::Web::Routes::Hosts.rows.first
+    row = Hotdish::Web::Presenters::HostInventory.rows.first
     ["storage", "isos"].each do |key|
-      html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context(key), row)
+      html = Hotdish::Web::Controllers::HostsController.new(host_tab_context(key)).host_page(row)
       html.should contain(%(<a class="nav-link active" href="/hosts/1/settings" aria-current="page">Settings</a>))
       html.should contain(%(<a class="nav-link active" href="/hosts/1/#{key}" aria-current="page">))
     end
@@ -385,7 +385,7 @@ describe "host page" do
 
   it "lists what needs attention on a host from its flags" do
     row = ->(version : String?, hardening : Bool, blocked : Bool, connected : Bool) do
-      Hotdish::Web::Routes::Hosts::Row.new(2_i64, "rack", "remote", "online", version, "amd64", nil, 0_i64, 0_i64, connected, false, false, "", needs_hardening: hardening, choices_blocked: blocked)
+      Hotdish::Web::Presenters::HostInventory::Row.new(2_i64, "rack", "remote", "online", version, "amd64", nil, 0_i64, 0_i64, connected, false, false, "", needs_hardening: hardening, choices_blocked: blocked)
     end
     Hotdish::Web::HostPresenter.attention(row.call(Hotdish::VERSION, false, false, true)).should be_empty
     items = Hotdish::Web::HostPresenter.attention(row.call("0.1.0", true, true, true))
@@ -411,10 +411,10 @@ describe "host page" do
 
   it "shows the host's addresses read-only on its Network tab, with interfaces and a link to manage them" do
     fields = Hotdish::Web::Params::Fields{"addresses" => "203.0.113.10-12", "gateway" => "203.0.113.1", "dns" => "1.1.1.1", "vlan" => "120"}
-    id = Hotdish::Web::Routes::Hosts.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
+    id = Hotdish::Web::Controllers::HostsController.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
     Hotdish::VMs::IpPool.find_subnet?(id).not_nil!.vlan.should eq(120)
     Hotdish::VMs::IpPool.add_ipv6_block(1_i64, "2001:db8:5:6::/64", "fe80::1", ["2606:4700:4700::1111"], false, Hotdish::Audit::Actor.system)
-    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("ips"), Hotdish::Web::Routes::Hosts.rows.first)
+    html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("ips")).host_page(Hotdish::Web::Presenters::HostInventory.rows.first)
     html.should contain("203.0.113.10")
     html.should contain("203.0.113.12")
     html.should contain("VLAN 120")
@@ -431,27 +431,27 @@ describe "host page" do
 
   it "refuses a bad vlan on the old host route" do
     fields = Hotdish::Web::Params::Fields{"addresses" => "203.0.113.30", "gateway" => "203.0.113.1", "dns" => "1.1.1.1", "vlan" => "5000"}
-    expect_raises(Hotdish::VMs::ValidationError, /1 to 4094/) { Hotdish::Web::Routes::Hosts.create_pool(1_i64, fields, Hotdish::Audit::Actor.system) }
+    expect_raises(Hotdish::VMs::ValidationError, /1 to 4094/) { Hotdish::Web::Controllers::HostsController.create_pool(1_i64, fields, Hotdish::Audit::Actor.system) }
     Hotdish::VMs::IpPool.subnets(1_i64).should be_empty
   end
 
   it "refuses to remove an address that belongs to another host" do
     SpecSupport.add_remote_host("rack", "aa" * 32, "online")
     fields = Hotdish::Web::Params::Fields{"addresses" => "203.0.113.20-22", "gateway" => "203.0.113.1", "dns" => "1.1.1.1"}
-    Hotdish::Web::Routes::Hosts.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
+    Hotdish::Web::Controllers::HostsController.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
     id = Hotdish.db.reader.query_one("SELECT id FROM ips LIMIT 1", as: Int64)
-    other = Hotdish::Web::Routes::Hosts.rows.last
-    expect_raises(Hotdish::VMs::NotFoundError) { Hotdish::Web::Routes::Hosts.remove_address(other, id, Hotdish::Audit::Actor.system) }
-    local = Hotdish::Web::Routes::Hosts.rows.first
-    Hotdish::Web::Routes::Hosts.remove_address(local, id, Hotdish::Audit::Actor.system)
+    other = Hotdish::Web::Presenters::HostInventory.rows.last
+    expect_raises(Hotdish::VMs::NotFoundError) { Hotdish::Web::Controllers::HostsController.remove_address(other, id, Hotdish::Audit::Actor.system) }
+    local = Hotdish::Web::Presenters::HostInventory.rows.first
+    Hotdish::Web::Controllers::HostsController.remove_address(local, id, Hotdish::Audit::Actor.system)
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM ips WHERE id = ?", id, as: Int64).should eq(0)
   end
 end
 
 describe "tailscale ssh switch" do
   it "shows the switch on the security tab" do
-    row = Hotdish::Web::Routes::Hosts.rows.first
-    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("security"), row)
+    row = Hotdish::Web::Presenters::HostInventory.rows.first
+    html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("security")).host_page(row)
     html.should contain("Tailscale SSH")
   end
 end
@@ -465,17 +465,17 @@ describe "the outdated agent badge" do
     Hotdish::Remote.behind_panel?("").should be_false
     id = SpecSupport.add_remote_host("rack", "aa" * 32, "online")
     Hotdish.db.writer.exec("UPDATE hosts SET agent_version = '0.0.1' WHERE id = ?", id)
-    old = Hotdish::Web::Routes::Hosts.rows.last
+    old = Hotdish::Web::Presenters::HostInventory.rows.last
     old.too_old?.should be_true
     old.outdated?.should be_true
     Hotdish.db.writer.exec("UPDATE hosts SET agent_version = '0.1.0' WHERE id = ?", id)
-    behind = Hotdish::Web::Routes::Hosts.rows.last
+    behind = Hotdish::Web::Presenters::HostInventory.rows.last
     behind.too_old?.should be_false
     behind.behind_panel?.should eq(Hotdish::Remote.behind_panel?("0.1.0"))
     Hotdish.db.writer.exec("UPDATE hosts SET agent_version = ? WHERE id = ?", Hotdish::VERSION, id)
-    current = Hotdish::Web::Routes::Hosts.rows.last
+    current = Hotdish::Web::Presenters::HostInventory.rows.last
     current.outdated?.should be_false
-    Hotdish::Web::Routes::Hosts.rows.first.outdated?.should be_false
+    Hotdish::Web::Presenters::HostInventory.rows.first.outdated?.should be_false
   end
 
   it "shows Older than the panel with an Update button for a connected host" do
@@ -484,18 +484,18 @@ describe "the outdated agent badge" do
       rig.start_agent
       SpecSupport.eventually(10.seconds) { Hotdish::Remote::Controller.registry.remote?(rig.host_id).try(&.online?) }
       Hotdish.db.writer.exec("UPDATE hosts SET agent_version = '0.1.0' WHERE id = ?", rig.host_id)
-      html = Hotdish::Web::Routes::Hosts.page(host_context)
+      html = Hotdish::Web::Controllers::HostsController.new(host_context).index
       html.should contain(%(<a class="text-warning-emphasis" href="/hosts/#{rig.host_id}/agent">Behind the panel</a>))
       html.should contain(%(action="/hosts/#{rig.host_id}/upgrade"))
       html.scan(%(action="/hosts/#{rig.host_id}/upgrade")).size.should eq(1)
       html.scan(">Upgrade agent</button>").size.should eq(1)
       html.should_not contain("btn-link")
-      row = Hotdish::Web::Routes::Hosts.rows.find { |entry| entry.id == rig.host_id }.not_nil!
-      agent = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("agent"), row)
+      row = Hotdish::Web::Presenters::HostInventory.rows.find { |entry| entry.id == rig.host_id }.not_nil!
+      agent = Hotdish::Web::Controllers::HostsController.new(host_tab_context("agent")).host_page(row)
       agent.should contain("Behind the panel")
       agent.scan(%(action="/hosts/#{rig.host_id}/upgrade")).size.should eq(2)
       Hotdish.db.writer.exec("UPDATE hosts SET agent_version = ? WHERE id = ?", Hotdish::VERSION, rig.host_id)
-      Hotdish::Web::Routes::Hosts.page(host_context).should_not contain("Behind the panel")
+      Hotdish::Web::Controllers::HostsController.new(host_context).index.should_not contain("Behind the panel")
     ensure
       rig.finish
     end
@@ -504,15 +504,15 @@ end
 
 describe "move the panel page" do
   it "shows the form, and the result with a repoint command for servers that weren't told" do
-    html = Hotdish::Web::Routes::Hosts.move_page(host_context)
+    html = Hotdish::Web::Controllers::HostsController.new(host_context).move_page
     html.should contain("New address for hosts")
     html.should contain("Tell hosts")
     SpecSupport.add_remote_host("shelf")
     url, outcomes = Hotdish::Remote::Move.run("203.0.113.10", Hotdish::Audit::Actor.new("josh"))
-    html = Hotdish::Web::Routes::Hosts.move_page(host_context, nil, "203.0.113.10", url, outcomes)
+    html = Hotdish::Web::Controllers::HostsController.new(host_context).move_page(nil, "203.0.113.10", url, outcomes)
     html.should contain("Not connected")
     html.should contain("sudo hotdish agent repoint https://203.0.113.10:8041")
-    Hotdish::Web::Routes::Hosts.page(host_context).should contain(%(href="/hosts/move"))
+    Hotdish::Web::Controllers::HostsController.new(host_context).index.should contain(%(href="/hosts/move"))
   end
 end
 
@@ -520,13 +520,13 @@ describe "hardware tab when the agent hasn't sent hardware" do
   it "only offers an upgrade when the agent is behind the panel" do
     host_tab_context("overview")
     Hotdish.db.writer.exec("INSERT INTO hosts (id, name, kind, status, agent_version) VALUES (7, 'rack', 'remote', 'online', ?)", Hotdish::VERSION)
-    row = Hotdish::Web::Routes::Hosts.rows.find!(&.id.==(7_i64))
-    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("hardware"), row)
+    row = Hotdish::Web::Presenters::HostInventory.rows.find!(&.id.==(7_i64))
+    html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("hardware")).host_page(row)
     html.should contain("doesn't send this yet")
     html.should_not contain("Upgrade the agent")
     Hotdish.db.writer.exec("UPDATE hosts SET agent_version = '0.1.0' WHERE id = 7")
-    row = Hotdish::Web::Routes::Hosts.rows.find!(&.id.==(7_i64))
-    html = Hotdish::Web::Routes::Hosts.host_page(host_tab_context("hardware"), row)
+    row = Hotdish::Web::Presenters::HostInventory.rows.find!(&.id.==(7_i64))
+    html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("hardware")).host_page(row)
     html.should contain("older than the panel")
     html.should contain("Upgrade the agent")
   end

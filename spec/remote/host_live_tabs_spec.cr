@@ -202,7 +202,7 @@ describe "host tabs that read from the host" do
     tab_page(first, "storage").should_not contain("/dev/nvme9")
     tab_page(first, "storage").should contain("/dev/sda")
     Hotdish::Hosts.unregister(second)
-    Hotdish::Web::Routes::Hosts.delete_host(second)
+    Hotdish::Hosts::Removal.delete(second)
     Hotdish::HostCache.smart(second).should be_nil
     reused = SpecSupport.add_remote_host("third", "bb" * 32, "online")
     reused.should eq(second)

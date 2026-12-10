@@ -41,7 +41,7 @@ module Hotdish
         Routes::Network.draw
         Routes::PrivateNetworks.draw
         Routes::Firewalls.draw
-        Routes::Hosts.draw
+        Controllers::HostsController.routes
         Routes::Isos.draw
         Routes::Images.draw
         Routes::HostTerminal.draw
@@ -50,8 +50,8 @@ module Hotdish
         Routes::Defaults.draw
         Routes::Tokens.draw
         Routes::Updates.draw
-        Routes::Drift.draw
-        Routes::BringIn.draw
+        Controllers::DriftController.routes
+        Controllers::BringInController.routes
         Controllers::LogsController.routes
         Controllers::AuditController.routes
         Routes::Backups.draw
@@ -60,8 +60,9 @@ module Hotdish
         Routes::Socket.draw
         Routes::Terminal.draw
         Routes::Agent.draw
-        Routes::Join.draw
+        Controllers::JoinController.routes
         Controllers::VMsController.page_routes
+        Controllers::HostsController.page_routes
       end
 
       def self.draw_error_pages : Nil

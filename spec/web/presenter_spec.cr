@@ -1,5 +1,5 @@
 require "./support/all"
-require "../../src/hotdish/web/routes/hosts"
+require "../../src/hotdish/web/controllers/hosts_controller"
 
 private def insert_vm(name : String = "web01", status : String = "ready") : Hotdish::VMs::VM
   Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, mac, image_id, vcpus, ram_mb, disk_gb, status) VALUES (1, ?, ?, 1, 2, 4096, 40, ?)", name, "52:54:00:#{Random::Secure.hex(3).scan(/../).map(&.[0]).join(":")}", status)
@@ -365,6 +365,6 @@ describe "pages inside the layout" do
     Hotdish::Web::Routes::Scripts.index(WebSpec.env).should contain("Guest baseline")
     Hotdish::Web::Routes::Scripts.form_page(WebSpec.env, nil).should contain("New startup script")
     Hotdish::Web::Routes::Network.page(WebSpec.env).should contain("Add an IPv4 subnet")
-    Hotdish::Web::Routes::Drift.page(WebSpec.env).should contain("No check has run")
+    Hotdish::Web::Controllers::DriftController.new(WebSpec.env).page.should contain("No check has run")
   end
 end

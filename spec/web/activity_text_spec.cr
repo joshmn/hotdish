@@ -1,5 +1,5 @@
 require "./support/all"
-require "../../src/hotdish/web/routes/hosts"
+require "../../src/hotdish/web/controllers/hosts_controller"
 
 private def add_vm(name : String = "web01") : Hotdish::VMs::VM
   Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, mac, image_id, vcpus, ram_mb, disk_gb, status) VALUES (1, ?, ?, 1, 2, 4096, 40, 'ready')", name, "52:54:00:#{Random::Secure.hex(3).scan(/../).map(&.[0]).join(":")}")
@@ -97,7 +97,7 @@ end
 
 describe "dashboard host check-in warning" do
   it "warns about a quiet host before the offline alert would fire" do
-    row = Hotdish::Web::Routes::Hosts::Row.new(2_i64, "pv-03", "remote", "offline", Hotdish::VERSION, "amd64", Time.utc.to_unix - 60, 0_i64, 6_i64, false, false, false, "")
+    row = Hotdish::Web::Presenters::HostInventory::Row.new(2_i64, "pv-03", "remote", "offline", Hotdish::VERSION, "amd64", Time.utc.to_unix - 60, 0_i64, 6_i64, false, false, false, "")
     item = Hotdish::Web::DashboardPresenter.host_items(row).first
     item.kind.should eq("warning")
     item.title.should eq("pv-03 hasn't checked in for 1 minute")
