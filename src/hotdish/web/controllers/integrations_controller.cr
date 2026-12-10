@@ -29,6 +29,7 @@ module Hotdish
           title = "Integrations"
           nav = "integrations"
           cards = CARDS.map { |card| {card, set_up?(card)} }
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "system/integrations.ecr"
         end
 
@@ -78,6 +79,7 @@ module Hotdish
           card.fields.each { |field| secret_state[field.key] = Settings.secret_set?(field.key) if field.secret? }
           context.page.scripts = card.id == "s3" ? "js/system.js js/s3.js" : "js/system.js"
           tabs = CARDS.map { |item| {item.title, path(item), item.id == card.id} }
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "system/integration.ecr"
         end
 

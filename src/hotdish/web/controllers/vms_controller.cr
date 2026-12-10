@@ -570,6 +570,7 @@ module Hotdish
           end
           host_names = hosts.to_h { |host| {host.id, host.name} }
           context.page.scripts = "js/vms.js js/vm_list.js"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "vms/index.ecr"
         end
 
@@ -605,6 +606,7 @@ module Hotdish
           private_choices = VMPresenter.private_choices.select { |choice| open_ids.includes?(choice.host_id) }
           placement = PlacementPresenter.for_form(form, hosts)
           context.page.scripts = "js/vms.js js/new_vm.js"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "vms/new.ecr"
         end
 
@@ -652,6 +654,7 @@ module Hotdish
           context.page.scripts = "vendor/uplot/uPlot.iife.min.js js/charts.js js/vms.js js/system.js"
           context.page.scripts = "#{context.page.scripts} js/setup_steps.js" if vm.provisioning? && page.active_job
           context.page.styles = "vendor/uplot/uPlot.min.css"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "vms/show.ecr"
         end
 
@@ -790,6 +793,7 @@ module Hotdish
           username = current.username.presence || "the VM's user"
           response.headers["Cache-Control"] = "no-store"
           context.page.scripts = "js/vms.js"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "vms/password.ecr"
         end
 
@@ -845,6 +849,7 @@ module Hotdish
             end
           end
           context.page.scripts = "js/vms.js"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "vms/move.ecr"
         end
 

@@ -1,3 +1,4 @@
+require "../presenters/private_network_listing"
 require "../controller"
 require "json"
 require "uri"
@@ -15,12 +16,6 @@ module Hotdish
         Log = ::Log.for("web.private_networks")
 
         PATH = "/network/private"
-
-        record HostChoice, id : Int64, name : String
-        record MemberRow, member : Hotdish::PrivateNetworks::Member, vm_name : String
-        record NetworkRow, network : Hotdish::PrivateNetworks::Network, members : Array(MemberRow)
-        record HostGroup, host : HostChoice, networks : Array(NetworkRow)
-        record Candidate, vm : Hotdish::VMs::VM, running : Bool
 
         def self.routes : Nil
           Amber::Server.router.draw :web do
@@ -75,7 +70,7 @@ module Hotdish
         end
 
         def api_index : String
-          Api.call(context) { {private_networks: groups.flat_map(&.networks).map { |row| network_json(row) }}.to_json }
+          Api.call(context) { {private_networks: Presenters::PrivateNetworkListing.groups.flat_map(&.networks).map { |row| network_json(row) }}.to_json }
         end
 
         def api_create : String
@@ -83,12 +78,12 @@ module Hotdish
             host_id = number("host_id") || raise Hotdish::PrivateNetworks::ValidationError.new("host_id must be a number")
             network = Hotdish::PrivateNetworks::Service.create(host_id, text("name") || "", actor(context))
             response.status_code = 201
-            {private_network: network_json(row_for(network))}.to_json
+            {private_network: network_json(Presenters::PrivateNetworkListing.row_for(network))}.to_json
           end
         end
 
         def api_show : String
-          Api.call(context) { {private_network: network_json(row_for(find!()))}.to_json }
+          Api.call(context) { {private_network: network_json(Presenters::PrivateNetworkListing.row_for(find!()))}.to_json }
         end
 
         def api_add_members : String
@@ -212,26 +207,9 @@ module Hotdish
           end
         end
 
-        def hosts : Array(HostChoice)
-          Hotdish.db.reader.query_all("SELECT id, name FROM hosts ORDER BY id") { |rs| HostChoice.new(rs.read(Int64), rs.read(String)) }
-        end
-
-        def row_for(network : Hotdish::PrivateNetworks::Network) : NetworkRow
-          names = Hotdish::VMs::Repo.for_host(network.host_id).to_h { |vm| {vm.id, vm.name} }
-          members = Hotdish::PrivateNetworks::Repo.members(network.id).map { |member| MemberRow.new(member, names[member.vm_id]? || "unknown") }
-          NetworkRow.new(network, members.sort_by(&.vm_name))
-        end
-
-        def groups : Array(HostGroup)
-          hosts.compact_map do |host|
-            networks = Hotdish::PrivateNetworks::Repo.for_host(host.id).map { |network| row_for(network) }
-            networks.empty? ? nil : HostGroup.new(host, networks)
-          end
-        end
-
-        def network_json(row : NetworkRow) : NamedTuple
+        def network_json(row : Presenters::PrivateNetworkListing::NetworkRow) : NamedTuple
           network = row.network
-          host_name = hosts.find { |host| host.id == network.host_id }.try(&.name)
+          host_name = Presenters::PrivateNetworkListing.hosts.find { |host| host.id == network.host_id }.try(&.name)
           {
             id: network.id, host_id: network.host_id, host: host_name, name: network.name, cidr: network.cidr, created_at: network.created_at,
             members: row.members.map { |item| {vm_id: item.member.vm_id, vm: item.vm_name, address: item.member.address, mac: item.member.mac} },
@@ -256,18 +234,6 @@ module Hotdish
           {jobs, errors}
         end
 
-        def candidates(network : Hotdish::PrivateNetworks::Network) : Array(Candidate)
-          member_ids = Hotdish::PrivateNetworks::Repo.members(network.id).map(&.vm_id).to_set
-          running = begin
-            Hotdish::Hosts.get?(network.host_id).try { |host| host.list_domains.select(&.state.up?).map(&.name).to_set }
-          rescue Hotdish::Host::Error
-            nil
-          end
-          Hotdish::VMs::Repo.for_host(network.host_id).reject { |vm| member_ids.includes?(vm.id) || !vm.ready? }.map do |vm|
-            Candidate.new(vm, running.nil? || running.includes?(vm.name))
-          end
-        end
-
         def not_found : String
           Pages.not_found(context, "network", "Private network not found", "There's no private network with that ID.", PATH, "Back to private networks")
         end
@@ -275,9 +241,11 @@ module Hotdish
         def index(name : String = "", host_id : Int64? = nil, error : String? = nil) : String
           title = "Private networks"
           nav = "private_networks"
-          groups = self.groups
-          hosts = self.hosts
+          rows = Presenters::PrivateNetworkListing.groups.flat_map { |group| group.networks.map { |row| {group.host, row} } }
+          open_form = !error.nil? || rows.empty?
+          hosts = Presenters::PrivateNetworkListing.hosts
           selected_host = host_id || hosts.first?.try(&.id)
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "private_networks/index.ecr"
         end
 
@@ -286,13 +254,15 @@ module Hotdish
           return not_found() unless network
           title = network.name
           nav = "private_networks"
-          row = row_for(network)
-          host_name = hosts.find { |host| host.id == network.host_id }.try(&.name) || "unknown"
-          candidates = self.candidates(network)
+          row = Presenters::PrivateNetworkListing.row_for(network)
+          host_name = Presenters::PrivateNetworkListing.hosts.find { |host| host.id == network.host_id }.try(&.name) || "unknown"
+          candidates = Presenters::PrivateNetworkListing.candidates(network)
+          all_candidates_running = candidates.all?(&.running)
           host_vm_count = Hotdish::VMs::Repo.for_host(network.host_id).size
           recent_jobs = Hotdish::Jobs.for_subject(Hotdish::Jobs::Subject::PRIVATE_NETWORK, network.id, 20)
           subject_paths = JobSubjects.paths_for(recent_jobs)
           recent_places = Hotdish::Jobs::Slots.places(recent_jobs.select(&.waiting?).map(&.id))
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "private_networks/show.ecr"
         end
 

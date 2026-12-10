@@ -189,17 +189,20 @@ module Hotdish
           error ||= HTTPS_MESSAGE if Web.insecure_sign_in?(context)
           title = "Sign in"
           login_csrf = login_token
+          public_layout = Presenters::PublicLayout.load(context)
           render "auth/login.ecr", layout: "bare.ecr"
         end
 
         private def setup_page(error : String? = nil, username : String = "") : String
           title = "Create your account"
           login_csrf = login_token
+          public_layout = Presenters::PublicLayout.load(context)
           render "auth/setup.ecr", layout: "bare.ecr"
         end
 
         private def totp_page(error : String? = nil) : String
           title = "Two-factor code"
+          public_layout = Presenters::PublicLayout.load(context)
           render "auth/totp.ecr", layout: "bare.ecr"
         end
 

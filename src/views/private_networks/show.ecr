@@ -65,7 +65,7 @@
             <label class="form-check-label" for="private_vm_<%= candidate.vm.id %>"><%= h(candidate.vm.name) %><% unless candidate.running %> <span class="text-body-secondary">(stopped, start it first)</span><% end %></label>
           </div>
           <% end %>
-          <% unless candidates.all?(&.running) %>
+          <% unless all_candidates_running %>
           <div class="form-text">A VM has to be running to join, because Hot Dish sets up its private address from inside the VM.</div>
           <% end %>
         </div>

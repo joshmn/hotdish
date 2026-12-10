@@ -1,3 +1,5 @@
+require "./presenters/application_layout"
+require "./presenters/public_layout"
 require "./framework"
 require "./helpers"
 

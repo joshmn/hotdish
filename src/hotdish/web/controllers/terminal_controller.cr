@@ -33,6 +33,7 @@ module Hotdish
           nav = "vms"
           context.page.styles = "vendor/xterm/xterm.css"
           context.page.scripts = "vendor/xterm/xterm.js vendor/xterm/addon-fit.js js/terminal.js"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "terminal/show.ecr"
         end
 
@@ -42,6 +43,7 @@ module Hotdish
           title = "VNC console"
           nav = "vms"
           context.page.scripts = "js/vnc.mjs"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "terminal/vnc.ecr"
         end
 
@@ -67,6 +69,7 @@ module Hotdish
             nav = row.host? ? "hosts" : "vms"
             context.page.styles = "vendor/xterm/xterm.css"
             context.page.scripts = "vendor/xterm/xterm.js js/terminal.js"
+            application_layout = Presenters::ApplicationLayout.load(context)
             render "terminal/recording.ecr"
           end
         end

@@ -92,12 +92,14 @@ module Hotdish
           title = "Startup scripts"
           nav = "scripts"
           scripts = Hotdish::VMs::Scripts.all
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "scripts/index.ecr"
         end
 
         def form_page(script : Hotdish::VMs::Script?, name : String = script.try(&.name) || "", body : String = script.try(&.body) || "", error : String? = nil) : String
           title = script ? "Edit #{script.name}" : "New startup script"
           nav = "scripts"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "scripts/form.ecr"
         end
 

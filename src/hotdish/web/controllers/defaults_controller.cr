@@ -86,6 +86,7 @@ module Hotdish
           title = "Defaults"
           nav = "defaults"
           sections = sections(groups).map { |(id, label, cards)| {id, label, cards.map { |card| {card, status(card)} }} }
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "system/defaults.ecr"
         end
 
@@ -97,6 +98,7 @@ module Hotdish
           secret_state = {} of String => Bool
           tabs = tabs(card.id)
           section = section_for(card.id)
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "system/default.ecr"
         end
 

@@ -12,6 +12,12 @@ module Hotdish
         end
       end
 
+      def self.ipv4_rows(networks : Array(HostNetwork)) : Array({HostRow, SubnetBlock})
+        networks.flat_map do |network|
+          network.blocks.reject(&.subnet.ipv6?).map { |block| {network.host, block} }
+        end
+      end
+
       def self.ipv6_rows(networks : Array(HostNetwork)) : Array({Int64, String, SubnetBlock})
         networks.flat_map do |network|
           network.blocks.select(&.subnet.ipv6?).map { |block| {network.host.id, network.host.name, block} }

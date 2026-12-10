@@ -5,8 +5,8 @@ module WebSpec
 
   XSS = "<script>alert(1)</script>"
 
-  def env : HTTP::Server::Context
-    context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/"), HTTP::Server::Response.new(IO::Memory.new))
+  def env(path : String = "/") : HTTP::Server::Context
+    context = HTTP::Server::Context.new(HTTP::Request.new("GET", path), HTTP::Server::Response.new(IO::Memory.new))
     context.current_user = Hotdish::Auth::Identity.new(1_i64, "admin", 1_i64, "csrf-token-value", true)
     context
   end
@@ -119,6 +119,9 @@ module WebSpec
   def render_network(networks : Array(Hotdish::Web::HostNetwork), vm_names : Hash(Int64, String), form : Hotdish::Web::SubnetForm = Hotdish::Web::SubnetForm.defaults, error : String? = nil, v6_form : Hotdish::Web::Ipv6Form = Hotdish::Web::Ipv6Form.defaults, v6_error : String? = nil, addr_form : Hotdish::Web::HostIpForm = Hotdish::Web::HostIpForm.defaults, addr_error : String? = nil, picked_host : Int64? = nil) : String
     context = self.env
     hosts = networks.map(&.host)
+    blocks = Hotdish::Web::NetworkPresenter.ipv4_rows(networks)
+    open_form = !error.nil?
+    open_addresses = !addr_error.nil? || !picked_host.nil? || (blocks.empty? && error.nil?)
     v6_blocks = Hotdish::Web::NetworkPresenter.ipv6_rows(networks)
     v6_show_host = true
     v6_hosts = hosts

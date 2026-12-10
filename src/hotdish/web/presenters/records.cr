@@ -59,6 +59,10 @@ module Hotdish
       def count(state : String) : Int32
         addresses.count { |address| address.state == state }
       end
+
+      def in_use : Int32
+        addresses.count { |address| address.state.in?("used", "reserved") }
+      end
     end
 
     record HostNetwork, host : HostRow, blocks : Array(SubnetBlock), free_count : Int32

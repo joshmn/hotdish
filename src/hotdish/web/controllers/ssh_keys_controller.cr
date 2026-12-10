@@ -92,6 +92,7 @@ module Hotdish
           title = "SSH keys"
           nav = "ssh-keys"
           keys = Hotdish::SSHKeys.all
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "system/ssh_keys.ecr"
         end
 

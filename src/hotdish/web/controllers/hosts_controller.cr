@@ -225,6 +225,7 @@ module Hotdish
           when "isos"
             context.page.scripts = "js/isos.js"
           end
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "hosts/show.ecr"
         end
 
@@ -284,6 +285,7 @@ module Hotdish
           min_version = Remote::MIN_AGENT_VERSION
           s3_global = !Settings.string("s3.bucket").empty?
           context.page.scripts = "js/system.js"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "hosts/index.ecr"
         end
 
@@ -304,6 +306,7 @@ module Hotdish
           harden_summary = Hotdish::HostHardening::Policy.panel_choices.summary
           join_agent = install_panel_url()
           join_web = Remote::Join.web_base(context.request.headers["Host"]?, Web.https?(context), public_mode)
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "hosts/new.ecr"
         end
 
@@ -315,6 +318,7 @@ module Hotdish
           targets = Hotdish.db.reader.query_all("SELECT id FROM hosts WHERE kind = 'remote' ORDER BY name", as: Int64).compact_map { |id| Remote::PanelMove.target(id) }
           online = targets.to_h { |target| {target.id, registry.remote?(target.id).try(&.online?) || false} }
           moving_job = Remote::PanelMove.moving_job
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "hosts/move.ecr"
         end
 
@@ -327,6 +331,7 @@ module Hotdish
           refusal = Remote::PanelMove.refusal(target.id)
           address ||= Remote::PanelMove.default_address(target)
           local_runs_vms = Remote.panel_role.all?
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "hosts/panel_move.ecr"
         end
 

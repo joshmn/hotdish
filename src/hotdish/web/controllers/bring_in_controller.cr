@@ -78,6 +78,7 @@ module Hotdish
           end
           title = "Bring in VMs"
           nav = "hosts"
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "hosts/bring_in.ecr"
         end
 
