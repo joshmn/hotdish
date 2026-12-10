@@ -1,1 +1,1 @@
-<% if subject_path = Hotdish::Web::JobSubjects.lookup(about, subject_paths) %><a href="<%= h(subject_path) %>"><%= h(about.label) %></a><% else %><%= h(about.label) %><% end %><span class="d-block small text-body-secondary"><%= h(Hotdish::Web::JobSubjects.type_label(about.type)) %></span>
+<% if subject_path = job_row.subject_path %><a href="<%= h(subject_path) %>"><%= h(job_row.subject_label) %></a><% else %><%= h(job_row.subject_label) %><% end %><span class="d-block small text-body-secondary"><%= h(job_row.subject_type) %></span>

@@ -226,6 +226,8 @@ module Hotdish
             context.page.scripts = "js/isos.js"
           end
           application_layout = Presenters::ApplicationLayout.load(context)
+          chart_controls = Presenters::ChartControls.build(page.range, page.charts, page.bandwidth)
+          recent_rows = Presenters::JobRow.build_all(page.jobs, page.job_paths, page.job_places)
           render "hosts/show.ecr"
         end
 

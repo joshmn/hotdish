@@ -1,24 +1,19 @@
-<% period_main = {"1h" => "1 hour", "6h" => "6 hours", "24h" => "24 hours", "7d" => "7 days", "30d" => "30 days"} %>
-<% period_more = Hotdish::Web::VMPresenter::PERIODS.reject { |key, _| period_main.has_key?(key) || key == "custom" } %>
-<% period_more_label = period_more[page.range]? %>
-<% export_singles = page.charts.reject(&.detail) %>
-<% export_details = page.charts.select(&.detail) %>
 <form class="d-flex flex-wrap align-items-end gap-2 mb-3" method="get" action="<%= h(period_action) %>" data-chart-period-form>
-  <% if (period_bw = page.bandwidth) && period_bw.month != Hotdish::Web::BandwidthPresenter.month_key(Time.utc) %>
-  <input type="hidden" name="month" value="<%= h(period_bw.month) %>">
+  <% if period_month = chart_controls.month %>
+  <input type="hidden" name="month" value="<%= h(period_month) %>">
   <% end %>
   <% if (custom_from = page.range_from) && (custom_to = page.range_to) %>
   <input type="hidden" name="from" value="<%= custom_from %>">
   <input type="hidden" name="to" value="<%= custom_to %>">
   <% end %>
   <div class="btn-group" role="group" aria-label="Time range" data-chart-presets>
-    <% period_main.each do |key, label| %>
+    <% chart_controls.main.each do |key, label| %>
     <button class="btn btn-sm btn-outline-secondary<%= key == page.range ? " active" : "" %>" type="submit" name="range" value="<%= h(key) %>" aria-pressed="<%= key == page.range %>" data-chart-range="<%= h(key) %>"><%= h(label) %></button>
     <% end %>
     <div class="btn-group" role="group">
-      <button class="btn btn-sm btn-outline-secondary dropdown-toggle<%= period_more_label ? " active" : "" %>" type="button" data-bs-toggle="dropdown" aria-expanded="false" data-chart-more><%= h(period_more_label || "More") %></button>
+      <button class="btn btn-sm btn-outline-secondary dropdown-toggle<%= chart_controls.more_label ? " active" : "" %>" type="button" data-bs-toggle="dropdown" aria-expanded="false" data-chart-more><%= h(chart_controls.more_label || "More") %></button>
       <ul class="dropdown-menu">
-        <% period_more.each do |key, label| %>
+        <% chart_controls.more.each do |key, label| %>
         <li><button class="dropdown-item<%= key == page.range ? " active" : "" %>" type="submit" name="range" value="<%= h(key) %>" data-chart-range="<%= h(key) %>"><%= h(label) %></button></li>
         <% end %>
       </ul>
@@ -44,10 +39,10 @@
     <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Export</button>
     <ul class="dropdown-menu dropdown-menu-end">
       <li><button class="dropdown-item" type="button" data-chart-export-all>All charts in one CSV</button></li>
-      <% export_singles.each do |chart| %>
+      <% chart_controls.exports.each do |chart| %>
       <li><button class="dropdown-item" type="button" data-chart-export="<%= h(chart.title) %>"><%= h(chart.title) %> as CSV</button></li>
       <% end %>
-      <% unless export_details.empty? %>
+      <% if chart_controls.detail_exports %>
       <li><button class="dropdown-item" type="button" data-chart-export-detail>Temperature, all sensors, as CSV</button></li>
       <% end %>
     </ul>

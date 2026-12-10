@@ -46,7 +46,8 @@
       <tr><th>Job</th><th>Target</th><th>Status</th><th class="d-none d-lg-table-cell">By</th><th class="d-none d-md-table-cell">Started</th><th class="text-end d-none d-lg-table-cell">Duration</th><th><span class="visually-hidden">Actions</span></th></tr>
     </thead>
     <tbody>
-      <% jobs.each do |job| %>
+      <% job_rows.each do |job_row| %>
+      <% job = job_row.job %>
       <% percent_done = (job.percent || (job.status == "succeeded" ? 100.0 : 0.0)).clamp(0.0, 100.0) %>
       <% began = job.started_at || job.created_at %>
       <% about = job.subject %>
