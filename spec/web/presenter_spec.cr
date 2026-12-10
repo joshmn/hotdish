@@ -362,8 +362,8 @@ describe "pages inside the layout" do
     new_page.should contain("/assets/js/vms.js")
 
     Hotdish::Web::Controllers::JobsController.new(WebSpec.env).list.should contain("<title>Jobs - Hot Dish</title>")
-    Hotdish::Web::Routes::Scripts.index(WebSpec.env).should contain("Guest baseline")
-    Hotdish::Web::Routes::Scripts.form_page(WebSpec.env, nil).should contain("New startup script")
+    Hotdish::Web::Controllers::ScriptsController.new(WebSpec.env).index.should contain("Guest baseline")
+    Hotdish::Web::Controllers::ScriptsController.new(WebSpec.env).form_page(nil).should contain("New startup script")
     Hotdish::Web::Controllers::NetworkController.new(WebSpec.env).page.should contain("Add an IPv4 subnet")
     Hotdish::Web::Controllers::DriftController.new(WebSpec.env).page.should contain("No check has run")
   end

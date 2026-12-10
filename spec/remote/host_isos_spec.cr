@@ -1,5 +1,5 @@
 require "./support/host_browser"
-require "../../src/hotdish/web/routes/isos"
+require "../../src/hotdish/web/controllers/isos_controller"
 
 describe "the ISOs tab on a host" do
   it "lists the server's ISOs with the forms to add more" do

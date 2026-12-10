@@ -48,7 +48,7 @@
   <% if servers.size > 1 %>
   <ul class="nav nav-underline border-bottom mb-3 flex-nowrap overflow-x-auto text-nowrap" aria-label="Hosts">
     <% servers.each do |choice| %>
-    <%= tab_link(choice.name, Hotdish::Web::Routes::Images.host_path(choice.id), choice.id == server.try(&.id)) %>
+    <%= tab_link(choice.name, Hotdish::Web::Presenters::ImageLibrary.host_path(choice.id), choice.id == server.try(&.id)) %>
     <% end %>
   </ul>
   <% end %>
