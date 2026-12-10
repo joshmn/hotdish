@@ -1,7 +1,7 @@
 require "./rigs"
 require "kemal"
 require "../../src/hotdish/web/helpers"
-require "../../src/hotdish/web/routes/hosts"
+require "../../src/hotdish/web/controllers/hosts_controller"
 require "../../src/hotdish/web/routes/host_terminal"
 
 private def read_until(backend : Hotdish::Realtime::Backend, needle : String, timeout : Time::Span = 10.seconds) : String
@@ -178,8 +178,8 @@ describe Hotdish::Web::Routes::HostTerminal do
     Hotdish::Web::Routes::HostTerminal.open_page(post)
     post.response.status_code.should eq(409)
     Hotdish::Realtime::HostShell::Tickets.size.should eq(0)
-    row = Hotdish::Web::Routes::Hosts.rows.find! { |item| item.id == id }
-    Hotdish::Web::Routes::Hosts.host_page(with_id(shell_context, id), row).should contain(%(href="/hosts/#{id}/terminal"))
+    row = Hotdish::Web::Presenters::HostInventory.rows.find! { |item| item.id == id }
+    Hotdish::Web::Controllers::HostsController.new(with_id(shell_context, id)).host_page(row).should contain(%(href="/hosts/#{id}/terminal"))
   end
 
   it "has no terminal for a host the panel can't reach, like a local host row on a panel in a container" do
@@ -193,11 +193,11 @@ describe Hotdish::Web::Routes::HostTerminal do
     rig = LoopRig.new
     rig.start
     rig.settle
-    row = Hotdish::Web::Routes::Hosts.rows.find! { |item| item.id == rig.host_id }
-    remote_html = Hotdish::Web::Routes::Hosts.host_page(with_id(shell_context, rig.host_id), row)
+    row = Hotdish::Web::Presenters::HostInventory.rows.find! { |item| item.id == rig.host_id }
+    remote_html = Hotdish::Web::Controllers::HostsController.new(with_id(shell_context, rig.host_id)).host_page(row)
     remote_html.should contain(%(href="/hosts/#{rig.host_id}/terminal"))
-    local = Hotdish::Web::Routes::Hosts.rows.find! { |item| item.local? }
-    local_html = Hotdish::Web::Routes::Hosts.host_page(with_id(shell_context, local.id), local)
+    local = Hotdish::Web::Presenters::HostInventory.rows.find! { |item| item.local? }
+    local_html = Hotdish::Web::Controllers::HostsController.new(with_id(shell_context, local.id)).host_page(local)
     local_html.should_not contain(%(href="/hosts/#{local.id}/terminal"))
   end
 end

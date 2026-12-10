@@ -2,7 +2,7 @@ require "../rigs"
 require "kemal"
 require "../../../src/hotdish/web/auth_handler"
 require "../../../src/hotdish/web/panel_move_handler"
-require "../../../src/hotdish/web/routes/hosts"
+require "../../../src/hotdish/web/controllers/hosts_controller"
 
 Hotdish::Auth.bcrypt_cost = 4
 

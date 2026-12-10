@@ -1,10 +1,10 @@
 require "./support/all"
-require "../../src/hotdish/web/routes/hosts"
+require "../../src/hotdish/web/controllers/hosts_controller"
 
 private alias Attention = Hotdish::Web::DashboardPresenter::Attention
 
-private def host_row(name : String = "rack", status : String = "online", version : String? = Hotdish::VERSION, hardening : Bool = false, id : Int64 = 2_i64, last_seen : Int64? = nil) : Hotdish::Web::Routes::Hosts::Row
-  Hotdish::Web::Routes::Hosts::Row.new(id, name, "remote", status, version, "amd64", last_seen, 0_i64, 0_i64, false, false, false, "", needs_hardening: hardening)
+private def host_row(name : String = "rack", status : String = "online", version : String? = Hotdish::VERSION, hardening : Bool = false, id : Int64 = 2_i64, last_seen : Int64? = nil) : Hotdish::Web::Presenters::HostInventory::Row
+  Hotdish::Web::Presenters::HostInventory::Row.new(id, name, "remote", status, version, "amd64", last_seen, 0_i64, 0_i64, false, false, false, "", needs_hardening: hardening)
 end
 
 private def add_vm(name : String = "web01") : Hotdish::VMs::VM
@@ -20,7 +20,7 @@ private def titles(items : Array(Attention)) : Array(String)
   items.map(&.title)
 end
 
-private def attention(hosts : Array(Hotdish::Web::Routes::Hosts::Row) = [] of Hotdish::Web::Routes::Hosts::Row, alerts : Array(Hotdish::Web::AlertRow) = [] of Hotdish::Web::AlertRow, vms : Array(Hotdish::Web::VmRow) = [] of Hotdish::Web::VmRow) : Array(Attention)
+private def attention(hosts : Array(Hotdish::Web::Presenters::HostInventory::Row) = [] of Hotdish::Web::Presenters::HostInventory::Row, alerts : Array(Hotdish::Web::AlertRow) = [] of Hotdish::Web::AlertRow, vms : Array(Hotdish::Web::VmRow) = [] of Hotdish::Web::VmRow) : Array(Attention)
   Hotdish::Web::DashboardPresenter.attention(hosts, alerts, vms)
 end
 
@@ -46,7 +46,7 @@ describe Hotdish::Web::DashboardPresenter do
   it "flags offline hosts, old agents and hosts that aren't hardened, and skips the local host" do
     offline = host_row("pv1", "offline", last_seen: Time.utc.to_unix - 240)
     old = host_row("pv2", version: "0.1.0", hardening: true, id: 3_i64)
-    local = Hotdish::Web::Routes::Hosts::Row.new(1_i64, "local", "local", "offline", nil, nil, nil, 0_i64, 0_i64, false, false, false, "", needs_hardening: true)
+    local = Hotdish::Web::Presenters::HostInventory::Row.new(1_i64, "local", "local", "offline", nil, nil, nil, 0_i64, 0_i64, false, false, false, "", needs_hardening: true)
     items = attention([local, offline, old])
     titles(items).should eq([
       "pv1 hasn't checked in for 4 minutes",
