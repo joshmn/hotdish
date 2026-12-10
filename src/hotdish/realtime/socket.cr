@@ -1,6 +1,6 @@
 require "json"
 require "http/server"
-require "../web/current"
+require "../auth/identity"
 require "../events"
 require "./realtime"
 require "./sink"
@@ -145,7 +145,7 @@ module Hotdish
     end
 
     module Socket
-      def self.attach(socket : HTTP::WebSocket, consoles : ConsoleTails, user : Web::CurrentUser) : SocketSession
+      def self.attach(socket : HTTP::WebSocket, consoles : ConsoleTails, user : Auth::Identity) : SocketSession
         sink = WebSocketSink.new(socket)
         session = SocketSession.new(sink, consoles, web_session_id: user.session_id, alive: Liveness.for(user.session_id, user.token_name))
         socket.on_message { |raw| session.handle(raw) }

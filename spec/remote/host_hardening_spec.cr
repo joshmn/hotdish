@@ -84,7 +84,7 @@ end
 def security_context(id : Int64) : HTTP::Server::Context
   request = HTTP::Request.new("GET", "/hosts/#{id}/security", HTTP::Headers{"Host" => "panel.tailnet.ts.net"})
   context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
-  context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "josh", nil, "csrf-token", true)
+  context.current_user = Hotdish::Auth::Identity.new(1_i64, "josh", nil, "csrf-token", true)
   context.params.url["tab"] = "security"
   context
 end

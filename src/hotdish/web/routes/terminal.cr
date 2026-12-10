@@ -82,7 +82,7 @@ module Hotdish
           end
         end
 
-        def self.authorize(socket : HTTP::WebSocket, env : HTTP::Server::Context, write : Bool) : CurrentUser?
+        def self.authorize(socket : HTTP::WebSocket, env : HTTP::Server::Context, write : Bool) : Hotdish::Auth::Identity?
           user = env.current_user
           denied = Realtime::Access.socket(user, Web::AuthHandler.same_origin?(env), write)
           return user unless denied || user.nil?
@@ -103,7 +103,7 @@ module Hotdish
           {409, error.message || "couldn't reach the host"}
         end
 
-        def self.open_terminal(socket : HTTP::WebSocket, env : HTTP::Server::Context, user : CurrentUser) : Nil
+        def self.open_terminal(socket : HTTP::WebSocket, env : HTTP::Server::Context, user : Hotdish::Auth::Identity) : Nil
           sink = Realtime::WebSocketSink.new(socket)
           target = Realtime::Directory.target(env.params.url["name"])
           mode = Realtime::Terminal::Mode.parse(env.params.query["mode"]?)
@@ -123,7 +123,7 @@ module Hotdish
           sink.try(&.close(Realtime::CloseCode::ERROR, "couldn't open the terminal"))
         end
 
-        def self.open_vnc(socket : HTTP::WebSocket, env : HTTP::Server::Context, user : CurrentUser) : Nil
+        def self.open_vnc(socket : HTTP::WebSocket, env : HTTP::Server::Context, user : Hotdish::Auth::Identity) : Nil
           sink = Realtime::WebSocketSink.new(socket)
           target = Realtime::Directory.target(env.params.url["name"])
           idle = Settings.int("terminal.idle_minutes").minutes

@@ -124,18 +124,18 @@ module Hotdish
         token = Web.session_token(context)
         session = token ? Auth::Sessions.find(token) : nil
         if session
-          context.current_user = CurrentUser.new(session.user_id, session.username, session.id, session.csrf_token, session.totp_verified)
+          context.current_user = Hotdish::Auth::Identity.new(session.user_id, session.username, session.id, session.csrf_token, session.totp_verified)
         else
           Web.clear_session_cookie(context)
         end
       end
 
-      private def token_user(raw : String, ip : String?) : CurrentUser?
+      private def token_user(raw : String, ip : String?) : Hotdish::Auth::Identity?
         token = Auth::APITokens.authenticate(raw, ip: ip)
         return unless token
         owner = Hotdish.db.reader.query_one?("SELECT id, username FROM users ORDER BY id LIMIT 1") { |row| {row.read(Int64), row.read(String)} }
         return unless owner
-        CurrentUser.new(owner[0], owner[1], nil, nil, true, token.name, token.scope)
+        Hotdish::Auth::Identity.new(owner[0], owner[1], nil, nil, true, token.name, token.scope)
       end
 
       private def bearer_token(request : HTTP::Request) : String?
@@ -159,7 +159,7 @@ module Hotdish
         redirect(context, "/login")
       end
 
-      private def deny_pending(context : HTTP::Server::Context, user : CurrentUser) : Nil
+      private def deny_pending(context : HTTP::Server::Context, user : Hotdish::Auth::Identity) : Nil
         return Web.json_error(context, 401, "finish two-factor sign-in first") if api_request?(context)
         redirect(context, Auth::TwoFactor.enabled?(user.user_id) ? "/login/totp" : "/account/totp/setup")
       end

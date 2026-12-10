@@ -30,7 +30,7 @@ private def shell_context(method : String = "GET", body : String? = nil, token :
   request = HTTP::Request.new(method, "/hosts/2/terminal", headers, body)
   response = HTTP::Server::Response.new(IO::Memory.new)
   context = HTTP::Server::Context.new(request, response)
-  context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "josh", token ? nil : session, "csrf-token", true, token ? "cli" : nil)
+  context.current_user = Hotdish::Auth::Identity.new(1_i64, "josh", token ? nil : session, "csrf-token", true, token ? "cli" : nil)
   context
 end
 

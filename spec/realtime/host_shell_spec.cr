@@ -28,8 +28,8 @@ private def audit_rows : Array({String, String?, JSON::Any})
   Hotdish.db.reader.query_all("SELECT action, target, details FROM audit_log ORDER BY id", as: {String, String?, String}).map { |row| {row[0], row[1], JSON.parse(row[2])} }
 end
 
-private def user(token : Bool = false, totp : Bool = true, session : Int64? = 21_i64) : Hotdish::Web::CurrentUser
-  Hotdish::Web::CurrentUser.new(1_i64, "admin", session, "csrf", totp, token ? "cli" : nil)
+private def user(token : Bool = false, totp : Bool = true, session : Int64? = 21_i64) : Hotdish::Auth::Identity
+  Hotdish::Auth::Identity.new(1_i64, "admin", session, "csrf", totp, token ? "cli" : nil)
 end
 
 describe Hotdish::Realtime::HostShell do

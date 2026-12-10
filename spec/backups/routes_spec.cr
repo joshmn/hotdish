@@ -20,7 +20,7 @@ module RouteSupport
     request = HTTP::Request.new(method, path, headers, body)
     io = IO::Memory.new
     context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(io))
-    context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "josh", token ? nil : 1_i64, "csrf-token", true, token ? "ci" : nil)
+    context.current_user = Hotdish::Auth::Identity.new(1_i64, "josh", token ? nil : 1_i64, "csrf-token", true, token ? "ci" : nil)
     Kemal::RouteHandler::INSTANCE.call(context)
     context.response.close
     text = io.to_s

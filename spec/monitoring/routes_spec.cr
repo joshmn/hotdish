@@ -12,7 +12,7 @@ private def call_route(method : String, path : String, form : String? = nil) : R
   request = HTTP::Request.new(method, path, headers, form)
   response = HTTP::Server::Response.new(io)
   context = HTTP::Server::Context.new(request, response)
-  context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "tester", 1_i64, "csrf-token", true)
+  context.current_user = Hotdish::Auth::Identity.new(1_i64, "tester", 1_i64, "csrf-token", true)
   Kemal::ExceptionHandler::INSTANCE.next = Kemal::RouteHandler::INSTANCE
   Kemal::ExceptionHandler::INSTANCE.call(context)
   response.close

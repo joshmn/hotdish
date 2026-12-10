@@ -138,7 +138,7 @@ module Hotdish
           start_session(socket, env, user, host)
         end
 
-        def self.start_session(socket : HTTP::WebSocket, env : HTTP::Server::Context, user : CurrentUser, host : Host) : Nil
+        def self.start_session(socket : HTTP::WebSocket, env : HTTP::Server::Context, user : Hotdish::Auth::Identity, host : Host) : Nil
           sink = Realtime::WebSocketSink.new(socket)
           cols = env.params.query["cols"]?.try(&.to_i?) || 80
           rows = env.params.query["rows"]?.try(&.to_i?) || 24

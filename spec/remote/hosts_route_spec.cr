@@ -35,7 +35,7 @@ def host_context(headers : HTTP::Headers = HTTP::Headers{"Host" => "panel.tailne
   request = HTTP::Request.new("GET", "/hosts", headers)
   response = HTTP::Server::Response.new(IO::Memory.new)
   context = HTTP::Server::Context.new(request, response)
-  context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "josh", nil, "csrf-token", true)
+  context.current_user = Hotdish::Auth::Identity.new(1_i64, "josh", nil, "csrf-token", true)
   context
 end
 
@@ -79,7 +79,7 @@ def host_tab_context(tab : String, headers : HTTP::Headers = HTTP::Headers{"Host
   request = HTTP::Request.new("GET", "/hosts/1/#{name}#{query.empty? ? "" : "?#{query}"}", headers)
   response = HTTP::Server::Response.new(IO::Memory.new)
   context = HTTP::Server::Context.new(request, response)
-  context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "josh", nil, "csrf-token", true)
+  context.current_user = Hotdish::Auth::Identity.new(1_i64, "josh", nil, "csrf-token", true)
   context.params.url["tab"] = name
   context
 end

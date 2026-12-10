@@ -37,7 +37,7 @@ module JoinSpec
     request = HTTP::Request.new(method, path, headers, body)
     response = HTTP::Server::Response.new(IO::Memory.new)
     context = HTTP::Server::Context.new(request, response)
-    context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "josh", nil, "csrf-token", true)
+    context.current_user = Hotdish::Auth::Identity.new(1_i64, "josh", nil, "csrf-token", true)
     context
   end
 
@@ -499,7 +499,7 @@ describe "join command on the panel" do
     request = HTTP::Request.new("POST", "/hosts/join", headers.merge!({"Content-Type" => "application/x-www-form-urlencoded"}), "name=rack2")
     request.remote_address = Socket::IPAddress.new("127.0.0.1", 40000)
     context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
-    context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "josh", nil, "csrf-token", true)
+    context.current_user = Hotdish::Auth::Identity.new(1_i64, "josh", nil, "csrf-token", true)
     html = Hotdish::Web::Routes::Hosts.create_join(context)
     html.should match(/curl -fsSL https:\/\/panel\.example\.com\/join\/[A-Za-z0-9_-]{32} \| sudo bash/)
     html.should_not contain("fine over Tailscale")
