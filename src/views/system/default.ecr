@@ -28,7 +28,7 @@
     <% if warning = card.warning %>
     <div class="alert alert-warning" role="alert"><%= h(warning) %></div>
     <% end %>
-    <form method="post" action="<%= h(Hotdish::Web::Routes::Defaults.path(card)) %>">
+    <form method="post" action="<%= h(Hotdish::Web::Forms::DefaultsForm.path(card)) %>">
       <%= csrf_field(env) %>
       <% card.fields.each do |field| %>
       <%= render "src/views/system/_field.ecr" %>

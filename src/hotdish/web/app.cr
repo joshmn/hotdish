@@ -45,11 +45,11 @@ module Hotdish
         Controllers::IsosController.routes
         Controllers::ImagesController.routes
         Routes::HostTerminal.draw
-        Routes::SSHKeys.draw
-        Routes::Integrations.draw
-        Routes::Defaults.draw
-        Routes::Tokens.draw
-        Routes::Updates.draw
+        Controllers::SSHKeysController.routes
+        Controllers::IntegrationsController.routes
+        Controllers::DefaultsController.routes
+        Controllers::TokensController.routes
+        Controllers::UpdatesController.routes
         Controllers::DriftController.routes
         Controllers::BringInController.routes
         Controllers::LogsController.routes

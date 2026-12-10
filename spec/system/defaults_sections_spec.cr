@@ -2,8 +2,8 @@ require "../auth/route_support"
 
 describe "defaults page groups" do
   it "puts every card in exactly one group" do
-    ids = Hotdish::Web::Routes::Defaults.groups.map(&.id)
-    grouped = Hotdish::Web::Routes::Defaults::SECTIONS.flat_map { |section| section[2] }
+    ids = Hotdish::Web::Forms::DefaultsForm.groups.map(&.id)
+    grouped = Hotdish::Web::Forms::DefaultsForm::SECTIONS.flat_map { |section| section[2] }
     grouped.sort.should eq(ids.sort)
     grouped.uniq.size.should eq(grouped.size)
   end

@@ -2,9 +2,9 @@ require "../auth/route_support"
 require "../../src/hotdish/vms/created_with"
 
 private def backups_form(browser : RouteBrowser, extra : Hash(String, String) = {} of String => String) : Hash(String, String)
-  card = Hotdish::Web::Routes::Defaults.find_card("backups").not_nil!
+  card = Hotdish::Web::Forms::DefaultsForm.find_card("backups").not_nil!
   form = {"_csrf" => browser.csrf}
-  form.merge!(Hotdish::Web::SettingsForm.current_values(card.fields))
+  form.merge!(Hotdish::Web::Forms::SettingsForm.current_values(card.fields))
   form.merge(extra)
 end
 
