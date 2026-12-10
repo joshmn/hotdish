@@ -2,9 +2,9 @@ require "../auth/route_support"
 
 def full_defaults(browser : RouteBrowser, extra : Hash(String, String) = {} of String => String) : Hash(String, String)
   form = {"_csrf" => browser.csrf}
-  fields = Hotdish::Web::Routes::Defaults.fields
-  Hotdish::Web::SettingsForm.current_values(fields).each do |key, value|
-    field = fields.find { |candidate| candidate.key == key }.as(Hotdish::Web::SettingsForm::Field)
+  fields = Hotdish::Web::Forms::DefaultsForm.fields
+  Hotdish::Web::Forms::SettingsForm.current_values(fields).each do |key, value|
+    field = fields.find { |candidate| candidate.key == key }.as(Hotdish::Web::Forms::SettingsForm::Field)
     next if field.kind == "bool" && value != "true"
     form[key] = value
   end

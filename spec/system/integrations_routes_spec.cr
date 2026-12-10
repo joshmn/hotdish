@@ -6,8 +6,8 @@ end
 
 def defaults_form(browser : RouteBrowser) : Hash(String, String)
   form = {"_csrf" => browser.csrf}
-  Hotdish::Web::SettingsForm.current_values(Hotdish::Web::Routes::Defaults.fields).each do |key, value|
-    field = Hotdish::Web::Routes::Defaults.fields.find { |candidate| candidate.key == key }.as(Hotdish::Web::SettingsForm::Field)
+  Hotdish::Web::Forms::SettingsForm.current_values(Hotdish::Web::Forms::DefaultsForm.fields).each do |key, value|
+    field = Hotdish::Web::Forms::DefaultsForm.fields.find { |candidate| candidate.key == key }.as(Hotdish::Web::Forms::SettingsForm::Field)
     next if field.kind == "bool" && value != "true"
     form[key] = value
   end
@@ -117,8 +117,8 @@ describe "integrations page" do
   it "redacts every stored secret from messages" do
     Hotdish::Settings.set_secret("s3.secret_key", "TOPSECRETVALUE")
     Hotdish::Settings.set_secret("smtp.password", "SMTPSECRETVALUE")
-    Hotdish::Web::SettingsForm.redact("auth failed for TOPSECRETVALUE and SMTPSECRETVALUE").should eq("auth failed for [redacted] and [redacted]")
-    Hotdish::Web::SettingsForm.redact("nothing here").should eq("nothing here")
+    Hotdish::Web::Forms::SettingsForm.redact("auth failed for TOPSECRETVALUE and SMTPSECRETVALUE").should eq("auth failed for [redacted] and [redacted]")
+    Hotdish::Web::Forms::SettingsForm.redact("nothing here").should eq("nothing here")
   end
 end
 

@@ -20,7 +20,7 @@
         <% section_cards.each do |(card, state)| %>
         <li class="list-group-item px-0 d-flex flex-wrap align-items-center gap-3">
           <div class="flex-grow-1">
-            <a class="fw-medium" href="<%= h(Hotdish::Web::Routes::Defaults.path(card)) %>"><%= h(card.title) %></a>
+            <a class="fw-medium" href="<%= h(Hotdish::Web::Forms::DefaultsForm.path(card)) %>"><%= h(card.title) %></a>
             <div class="text-body-secondary"><%= h(card.intro) %></div>
           </div>
           <% if state %>
