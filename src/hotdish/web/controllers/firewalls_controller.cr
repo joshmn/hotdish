@@ -187,6 +187,7 @@ module Hotdish
           action = firewall ? "#{PATH}/#{firewall.id}" : PATH
           context.page.scripts = "js/firewalls.js"
           application_layout = Presenters::ApplicationLayout.load(context)
+          recent_rows = Presenters::JobRow.build_all(recent_jobs, subject_paths, recent_places)
           render "firewalls/edit.ecr"
         end
 

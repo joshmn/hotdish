@@ -67,6 +67,7 @@ module WebSpec
   def render_vm_show(page : Hotdish::Web::VmPage) : String
     context = self.env
     io = IO::Memory.new
+    chart_controls = Hotdish::Web::Presenters::ChartControls.build(page.range, page.charts, page.bandwidth)
     ECR.embed "src/views/vms/show.ecr", io
     io.to_s
   end
@@ -89,6 +90,7 @@ module WebSpec
     filters = Hotdish::Web::Presenters::JobListing::Filters.new("all", "all", "", [] of {Int64, String})
     jobs_tab = "recent"
     io = IO::Memory.new
+    job_rows = Hotdish::Web::Presenters::JobRow.build_all(jobs, subject_paths, places)
     ECR.embed "src/views/jobs/index.ecr", io
     io.to_s
   end
@@ -98,6 +100,7 @@ module WebSpec
     subject_paths = Hotdish::Web::JobSubjects.paths_for([job])
     place = job.waiting? ? Hotdish::Jobs::Slots.place(job.id) : nil
     io = IO::Memory.new
+    job_row = Hotdish::Web::Presenters::JobRow.build(job, subject_paths, place)
     ECR.embed "src/views/jobs/show.ecr", io
     io.to_s
   end

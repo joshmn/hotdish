@@ -263,6 +263,7 @@ module Hotdish
           subject_paths = JobSubjects.paths_for(recent_jobs)
           recent_places = Hotdish::Jobs::Slots.places(recent_jobs.select(&.waiting?).map(&.id))
           application_layout = Presenters::ApplicationLayout.load(context)
+          recent_rows = Presenters::JobRow.build_all(recent_jobs, subject_paths, recent_places)
           render "private_networks/show.ecr"
         end
 
