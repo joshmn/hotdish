@@ -1,5 +1,4 @@
-require "kemal"
-require "../helpers"
+require "../controller"
 require "../presenters/vm_presenter"
 require "../presenters/dashboard_presenter"
 require "../presenters/job_subjects"
@@ -7,17 +6,18 @@ require "../presenters/capacity_presenter"
 
 module Hotdish
   module Web
-    module Routes
-      module Dashboard
-        extend Helpers
-
-        def self.draw : Nil
+    module Controllers
+      class DashboardController < Controller
+        def self.routes : Nil
           get "/" do |env|
-            page(env)
+            DashboardController.new(env).index
+          rescue error : Hotdish::Web::Halt
+            env.response.status_code = error.status
+            error.body
           end
         end
 
-        def self.page(env : HTTP::Server::Context) : String
+        def index : String
           title = "Dashboard"
           nav = "dashboard"
           hosts = VMPresenter.host_rows(with_stats: true)
@@ -28,11 +28,12 @@ module Hotdish
             next unless host.online?
             CapacityPresenter.for_host(host.id, host.accepts_new_vms, medium).try { |room| found[host.id] = room }
           end
-          attention = DashboardPresenter.attention(Hosts.rows, alerts, rows, rooms)
+          attention = DashboardPresenter.attention(Presenters::HostInventory.rows, alerts, rows, rooms)
           busiest = DashboardPresenter.busiest(rows)
           recent = DashboardPresenter.activity_entries(::Hotdish::Jobs.recent(DashboardPresenter::ACTIVITY_SCAN))
           subject_paths = JobSubjects.paths_for(recent.map(&.job))
-          env.set "scripts", "js/dashboard.js"
+          context.set "scripts", "js/dashboard.js"
+          env = context
           render "src/views/dashboard/index.ecr", "src/views/layout.ecr"
         end
       end

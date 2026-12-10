@@ -1,16 +1,14 @@
-require "kemal"
 require "json"
 require "uri"
-require "../helpers"
 require "../presenters/api"
 require "../presenters/job_text"
 require "../presenters/vm_presenter"
 
 module Hotdish
   module Web
-    module Routes
-      module Search
-        extend Helpers
+    module Presenters
+      module SearchResults
+        extend self
 
         LIMIT      =   6
         RELATED    =   8
@@ -38,28 +36,19 @@ module Hotdish
           include JSON::Serializable
         end
 
-        def self.draw : Nil
-          get "/api/v1/search" do |env|
-            Api.call(env) do
-              term = normalize(env.params.query["q"]? || "")
-              {query: term, groups: groups(term)}.to_json
-            end
-          end
-        end
-
-        def self.normalize(raw : String) : String
+        def normalize(raw : String) : String
           raw.strip.gsub(/\s+/, " ")[0, MAX_LENGTH]
         end
 
-        def self.searchable?(term : String) : Bool
+        def searchable?(term : String) : Bool
           term.size >= MIN_LENGTH || digits?(term)
         end
 
-        def self.digits?(term : String) : Bool
+        def digits?(term : String) : Bool
           !term.empty? && term.each_char.all?(&.ascii_number?)
         end
 
-        def self.groups(term : String) : Array(Group)
+        def groups(term : String) : Array(Group)
           return [] of Group unless searchable?(term)
           words = term.split(' ')
           if term.size < MIN_LENGTH
@@ -74,19 +63,19 @@ module Hotdish
           ].reject(&.results.empty?)
         end
 
-        def self.like(value : String) : String
+        def like(value : String) : String
           value.gsub('\\', "\\\\").gsub('%', "\\%").gsub('_', "\\_")
         end
 
-        def self.contains(value : String) : String
+        def contains(value : String) : String
           "%#{like(value)}%"
         end
 
-        def self.prefix(value : String) : String
+        def prefix(value : String) : String
           "#{like(value)}%"
         end
 
-        def self.matcher(words : Array(String), checks : Array(String), prefix_checks : Array(String) = [] of String) : {String, Array(DB::Any)}
+        def matcher(words : Array(String), checks : Array(String), prefix_checks : Array(String) = [] of String) : {String, Array(DB::Any)}
           args = [] of DB::Any
           clauses = words.map do |word|
             checks.size.times { args << contains(word) }
@@ -96,15 +85,15 @@ module Hotdish
           {clauses.join(" AND "), args}
         end
 
-        def self.vm_path(name : String) : String
+        def vm_path(name : String) : String
           VMPresenter.path(name)
         end
 
-        def self.host_path(id : Int64, tab : String? = nil) : String
+        def host_path(id : Int64, tab : String? = nil) : String
           tab ? "/hosts/#{id}/#{tab}" : "/hosts/#{id}"
         end
 
-        def self.vm_actions(name : String) : Array(Link)
+        def vm_actions(name : String) : Array(Link)
           [
             Link.new("Open", vm_path(name)),
             Link.new("Terminal", "#{vm_path(name)}/terminal"),
@@ -113,7 +102,7 @@ module Hotdish
           ]
         end
 
-        def self.host_actions(id : Int64) : Array(Link)
+        def host_actions(id : Int64) : Array(Link)
           [
             Link.new("Open", host_path(id)),
             Link.new("IP addresses", host_path(id, "ips")),
@@ -121,15 +110,15 @@ module Hotdish
           ]
         end
 
-        def self.host_row(id : Int64, name : String) : Row
+        def host_row(id : Int64, name : String) : Row
           Row.new(name, "Host", host_path(id))
         end
 
-        def self.vm_row(name : String, status : String) : Row
+        def vm_row(name : String, status : String) : Row
           Row.new(name, status == "ready" ? "VM" : "VM, #{status}", vm_path(name))
         end
 
-        def self.vms(term : String, words : Array(String)) : Array(Result)
+        def vms(term : String, words : Array(String)) : Array(Result)
           where, args = matcher(words, [
             "v.name LIKE ? #{ESCAPE}",
             "v.tailscale_ip LIKE ? #{ESCAPE}",
@@ -157,7 +146,7 @@ module Hotdish
           end
         end
 
-        def self.hosts(term : String, words : Array(String)) : Array(Result)
+        def hosts(term : String, words : Array(String)) : Array(Result)
           where, args = matcher(words, ["h.name LIKE ? #{ESCAPE}", "h.address LIKE ? #{ESCAPE}"])
           args.concat([term, term, prefix(term), LIMIT] of DB::Any)
           found = Hotdish.db.reader.query_all(<<-SQL, args: args) do |row|
@@ -179,7 +168,7 @@ module Hotdish
           end
         end
 
-        def self.ips(term : String, words : Array(String)) : Array(Result)
+        def ips(term : String, words : Array(String)) : Array(Result)
           pool_where, pool_args = matcher(words, ["i.address LIKE ? #{ESCAPE}"])
           private_where, private_args = matcher(words, ["m.address LIKE ? #{ESCAPE}"])
           server_where, server_args = matcher(words, ["h.address LIKE ? #{ESCAPE}"])
@@ -206,7 +195,7 @@ module Hotdish
           end
         end
 
-        def self.ip_result(address : String, state : String, host_id : Int64, host_name : String, vm_name : String?, vm_status : String?) : Result
+        def ip_result(address : String, state : String, host_id : Int64, host_name : String, vm_name : String?, vm_status : String?) : Result
           host = host_row(host_id, host_name)
           if state == "server"
             return Result.new(address, "Address of host #{host_name}", host_path(host_id), host_actions(host_id), [Related.new("Belongs to", [host])])
@@ -226,12 +215,12 @@ module Hotdish
           Result.new(address, detail, host_path(host_id, "ips"), [Link.new("Host IP addresses", host_path(host_id, "ips"))], [Related.new("Belongs to", [host])])
         end
 
-        def self.job_kinds(word : String) : Array(String)
+        def job_kinds(word : String) : Array(String)
           needle = word.downcase
           JobText::LABELS.select { |_kind, label| label.downcase.includes?(needle) }.keys
         end
 
-        def self.jobs(term : String, words : Array(String)) : Array(Result)
+        def jobs(term : String, words : Array(String)) : Array(Result)
           args = [] of DB::Any
           clauses = words.map do |word|
             checks = ["j.kind LIKE ? #{ESCAPE}", "j.vm_name LIKE ? #{ESCAPE}", "j.subject_label LIKE ? #{ESCAPE}"]
@@ -275,7 +264,7 @@ module Hotdish
           end
         end
 
-        def self.ssh_keys(term : String, words : Array(String)) : Array(Result)
+        def ssh_keys(term : String, words : Array(String)) : Array(Result)
           where, args = matcher(words, ["k.name LIKE ? #{ESCAPE}"], ["k.fingerprint LIKE ? #{ESCAPE}", "k.fingerprint LIKE 'SHA256:' || ? #{ESCAPE}"])
           args.concat([term, prefix(term), LIMIT] of DB::Any)
           Hotdish.db.reader.query_all(<<-SQL, args: args) do |row|

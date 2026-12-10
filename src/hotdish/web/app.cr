@@ -31,12 +31,12 @@ module Hotdish
         Controllers::HealthController.routes
         Controllers::AuthController.routes
         Controllers::AccountController.routes
-        Routes::Dashboard.draw
+        Controllers::DashboardController.routes
         Routes::VMs.draw
         Routes::Snapshots.draw
         Routes::Rescue.draw
         Routes::Disks.draw
-        Routes::Jobs.draw
+        Controllers::JobsController.routes
         Routes::Scripts.draw
         Routes::Network.draw
         Routes::PrivateNetworks.draw
@@ -52,11 +52,11 @@ module Hotdish
         Routes::Updates.draw
         Routes::Drift.draw
         Routes::BringIn.draw
-        Routes::Logs.draw
-        Routes::Audit.draw
+        Controllers::LogsController.routes
+        Controllers::AuditController.routes
         Routes::Backups.draw
         Routes::Monitoring.draw
-        Routes::Search.draw
+        Controllers::SearchController.routes
         Routes::Socket.draw
         Routes::Terminal.draw
         Routes::Agent.draw

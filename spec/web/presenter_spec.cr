@@ -351,7 +351,7 @@ describe "pages inside the layout" do
     WebSpec.sample_vm(WebSpec.domain_stats)
     Hotdish::Monitoring::Alerts.fire("host_disk", "host:1", "Disk is at 91%", 1_i64)
 
-    dashboard = Hotdish::Web::Routes::Dashboard.page(WebSpec.env)
+    dashboard = Hotdish::Web::Controllers::DashboardController.new(WebSpec.env).index
     dashboard.should contain("<title>Dashboard - Hot Dish</title>")
     dashboard.should contain("Disk is at 91%")
     dashboard.should contain(%(data-vm-row="web01"))
@@ -361,7 +361,7 @@ describe "pages inside the layout" do
     new_page.should contain("<title>New VM - Hot Dish</title>")
     new_page.should contain("/assets/js/vms.js")
 
-    Hotdish::Web::Routes::Jobs.index(WebSpec.env).should contain("<title>Jobs - Hot Dish</title>")
+    Hotdish::Web::Controllers::JobsController.new(WebSpec.env).list.should contain("<title>Jobs - Hot Dish</title>")
     Hotdish::Web::Routes::Scripts.index(WebSpec.env).should contain("Guest baseline")
     Hotdish::Web::Routes::Scripts.form_page(WebSpec.env, nil).should contain("New startup script")
     Hotdish::Web::Routes::Network.page(WebSpec.env).should contain("Add an IPv4 subnet")

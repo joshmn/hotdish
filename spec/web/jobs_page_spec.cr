@@ -1,6 +1,6 @@
 require "./support/http"
-require "../../src/hotdish/web/routes/audit"
-require "../../src/hotdish/web/routes/logs"
+require "../../src/hotdish/web/controllers/audit_controller"
+require "../../src/hotdish/web/controllers/logs_controller"
 
 private def waiting_job(kind : String, host_id : Int64 = 1_i64) : Int64
   id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, status, actor) VALUES (?, ?, 'waiting', 'josh')", host_id, kind).last_insert_id

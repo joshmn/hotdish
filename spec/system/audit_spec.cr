@@ -1,9 +1,9 @@
 require "../spec_helper"
 require "kemal"
 require "csv"
-require "../../src/hotdish/web/routes/audit"
+require "../../src/hotdish/web/controllers/audit_controller"
 
-alias AuditRoutes = Hotdish::Web::Routes::Audit
+alias AuditRoutes = Hotdish::Web::Presenters::AuditEntries
 
 def seed_audit : Nil
   Hotdish::Audit.record("vm.create", Hotdish::Audit::Actor.new("admin", "10.0.0.1"), target: "web01")
