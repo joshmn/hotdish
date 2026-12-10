@@ -5,23 +5,11 @@ module Hotdish
     module Controllers
       class TokensController < Controller
         def self.routes : Nil
-          get "/system/tokens" do |env|
-            TokensController.new(env).index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/system/tokens" do |env|
-            TokensController.new(env).issue
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/system/tokens/:id/revoke" do |env|
-            TokensController.new(env).destroy
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/system/tokens", TokensController, :index
+            route :head, "/system/tokens", TokensController, :index
+            route :post, "/system/tokens", TokensController, :issue
+            route :post, "/system/tokens/:id/revoke", TokensController, :destroy
           end
         end
 
@@ -30,8 +18,8 @@ module Hotdish
         end
 
         def issue : String?
-          name = (context.params.body["name"]? || "").strip
-          scope = context.params.body["scope"]? || "read"
+          name = (RequestData.form(context)["name"]? || "").strip
+          scope = RequestData.form(context)["scope"]? || "read"
           begin
             raw, token = Hotdish::Auth::APITokens.create(name, scope, actor(context))
             page(created: raw, created_name: token.name)
@@ -42,7 +30,7 @@ module Hotdish
         end
 
         def destroy : String?
-          id = context.params.url["id"]?.try(&.to_i64?)
+          id = request.matched_route.params["id"]?.try(&.to_i64?)
           if id && Hotdish::Auth::APITokens.revoke(id, actor(context))
             redirect_with(context, "/system/tokens", "success", "Token revoked. Anything using it stops working now.")
           else
@@ -55,9 +43,8 @@ module Hotdish
           nav = "tokens"
           tokens = Hotdish::Auth::APITokens.all
           context.response.headers["Cache-Control"] = "no-store" if created
-          context.set "scripts", "js/system.js"
-          env = context
-          render "src/views/system/tokens.ecr", "src/views/layout.ecr"
+          context.page.scripts = "js/system.js"
+          render "system/tokens.ecr"
         end
       end
     end

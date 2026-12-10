@@ -51,7 +51,7 @@
 <% unless filtered %><a class="btn btn-primary" href="/vms/new">New VM</a><% end %>
 <% else %>
 <form id="bulk_form" method="post" action="/vms/bulk" data-bulk-form>
-  <%= csrf_field(env) %>
+  <%= csrf_field(context) %>
   <% list.to_h.each do |key, value| %><input type="hidden" name="<%= h(key) %>" value="<%= h(value) %>"><% end %>
 </form>
 <div class="alert alert-primary d-flex flex-wrap align-items-center gap-2 py-2 mb-2" role="region" aria-label="Selected VMs" data-bulk-bar>
@@ -119,14 +119,14 @@
           <a class="btn btn-sm btn-outline-secondary" href="<%= h(path) %>">View log</a>
           <% elsif row.state == "shut_off" %>
           <form method="post" action="<%= h(path) %>/start">
-            <%= csrf_field(env) %>
+            <%= csrf_field(context) %>
             <button class="btn btn-sm btn-outline-secondary" type="submit">Start</button>
           </form>
           <% elsif row.state == "failed" %>
           <a class="btn btn-sm btn-outline-secondary" href="<%= h(path) %>">See why</a>
           <% elsif row.state == "running" %>
           <form class="dropdown" method="post" action="/vms/bulk">
-            <%= csrf_field(env) %>
+            <%= csrf_field(context) %>
             <input type="hidden" name="vm_names[]" value="<%= h(row.vm.name) %>">
             <% list.to_h.each do |key, value| %><input type="hidden" name="<%= h(key) %>" value="<%= h(value) %>"><% end %>
             <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More actions for <%= h(row.vm.name) %>">More</button>
@@ -147,5 +147,5 @@
 <p class="small text-body-secondary">Showing <%= rows.size %> of <%= counts["all"]? || rows.size %>. Click a column name to sort. Shift-click a checkbox to select a range.</p>
 <% end %>
 <% unless filtered %>
-<%= render "src/views/vms/_outside.ecr" %>
+<%= render partial: "vms/_outside.ecr" %>
 <% end %>

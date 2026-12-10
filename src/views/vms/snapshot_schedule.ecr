@@ -27,7 +27,7 @@
     <% end %>
 
     <form class="row g-3" method="post" action="<%= h(schedule_path) %>">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <input type="hidden" name="tab" value="protect">
       <div class="col-md-6">
         <label class="form-label" for="snapshot_frequency">How often</label>
@@ -102,7 +102,7 @@
     </form>
     <% if plan.custom? %>
     <form class="border-top pt-3 mt-4" method="post" action="<%= h(schedule_path) %>/reset">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <input type="hidden" name="tab" value="protect">
       <button class="btn btn-outline-secondary" type="submit">Go back to defaults</button>
     </form>

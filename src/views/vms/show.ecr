@@ -1,10 +1,10 @@
 <% vm = page.vm %>
 <% if vm.provisioning? && page.active_job %>
-<%= render "src/views/vms/_provisioning.ecr" %>
+<%= render partial: "vms/_provisioning.ecr" %>
 <% elsif vm.failed? %>
-<%= render "src/views/vms/_failed.ecr" %>
+<%= render partial: "vms/_failed.ecr" %>
 <% else %>
-<%= render "src/views/vms/_head.ecr" %>
+<%= render partial: "vms/_head.ecr" %>
 
 <% if page.error %>
 <div class="alert alert-danger" role="alert">
@@ -15,25 +15,25 @@
 </div>
 <% end %>
 
-<%= render "src/views/vms/_job.ecr" %>
+<%= render partial: "vms/_job.ecr" %>
 
-<%= render "src/views/vms/_pending.ecr" %>
+<%= render partial: "vms/_pending.ecr" %>
 
 <% if vm.rescue? && page.tab == "protect" %>
 <div class="alert alert-info" role="alert"><%= h(vm.name) %> is in rescue mode, so backups and snapshots are paused until you leave rescue.</div>
 <% end %>
 
 <% if page.tab == "monitoring" %>
-<%= render "src/views/vms/_charts.ecr" %>
+<%= render partial: "vms/_charts.ecr" %>
 <% elsif page.tab == "console" %>
-<%= render "src/views/vms/_console.ecr" %>
+<%= render partial: "vms/_console.ecr" %>
 <% elsif page.tab == "network" %>
-<%= render "src/views/vms/_network.ecr" %>
+<%= render partial: "vms/_network.ecr" %>
 <% elsif page.tab == "protect" %>
-<%= render "src/views/vms/_protect.ecr" %>
+<%= render partial: "vms/_protect.ecr" %>
 <% elsif page.tab == "settings" %>
-<%= render "src/views/vms/_settings.ecr" %>
+<%= render partial: "vms/_settings.ecr" %>
 <% else %>
-<%= render "src/views/vms/_overview.ecr" %>
+<%= render partial: "vms/_overview.ecr" %>
 <% end %>
 <% end %>

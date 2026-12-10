@@ -14,7 +14,7 @@
   </li>
   <li class="mb-4">
     <form method="post" action="/account/totp/setup">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <label class="fw-medium mb-2" for="setup_code">Enter the 6-digit code the app shows</label>
       <input class="form-control font-monospace mb-3" id="setup_code" name="code" type="text" inputmode="numeric" pattern="[0-9 ]*" autocomplete="one-time-code" required autofocus>
       <button class="btn btn-primary w-100" type="submit">Turn on two-factor</button>
@@ -22,6 +22,6 @@
   </li>
 </ol>
 <form method="post" action="/logout">
-  <%= csrf_field(env) %>
+  <%= csrf_field(context) %>
   <button class="btn btn-link px-0" type="submit">Sign out</button>
 </form>

@@ -16,7 +16,7 @@
       <a class="btn btn-sm btn-outline-secondary flex-shrink-0" href="<%= h(item.path) %>"><%= h(item.label) %></a>
       <% elsif item.action == "upgrade" %>
       <form class="flex-shrink-0" method="post" action="<%= h(item.path) %>">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <input type="hidden" name="back" value="host">
         <button class="btn btn-sm btn-outline-secondary" type="submit"><%= h(item.label) %></button>
       </form>

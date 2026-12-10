@@ -15,7 +15,7 @@
       <div class="alert alert-danger" role="alert"><%= h(error) %></div>
       <% end %>
       <form method="post" action="/account/password">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <div class="mb-3">
           <label class="form-label" for="current_password">Current password</label>
           <input class="form-control" id="current_password" name="current_password" type="password" autocomplete="current-password" required>
@@ -63,7 +63,7 @@
 <div class="modal fade" id="modal_regen" tabindex="-1" aria-labelledby="modal_regen_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/account/recovery-codes">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_regen_title">Regenerate recovery codes</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

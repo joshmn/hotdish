@@ -1,6 +1,6 @@
 <% vm = page.vm %>
 <% path = Hotdish::Web::VMPresenter.path(vm.name) %>
-<%= render "src/views/vms/_iso_install.ecr" %>
+<%= render partial: "vms/_iso_install.ecr" %>
 <% if vm.rescue? %>
 <div class="alert alert-info" role="alert"><%= h(vm.name) %> is in rescue mode. The steps, the rescue password and Leave rescue are on the <a class="alert-link" href="<%= h(path) %>/protect#rescue">Protect tab</a>.</div>
 <% end %>
@@ -58,7 +58,7 @@
   </div>
 
   <aside class="col-lg-4">
-    <%= render "src/views/vms/_disk_use.ecr" %>
+    <%= render partial: "vms/_disk_use.ecr" %>
 
     <section class="mb-5">
       <div class="d-flex align-items-baseline justify-content-between gap-2 mb-3">

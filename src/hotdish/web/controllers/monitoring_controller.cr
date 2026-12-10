@@ -7,125 +7,36 @@ module Hotdish
     module Controllers
       class MonitoringController < Controller
         def self.routes : Nil
-          get "/monitoring" do |env|
-            MonitoringController.new(env).alerts
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/monitoring/rules" do |env|
-            MonitoringController.new(env).rules
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/monitoring/channels" do |env|
-            MonitoringController.new(env).channels
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/monitoring/checks" do |env|
-            MonitoringController.new(env).checks
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/monitoring/checks/:id/edit" do |env|
-            MonitoringController.new(env).edit_check
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/monitoring/host" do |env|
-            MonitoringController.new(env).host
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/monitoring/alerts/:id/ack" do |env|
-            MonitoringController.new(env).acknowledge
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/monitoring/rules" do |env|
-            MonitoringController.new(env).update_rules
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/monitoring/channels" do |env|
-            MonitoringController.new(env).create_channel
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/monitoring/channels/:id/test" do |env|
-            MonitoringController.new(env).test_channel
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/monitoring/channels/:id/toggle" do |env|
-            MonitoringController.new(env).toggle_channel
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/monitoring/channels/:id/delete" do |env|
-            MonitoringController.new(env).destroy_channel
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/monitoring/checks" do |env|
-            MonitoringController.new(env).create_check
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/monitoring/checks/:id/update" do |env|
-            MonitoringController.new(env).update_check
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/monitoring/checks/:id/toggle" do |env|
-            MonitoringController.new(env).toggle_check
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/monitoring/checks/:id/delete" do |env|
-            MonitoringController.new(env).destroy_check
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/metrics" do |env|
-            MonitoringController.new(env).metrics
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/alerts" do |env|
-            MonitoringController.new(env).api_alerts
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/alerts/:id/ack" do |env|
-            MonitoringController.new(env).api_acknowledge
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/host/:id/stats" do |env|
-            MonitoringController.new(env).host_stats
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/monitoring", MonitoringController, :alerts
+            route :head, "/monitoring", MonitoringController, :alerts
+            route :get, "/monitoring/rules", MonitoringController, :rules
+            route :head, "/monitoring/rules", MonitoringController, :rules
+            route :get, "/monitoring/channels", MonitoringController, :channels
+            route :head, "/monitoring/channels", MonitoringController, :channels
+            route :get, "/monitoring/checks", MonitoringController, :checks
+            route :head, "/monitoring/checks", MonitoringController, :checks
+            route :get, "/monitoring/checks/:id/edit", MonitoringController, :edit_check
+            route :head, "/monitoring/checks/:id/edit", MonitoringController, :edit_check
+            route :get, "/monitoring/host", MonitoringController, :host
+            route :head, "/monitoring/host", MonitoringController, :host
+            route :post, "/monitoring/alerts/:id/ack", MonitoringController, :acknowledge
+            route :post, "/monitoring/rules", MonitoringController, :update_rules
+            route :post, "/monitoring/channels", MonitoringController, :create_channel
+            route :post, "/monitoring/channels/:id/test", MonitoringController, :test_channel
+            route :post, "/monitoring/channels/:id/toggle", MonitoringController, :toggle_channel
+            route :post, "/monitoring/channels/:id/delete", MonitoringController, :destroy_channel
+            route :post, "/monitoring/checks", MonitoringController, :create_check
+            route :post, "/monitoring/checks/:id/update", MonitoringController, :update_check
+            route :post, "/monitoring/checks/:id/toggle", MonitoringController, :toggle_check
+            route :post, "/monitoring/checks/:id/delete", MonitoringController, :destroy_check
+            route :get, "/api/v1/metrics", MonitoringController, :metrics
+            route :head, "/api/v1/metrics", MonitoringController, :metrics
+            route :get, "/api/v1/alerts", MonitoringController, :api_alerts
+            route :head, "/api/v1/alerts", MonitoringController, :api_alerts
+            route :post, "/api/v1/alerts/:id/ack", MonitoringController, :api_acknowledge
+            route :get, "/api/v1/host/:id/stats", MonitoringController, :host_stats
+            route :head, "/api/v1/host/:id/stats", MonitoringController, :host_stats
           end
         end
 
@@ -139,9 +50,8 @@ module Hotdish
           firing = Hotdish::Monitoring::Alerts.firing
           history = Hotdish::Monitoring::Alerts.history(PAGE_SIZE, (page - 1) * PAGE_SIZE)
           rule_names = Hotdish::Monitoring::Rules.all.to_h { |rule| {rule.key, rule.name} }
-          context.set "scripts", PAGE_SCRIPTS
-          env = context
-          render "src/views/monitoring/alerts.ecr", "src/views/layout.ecr"
+          context.page.scripts = PAGE_SCRIPTS
+          render "monitoring/alerts.ecr"
         end
 
         def rules : String?
@@ -157,7 +67,7 @@ module Hotdish
         end
 
         def edit_check : String?
-          check = context.params.url["id"].to_i64?.try { |id| Hotdish::Monitoring::Checks.find(id) }
+          check = request.matched_route.params["id"].to_i64?.try { |id| Hotdish::Monitoring::Checks.find(id) }
           return redirect_with(context, "/monitoring/checks", "error", "No check with that ID.") unless check
           page_check_edit(check)
         end
@@ -172,7 +82,7 @@ module Hotdish
         end
 
         def acknowledge : String?
-          id = context.params.url["id"].to_i64?
+          id = request.matched_route.params["id"].to_i64?
           if id && Hotdish::Monitoring::Alerts.acknowledge(id, actor(context))
             redirect_with(context, "/monitoring", "success", "Alert acknowledged.")
           else
@@ -181,7 +91,7 @@ module Hotdish
         end
 
         def update_rules : String
-          body = context.params.body
+          body = RequestData.form(context)
           rules = Hotdish::Monitoring::Rules.all
           changes = [] of {Hotdish::Monitoring::Rule, Float64?, Int32?, Bool}
           begin
@@ -202,7 +112,7 @@ module Hotdish
         end
 
         def create_channel : String?
-          body = context.params.body
+          body = RequestData.form(context)
           begin
             channel = Hotdish::Monitoring::AlertChannels.create(body["name"]? || "", body["type"]? || "", body["target"]? || "", actor(context))
             redirect_with(context, "/monitoring/channels", "success", "Added the #{channel.name} channel.")
@@ -212,7 +122,7 @@ module Hotdish
         end
 
         def test_channel : String?
-          id = context.params.url["id"].to_i64? || 0_i64
+          id = request.matched_route.params["id"].to_i64? || 0_i64
           begin
             response = Hotdish::Monitoring::AlertChannels.test(id, actor(context))
             redirect_with(context, "/monitoring/channels", "success", "Sent a test message. #{response.byte_slice(0, 200)}")
@@ -222,7 +132,7 @@ module Hotdish
         end
 
         def toggle_channel : String?
-          id = context.params.url["id"].to_i64? || 0_i64
+          id = request.matched_route.params["id"].to_i64? || 0_i64
           channel = Hotdish::Monitoring::AlertChannels.find(id)
           if channel
             Hotdish::Monitoring::AlertChannels.set_enabled(id, !channel.enabled, actor(context))
@@ -233,7 +143,7 @@ module Hotdish
         end
 
         def destroy_channel : String?
-          id = context.params.url["id"].to_i64? || 0_i64
+          id = request.matched_route.params["id"].to_i64? || 0_i64
           if Hotdish::Monitoring::AlertChannels.delete(id, actor(context))
             redirect_with(context, "/monitoring/channels", "success", "Removed the channel.")
           else
@@ -252,7 +162,7 @@ module Hotdish
         end
 
         def update_check : String?
-          id = context.params.url["id"].to_i64? || 0_i64
+          id = request.matched_route.params["id"].to_i64? || 0_i64
           existing = Hotdish::Monitoring::Checks.find(id)
           return redirect_with(context, "/monitoring/checks", "error", "No check with that ID.") unless existing
           begin
@@ -265,7 +175,7 @@ module Hotdish
         end
 
         def toggle_check : String?
-          id = context.params.url["id"].to_i64? || 0_i64
+          id = request.matched_route.params["id"].to_i64? || 0_i64
           check = Hotdish::Monitoring::Checks.find(id)
           if check
             Hotdish::Monitoring::Checks.set_enabled(id, !check.enabled, actor(context))
@@ -276,7 +186,7 @@ module Hotdish
         end
 
         def destroy_check : String?
-          id = context.params.url["id"].to_i64? || 0_i64
+          id = request.matched_route.params["id"].to_i64? || 0_i64
           if Hotdish::Monitoring::Checks.delete(id, actor(context))
             redirect_with(context, "/monitoring/checks", "success", "Removed the check.")
           else
@@ -330,7 +240,7 @@ module Hotdish
         end
 
         def api_acknowledge : String?
-          id = context.params.url["id"].to_i64?
+          id = request.matched_route.params["id"].to_i64?
           return json_error(404, "no alert with that ID") unless id
           return json_error(404, "no alert with that ID") unless Hotdish::Monitoring::Alerts.find(id)
           return json_error(409, "that alert isn't firing") unless Hotdish::Monitoring::Alerts.acknowledge(id, actor(context))
@@ -339,7 +249,7 @@ module Hotdish
         end
 
         def host_stats : String?
-          id = context.params.url["id"].to_i64?
+          id = request.matched_route.params["id"].to_i64?
           stats = id.try { |value| Hotdish::Monitoring.latest_host(value) }
           return json_error(404, "that host hasn't reported any samples yet") unless stats
           context.response.content_type = "application/json"
@@ -358,12 +268,12 @@ module Hotdish
 
         private def form_values : Hash(String, String)
           values = {} of String => String
-          context.params.body.each { |key, value| values[key] = value unless key == "_csrf" }
+          RequestData.form(context).each { |key, value| values[key] = value unless key == "_csrf" }
           values
         end
 
         private def check_input : NamedTuple(vm_id: Int64, kind: String, target: String, expected_status: Int32?, interval: Int32)
-          body = context.params.body
+          body = RequestData.form(context)
           vm_id = body["vm_id"]?.try(&.to_i64?) || raise Hotdish::Monitoring::ValidationError.new("pick a VM")
           interval = (body["interval_seconds"]? || "60").strip.to_i? || raise Hotdish::Monitoring::ValidationError.new("the interval has to be a whole number of seconds")
           expected_text = (body["expected_status"]? || "").strip
@@ -375,9 +285,8 @@ module Hotdish
           title = "Monitoring"
           nav = "monitoring"
           rules = Hotdish::Monitoring::Rules.all
-          context.set "scripts", PAGE_SCRIPTS
-          env = context
-          render "src/views/monitoring/rules.ecr", "src/views/layout.ecr"
+          context.page.scripts = PAGE_SCRIPTS
+          render "monitoring/rules.ecr"
         end
 
         private def page_channels(error : String? = nil, form : Hash(String, String) = {} of String => String) : String
@@ -385,9 +294,8 @@ module Hotdish
           nav = "monitoring"
           channels = Hotdish::Monitoring::AlertChannels.all
           smtp_ready = Hotdish::Mailer.configured?
-          context.set "scripts", PAGE_SCRIPTS
-          env = context
-          render "src/views/monitoring/channels.ecr", "src/views/layout.ecr"
+          context.page.scripts = PAGE_SCRIPTS
+          render "monitoring/channels.ecr"
         end
 
         private def vm_options : Array({Int64, String})
@@ -400,18 +308,16 @@ module Hotdish
           checks = Hotdish::Monitoring::Checks.all
           vms = vm_options
           check = nil.as(Hotdish::Monitoring::Check?)
-          context.set "scripts", PAGE_SCRIPTS
-          env = context
-          render "src/views/monitoring/checks.ecr", "src/views/layout.ecr"
+          context.page.scripts = PAGE_SCRIPTS
+          render "monitoring/checks.ecr"
         end
 
         private def page_check_edit(check : Hotdish::Monitoring::Check, error : String? = nil, form : Hash(String, String) = {} of String => String) : String
           title = "Monitoring"
           nav = "monitoring"
           vms = vm_options
-          context.set "scripts", PAGE_SCRIPTS
-          env = context
-          render "src/views/monitoring/check_edit.ecr", "src/views/layout.ecr"
+          context.page.scripts = PAGE_SCRIPTS
+          render "monitoring/check_edit.ecr"
         end
 
         private def rule_unit(rule : Hotdish::Monitoring::Rule) : String

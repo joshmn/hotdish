@@ -34,71 +34,23 @@ module Hotdish
         record Listing, firewall : Hotdish::Firewalls::Firewall, rules : Array(Hotdish::Firewalls::Rule), vms : Array(Hotdish::VMs::VM)
 
         def self.routes : Nil
-          get "/network/firewalls" do |env|
-            Hotdish::Web::Controllers::FirewallsController.new(env).index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/network/firewalls/new" do |env|
-            Hotdish::Web::Controllers::FirewallsController.new(env).new_firewall
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/network/firewalls" do |env|
-            Hotdish::Web::Controllers::FirewallsController.new(env).create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/network/firewalls/:id" do |env|
-            Hotdish::Web::Controllers::FirewallsController.new(env).show
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/network/firewalls/:id" do |env|
-            Hotdish::Web::Controllers::FirewallsController.new(env).update
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/network/firewalls/:id/delete" do |env|
-            Hotdish::Web::Controllers::FirewallsController.new(env).delete
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/firewalls" do |env|
-            Hotdish::Web::Controllers::FirewallsController.new(env).api_index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/firewalls" do |env|
-            Hotdish::Web::Controllers::FirewallsController.new(env).api_create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/firewalls/:id" do |env|
-            Hotdish::Web::Controllers::FirewallsController.new(env).api_show
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/firewalls/:id" do |env|
-            Hotdish::Web::Controllers::FirewallsController.new(env).api_update
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/firewalls/:id/delete" do |env|
-            Hotdish::Web::Controllers::FirewallsController.new(env).api_delete
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/network/firewalls", Hotdish::Web::Controllers::FirewallsController, :index
+            route :head, "/network/firewalls", Hotdish::Web::Controllers::FirewallsController, :index
+            route :get, "/network/firewalls/new", Hotdish::Web::Controllers::FirewallsController, :new_firewall
+            route :head, "/network/firewalls/new", Hotdish::Web::Controllers::FirewallsController, :new_firewall
+            route :post, "/network/firewalls", Hotdish::Web::Controllers::FirewallsController, :create
+            route :get, "/network/firewalls/:id", Hotdish::Web::Controllers::FirewallsController, :show
+            route :head, "/network/firewalls/:id", Hotdish::Web::Controllers::FirewallsController, :show
+            route :post, "/network/firewalls/:id", Hotdish::Web::Controllers::FirewallsController, :update
+            route :post, "/network/firewalls/:id/delete", Hotdish::Web::Controllers::FirewallsController, :delete
+            route :get, "/api/v1/firewalls", Hotdish::Web::Controllers::FirewallsController, :api_index
+            route :head, "/api/v1/firewalls", Hotdish::Web::Controllers::FirewallsController, :api_index
+            route :post, "/api/v1/firewalls", Hotdish::Web::Controllers::FirewallsController, :api_create
+            route :get, "/api/v1/firewalls/:id", Hotdish::Web::Controllers::FirewallsController, :api_show
+            route :head, "/api/v1/firewalls/:id", Hotdish::Web::Controllers::FirewallsController, :api_show
+            route :post, "/api/v1/firewalls/:id", Hotdish::Web::Controllers::FirewallsController, :api_update
+            route :post, "/api/v1/firewalls/:id/delete", Hotdish::Web::Controllers::FirewallsController, :api_delete
           end
         end
 
@@ -125,8 +77,8 @@ module Hotdish
         def api_update : String
           Api.call(context) do
             existing = find!()
-            name = (context.params.json.transform_values { |value| JSON::Any.new(value) }).has_key?("name") ? json_name() : existing.name
-            inputs = (context.params.json.transform_values { |value| JSON::Any.new(value) }).has_key?("rules") ? json_rules() : Hotdish::Firewalls::Repo.rules(existing.id).map { |rule| RuleRow.from(rule).input }
+            name = RequestData.json(context).has_key?("name") ? json_name() : existing.name
+            inputs = RequestData.json(context).has_key?("rules") ? json_rules() : Hotdish::Firewalls::Repo.rules(existing.id).map { |rule| RuleRow.from(rule).input }
             firewall, job_ids = Hotdish::Firewalls::Service.update(existing.id, name, inputs, actor(context))
             {firewall: listing_json(listing_for(firewall)), job_ids: job_ids}.to_json
           end
@@ -148,7 +100,7 @@ module Hotdish
         end
 
         def find : Hotdish::Firewalls::Firewall?
-          context.params.url["id"]?.try(&.to_i64?).try { |id| Hotdish::Firewalls::Repo.find?(id) }
+          request.matched_route.params["id"]?.try(&.to_i64?).try { |id| Hotdish::Firewalls::Repo.find?(id) }
         end
 
         def find! : Hotdish::Firewalls::Firewall
@@ -175,12 +127,12 @@ module Hotdish
         end
 
         def json_name : String
-          value = (context.params.json.transform_values { |value| JSON::Any.new(value) })["name"]?
+          value = RequestData.json(context)["name"]?
           value.try(&.as_s?) || ""
         end
 
         def json_rules : Array(Hotdish::Firewalls::RuleInput)
-          raw = (context.params.json.transform_values { |value| JSON::Any.new(value) })["rules"]?
+          raw = RequestData.json(context)["rules"]?
           return [] of Hotdish::Firewalls::RuleInput if raw.nil? || raw.raw.nil?
           list = raw.as_a? || raise Hotdish::Firewalls::ValidationError.new("rules has to be a list")
           list.map do |item|
@@ -201,7 +153,7 @@ module Hotdish
         end
 
         def form_rows : Array(RuleRow)
-          body = context.params.body
+          body = RequestData.form(context)
           indexes = [] of Int32
           body.each { |key, _| ROW_KEY.match(key).try { |match| indexes << match[1].to_i } }
           indexes = indexes.uniq.sort!
@@ -225,8 +177,7 @@ module Hotdish
           title = "Firewalls"
           nav = "firewalls"
           rows = listings
-          env = context
-          render "src/views/firewalls/index.ecr", "src/views/layout.ecr"
+          render "firewalls/index.ecr"
         end
 
         def show : String
@@ -243,13 +194,12 @@ module Hotdish
           subject_paths = JobSubjects.paths_for(recent_jobs)
           recent_places = Hotdish::Jobs::Slots.places(recent_jobs.select(&.waiting?).map(&.id))
           action = firewall ? "#{PATH}/#{firewall.id}" : PATH
-          context.set "scripts", "js/firewalls.js"
-          env = context
-          render "src/views/firewalls/edit.ecr", "src/views/layout.ecr"
+          context.page.scripts = "js/firewalls.js"
+          render "firewalls/edit.ecr"
         end
 
         def create : String
-          name = context.params.body["name"]?.try(&.strip) || ""
+          name = RequestData.form(context)["name"]?.try(&.strip) || ""
           rows = form_rows()
           begin
             firewall = Hotdish::Firewalls::Service.create(name, rows.map(&.input), actor(context))
@@ -264,7 +214,7 @@ module Hotdish
         def update : String
           firewall = find()
           return not_found() unless firewall
-          name = context.params.body["name"]?.try(&.strip) || ""
+          name = RequestData.form(context)["name"]?.try(&.strip) || ""
           rows = form_rows()
           begin
             updated, job_ids = Hotdish::Firewalls::Service.update(firewall.id, name, rows.map(&.input), actor(context))
@@ -280,7 +230,7 @@ module Hotdish
         def delete : String
           firewall = find()
           return not_found() unless firewall
-          unless context.params.body["confirm_name"]? == firewall.name
+          unless RequestData.form(context)["confirm_name"]? == firewall.name
             return redirect_with(context, "#{PATH}/#{firewall.id}", "error", "That name didn't match, so #{firewall.name} wasn't deleted.")
           end
           begin

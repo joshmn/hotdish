@@ -1,5 +1,20 @@
 require "./support/http"
 
+module Hotdish
+  module Web
+    module Controllers
+      class ExceptionProbeController < Controller
+        class ProbeError < Exception
+        end
+
+        def show : String
+          raise ProbeError.new("boom")
+        end
+      end
+    end
+  end
+end
+
 describe "vm web over HTTP" do
   before_each do
     WebHttp.setup
@@ -105,7 +120,9 @@ describe "vm web over HTTP" do
   end
 
   it "shows the broken page when a route raises" do
-    get "/spec/raises" { |_| raise "boom" }
+    Amber::Server.router.draw :web do
+      get "/spec/raises", Hotdish::Web::Controllers::ExceptionProbeController, :show
+    end
     reply = WebBrowser.session.get("/spec/raises")
     reply.status.should eq(500)
     reply.body.should contain("That page broke")

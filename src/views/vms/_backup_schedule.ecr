@@ -19,17 +19,17 @@
 <div class="d-flex flex-wrap align-items-center gap-2 border rounded p-3 mb-4">
   <span>Some of <%= h(vm.name) %>'s backup settings are its own.</span>
   <form class="ms-auto" method="post" action="<%= h(backup_schedule_path) %>/schedule/defaults">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <input type="hidden" name="return" value="<%= h(here) %>#schedule">
     <button class="btn btn-sm btn-outline-secondary" type="submit">Go back to defaults</button>
   </form>
 </div>
 <% end %>
 <form method="post" action="<%= h(backup_schedule_path) %>/schedule" data-schedule-form>
-  <%= csrf_field(env) %>
+  <%= csrf_field(context) %>
   <fieldset class="mb-4" data-schedule-group>
     <% group_key = "timing"; group_label = "When"; group_uses_defaults = backup_schedule.uses_defaults?("timing"); group_default_text = Hotdish::Web::BackupsPresenter.timing_text(schedule_defaults) %>
-    <%= render "src/views/backups/_schedule_mode.ecr" %>
+    <%= render partial: "backups/_schedule_mode.ecr" %>
     <div class="row g-3" data-schedule-fields>
       <div class="col-md-3">
         <label class="form-label" for="schedule_frequency">Frequency</label>
@@ -63,7 +63,7 @@
 
   <fieldset class="border-top pt-3 mb-4" data-schedule-group>
     <% group_key = "retention"; group_label = "What to keep"; group_uses_defaults = backup_schedule.uses_defaults?("retention"); group_default_text = Hotdish::Web::BackupsPresenter.retention_text(schedule_defaults) %>
-    <%= render "src/views/backups/_schedule_mode.ecr" %>
+    <%= render partial: "backups/_schedule_mode.ecr" %>
     <div class="row g-3" data-schedule-fields>
       <div class="col-md-3">
         <label class="form-label" for="schedule_keep_daily">Keep daily</label>
@@ -90,7 +90,7 @@
 
   <fieldset class="border-top pt-3 mb-4" data-schedule-group>
     <% group_key = "size_limit"; group_label = "Space limit"; group_uses_defaults = backup_schedule.uses_defaults?("size_limit"); group_default_text = Hotdish::Web::BackupsPresenter.size_text(schedule_defaults) %>
-    <%= render "src/views/backups/_schedule_mode.ecr" %>
+    <%= render partial: "backups/_schedule_mode.ecr" %>
     <div class="row g-3" data-schedule-fields>
       <div class="col-md-3">
         <label class="form-label" for="schedule_max_size">Most backup space (GB)</label>
@@ -105,7 +105,7 @@
 
   <fieldset class="border-top pt-3 mb-4" data-schedule-group>
     <% group_key = "full_every"; group_label = "Full copies"; group_uses_defaults = backup_schedule.uses_defaults?("full_every"); group_default_text = Hotdish::Web::BackupsPresenter.full_every_text(schedule_defaults) %>
-    <%= render "src/views/backups/_schedule_mode.ecr" %>
+    <%= render partial: "backups/_schedule_mode.ecr" %>
     <div class="row g-3" data-schedule-fields>
       <div class="col-md-3">
         <label class="form-label" for="schedule_full_every">Full backup every (days)</label>
@@ -134,7 +134,7 @@
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
     <h3 class="h6 mb-0">Restore drills</h3>
     <form class="ms-auto" method="post" action="<%= h(backup_schedule_path) %>/drill">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <button class="btn btn-sm btn-outline-secondary" type="submit"<%= tab.succeeded_count > 0 && readiness.ready? ? "" : " disabled" %>>Run a drill now</button>
     </form>
   </div>

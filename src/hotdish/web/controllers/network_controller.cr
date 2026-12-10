@@ -15,59 +15,18 @@ module Hotdish
         Log = ::Log.for("web.network")
 
         def self.routes : Nil
-          get "/system/network" do |env|
-            Hotdish::Web::Controllers::NetworkController.new(env).page
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/system/network/subnets" do |env|
-            Hotdish::Web::Controllers::NetworkController.new(env).add
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/system/network/subnets/:id/remove" do |env|
-            Hotdish::Web::Controllers::NetworkController.new(env).remove
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/system/network/addresses" do |env|
-            Hotdish::Web::Controllers::NetworkController.new(env).add_addresses
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/system/network/ipv6" do |env|
-            Hotdish::Web::Controllers::NetworkController.new(env).add_ipv6
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/ipv6-blocks" do |env|
-            Hotdish::Web::Controllers::NetworkController.new(env).api_add_ipv6
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/ips" do |env|
-            Hotdish::Web::Controllers::NetworkController.new(env).api_show_ips
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/subnets" do |env|
-            Hotdish::Web::Controllers::NetworkController.new(env).api_add_subnet
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/subnets/:id/remove" do |env|
-            Hotdish::Web::Controllers::NetworkController.new(env).api_remove_subnet
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/system/network", Hotdish::Web::Controllers::NetworkController, :page
+            route :head, "/system/network", Hotdish::Web::Controllers::NetworkController, :page
+            route :post, "/system/network/subnets", Hotdish::Web::Controllers::NetworkController, :add
+            route :post, "/system/network/subnets/:id/remove", Hotdish::Web::Controllers::NetworkController, :remove
+            route :post, "/system/network/addresses", Hotdish::Web::Controllers::NetworkController, :add_addresses
+            route :post, "/system/network/ipv6", Hotdish::Web::Controllers::NetworkController, :add_ipv6
+            route :post, "/api/v1/ipv6-blocks", Hotdish::Web::Controllers::NetworkController, :api_add_ipv6
+            route :get, "/api/v1/ips", Hotdish::Web::Controllers::NetworkController, :api_show_ips
+            route :head, "/api/v1/ips", Hotdish::Web::Controllers::NetworkController, :api_show_ips
+            route :post, "/api/v1/subnets", Hotdish::Web::Controllers::NetworkController, :api_add_subnet
+            route :post, "/api/v1/subnets/:id/remove", Hotdish::Web::Controllers::NetworkController, :api_remove_subnet
           end
         end
 
@@ -94,7 +53,7 @@ module Hotdish
 
         def api_remove_subnet : String
           Api.call(context) do
-            id = context.params.url["id"].to_i64? || raise Hotdish::VMs::ValidationError.new("that isn't a subnet ID")
+            id = request.matched_route.params["id"].to_i64? || raise Hotdish::VMs::ValidationError.new("that isn't a subnet ID")
             Hotdish::VMs::IpPool.remove_subnet(id, actor(context))
             {ok: true}.to_json
           end
@@ -138,12 +97,11 @@ module Hotdish
           v6_hosts = hosts
           v6_back = "/system/network#ipv6"
           v6_vm_names = vm_names
-          env = context
-          render "src/views/network/index.ecr", "src/views/layout.ecr"
+          render "network/index.ecr"
         end
 
         def add_ipv6 : String
-          fields = Params.from_form(context.params.body)
+          fields = Params.from_form(RequestData.form(context))
           back = back_path(fields)
           begin
             add_ipv6_block(fields, actor(context))
@@ -159,7 +117,7 @@ module Hotdish
         end
 
         def add_addresses : String
-          fields = Params.from_form(context.params.body)
+          fields = Params.from_form(RequestData.form(context))
           host_id = Params.text(fields, "host_id").try(&.to_i64?)
           host = host_id ? VMPresenter.host_rows.find { |candidate| candidate.id == host_id } : nil
           begin
@@ -184,7 +142,7 @@ module Hotdish
         end
 
         def add : String
-          fields = Params.from_form(context.params.body)
+          fields = Params.from_form(RequestData.form(context))
           begin
             add_subnet(fields, actor(context))
             redirect_with(context, "/system/network", "success", "Added the subnet #{Params.text(fields, "cidr")}.")
@@ -196,9 +154,9 @@ module Hotdish
         end
 
         def remove : String
-          id = context.params.url["id"]?.try(&.to_i64?)
+          id = request.matched_route.params["id"]?.try(&.to_i64?)
           subnet = id ? Hotdish::VMs::IpPool.find_subnet?(id) : nil
-          back = subnet.try(&.ipv6?) ? back_path(Params.from_form(context.params.body)) : "/system/network"
+          back = subnet.try(&.ipv6?) ? back_path(Params.from_form(RequestData.form(context))) : "/system/network"
           return redirect_with(context, "/system/network", "error", "No subnet with that ID.") unless id && subnet
           begin
             Hotdish::VMs::IpPool.remove_subnet(id, actor(context))

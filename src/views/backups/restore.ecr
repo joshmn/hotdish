@@ -6,9 +6,9 @@
 </nav>
 <%= page_head("Restore #{panel.vm_name}") %>
 <% readiness = panel.readiness %>
-<%= render "src/views/backups/_readiness.ecr" %>
+<%= render partial: "backups/_readiness.ecr" %>
 <div class="row">
   <div class="col-md-8 col-lg-5">
-    <%= render "src/views/backups/_restore_panel.ecr" %>
+    <%= render partial: "backups/_restore_panel.ecr" %>
   </div>
 </div>

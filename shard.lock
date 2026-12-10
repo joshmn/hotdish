@@ -1,5 +1,9 @@
 version: 2.0
 shards:
+  amber:
+    git: https://github.com/amberframework/amber.git
+    version: 2.0.0-beta.19
+
   ameba:
     git: https://github.com/crystal-ameba/ameba.git
     version: 1.7.0
@@ -12,13 +16,13 @@ shards:
     git: https://github.com/taylorfinnell/awscr-signer.git
     version: 0.10.0
 
-  backtracer:
-    git: https://github.com/sija/backtracer.cr.git
-    version: 1.2.4
-
   baked_file_system:
     git: https://github.com/schovi/baked_file_system.git
     version: 0.14.1
+
+  beryl:
+    git: https://github.com/amberframework/beryl.git
+    version: 0.2.9
 
   db:
     git: https://github.com/crystal-lang/crystal-db.git
@@ -28,17 +32,9 @@ shards:
     git: https://github.com/arcage/crystal-email.git
     version: 0.7.1
 
-  exception_page:
-    git: https://github.com/crystal-loot/exception_page.git
-    version: 0.5.0
-
-  kemal:
-    git: https://github.com/kemalcr/kemal.git
-    version: 1.15.0
-
-  radix:
-    git: https://github.com/luislavena/radix.git
-    version: 0.4.1
+  mica:
+    git: https://github.com/amberframework/mica.git
+    version: 0.10.1
 
   sqlite3:
     git: https://github.com/crystal-lang/crystal-sqlite3.git

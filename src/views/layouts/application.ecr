@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="csrf-token" content="<%= h(csrf_token(env)) %>">
+<meta name="csrf-token" content="<%= h(csrf_token(context)) %>">
 <title><%= h(title) %> - Hot Dish</title>
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="<%= h(asset("vendor/bootstrap.min.css")) %>">
 <link rel="stylesheet" href="<%= h(asset("theme.css")) %>">
 <link rel="stylesheet" href="<%= h(asset("app.css")) %>">
-<% (env.get?("styles").as?(String) || "").split.each do |style| %>
+<% context.page.styles.split.each do |style| %>
 <link rel="stylesheet" href="<%= h(asset(style)) %>">
 <% end %>
 <script src="<%= h(asset("theme.js")) %>"></script>
@@ -61,7 +61,7 @@
           <a class="d-none d-sm-inline-flex align-items-center gap-2 py-1 text-decoration-none" href="/jobs"><span class="dot bg-warning"></span><%= running %> <%= running == 1 ? "job" : "jobs" %> running</a>
           <% end %>
           <div class="dropdown">
-            <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><%= h(current_user(env).try(&.username) || "Account") %></button>
+            <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><%= h(current_user(context).try(&.username) || "Account") %></button>
             <ul class="dropdown-menu dropdown-menu-end">
               <li><h6 class="dropdown-header">Theme</h6></li>
               <li class="px-3 py-1">
@@ -73,7 +73,7 @@
               <li><a class="dropdown-item" href="/account">Account and 2FA</a></li>
               <li>
                 <form method="post" action="/logout">
-                  <%= csrf_field(env) %>
+                  <%= csrf_field(context) %>
                   <button class="dropdown-item" type="submit">Sign out</button>
                 </form>
               </li>
@@ -87,13 +87,13 @@
         <a class="btn btn-sm btn-outline-secondary" href="/jobs/<%= panel_move_job %>">Follow along</a>
       </div>
       <% end %>
-      <% unless Web.age_key_confirmed? || env.request.path == "/backups/key" %>
+      <% unless Web.age_key_confirmed? || context.request.path == "/backups/key" %>
       <div class="alert alert-warning d-flex flex-wrap align-items-center gap-3" role="alert">
         <span class="flex-grow-1">You haven't saved your backup key. Without it, you can't restore any backup.</span>
         <a class="btn btn-sm btn-outline-secondary" href="/backups/key">Save the key</a>
       </div>
       <% end %>
-      <% flashes(env).each do |(kind, message)| %>
+      <% flashes(context).each do |(kind, message)| %>
       <div class="alert alert-<%= h(kind == "error" ? "danger" : kind) %> alert-dismissible" role="alert">
         <%= h(message) %>
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
@@ -104,11 +104,11 @@
     </main>
   </div>
 </div>
-<%= render "src/views/_palette.ecr" %>
+<%= render partial: "./_palette.ecr" %>
 <script src="<%= h(asset("vendor/bootstrap.bundle.min.js")) %>"></script>
 <script src="<%= h(asset("app.js")) %>"></script>
 <script src="<%= h(asset("js/palette.js")) %>"></script>
-<% (env.get?("scripts").as?(String) || "").split.each do |script| %>
+<% context.page.scripts.split.each do |script| %>
 <script src="<%= h(asset(script)) %>"<%= script.ends_with?(".mjs") ? %( type="module") : "" %>></script>
 <% end %>
 </body>

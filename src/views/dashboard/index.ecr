@@ -14,7 +14,7 @@
   <h2 class="h5 mb-2">Needs attention <span class="text-body-secondary fw-normal"><%= attention.size %></span></h2>
   <ul class="list-group list-group-flush border-top border-bottom">
     <% attention.first(Hotdish::Web::DashboardPresenter::ATTENTION_SHOWN).each do |item| %>
-    <%= render "src/views/dashboard/_attention_item.ecr" %>
+    <%= render partial: "dashboard/_attention_item.ecr" %>
     <% end %>
   </ul>
   <% if attention.size > Hotdish::Web::DashboardPresenter::ATTENTION_SHOWN %>
@@ -22,7 +22,7 @@
     <summary class="py-2 text-body-secondary"><%= attention.size - Hotdish::Web::DashboardPresenter::ATTENTION_SHOWN %> more</summary>
     <ul class="list-group list-group-flush border-top">
       <% attention.skip(Hotdish::Web::DashboardPresenter::ATTENTION_SHOWN).each do |item| %>
-      <%= render "src/views/dashboard/_attention_item.ecr" %>
+      <%= render partial: "dashboard/_attention_item.ecr" %>
       <% end %>
     </ul>
   </details>
@@ -58,9 +58,9 @@
             <% end %>
           </td>
           <% if room %>
-          <td><% room_key = "cpu"; room_unit = 1_i64; measure = room.vcpus %><%= render "src/views/dashboard/_room_bar.ecr" %></td>
-          <td><% room_key = "ram"; room_unit = 1024_i64 * 1024; measure = room.ram_mb %><%= render "src/views/dashboard/_room_bar.ecr" %></td>
-          <td><% room_key = "disk"; room_unit = 1_i64; measure = room.disk_bytes %><%= render "src/views/dashboard/_room_bar.ecr" %></td>
+          <td><% room_key = "cpu"; room_unit = 1_i64; measure = room.vcpus %><%= render partial: "dashboard/_room_bar.ecr" %></td>
+          <td><% room_key = "ram"; room_unit = 1024_i64 * 1024; measure = room.ram_mb %><%= render partial: "dashboard/_room_bar.ecr" %></td>
+          <td><% room_key = "disk"; room_unit = 1_i64; measure = room.disk_bytes %><%= render partial: "dashboard/_room_bar.ecr" %></td>
           <% else %>
           <td colspan="3" class="text-body-secondary"><%= host.online? ? "Not read yet. Hot Dish checks every 2 minutes." : "Offline, so there's nothing to show." %></td>
           <% end %>

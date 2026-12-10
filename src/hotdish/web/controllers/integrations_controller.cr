@@ -15,29 +15,13 @@ module Hotdish
         include Forms::IntegrationForm
 
         def self.routes : Nil
-          get "/system/integrations" do |env|
-            IntegrationsController.new(env).list
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/system/integrations/:card" do |env|
-            IntegrationsController.new(env).show
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/system/integrations/:card" do |env|
-            IntegrationsController.new(env).update
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/system/integrations/:card/test" do |env|
-            IntegrationsController.new(env).test
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/system/integrations", IntegrationsController, :list
+            route :head, "/system/integrations", IntegrationsController, :list
+            route :get, "/system/integrations/:card", IntegrationsController, :show
+            route :head, "/system/integrations/:card", IntegrationsController, :show
+            route :post, "/system/integrations/:card", IntegrationsController, :update
+            route :post, "/system/integrations/:card/test", IntegrationsController, :test
           end
         end
 
@@ -45,20 +29,19 @@ module Hotdish
           title = "Integrations"
           nav = "integrations"
           cards = CARDS.map { |card| {card, set_up?(card)} }
-          env = context
-          render "src/views/system/integrations.ecr", "src/views/layout.ecr"
+          render "system/integrations.ecr"
         end
 
         def show : String?
-          card = find_card(context.params.url["card"]?)
+          card = find_card(request.matched_route.params["card"]?)
           card ? page(card) : not_found
         end
 
         def update : String?
-          card = find_card(context.params.url["card"]?)
+          card = find_card(request.matched_route.params["card"]?)
           return not_found unless card
-          params = Forms::SettingsForm.params_hash(context.params.body)
-          result = Forms::SettingsForm.apply(card.fields, params, actor(context), "integrations.#{card.id}", clear: context.params.body.fetch_all("clear[]"))
+          params = Forms::SettingsForm.params_hash(RequestData.form(context))
+          result = Forms::SettingsForm.apply(card.fields, params, actor(context), "integrations.#{card.id}", clear: RequestData.form(context).fetch_all("clear[]"))
           unless result.ok?
             context.response.status_code = 422
             return page(card, result.errors, Forms::SettingsForm.submitted_values(card.fields, params))
@@ -68,9 +51,9 @@ module Hotdish
         end
 
         def test : String?
-          card = find_card(context.params.url["card"]?)
+          card = find_card(request.matched_route.params["card"]?)
           return not_found unless card && card.test_label
-          params = Forms::SettingsForm.params_hash(context.params.body)
+          params = Forms::SettingsForm.params_hash(RequestData.form(context))
           overrides, typed_secrets, problems = test_values(card, params)
           ok, message = if problems.empty?
                           Settings.with_overrides(overrides) { perform_test(card.id) }
@@ -93,10 +76,9 @@ module Hotdish
           values.merge!(submitted)
           secret_state = {} of String => Bool
           card.fields.each { |field| secret_state[field.key] = Settings.secret_set?(field.key) if field.secret? }
-          context.set "scripts", card.id == "s3" ? "js/system.js js/s3.js" : "js/system.js"
+          context.page.scripts = card.id == "s3" ? "js/system.js js/s3.js" : "js/system.js"
           tabs = CARDS.map { |item| {item.title, path(item), item.id == card.id} }
-          env = context
-          render "src/views/system/integration.ecr", "src/views/layout.ecr"
+          render "system/integration.ecr"
         end
 
         private def json_request? : Bool

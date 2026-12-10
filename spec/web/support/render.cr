@@ -1,8 +1,7 @@
-require "kemal"
-
 module WebSpec
   extend self
   include Hotdish::Web::Helpers
+  include Amber::Controller::Helpers::Render
 
   XSS = "<script>alert(1)</script>"
 
@@ -47,7 +46,7 @@ module WebSpec
   end
 
   def render_vms_index(rows : Array(Hotdish::Web::VmRow), hosts : Array(Hotdish::Web::HostRow) = [host], states : Array(String) = ["running"], state_filter : String = "", host_filter : Int64? = nil, filtered : Bool = false, query : String = "", view : String = "all", counts : Hash(String, Int32)? = nil, outside : Array({Hotdish::Web::HostRow, Hotdish::HostTypes::DomainInfo}) = [] of {Hotdish::Web::HostRow, Hotdish::HostTypes::DomainInfo}, left_alone : Array(Hotdish::VMs::Import::Ignored) = [] of Hotdish::VMs::Import::Ignored, sort : String = "name", dir : String = "asc", system_filter : String = "", backups_filter : String = "", since : Hash(Int64, Int64) = {} of Int64 => Int64, now : Int64 = Time.utc.to_unix, failed_times : Hash(Int64, Int64) = {} of Int64 => Int64, step_notes : Hash(Int64, String?) = {} of Int64 => String?) : String
-    env = self.env
+    context = self.env
     host_names = hosts.to_h { |entry| {entry.id, entry.name} }
     counts ||= {"all" => rows.size, "running" => rows.count { |row| row.state == "running" }, "stopped" => rows.count { |row| row.state == "shut_off" }, "attention" => rows.count(&.needs_attention?)}
     list = Hotdish::Web::VmList::Params.new(query, host_filter, state_filter, view, system_filter, backups_filter, sort, dir)
@@ -59,21 +58,21 @@ module WebSpec
   end
 
   def render_vms_new(form : Hotdish::Web::CreateForm, errors : Array(String) = [] of String, hosts : Array(Hotdish::Web::HostRow) = [host], images : Array(Hotdish::VMs::Image) = Hotdish::VMs::Images.enabled, saved_scripts : Array(Hotdish::VMs::Script) = [] of Hotdish::VMs::Script, keys : Array(Hotdish::SSHKeys::Key) = [key], free_addresses : Array(Hotdish::Web::FreeAddress) = [Hotdish::Web::FreeAddress.new("10.0.0.20", 1_i64, "10.0.0.0/24")], ip_truncated : Bool = false, private_choices : Array(Hotdish::Web::PrivateChoice) = [] of Hotdish::Web::PrivateChoice, firewalls : Array(Hotdish::Firewalls::Firewall) = [] of Hotdish::Firewalls::Firewall, placement : Hotdish::Web::PlacementPresenter::Result? = nil) : String
-    env = self.env
+    context = self.env
     io = IO::Memory.new
     ECR.embed "src/views/vms/new.ecr", io
     io.to_s
   end
 
   def render_vm_show(page : Hotdish::Web::VmPage) : String
-    env = self.env
+    context = self.env
     io = IO::Memory.new
     ECR.embed "src/views/vms/show.ecr", io
     io.to_s
   end
 
   def render_dashboard(hosts : Array(Hotdish::Web::HostRow), rows : Array(Hotdish::Web::VmRow), attention : Array(Hotdish::Web::DashboardPresenter::Attention) = [] of Hotdish::Web::DashboardPresenter::Attention, recent : Array(Hotdish::Jobs::Job) = [] of Hotdish::Jobs::Job, rooms : Hash(Int64, Hotdish::Web::CapacityPresenter::HostRoom) = {} of Int64 => Hotdish::Web::CapacityPresenter::HostRoom, entries : Array(Hotdish::Web::DashboardPresenter::ActivityEntry)? = nil) : String
-    env = self.env
+    context = self.env
     medium = Hotdish::Web::CapacityPresenter.preset
     busiest = Hotdish::Web::DashboardPresenter.busiest(rows)
     subject_paths = Hotdish::Web::JobSubjects.paths_for(recent)
@@ -84,7 +83,7 @@ module WebSpec
   end
 
   def render_jobs_index(jobs : Array(Hotdish::Jobs::Job)) : String
-    env = self.env
+    context = self.env
     subject_paths = Hotdish::Web::JobSubjects.paths_for(jobs)
     places = Hotdish::Web::Presenters::JobListing.places_for(jobs)
     filters = Hotdish::Web::Presenters::JobListing::Filters.new("all", "all", "", [] of {Int64, String})
@@ -95,7 +94,7 @@ module WebSpec
   end
 
   def render_job_show(job : Hotdish::Jobs::Job) : String
-    env = self.env
+    context = self.env
     subject_paths = Hotdish::Web::JobSubjects.paths_for([job])
     place = job.waiting? ? Hotdish::Jobs::Slots.place(job.id) : nil
     io = IO::Memory.new
@@ -104,21 +103,21 @@ module WebSpec
   end
 
   def render_scripts_index(scripts : Array(Hotdish::VMs::Script)) : String
-    env = self.env
+    context = self.env
     io = IO::Memory.new
     ECR.embed "src/views/scripts/index.ecr", io
     io.to_s
   end
 
   def render_script_form(script : Hotdish::VMs::Script?, name : String, body : String, error : String? = nil) : String
-    env = self.env
+    context = self.env
     io = IO::Memory.new
     ECR.embed "src/views/scripts/form.ecr", io
     io.to_s
   end
 
   def render_network(networks : Array(Hotdish::Web::HostNetwork), vm_names : Hash(Int64, String), form : Hotdish::Web::SubnetForm = Hotdish::Web::SubnetForm.defaults, error : String? = nil, v6_form : Hotdish::Web::Ipv6Form = Hotdish::Web::Ipv6Form.defaults, v6_error : String? = nil, addr_form : Hotdish::Web::HostIpForm = Hotdish::Web::HostIpForm.defaults, addr_error : String? = nil, picked_host : Int64? = nil) : String
-    env = self.env
+    context = self.env
     hosts = networks.map(&.host)
     v6_blocks = Hotdish::Web::NetworkPresenter.ipv6_rows(networks)
     v6_show_host = true
@@ -131,7 +130,7 @@ module WebSpec
   end
 
   def render_drift(drifts : Array(Hotdish::Web::HostDrift)) : String
-    env = self.env
+    context = self.env
     io = IO::Memory.new
     ECR.embed "src/views/drift/index.ecr", io
     io.to_s

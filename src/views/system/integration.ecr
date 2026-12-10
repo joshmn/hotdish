@@ -23,12 +23,12 @@
     <p class="text-body-secondary"><%= h(note) %></p>
     <% end %>
     <form method="post" action="<%= h(Hotdish::Web::Forms::IntegrationForm.path(card)) %>" data-integration-form>
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <% if card.id == "s3" %>
-      <%= render "src/views/system/_s3_fields.ecr" %>
+      <%= render partial: "system/_s3_fields.ecr" %>
       <% else %>
       <% card.fields.each do |field| %>
-      <%= render "src/views/system/_field.ecr" %>
+      <%= render partial: "system/_field.ecr" %>
       <% end %>
       <% end %>
       <div data-integration-result aria-live="polite">

@@ -15,89 +15,24 @@ module Hotdish
         Log = ::Log.for("web.snapshots")
 
         def self.routes : Nil
-          post "/vms/:name/snapshots" do |env|
-            Hotdish::Web::Controllers::SnapshotsController.new(env).create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/snapshots/:snapshot/revert" do |env|
-            Hotdish::Web::Controllers::SnapshotsController.new(env).revert
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/snapshots/:snapshot/delete" do |env|
-            Hotdish::Web::Controllers::SnapshotsController.new(env).delete
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms/:name/snapshots" do |env|
-            Hotdish::Web::Controllers::SnapshotsController.new(env).api_index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/snapshots" do |env|
-            Hotdish::Web::Controllers::SnapshotsController.new(env).api_create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/snapshots/:snapshot/revert" do |env|
-            Hotdish::Web::Controllers::SnapshotsController.new(env).api_revert
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/snapshots/:snapshot/delete" do |env|
-            Hotdish::Web::Controllers::SnapshotsController.new(env).api_delete
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/vms/:name/snapshot-schedule" do |env|
-            Hotdish::Web::Controllers::SnapshotsController.new(env).schedule
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/snapshot-schedule" do |env|
-            Hotdish::Web::Controllers::SnapshotsController.new(env).save_schedule
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/snapshot-schedule/reset" do |env|
-            Hotdish::Web::Controllers::SnapshotsController.new(env).reset_schedule
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms/:name/snapshot-schedule" do |env|
-            Hotdish::Web::Controllers::SnapshotsController.new(env).api_schedule
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/snapshot-schedule" do |env|
-            Hotdish::Web::Controllers::SnapshotsController.new(env).api_save_schedule
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          put "/api/v1/vms/:name/snapshot-schedule" do |env|
-            Hotdish::Web::Controllers::SnapshotsController.new(env).api_save_schedule
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/snapshot-schedule/reset" do |env|
-            Hotdish::Web::Controllers::SnapshotsController.new(env).api_reset_schedule
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :post, "/vms/:name/snapshots", Hotdish::Web::Controllers::SnapshotsController, :create
+            route :post, "/vms/:name/snapshots/:snapshot/revert", Hotdish::Web::Controllers::SnapshotsController, :revert
+            route :post, "/vms/:name/snapshots/:snapshot/delete", Hotdish::Web::Controllers::SnapshotsController, :delete
+            route :get, "/api/v1/vms/:name/snapshots", Hotdish::Web::Controllers::SnapshotsController, :api_index
+            route :head, "/api/v1/vms/:name/snapshots", Hotdish::Web::Controllers::SnapshotsController, :api_index
+            route :post, "/api/v1/vms/:name/snapshots", Hotdish::Web::Controllers::SnapshotsController, :api_create
+            route :post, "/api/v1/vms/:name/snapshots/:snapshot/revert", Hotdish::Web::Controllers::SnapshotsController, :api_revert
+            route :post, "/api/v1/vms/:name/snapshots/:snapshot/delete", Hotdish::Web::Controllers::SnapshotsController, :api_delete
+            route :get, "/vms/:name/snapshot-schedule", Hotdish::Web::Controllers::SnapshotsController, :schedule
+            route :head, "/vms/:name/snapshot-schedule", Hotdish::Web::Controllers::SnapshotsController, :schedule
+            route :post, "/vms/:name/snapshot-schedule", Hotdish::Web::Controllers::SnapshotsController, :save_schedule
+            route :post, "/vms/:name/snapshot-schedule/reset", Hotdish::Web::Controllers::SnapshotsController, :reset_schedule
+            route :get, "/api/v1/vms/:name/snapshot-schedule", Hotdish::Web::Controllers::SnapshotsController, :api_schedule
+            route :head, "/api/v1/vms/:name/snapshot-schedule", Hotdish::Web::Controllers::SnapshotsController, :api_schedule
+            route :post, "/api/v1/vms/:name/snapshot-schedule", Hotdish::Web::Controllers::SnapshotsController, :api_save_schedule
+            route :put, "/api/v1/vms/:name/snapshot-schedule", Hotdish::Web::Controllers::SnapshotsController, :api_save_schedule
+            route :post, "/api/v1/vms/:name/snapshot-schedule/reset", Hotdish::Web::Controllers::SnapshotsController, :api_reset_schedule
           end
         end
 
@@ -121,7 +56,7 @@ module Hotdish
         def api_revert : String
           Api.vm(context) do |vm|
             typed = Params.confirm_name(Params.from_request(context))
-            job_id = Hotdish::Snapshots::Service.revert(vm, context.params.url["snapshot"], typed, actor(context))
+            job_id = Hotdish::Snapshots::Service.revert(vm, request.matched_route.params["snapshot"], typed, actor(context))
             response.status_code = 202
             {job_id: job_id}.to_json
           end
@@ -129,7 +64,7 @@ module Hotdish
 
         def api_delete : String
           Api.vm(context) do |vm|
-            job_id = Hotdish::Snapshots::Service.delete(vm, context.params.url["snapshot"], actor(context))
+            job_id = Hotdish::Snapshots::Service.delete(vm, request.matched_route.params["snapshot"], actor(context))
             response.status_code = 202
             {job_id: job_id}.to_json
           end
@@ -186,13 +121,12 @@ module Hotdish
           title = "#{vm.name} snapshot schedule"
           nav = "vms"
           plan = SnapshotsPresenter.schedule_view(vm.id)
-          env = context
-          render "src/views/vms/snapshot_schedule.ecr", "src/views/layout.ecr"
+          render "vms/snapshot_schedule.ecr"
         end
 
         def save_schedule : String
           with_vm do |vm|
-            fields = strings(Params.from_form(context.params.body))
+            fields = strings(Params.from_form(RequestData.form(context)))
             begin
               Hotdish::Snapshots::Policy.save(vm, Hotdish::Snapshots::Policy.parse(fields), actor(context))
               redirect_with(context, tab_path(vm), "success", "Saved the snapshot schedule for #{vm.name}.")
@@ -210,7 +144,7 @@ module Hotdish
 
         def create : String
           with_vm do |vm|
-            created = Hotdish::Snapshots::Service.create(vm, Params.text(Params.from_form(context.params.body), "description"), actor(context))
+            created = Hotdish::Snapshots::Service.create(vm, Params.text(Params.from_form(RequestData.form(context)), "description"), actor(context))
             if created.snapshot
               redirect_with(context, tab_path(vm), "success", "Took a snapshot of #{vm.name}.")
             else
@@ -221,16 +155,16 @@ module Hotdish
 
         def revert : String
           with_vm do |vm|
-            typed = Params.confirm_name(Params.from_form(context.params.body))
-            Hotdish::Snapshots::Service.revert(vm, context.params.url["snapshot"], typed, actor(context))
-            redirect_with(context, tab_path(vm), "success", "Rolling #{vm.name} back to #{context.params.url["snapshot"]}.")
+            typed = Params.confirm_name(Params.from_form(RequestData.form(context)))
+            Hotdish::Snapshots::Service.revert(vm, request.matched_route.params["snapshot"], typed, actor(context))
+            redirect_with(context, tab_path(vm), "success", "Rolling #{vm.name} back to #{request.matched_route.params["snapshot"]}.")
           end
         end
 
         def delete : String
           with_vm do |vm|
-            Hotdish::Snapshots::Service.delete(vm, context.params.url["snapshot"], actor(context))
-            redirect_with(context, tab_path(vm), "success", "Deleting snapshot #{context.params.url["snapshot"]} from #{vm.name}.")
+            Hotdish::Snapshots::Service.delete(vm, request.matched_route.params["snapshot"], actor(context))
+            redirect_with(context, tab_path(vm), "success", "Deleting snapshot #{request.matched_route.params["snapshot"]} from #{vm.name}.")
           end
         end
       end

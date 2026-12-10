@@ -28,14 +28,14 @@
 </section>
 
 <% unless vm.protected? %>
-<%= render "src/views/vms/_reinstall_modal.ecr" %>
+<%= render partial: "vms/_reinstall_modal.ecr" %>
 <% end %>
 
 <% unless vm.protected? %>
 <div class="modal fade" id="modal_delete_vm" tabindex="-1" aria-labelledby="modal_delete_vm_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/delete" data-confirm-name="<%= h(vm.name) %>">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_delete_vm_title">Delete <%= h(vm.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

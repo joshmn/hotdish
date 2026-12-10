@@ -14,53 +14,17 @@ module Hotdish
         Log = ::Log.for("web.bring_in")
 
         def self.routes : Nil
-          get "/hosts/:id/bring-in" do |env|
-            Hotdish::Web::Controllers::BringInController.new(env).page
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/hosts/:id/bring-in" do |env|
-            Hotdish::Web::Controllers::BringInController.new(env).start
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/hosts/:id/outside/ignore" do |env|
-            Hotdish::Web::Controllers::BringInController.new(env).ignore
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/hosts/:id/outside/unignore" do |env|
-            Hotdish::Web::Controllers::BringInController.new(env).unignore
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/hosts/:id/bring-in" do |env|
-            Hotdish::Web::Controllers::BringInController.new(env).api_survey
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/hosts/:id/bring-in" do |env|
-            Hotdish::Web::Controllers::BringInController.new(env).api_start
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/hosts/:id/outside/ignore" do |env|
-            Hotdish::Web::Controllers::BringInController.new(env).api_ignore
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/hosts/:id/outside/unignore" do |env|
-            Hotdish::Web::Controllers::BringInController.new(env).api_unignore
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/hosts/:id/bring-in", Hotdish::Web::Controllers::BringInController, :page
+            route :head, "/hosts/:id/bring-in", Hotdish::Web::Controllers::BringInController, :page
+            route :post, "/hosts/:id/bring-in", Hotdish::Web::Controllers::BringInController, :start
+            route :post, "/hosts/:id/outside/ignore", Hotdish::Web::Controllers::BringInController, :ignore
+            route :post, "/hosts/:id/outside/unignore", Hotdish::Web::Controllers::BringInController, :unignore
+            route :get, "/api/v1/hosts/:id/bring-in", Hotdish::Web::Controllers::BringInController, :api_survey
+            route :head, "/api/v1/hosts/:id/bring-in", Hotdish::Web::Controllers::BringInController, :api_survey
+            route :post, "/api/v1/hosts/:id/bring-in", Hotdish::Web::Controllers::BringInController, :api_start
+            route :post, "/api/v1/hosts/:id/outside/ignore", Hotdish::Web::Controllers::BringInController, :api_ignore
+            route :post, "/api/v1/hosts/:id/outside/unignore", Hotdish::Web::Controllers::BringInController, :api_unignore
           end
         end
 
@@ -100,7 +64,7 @@ module Hotdish
         end
 
         def page(error : String? = nil) : String
-          id = context.params.url["id"].to_i64?
+          id = request.matched_route.params["id"].to_i64?
           name = id && Hotdish.db.reader.query_one?("SELECT name FROM hosts WHERE id = ?", id, as: String)
           return Pages.not_found(context, "hosts", "Host not found", "That host doesn't exist.", "/hosts", "Back to hosts") unless id && name
           host_name = name
@@ -114,13 +78,12 @@ module Hotdish
           end
           title = "Bring in VMs"
           nav = "hosts"
-          env = context
-          render "src/views/hosts/bring_in.ecr", "src/views/layout.ecr"
+          render "hosts/bring_in.ecr"
         end
 
         def start : String
           id = host_id()
-          fields = Params.from_form(context.params.body)
+          fields = Params.from_form(RequestData.form(context))
           at = nil.as(Time?)
           if Params.text(fields, "restart") == "schedule"
             at = Params.restart_at(fields) || raise Hotdish::VMs::ValidationError.new("pick a time for the restart")
@@ -135,7 +98,7 @@ module Hotdish
 
         def leave_alone(ignore : Bool) : String
           id = host_id()
-          fields = Params.from_form(context.params.body)
+          fields = Params.from_form(RequestData.form(context))
           if ignore
             name = Params.text(fields, "name") || ""
             Hotdish::VMs::Import.ignore(id, name, actor(context))
@@ -145,7 +108,7 @@ module Hotdish
             redirect_with(context, back(fields), "success", "Hot Dish will list that VM again.")
           end
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
-          redirect_with(context, back(Params.from_form(context.params.body)), "error", VMPresenter.sentence(error.message))
+          redirect_with(context, back(Params.from_form(RequestData.form(context))), "error", VMPresenter.sentence(error.message))
         end
 
         def picks(fields : Params::Fields) : Array(Hotdish::VMs::Service::ImportPick)
@@ -159,7 +122,7 @@ module Hotdish
         end
 
         private def host_id : Int64
-          id = context.params.url["id"].to_i64?
+          id = request.matched_route.params["id"].to_i64?
           found = id && Hotdish.db.reader.query_one?("SELECT id FROM hosts WHERE id = ?", id, as: Int64)
           found || raise Hotdish::VMs::NotFoundError.new("that host doesn't exist")
         end

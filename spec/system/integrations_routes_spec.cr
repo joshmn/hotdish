@@ -63,6 +63,26 @@ describe "integrations page" do
     details.to_json.should_not contain("TOPSECRETVALUE")
   end
 
+  it "preserves repeated secret clear fields in a multipart submission" do
+    browser = signed_in_browser
+    Hotdish::Settings.set_secret("s3.access_key", "ACCESSSECRET")
+    Hotdish::Settings.set_secret("s3.secret_key", "SIGNINGSECRET")
+    fields = s3_form(browser).to_a + [{"clear[]", "s3.access_key"}, {"clear[]", "s3.secret_key"}]
+    boundary = "clear-secrets-boundary"
+    body = String.build do |io|
+      fields.each do |name, value|
+        io << "--#{boundary}\r\nContent-Disposition: form-data; name=\"#{name}\"\r\n\r\n#{value}\r\n"
+      end
+      io << "--#{boundary}--\r\n"
+    end
+    reply = browser.post_raw("/system/integrations/s3", body, "multipart/form-data; boundary=#{boundary}")
+    reply.status.should eq(302)
+    Hotdish::Settings.secret_set?("s3.access_key").should be_false
+    Hotdish::Settings.secret_set?("s3.secret_key").should be_false
+    details = Hotdish.db.reader.query_one("SELECT details FROM audit_log WHERE action = 'settings.update' ORDER BY id DESC LIMIT 1", as: String)
+    JSON.parse(details)["cleared"].as_a.map(&.as_s).should eq(["s3.access_key", "s3.secret_key"])
+  end
+
   it "refuses to clear a plain field or a secret from another card" do
     browser = signed_in_browser
     body = URI::Params.build do |params|

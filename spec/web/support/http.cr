@@ -71,10 +71,7 @@ class WebBrowser
     io = IO::Memory.new
     response = HTTP::Server::Response.new(io)
     context = HTTP::Server::Context.new(request, response)
-    handlers = [Kemal::ExceptionHandler.new, Hotdish::Web::ErrorPageHandler.new, Hotdish::Web::PanelMoveHandler.new, Hotdish::Web::AuthHandler.new, Hotdish::Web::CsrfHandler.new, Kemal::RouteHandler::INSTANCE] of HTTP::Handler
-    handlers.each_cons(2) { |pair| pair[0].next = pair[1] }
-    handlers.last.next = ->(ctx : HTTP::Server::Context) { ctx.response.status_code = 404; nil }
-    handlers.first.call(context)
+    Hotdish::Web::App.handler.call(context)
     response.close
     io.rewind
     parsed = HTTP::Client::Response.from_io(io)

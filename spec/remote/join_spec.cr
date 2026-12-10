@@ -1,5 +1,5 @@
 require "./rigs"
-require "kemal"
+require "amber"
 require "../../src/hotdish/remote/join"
 require "../../src/hotdish/remote/installer/local_bridge"
 require "../../src/hotdish/web/helpers"
@@ -449,7 +449,7 @@ describe "join command on the panel" do
     html.should contain("Waiting for the host to run the command")
     html.should contain("It expires in 60 minutes.")
     html.should contain(%(data-join-state="running" hidden))
-    context.get("scripts").should eq("js/system.js js/join.js")
+    context.page.scripts.should eq("js/system.js js/join.js")
     form = Hotdish::Web::Controllers::HostsController.new(JoinSpec.context("/hosts/new?via=command")).new_server
     form.should_not contain("data-join-watch")
   end
@@ -471,7 +471,7 @@ describe "join command on the panel" do
       job_id = message["data"]["job_id"].as_i64
       job_id.should eq(Hotdish::Remote::Join.find(created.row.id).not_nil!.job_id)
       context = JoinSpec.context("/hosts/joins/#{created.row.id}")
-      context.params.url["id"] = created.row.id.to_s
+      context.request.matched_route.params["id"] = created.row.id.to_s
       state = JSON.parse(Hotdish::Web::Controllers::HostsController.new(context).join_state)
       state["status"].as_s.should eq("running")
       state["job_id"].as_i64.should eq(job_id)
@@ -485,11 +485,11 @@ describe "join command on the panel" do
   end
 
   it "routes the state lookup to the join, not to a host tab" do
-    router = Kemal::RouteHandler::INSTANCE
-    Hotdish::Web::Controllers::HostsController.routes unless router.lookup_route("GET", "/hosts/joins/1").found?
-    found = router.lookup_route("GET", "/hosts/joins/5")
+    router = Amber::Server.router
+    Hotdish::Web::Controllers::HostsController.routes unless router.match("GET", "/hosts/joins/1").found?
+    found = router.match("GET", "/hosts/joins/5")
     found.found?.should be_true
-    found.payload.path.should eq("/hosts/joins/:id")
+    found.payload.not_nil!.resource.should eq("/hosts/joins/:id")
     found.params["id"].should eq("5")
   end
 

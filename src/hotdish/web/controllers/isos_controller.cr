@@ -17,119 +17,29 @@ module Hotdish
         Log = ::Log.for("web.isos")
 
         def self.routes : Nil
-          post "/hosts/:id/isos" do |env|
-            IsosController.new(env).add_url
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/hosts/:id/isos/virtio" do |env|
-            IsosController.new(env).add_virtio
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/hosts/:id/isos/:iso_id/delete" do |env|
-            IsosController.new(env).delete
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/hosts/:id/iso-folder" do |env|
-            IsosController.new(env).save_folder
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/vms/new/iso" do |env|
-            IsosController.new(env).new
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/iso" do |env|
-            IsosController.new(env).create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/eject-iso" do |env|
-            IsosController.new(env).eject
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/isos" do |env|
-            IsosController.new(env).api_index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/hosts/:id/isos" do |env|
-            IsosController.new(env).api_host_isos
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/hosts/:id/isos" do |env|
-            IsosController.new(env).api_add_url
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/hosts/:id/isos/virtio" do |env|
-            IsosController.new(env).api_add_virtio
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/hosts/:id/isos/uploads" do |env|
-            IsosController.new(env).api_begin_upload
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          put "/api/v1/isos/:iso_id/upload" do |env|
-            IsosController.new(env).api_upload_chunk
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/isos/:iso_id/upload/finish" do |env|
-            IsosController.new(env).api_finish_upload
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/isos/:iso_id/upload/cancel" do |env|
-            IsosController.new(env).api_cancel_upload
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/isos/:iso_id/delete" do |env|
-            IsosController.new(env).api_delete
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/hosts/:id/iso-folder" do |env|
-            IsosController.new(env).api_save_folder
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/iso" do |env|
-            IsosController.new(env).api_create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/eject-iso" do |env|
-            IsosController.new(env).api_eject
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :post, "/hosts/:id/isos", IsosController, :add_url
+            route :post, "/hosts/:id/isos/virtio", IsosController, :add_virtio
+            route :post, "/hosts/:id/isos/:iso_id/delete", IsosController, :delete
+            route :post, "/hosts/:id/iso-folder", IsosController, :save_folder
+            route :get, "/vms/new/iso", IsosController, :new
+            route :head, "/vms/new/iso", IsosController, :new
+            route :post, "/vms/iso", IsosController, :create
+            route :post, "/vms/:name/eject-iso", IsosController, :eject
+            route :get, "/api/v1/isos", IsosController, :api_index
+            route :head, "/api/v1/isos", IsosController, :api_index
+            route :get, "/api/v1/hosts/:id/isos", IsosController, :api_host_isos
+            route :head, "/api/v1/hosts/:id/isos", IsosController, :api_host_isos
+            route :post, "/api/v1/hosts/:id/isos", IsosController, :api_add_url
+            route :post, "/api/v1/hosts/:id/isos/virtio", IsosController, :api_add_virtio
+            route :post, "/api/v1/hosts/:id/isos/uploads", IsosController, :api_begin_upload
+            route :put, "/api/v1/isos/:iso_id/upload", IsosController, :api_upload_chunk
+            route :post, "/api/v1/isos/:iso_id/upload/finish", IsosController, :api_finish_upload
+            route :post, "/api/v1/isos/:iso_id/upload/cancel", IsosController, :api_cancel_upload
+            route :post, "/api/v1/isos/:iso_id/delete", IsosController, :api_delete
+            route :post, "/api/v1/hosts/:id/iso-folder", IsosController, :api_save_folder
+            route :post, "/api/v1/vms/iso", IsosController, :api_create
+            route :post, "/api/v1/vms/:name/eject-iso", IsosController, :api_eject
           end
         end
 
@@ -143,7 +53,7 @@ module Hotdish
 
         def api_host_isos : String
           Api.call(context) do
-            host = Presenters::HostLookup.connected_host!(context.params.url["id"])
+            host = Presenters::HostLookup.connected_host!(request.matched_route.params["id"])
             listing = Hotdish::Isos.listing(host)
             users = Hotdish::Isos::Repo.users_for(listing.isos.map(&.id))
             {host: host.name, folder: listing.folder, free_bytes: listing.free_bytes, error: listing.error, isos: listing.isos.map { |iso| Presenters::Iso.to_json_hash(iso, users.fetch(iso.id, [] of String)) }}.to_json
@@ -152,7 +62,7 @@ module Hotdish
 
         def api_add_url : String
           Api.call(context) do
-            host = Presenters::HostLookup.connected_host!(context.params.url["id"])
+            host = Presenters::HostLookup.connected_host!(request.matched_route.params["id"])
             fields = Params.from_request(context)
             url = Params.text(fields, "url") || raise Hotdish::VMs::ValidationError.new("send the url of the ISO")
             iso, job_id = Hotdish::Isos.add_url(host, url, Params.text(fields, "name"), Params.text(fields, "checksum", "sha256", "sha512"), actor(context))
@@ -163,7 +73,7 @@ module Hotdish
 
         def api_add_virtio : String
           Api.call(context) do
-            iso, job_id = Hotdish::Isos.add_virtio(Presenters::HostLookup.connected_host!(context.params.url["id"]), actor(context))
+            iso, job_id = Hotdish::Isos.add_virtio(Presenters::HostLookup.connected_host!(request.matched_route.params["id"]), actor(context))
             context.response.status_code = 202
             {job_id: job_id, iso: Presenters::Iso.to_json_hash(iso)}.to_json
           end
@@ -171,7 +81,7 @@ module Hotdish
 
         def api_begin_upload : String
           Api.call(context) do
-            host = Presenters::HostLookup.connected_host!(context.params.url["id"])
+            host = Presenters::HostLookup.connected_host!(request.matched_route.params["id"])
             fields = Params.from_request(context)
             name = Params.text(fields, "name") || raise Hotdish::VMs::ValidationError.new("send the name of the ISO")
             size = Params.int(Params.text(fields, "size_bytes", "size"), "size_bytes") || raise Hotdish::VMs::ValidationError.new("send size_bytes")
@@ -215,7 +125,7 @@ module Hotdish
 
         def api_save_folder : String
           Api.call(context) do
-            host = Presenters::HostLookup.connected_host!(context.params.url["id"])
+            host = Presenters::HostLookup.connected_host!(request.matched_route.params["id"])
             fields = Params.from_request(context)
             Hotdish::Isos.set_folder(host, Params.text(fields, "folder") || "", actor(context))
             {folder: Hotdish::Isos.folder_for(host.id)}.to_json
@@ -249,7 +159,7 @@ module Hotdish
         end
 
         def api_iso : Hotdish::Isos::Iso
-          id = context.params.url["iso_id"]?.try(&.to_i64?) || raise Hotdish::VMs::NotFoundError.new("that ISO doesn't exist")
+          id = request.matched_route.params["iso_id"]?.try(&.to_i64?) || raise Hotdish::VMs::NotFoundError.new("that ISO doesn't exist")
           Hotdish::Isos::Repo.find!(id)
         end
 
@@ -288,7 +198,7 @@ module Hotdish
         end
 
         def host_row : {Int64, Host?}?
-          id = context.params.url["id"]?.try(&.to_i64?)
+          id = request.matched_route.params["id"]?.try(&.to_i64?)
           return unless id
           return unless Hotdish.db.reader.query_one?("SELECT 1 FROM hosts WHERE id = ?", id, as: Int32)
           {id, Hotdish::Hosts.get?(id)}
@@ -307,7 +217,7 @@ module Hotdish
           return redirect_with(context, "/hosts", "error", "That host doesn't exist.") unless found
           id, host = found
           return redirect_with(context, isos_path(id), "error", "That host isn't connected right now.") unless host
-          body = context.params.body
+          body = RequestData.form(context)
           iso, _job = Hotdish::Isos.add_url(host, body["url"]? || "", body["name"]?, body["checksum"]?, actor(context))
           redirect_with(context, isos_path(id), "success", "Downloading #{iso.name}. It's ready to use once the download finishes and checks out.")
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
@@ -329,7 +239,7 @@ module Hotdish
           found = host_row()
           return redirect_with(context, "/hosts", "error", "That host doesn't exist.") unless found
           id = found[0]
-          iso = context.params.url["iso_id"]?.try(&.to_i64?).try { |iso_id| Hotdish::Isos::Repo.find?(iso_id) }
+          iso = request.matched_route.params["iso_id"]?.try(&.to_i64?).try { |iso_id| Hotdish::Isos::Repo.find?(iso_id) }
           return redirect_with(context, isos_path(id), "error", "There's no such ISO on that host.") unless iso && iso.host_id == id
           Hotdish::Isos.delete(iso, actor(context))
           redirect_with(context, isos_path(id), "success", "Deleted #{iso.name}.")
@@ -343,7 +253,7 @@ module Hotdish
           id, host = found
           settings = host_path(id, "settings")
           return redirect_with(context, settings, "error", "That host isn't connected right now.") unless host
-          Hotdish::Isos.set_folder(host, context.params.body["folder"]? || "", actor(context))
+          Hotdish::Isos.set_folder(host, RequestData.form(context)["folder"]? || "", actor(context))
           redirect_with(context, settings, "success", "#{host.name} keeps new ISOs in #{Hotdish::Isos.folder_for(id)} from now on.")
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
           redirect_with(context, host_path(found.try(&.[0]) || 0_i64, "settings"), "error", VMPresenter.sentence(error.message))
@@ -368,12 +278,11 @@ module Hotdish
             ram: Params.mb_label(Hotdish::Settings.int("vm.ram_mb").to_i64),
             disk: Params.gb_label(Hotdish::Settings.int("vm.disk_gb").to_i64)
           )
-          env = context
-          render "src/views/vms/new_iso.ecr", "src/views/layout.ecr"
+          render "vms/new_iso.ecr"
         end
 
         def create : String
-          fields = Params.from_form(context.params.body)
+          fields = Params.from_form(RequestData.form(context))
           begin
             params = iso_params(fields)
             vm, _job_id = Hotdish::VMs::IsoInstalls.create(params, actor(context))
@@ -406,14 +315,14 @@ module Hotdish
         end
 
         def eject : String
-          name = context.params.url["name"]
+          name = request.matched_route.params["name"]
           vm = Hotdish::VMs::Repo.find_by_name?(name)
           return redirect_with(context, "/vms", "error", "No VM is called #{name}.") unless vm
           ejected = Hotdish::VMs::IsoInstalls.eject(vm, actor(context))
           message = ejected.empty? ? "The CD drive was already empty. #{vm.name} boots from its disk now." : "Ejected #{ejected.map { |path| File.basename(path) }.join(" and ")}. #{vm.name} boots from its disk now."
           redirect_with(context, VMPresenter.path(vm.name), "success", message)
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
-          redirect_with(context, VMPresenter.path(context.params.url["name"]), "error", VMPresenter.sentence(error.message))
+          redirect_with(context, VMPresenter.path(request.matched_route.params["name"]), "error", VMPresenter.sentence(error.message))
         end
       end
     end

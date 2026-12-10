@@ -9,11 +9,9 @@ module Hotdish
     module Controllers
       class DashboardController < Controller
         def self.routes : Nil
-          get "/" do |env|
-            DashboardController.new(env).index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/", DashboardController, :index
+            route :head, "/", DashboardController, :index
           end
         end
 
@@ -32,9 +30,8 @@ module Hotdish
           busiest = DashboardPresenter.busiest(rows)
           recent = DashboardPresenter.activity_entries(::Hotdish::Jobs.recent(DashboardPresenter::ACTIVITY_SCAN))
           subject_paths = JobSubjects.paths_for(recent.map(&.job))
-          context.set "scripts", "js/dashboard.js"
-          env = context
-          render "src/views/dashboard/index.ecr", "src/views/layout.ecr"
+          context.page.scripts = "js/dashboard.js"
+          render "dashboard/index.ecr"
         end
       end
     end

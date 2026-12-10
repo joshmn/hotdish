@@ -16,14 +16,14 @@
   <% end %>
   <div class="ms-auto d-flex flex-wrap gap-2">
     <% if page.tab == "protect" && page.backups_tab %>
-    <%= render "src/views/vms/_protect_actions.ecr" %>
+    <%= render partial: "vms/_protect_actions.ecr" %>
     <% else %>
     <% if (running && vm.status == "ready") || vm.rescue? %>
     <a class="btn btn-outline-secondary" href="<%= h(path) %>/terminal<%= vm.rescue? ? "?mode=serial" : "" %>">Open terminal</a>
     <% end %>
     <% if running %>
     <form method="post" action="<%= h(path) %>/reboot">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <button class="btn btn-outline-secondary" type="submit"<%= usable ? "" : " disabled" %>>Reboot</button>
     </form>
     <% end %>
@@ -34,14 +34,14 @@
         <% if running %>
         <li>
           <form method="post" action="<%= h(path) %>/stop">
-            <%= csrf_field(env) %>
+            <%= csrf_field(context) %>
             <button class="dropdown-item" type="submit"<%= locked ? " disabled" : "" %>>Stop</button>
           </form>
         </li>
         <% end %>
         <li>
           <form method="post" action="<%= h(path) %>/force-off">
-            <%= csrf_field(env) %>
+            <%= csrf_field(context) %>
             <button class="dropdown-item" type="submit"<%= locked ? " disabled" : "" %>>Force off</button>
           </form>
         </li>
@@ -52,7 +52,7 @@
     </div>
     <% elsif !page.state.in?("moving", "host_offline") && !vm.rescue? %>
     <form method="post" action="<%= h(path) %>/start">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <button class="btn btn-primary" type="submit"<%= usable ? "" : " disabled" %>>Start</button>
     </form>
     <% end %>

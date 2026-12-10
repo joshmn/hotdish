@@ -1,7 +1,7 @@
 <div class="modal fade" id="backup-delete-modal" tabindex="-1" aria-labelledby="backup-delete-title" aria-hidden="true" data-backup-modal>
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="" data-backup-form>
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <input type="hidden" name="return" value="<%= h(delete_return) %>">
       <div class="modal-header">
         <h2 class="modal-title h5" id="backup-delete-title">Delete backup</h2>

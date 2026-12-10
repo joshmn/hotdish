@@ -18,137 +18,38 @@ module Hotdish
         include Forms::BackupSchedule
 
         def self.routes : Nil
-          get "/backups" do |env|
-            BackupsController.new(env).index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/backups/usage" do |env|
-            BackupsController.new(env).usage
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/backups/:id/restore" do |env|
-            BackupsController.new(env).restore_form
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/backups/:id/restore-estimate" do |env|
-            BackupsController.new(env).api_restore_estimate
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/backups/vms/:name" do |env|
-            BackupsController.new(env).vm
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/backups/vms/:name/backup" do |env|
-            BackupsController.new(env).create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/backups/vms/:name/drill" do |env|
-            BackupsController.new(env).drill
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/backups/vms/:name/schedule" do |env|
-            BackupsController.new(env).update_schedule
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/backups/vms/:name/schedule/defaults" do |env|
-            BackupsController.new(env).reset_schedule
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms/:name/backups/schedule" do |env|
-            BackupsController.new(env).api_schedule
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          put "/api/v1/vms/:name/backups/schedule" do |env|
-            BackupsController.new(env).api_update_schedule
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/backups/:id/restore" do |env|
-            BackupsController.new(env).restore
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/backups/:id/delete" do |env|
-            BackupsController.new(env).destroy
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/backups/:id/manifest" do |env|
-            BackupsController.new(env).manifest
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/backups/jobs/:id/cancel" do |env|
-            BackupsController.new(env).cancel_job
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/backups/key" do |env|
-            BackupsController.new(env).key
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/backups/key/identity" do |env|
-            BackupsController.new(env).identity
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/backups/key/confirm" do |env|
-            BackupsController.new(env).confirm_key
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/backups/key/kit" do |env|
-            BackupsController.new(env).recovery_kit
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/backups" do |env|
-            BackupsController.new(env).api_create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms/:name/backups" do |env|
-            BackupsController.new(env).api_index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/backups/:id/restore" do |env|
-            BackupsController.new(env).api_restore
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/backups", BackupsController, :index
+            route :head, "/backups", BackupsController, :index
+            route :get, "/backups/usage", BackupsController, :usage
+            route :head, "/backups/usage", BackupsController, :usage
+            route :get, "/backups/:id/restore", BackupsController, :restore_form
+            route :head, "/backups/:id/restore", BackupsController, :restore_form
+            route :get, "/api/v1/backups/:id/restore-estimate", BackupsController, :api_restore_estimate
+            route :head, "/api/v1/backups/:id/restore-estimate", BackupsController, :api_restore_estimate
+            route :get, "/backups/vms/:name", BackupsController, :vm
+            route :head, "/backups/vms/:name", BackupsController, :vm
+            route :post, "/backups/vms/:name/backup", BackupsController, :create
+            route :post, "/backups/vms/:name/drill", BackupsController, :drill
+            route :post, "/backups/vms/:name/schedule", BackupsController, :update_schedule
+            route :post, "/backups/vms/:name/schedule/defaults", BackupsController, :reset_schedule
+            route :get, "/api/v1/vms/:name/backups/schedule", BackupsController, :api_schedule
+            route :head, "/api/v1/vms/:name/backups/schedule", BackupsController, :api_schedule
+            route :put, "/api/v1/vms/:name/backups/schedule", BackupsController, :api_update_schedule
+            route :post, "/backups/:id/restore", BackupsController, :restore
+            route :post, "/backups/:id/delete", BackupsController, :destroy
+            route :get, "/backups/:id/manifest", BackupsController, :manifest
+            route :head, "/backups/:id/manifest", BackupsController, :manifest
+            route :post, "/backups/jobs/:id/cancel", BackupsController, :cancel_job
+            route :get, "/backups/key", BackupsController, :key
+            route :head, "/backups/key", BackupsController, :key
+            route :post, "/backups/key/identity", BackupsController, :identity
+            route :post, "/backups/key/confirm", BackupsController, :confirm_key
+            route :post, "/backups/key/kit", BackupsController, :recovery_kit
+            route :post, "/api/v1/vms/:name/backups", BackupsController, :api_create
+            route :get, "/api/v1/vms/:name/backups", BackupsController, :api_index
+            route :head, "/api/v1/vms/:name/backups", BackupsController, :api_index
+            route :post, "/api/v1/backups/:id/restore", BackupsController, :api_restore
           end
         end
 
@@ -160,9 +61,8 @@ module Hotdish
           totals = Presenter.totals
           database = BK::Store.database_backups(1).first?
           deleted = Presenter.deleted_groups
-          context.set "scripts", "js/backups.js"
-          env = context
-          render "src/views/backups/index.ecr", "src/views/layout.ecr"
+          context.page.scripts = "js/backups.js"
+          render "backups/index.ecr"
         end
 
         def usage : String?
@@ -170,12 +70,11 @@ module Hotdish
           nav = "backups"
           usage = ::Hotdish::Web::BackupUsage.build
           destination = Presenter.destination
-          env = context
-          render "src/views/backups/usage.ecr", "src/views/layout.ecr"
+          render "backups/usage.ecr"
         end
 
         def restore_form : String?
-          backup = context.params.url["id"].to_i64?.try { |id| BK::Store.backup(id) }
+          backup = request.matched_route.params["id"].to_i64?.try { |id| BK::Store.backup(id) }
           return not_found unless backup && backup.restorable?
           if (vm_id = backup.vm_id) && (vm = ::Hotdish::VMs::Repo.find?(vm_id))
             Web.redirect(context, "#{Presenter.vm_tab_path(vm.name)}?restore=#{backup.id}#restore")
@@ -184,14 +83,13 @@ module Hotdish
           title = "Restore #{backup.vm_name}"
           nav = "backups"
           panel = Presenter.panel_for(backup).copy_with(return_to: "/backups/#{backup.id}/restore")
-          context.set "scripts", "js/vms.js js/backups.js"
-          env = context
-          render "src/views/backups/restore.ecr", "src/views/layout.ecr"
+          context.page.scripts = "js/vms.js js/backups.js"
+          render "backups/restore.ecr"
         end
 
         def api_restore_estimate : String?
           context.response.content_type = "application/json"
-          backup = context.params.url["id"].to_i64?.try { |id| BK::Store.backup(id) }
+          backup = request.matched_route.params["id"].to_i64?.try { |id| BK::Store.backup(id) }
           return api_error(404, "no such backup") unless backup && backup.restorable?
           host_id = begin
             host_ref(request.query_params["host"]?) || backup.host_id
@@ -205,16 +103,16 @@ module Hotdish
         end
 
         def vm : String?
-          vm = ::Hotdish::VMs::Repo.find_by_name?(context.params.url["name"])
+          vm = ::Hotdish::VMs::Repo.find_by_name?(request.matched_route.params["name"])
           return not_found unless vm
           Web.redirect(context, Presenter.schedule_anchor(vm.name), 301)
           ""
         end
 
         def create : String?
-          vm = ::Hotdish::VMs::Repo.find_by_name?(context.params.url["name"])
+          vm = ::Hotdish::VMs::Repo.find_by_name?(request.matched_route.params["name"])
           return not_found unless vm
-          back = safe_return(context.params.body["return"]?, Presenter.vm_tab_path(vm.name))
+          back = safe_return(RequestData.form(context)["return"]?, Presenter.vm_tab_path(vm.name))
           readiness = Presenter.readiness(vm.host_id)
           return redirect_with(context, back, "danger", missing_text(readiness)) unless readiness.ready?
           begin
@@ -226,7 +124,7 @@ module Hotdish
         end
 
         def drill : String?
-          vm = ::Hotdish::VMs::Repo.find_by_name?(context.params.url["name"])
+          vm = ::Hotdish::VMs::Repo.find_by_name?(request.matched_route.params["name"])
           return not_found unless vm
           back = "#{Presenter.vm_tab_path(vm.name)}#drills"
           begin
@@ -241,10 +139,10 @@ module Hotdish
         end
 
         def update_schedule : String?
-          vm = ::Hotdish::VMs::Repo.find_by_name?(context.params.url["name"])
+          vm = ::Hotdish::VMs::Repo.find_by_name?(request.matched_route.params["name"])
           return not_found unless vm
           back = Presenter.schedule_anchor(vm.name)
-          form = context.params.body
+          form = RequestData.form(context)
           begin
             BK::Service.save_schedule(schedule_from_form(form, BK::Service.schedule(vm.id)), actor(context))
             redirect_with(context, back, "success", "Schedule saved.")
@@ -254,9 +152,9 @@ module Hotdish
         end
 
         def reset_schedule : String?
-          vm = ::Hotdish::VMs::Repo.find_by_name?(context.params.url["name"])
+          vm = ::Hotdish::VMs::Repo.find_by_name?(request.matched_route.params["name"])
           return not_found unless vm
-          back = safe_return(context.params.body["return"]?, Presenter.schedule_anchor(vm.name))
+          back = safe_return(RequestData.form(context)["return"]?, Presenter.schedule_anchor(vm.name))
           begin
             BK::Service.use_defaults(vm.id, actor(context))
             redirect_with(context, back, "success", "#{vm.name} uses the backup defaults again.")
@@ -267,18 +165,18 @@ module Hotdish
 
         def api_schedule : String?
           context.response.content_type = "application/json"
-          vm = ::Hotdish::VMs::Repo.find_by_name?(context.params.url["name"])
-          return api_error(404, "no vm named #{context.params.url["name"]}") unless vm
+          vm = ::Hotdish::VMs::Repo.find_by_name?(request.matched_route.params["name"])
+          return api_error(404, "no vm named #{request.matched_route.params["name"]}") unless vm
           {schedule: schedule_json(BK::Service.schedule(vm.id))}.to_json
         end
 
         def api_update_schedule : String?
           context.response.content_type = "application/json"
-          vm = ::Hotdish::VMs::Repo.find_by_name?(context.params.url["name"])
-          return api_error(404, "no vm named #{context.params.url["name"]}") unless vm
+          vm = ::Hotdish::VMs::Repo.find_by_name?(request.matched_route.params["name"])
+          return api_error(404, "no vm named #{request.matched_route.params["name"]}") unless vm
           body = begin
-            (context.params.json.transform_values { |value| JSON::Any.new(value) }).transform_values(&.raw)
-          rescue JSON::ParseException | Kemal::Exceptions::BadRequest
+            RequestData.json(context).transform_values(&.raw)
+          rescue JSON::ParseException | RequestData::BadRequest
             return api_error(400, "body must be json")
           end
           begin
@@ -290,9 +188,9 @@ module Hotdish
         end
 
         def restore : String?
-          backup = context.params.url["id"].to_i64?.try { |id| BK::Store.backup(id) }
+          backup = request.matched_route.params["id"].to_i64?.try { |id| BK::Store.backup(id) }
           return not_found unless backup
-          form = context.params.body
+          form = RequestData.form(context)
           back = safe_return(form["return"]?, Presenter.vm_tab_path(backup.vm_name))
           mode = form["mode"]? || ""
           new_name = (form["name"]? || "").strip.downcase
@@ -311,9 +209,9 @@ module Hotdish
         end
 
         def destroy : String?
-          backup = context.params.url["id"].to_i64?.try { |id| BK::Store.backup(id) }
+          backup = request.matched_route.params["id"].to_i64?.try { |id| BK::Store.backup(id) }
           return not_found unless backup && backup.kind != "database"
-          back = safe_return(context.params.body["return"]?, Presenter.vm_tab_path(backup.vm_name))
+          back = safe_return(RequestData.form(context)["return"]?, Presenter.vm_tab_path(backup.vm_name))
           begin
             delete_backup(backup, actor(context))
             redirect_with(context, back, "success", "Deleting the backup from #{timestamp(backup.started_at)}.")
@@ -323,7 +221,7 @@ module Hotdish
         end
 
         def manifest : String?
-          backup = context.params.url["id"].to_i64?.try { |id| BK::Store.backup(id) }
+          backup = request.matched_route.params["id"].to_i64?.try { |id| BK::Store.backup(id) }
           manifest = backup.try(&.manifest)
           return not_found unless backup && manifest && backup.kind != "database"
           stamp = BK::Naming.timestamp(backup.started_time)
@@ -335,8 +233,8 @@ module Hotdish
         end
 
         def cancel_job : String?
-          back = safe_return(context.params.body["return"]?)
-          id = context.params.url["id"].to_i64?
+          back = safe_return(RequestData.form(context)["return"]?)
+          id = request.matched_route.params["id"].to_i64?
           return not_found unless id
           begin
             accepted = BK::Service.cancel(id, actor(context))
@@ -355,9 +253,8 @@ module Hotdish
             nil
           end
           confirmed = Web.age_key_confirmed?
-          context.set "scripts", "js/backups.js"
-          env = context
-          render "src/views/backups/key.ecr", "src/views/layout.ecr"
+          context.page.scripts = "js/backups.js"
+          render "backups/key.ecr"
         end
 
         def identity : String?
@@ -374,7 +271,7 @@ module Hotdish
         end
 
         def confirm_key : String?
-          if context.params.body["stored"]? == "on"
+          if RequestData.form(context)["stored"]? == "on"
             ::Hotdish::Settings.set("backup.age_key_confirmed", "true")
             ::Hotdish::Audit.record("backup.key_confirmed", actor(context), target: "backup-key")
             redirect_with(context, "/backups/key", "success", "Marked the backup key as saved.")
@@ -385,7 +282,7 @@ module Hotdish
 
         def recovery_kit : String?
           return refuse_token if context.current_user.try(&.api_token?)
-          passphrase = context.params.body["passphrase"]? || ""
+          passphrase = RequestData.form(context)["passphrase"]? || ""
           if passphrase.size < 12
             return redirect_with(context, "/backups/key", "danger", "The passphrase needs at least 12 characters.")
           end
@@ -401,8 +298,8 @@ module Hotdish
 
         def api_create : String?
           context.response.content_type = "application/json"
-          vm = ::Hotdish::VMs::Repo.find_by_name?(context.params.url["name"])
-          return api_error(404, "no vm named #{context.params.url["name"]}") unless vm
+          vm = ::Hotdish::VMs::Repo.find_by_name?(request.matched_route.params["name"])
+          return api_error(404, "no vm named #{request.matched_route.params["name"]}") unless vm
           begin
             job_id = BK::Service.backup_now(vm, actor(context))
             context.response.status_code = 202
@@ -414,8 +311,8 @@ module Hotdish
 
         def api_index : String?
           context.response.content_type = "application/json"
-          vm = ::Hotdish::VMs::Repo.find_by_name?(context.params.url["name"])
-          return api_error(404, "no vm named #{context.params.url["name"]}") unless vm
+          vm = ::Hotdish::VMs::Repo.find_by_name?(request.matched_route.params["name"])
+          return api_error(404, "no vm named #{request.matched_route.params["name"]}") unless vm
           schedule = BK::Service.schedule(vm.id)
           last, next_at = BK::Service.last_and_next(vm.id)
           {
@@ -428,11 +325,11 @@ module Hotdish
 
         def api_restore : String?
           context.response.content_type = "application/json"
-          backup_id = context.params.url["id"].to_i64?
+          backup_id = request.matched_route.params["id"].to_i64?
           return api_error(404, "no such backup") unless backup_id
           body = begin
-            (context.params.json.transform_values { |value| JSON::Any.new(value) }).transform_values(&.raw)
-          rescue JSON::ParseException | Kemal::Exceptions::BadRequest
+            RequestData.json(context).transform_values(&.raw)
+          rescue JSON::ParseException | RequestData::BadRequest
             return api_error(400, "body must be json")
           end
           mode = json_string(body, "mode")

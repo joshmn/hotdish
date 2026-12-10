@@ -5,11 +5,9 @@ module Hotdish
     module Controllers
       class HealthController < Controller
         def self.routes : Nil
-          get "/healthz" do |env|
-            Hotdish::Web::Controllers::HealthController.new(env).show
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/healthz", Hotdish::Web::Controllers::HealthController, :show
+            route :head, "/healthz", Hotdish::Web::Controllers::HealthController, :show
           end
         end
 

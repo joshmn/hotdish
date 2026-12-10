@@ -1,7 +1,6 @@
 require "../spec_helper"
-require "kemal"
-require "../../src/hotdish/web/controllers/integrations_controller"
-require "../../src/hotdish/web/controllers/defaults_controller"
+require "../../src/hotdish/web/forms/integration_form"
+require "../../src/hotdish/web/forms/defaults_form"
 
 def form_actor : Hotdish::Audit::Actor
   Hotdish::Audit::Actor.new("admin", "10.0.0.1")

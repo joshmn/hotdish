@@ -16,7 +16,7 @@
       <a class="btn btn-outline-secondary" href="/jobs/<%= job.id %>">Job #<%= job.id %></a>
       <% if Hotdish::Web::JobText.cancellable?(job) %>
       <form method="post" action="/jobs/<%= job.id %>/cancel">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <button class="btn btn-outline-secondary" type="submit">Cancel</button>
       </form>
       <% end %>
@@ -29,7 +29,7 @@
   <div class="row g-5">
     <section class="col-lg-5 col-xl-4" aria-labelledby="setup_steps_heading">
       <h2 class="h5 mb-3" id="setup_steps_heading">Steps</h2>
-      <%= render "src/views/vms/_setup_steps.ecr" %>
+      <%= render partial: "vms/_setup_steps.ecr" %>
 
       <dl class="row mt-4 mb-3">
         <dt class="col-4">Public IP</dt><dd class="col-8 font-monospace"><%= h(vm.ip_address || "-") %></dd>

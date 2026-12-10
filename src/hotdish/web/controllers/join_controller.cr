@@ -6,23 +6,12 @@ module Hotdish
     module Controllers
       class JoinController < Controller
         def self.routes : Nil
-          get "/join/:token" do |env|
-            JoinController.new(env).serve
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/join/:token/:action" do |env|
-            JoinController.new(env).serve
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/join/:token/:action" do |env|
-            JoinController.new(env).serve
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/join/:token", JoinController, :serve
+            route :head, "/join/:token", JoinController, :serve
+            route :get, "/join/:token/:action", JoinController, :serve
+            route :head, "/join/:token/:action", JoinController, :serve
+            route :post, "/join/:token/:action", JoinController, :serve
           end
         end
 

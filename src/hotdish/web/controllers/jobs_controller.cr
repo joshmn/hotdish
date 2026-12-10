@@ -14,59 +14,23 @@ module Hotdish
         include Presenters::JobListing
 
         def self.routes : Nil
-          get "/jobs" do |env|
-            JobsController.new(env).list
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/jobs/upcoming" do |env|
-            JobsController.new(env).scheduled
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/jobs/:id" do |env|
-            JobsController.new(env).details
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/jobs/:id/log.txt" do |env|
-            JobsController.new(env).download_log
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/jobs/:id/cancel" do |env|
-            JobsController.new(env).request_cancellation
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/jobs" do |env|
-            JobsController.new(env).api_list
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/jobs/:id" do |env|
-            JobsController.new(env).api_show
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/jobs/:id/log" do |env|
-            JobsController.new(env).api_log
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/jobs/:id/cancel" do |env|
-            JobsController.new(env).api_cancel
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/jobs", JobsController, :list
+            route :head, "/jobs", JobsController, :list
+            route :get, "/jobs/upcoming", JobsController, :scheduled
+            route :head, "/jobs/upcoming", JobsController, :scheduled
+            route :get, "/jobs/:id", JobsController, :details
+            route :head, "/jobs/:id", JobsController, :details
+            route :get, "/jobs/:id/log.txt", JobsController, :download_log
+            route :head, "/jobs/:id/log.txt", JobsController, :download_log
+            route :post, "/jobs/:id/cancel", JobsController, :request_cancellation
+            route :get, "/api/v1/jobs", JobsController, :api_list
+            route :head, "/api/v1/jobs", JobsController, :api_list
+            route :get, "/api/v1/jobs/:id", JobsController, :api_show
+            route :head, "/api/v1/jobs/:id", JobsController, :api_show
+            route :get, "/api/v1/jobs/:id/log", JobsController, :api_log
+            route :head, "/api/v1/jobs/:id/log", JobsController, :api_log
+            route :post, "/api/v1/jobs/:id/cancel", JobsController, :api_cancel
           end
         end
 
@@ -78,8 +42,7 @@ module Hotdish
           subject_paths = JobSubjects.paths_for(jobs)
           places = places_for(jobs)
           jobs_tab = "recent"
-          env = context
-          render "src/views/jobs/index.ecr", "src/views/layout.ecr"
+          render "jobs/index.ecr"
         end
 
         def scheduled : String
@@ -88,8 +51,7 @@ module Hotdish
           now = Time.local
           upcoming = Upcoming.items(now)
           jobs_tab = "upcoming"
-          env = context
-          render "src/views/jobs/upcoming.ecr", "src/views/layout.ecr"
+          render "jobs/upcoming.ecr"
         end
 
         def details : String
@@ -99,9 +61,8 @@ module Hotdish
           nav = "jobs"
           subject_paths = JobSubjects.paths_for([job])
           place = job.waiting? ? Hotdish::Jobs::Slots.place(job.id) : nil
-          context.set "scripts", "js/vms.js"
-          env = context
-          render "src/views/jobs/show.ecr", "src/views/layout.ecr"
+          context.page.scripts = "js/vms.js"
+          render "jobs/show.ecr"
         end
 
         def download_log : String
@@ -152,7 +113,7 @@ module Hotdish
         end
 
         private def find : Hotdish::Jobs::Job?
-          id = context.params.url["id"]?.try(&.to_i64?)
+          id = request.matched_route.params["id"]?.try(&.to_i64?)
           id ? Hotdish::Jobs.find(id) : nil
         end
 

@@ -4,7 +4,7 @@
 <% panel_name = panel.vm_name %>
 <aside class="card<%= panel.open ? "" : " d-none" %>" id="restore" aria-labelledby="restore_title" data-restore-panel>
   <form class="card-body" method="post" action="/backups/<%= panel_target.backup.id %>/restore" data-restore-form data-restore-ready="<%= panel.ready? ? "1" : "0" %>" data-restore-estimates="<%= h(panel_target.estimates.to_json) %>" data-restore-can-new="<%= panel.can_new? ? "1" : "0" %>" data-restore-vm="<%= h(panel_name) %>"<% if panel_vm %> data-restore-vm-host="<%= panel_vm.host_id %>"<% end %>>
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <input type="hidden" name="return" value="<%= h(panel.return_to) %>" data-restore-return>
     <div class="d-flex align-items-start gap-2 mb-1">
       <h2 class="h5 mb-0" id="restore_title" tabindex="-1">Restore <span data-restore-label><%= h(panel_target.when_label) %></span></h2>
@@ -77,7 +77,7 @@
         <% ip_address = nil.as(String?) %>
         <% ip_truncated = panel.ip_truncated %>
         <% free_addresses = panel.free_addresses %>
-        <%= render "src/views/vms/_ip_picker.ecr" %>
+        <%= render partial: "vms/_ip_picker.ecr" %>
       </div>
     </fieldset>
 

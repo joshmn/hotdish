@@ -83,7 +83,7 @@
     <li>Any host that wasn't told needs one command run on it after the move. Tell hosts shows that command above.</li>
   </ol>
   <form method="post" action="/hosts/move" autocomplete="off">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <div class="mb-3">
       <label class="form-label" for="move_address">New address for hosts</label>
       <input class="form-control font-monospace" id="move_address" name="address" type="text" value="<%= h(address) %>" placeholder="203.0.113.10" autocomplete="off" spellcheck="false" required>

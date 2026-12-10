@@ -24,7 +24,7 @@
             <button class="btn btn-sm btn-outline-secondary" type="button" disabled>Remove</button>
             <% else %>
             <form method="post" action="/system/network/subnets/<%= block.subnet.id %>/remove">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <input type="hidden" name="back" value="<%= h(v6_back) %>">
               <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
             </form>
@@ -50,7 +50,7 @@
   <div class="alert alert-danger" role="alert"><%= h(v6_error) %></div>
   <% end %>
   <form class="col-lg-8 col-xl-6" method="post" action="/system/network/ipv6">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <input type="hidden" name="back" value="<%= h(v6_back) %>">
     <div class="row g-3 mb-3">
       <% if v6_hosts.size == 1 %>

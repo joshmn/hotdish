@@ -207,6 +207,19 @@ describe "private network routes" do
     host.nics.should be_empty
   end
 
+  it "accepts string host IDs and refuses other JSON scalar types" do
+    PrivateNetworkSpec.setup
+    api = PrivateNetworkBrowser.token
+    invalid = api.post_json("/api/v1/private-networks", %({"host_id": true, "name": "invalid"}))
+    invalid.status.should eq(422)
+    invalid.json["error"].as_s.should eq("host_id must be a number")
+    PNRoutesRepo.all.should be_empty
+
+    created = api.post_json("/api/v1/private-networks", %({"host_id": " 1 ", "name": "backend"}))
+    created.status.should eq(201)
+    created.json["private_network"]["host_id"].as_i64.should eq(1_i64)
+  end
+
   it "mirrors everything over the JSON API" do
     host = PrivateNetworkSpec.setup(second_host: true)
     host.add_vm("web01")

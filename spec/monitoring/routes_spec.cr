@@ -1,4 +1,3 @@
-require "kemal"
 require "./support/helpers"
 require "../../src/hotdish/web/helpers"
 require "../../src/hotdish/web/controllers/monitoring_controller"
@@ -13,8 +12,8 @@ private def call_route(method : String, path : String, form : String? = nil) : R
   response = HTTP::Server::Response.new(io)
   context = HTTP::Server::Context.new(request, response)
   context.current_user = Hotdish::Auth::Identity.new(1_i64, "tester", 1_i64, "csrf-token", true)
-  Kemal::ExceptionHandler::INSTANCE.next = Kemal::RouteHandler::INSTANCE
-  Kemal::ExceptionHandler::INSTANCE.call(context)
+  request.route.call(context)
+  response.print(context.content)
   response.close
   io.rewind
   parsed = HTTP::Client::Response.from_io(io)

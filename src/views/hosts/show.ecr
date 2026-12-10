@@ -1,5 +1,5 @@
 <% row = page.row %>
-<%= render "src/views/hosts/_head.ecr" %>
+<%= render partial: "hosts/_head.ecr" %>
 
 <% if page.error %>
 <div class="alert alert-danger" role="alert"><%= h(page.error) %></div>
@@ -15,16 +15,16 @@
 <% end %>
 
 <% if page.tab == "charts" %>
-<%= render "src/views/hosts/_charts.ecr" %>
+<%= render partial: "hosts/_charts.ecr" %>
 <% elsif page.group == "maintenance" %>
-<%= render "src/views/hosts/_maintenance.ecr" %>
+<%= render partial: "hosts/_maintenance.ecr" %>
 <% elsif page.tab == "hardware" %>
-<%= render "src/views/hosts/_hardware.ecr" %>
-<%= render "src/views/hosts/_temperatures.ecr" %>
+<%= render partial: "hosts/_hardware.ecr" %>
+<%= render partial: "hosts/_temperatures.ecr" %>
 <% elsif page.tab == "ips" %>
-<%= render "src/views/hosts/_ips.ecr" %>
+<%= render partial: "hosts/_ips.ecr" %>
 <% elsif page.group == "settings" %>
-<%= render "src/views/hosts/_settings_layout.ecr" %>
+<%= render partial: "hosts/_settings_layout.ecr" %>
 <% else %>
-<%= render "src/views/hosts/_overview.ecr" %>
+<%= render partial: "hosts/_overview.ecr" %>
 <% end %>

@@ -11,7 +11,7 @@
     </nav>
     <h2 class="h5 mb-3"><%= h(card.title) %></h2>
     <% tabs_label = "#{section[1]} defaults" %>
-    <%= render "src/views/system/_section_tabs.ecr" %>
+    <%= render partial: "system/_section_tabs.ecr" %>
     <p class="text-body-secondary"><%= h(card.intro) %></p>
     <% unless errors.empty? %>
     <div class="alert alert-danger" role="alert">
@@ -29,9 +29,9 @@
     <div class="alert alert-warning" role="alert"><%= h(warning) %></div>
     <% end %>
     <form method="post" action="<%= h(Hotdish::Web::Forms::DefaultsForm.path(card)) %>">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <% card.fields.each do |field| %>
-      <%= render "src/views/system/_field.ecr" %>
+      <%= render partial: "system/_field.ecr" %>
       <% end %>
       <button class="btn btn-primary" type="submit">Save</button>
     </form>

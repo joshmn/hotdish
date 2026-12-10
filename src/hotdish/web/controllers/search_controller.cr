@@ -13,11 +13,9 @@ module Hotdish
         include Presenters::SearchResults
 
         def self.routes : Nil
-          get "/api/v1/search" do |env|
-            SearchController.new(env).index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/api/v1/search", SearchController, :index
+            route :head, "/api/v1/search", SearchController, :index
           end
         end
 

@@ -20,7 +20,7 @@
     <% end %>
     <% if row.connected && row.outdated? %>
     <form method="post" action="/hosts/<%= row.id %>/upgrade">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <input type="hidden" name="back" value="host">
       <button class="btn btn-primary" type="submit">Upgrade agent</button>
     </form>

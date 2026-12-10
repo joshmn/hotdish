@@ -6,35 +6,14 @@ module Hotdish
     module Controllers
       class SSHKeysController < Controller
         def self.routes : Nil
-          get "/system/ssh-keys" do |env|
-            SSHKeysController.new(env).index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/system/ssh-keys" do |env|
-            SSHKeysController.new(env).create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/system/ssh-keys/:id/remove" do |env|
-            SSHKeysController.new(env).destroy
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/ssh-keys" do |env|
-            SSHKeysController.new(env).api_index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/ssh-keys" do |env|
-            SSHKeysController.new(env).api_create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/system/ssh-keys", SSHKeysController, :index
+            route :head, "/system/ssh-keys", SSHKeysController, :index
+            route :post, "/system/ssh-keys", SSHKeysController, :create
+            route :post, "/system/ssh-keys/:id/remove", SSHKeysController, :destroy
+            route :get, "/api/v1/ssh-keys", SSHKeysController, :api_index
+            route :head, "/api/v1/ssh-keys", SSHKeysController, :api_index
+            route :post, "/api/v1/ssh-keys", SSHKeysController, :api_create
           end
         end
 
@@ -43,8 +22,8 @@ module Hotdish
         end
 
         def create : String?
-          name = (context.params.body["name"]? || "").strip
-          public_key = (context.params.body["public_key"]? || "").strip
+          name = (RequestData.form(context)["name"]? || "").strip
+          public_key = (RequestData.form(context)["public_key"]? || "").strip
           if name.empty? || public_key.empty?
             context.response.status_code = 422
             return page("Name the key and paste its public key.", name, public_key)
@@ -60,7 +39,7 @@ module Hotdish
         end
 
         def destroy : String?
-          id = context.params.url["id"]?.try(&.to_i64?)
+          id = request.matched_route.params["id"]?.try(&.to_i64?)
           key = id ? Hotdish::SSHKeys.find?(id) : nil
           unless id && key
             return redirect_with(context, "/system/ssh-keys", "error", "No key with that id.")
@@ -113,12 +92,11 @@ module Hotdish
           title = "SSH keys"
           nav = "ssh-keys"
           keys = Hotdish::SSHKeys.all
-          env = context
-          render "src/views/system/ssh_keys.ecr", "src/views/layout.ecr"
+          render "system/ssh_keys.ecr"
         end
 
         private def api_param(key : String) : String
-          (context.params.body[key]? || (context.params.json.transform_values { |value| JSON::Any.new(value) }).transform_values(&.raw)[key]?.try(&.as?(String)) || "").strip
+          (RequestData.form(context)[key]? || RequestData.json(context).transform_values(&.raw)[key]?.try(&.as?(String)) || "").strip
         end
       end
     end
