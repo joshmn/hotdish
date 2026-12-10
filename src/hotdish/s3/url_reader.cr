@@ -77,8 +77,9 @@ module Hotdish
                 end
               end
               expected ||= total_size(response)
+              body = response.body_io
               buffer = Bytes.new(BUFFER)
-              while (read = response.body_io.read(buffer)) > 0
+              while (read = body.read(buffer)) > 0
                 cancel.try &.call
                 begin
                   io.write(buffer[0, read])

@@ -6,16 +6,6 @@ require "./support/runner"
 require "./support/tools"
 require "./support/stubs"
 
-module Hotdish::Backups::LocalPipeline
-  def self.spec_fetch(client : S3::Client | S3::UrlReader, request : HostTypes::RestoreRequest, identity : String, destination : String, reporter : Jobs::Reporter) : String
-    fetch_disk(client, request, identity, destination, reporter)
-  end
-
-  def self.spec_fetch_data(client : S3::Client | S3::UrlReader, request : HostTypes::RestoreRequest, identity : String, disk : HostTypes::RestoreDisk, destination : String, reporter : Jobs::Reporter) : String
-    fetch_data_disk(client, request, identity, disk, destination, reporter)
-  end
-end
-
 module CheckpointSpec
   CHAIN_TOOLS = BackupSpecSupport.which("zstd") && BackupSpecSupport.which("qemu-img") && BackupSpecSupport.which("qemu-io")
   VM_XML      = SpecSupport.fixture("backups/domain_live.xml")
@@ -416,7 +406,7 @@ describe Hotdish::Backups::Checkpoints do
         target = chain.last
         request = Hotdish::HostTypes::RestoreRequest.new(Hotdish::HostTypes::RestoreMode::Drill, "web01", "drill", target.object_prefix, urls ? nil : fake.target, "", nil, 1, 128_i64, "generic", "kvm",
           target.sha256, target.size_bytes, target.virtual_size, target.source_bytes, urls, chain[0...-1])
-        built = Hotdish::Backups::LocalPipeline.spec_fetch(source, request, identity, File.join(work, dest), Hotdish::Jobs::MemoryReporter.new)
+        built = Hotdish::Backups::RestoreDownloader.new(source, request, identity, Hotdish::Jobs::MemoryReporter.new).download_disk(File.join(work, dest))
         File.rename(built, File.join(work, dest))
         File.join(work, dest)
       end
@@ -478,7 +468,7 @@ describe Hotdish::Backups::Checkpoints do
       File.write(identity, "AGE-SECRET-KEY-STUB\n")
       request = Hotdish::HostTypes::RestoreRequest.new(Hotdish::HostTypes::RestoreMode::Drill, "web01", "drill", CheckpointSpec.prefix(2), fake.target, "", nil, 1, 128_i64, "generic", "kvm",
         "b" * 64, 10_i64, virtual, 10_i64, nil, [earlier], [disk])
-      built = Hotdish::Backups::LocalPipeline.spec_fetch_data(client, request, identity, disk, File.join(work, "data.qcow2"), reporter)
+      built = Hotdish::Backups::RestoreDownloader.new(client, request, identity, reporter).download_data_disk(disk, File.join(work, "data.qcow2"))
       CheckpointSpec.same?(built, expected).should be_true
       reporter.lines.join("\n").should contain("the disk data in this backup builds on 1 earlier backup")
 
@@ -488,27 +478,27 @@ describe Hotdish::Backups::Checkpoints do
         pieces: {CheckpointSpec.prefix(1) => Hotdish::S3::Presign.url(fake.target, CheckpointSpec.prefix(1) + "disk.qcow2.zst.age", ttl)},
         piece_objects: {CheckpointSpec.prefix(1) => {"disk-data.qcow2.zst.age" => Hotdish::S3::Presign.url(fake.target, CheckpointSpec.prefix(1) + "disk-data.qcow2.zst.age", ttl)}})
       linked = request.copy_with(s3: nil, urls: urls)
-      reader = Hotdish::Backups::LocalPipeline.restore_source(linked, reporter)
-      via = Hotdish::Backups::LocalPipeline.spec_fetch_data(reader, linked, identity, disk, File.join(work, "via_links.qcow2"), reporter)
+      reader = Hotdish::Backups::RestoreDownloader.source_for(linked, reporter)
+      via = Hotdish::Backups::RestoreDownloader.new(reader, linked, identity, reporter).download_data_disk(disk, File.join(work, "via_links.qcow2"))
       CheckpointSpec.same?(via, expected).should be_true
       urls.secrets.any?(&.includes?("disk-data.qcow2.zst.age")).should be_true
 
       unsent = linked.copy_with(urls: urls.copy_with(piece_objects: {} of String => Hash(String, String)))
       expect_raises(Hotdish::Backups::Error, /download links for 1 earlier backup/) do
-        Hotdish::Backups::LocalPipeline.restore_source(unsent, reporter)
+        Hotdish::Backups::RestoreDownloader.source_for(unsent, reporter)
       end
 
       missing = request.copy_with(chain: [earlier.copy_with(disks: [] of Hotdish::HostTypes::ChainDisk)])
       expect_raises(Hotdish::Backups::Error, /has no copy of the disk data/) do
-        Hotdish::Backups::LocalPipeline.spec_fetch_data(client, missing, identity, disk, File.join(work, "missing.qcow2"), reporter)
+        Hotdish::Backups::RestoreDownloader.new(client, missing, identity, reporter).download_data_disk(disk, File.join(work, "missing.qcow2"))
       end
       resized = request.copy_with(chain: [earlier.copy_with(disks: [uploads[0].copy_with(virtual_size: 1_i64)])])
       expect_raises(Hotdish::Backups::Error, /different sizes for the disk data/) do
-        Hotdish::Backups::LocalPipeline.spec_fetch_data(client, resized, identity, disk, File.join(work, "resized.qcow2"), reporter)
+        Hotdish::Backups::RestoreDownloader.new(client, resized, identity, reporter).download_data_disk(disk, File.join(work, "resized.qcow2"))
       end
       bad = request.copy_with(chain: [earlier.copy_with(disks: [uploads[0].copy_with(sha256: "0" * 64)])])
       expect_raises(Hotdish::Backups::Error, /checksum mismatch on data in #{Regex.escape(CheckpointSpec.prefix(1))}/) do
-        Hotdish::Backups::LocalPipeline.spec_fetch_data(client, bad, identity, disk, File.join(work, "bad.qcow2"), reporter)
+        Hotdish::Backups::RestoreDownloader.new(client, bad, identity, reporter).download_data_disk(disk, File.join(work, "bad.qcow2"))
       end
       Dir.children(work).none? { |name| name.ends_with?(".piece") || name.starts_with?("bad.") || name.starts_with?("missing.") || name.starts_with?("resized.") }.should be_true
       fake.close
@@ -521,7 +511,7 @@ describe Hotdish::Backups::Checkpoints do
       request = Hotdish::HostTypes::RestoreRequest.new(Hotdish::HostTypes::RestoreMode::Drill, "web01", "drill", CheckpointSpec.prefix(2), nil, "", nil, 1, 128_i64, "generic", "kvm",
         "b" * 64, 1_i64, 1_i64, 1_i64, urls, [piece])
       expect_raises(Hotdish::Backups::Error, /download links for 1 earlier backup/) do
-        Hotdish::Backups::LocalPipeline.restore_source(request, Hotdish::Jobs::MemoryReporter.new)
+        Hotdish::Backups::RestoreDownloader.source_for(request, Hotdish::Jobs::MemoryReporter.new)
       end
     end
   end

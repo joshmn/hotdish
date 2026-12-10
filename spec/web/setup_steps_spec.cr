@@ -130,7 +130,7 @@ describe Hotdish::Web::SetupSteps do
     end
 
     it "agrees with the restore pipeline source" do
-      source = File.read("src/hotdish/backups/local_pipeline.cr")
+      source = ["local_pipeline", "restore_downloader"].map { |name| File.read("src/hotdish/backups/#{name}.cr") }.join("\n")
       literals = source.scan(/reporter\.phase\("([^"]+)"\)/).map(&.[1].sub(/\#\{.*/, ""))
       literals.should contain("resetting identity")
       restore_side = ["checking backup", "checking the image", "applying changes", "resetting identity", "creating the vm", "starting vm", "waiting for guest agent"]
