@@ -1,6 +1,6 @@
 <% vm = page.vm %>
 <% job = page.active_job.not_nil! %>
-<% steps = Hotdish::Web::SetupSteps.for_page(page, job) %>
+<% steps = details.setup.not_nil! %>
 <% started = job.started_at || job.created_at %>
 <nav aria-label="breadcrumb">
   <ol class="breadcrumb">
@@ -14,9 +14,9 @@
     <%= status_dot("warning", "Setting up") %>
     <div class="ms-auto d-flex flex-wrap gap-2">
       <a class="btn btn-outline-secondary" href="/jobs/<%= job.id %>">Job #<%= job.id %></a>
-      <% if Hotdish::Web::JobText.cancellable?(job) %>
+      <% if Hotdish::Web::Presenters::JobText.cancellable?(job) %>
       <form method="post" action="/jobs/<%= job.id %>/cancel">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <button class="btn btn-outline-secondary" type="submit">Cancel</button>
       </form>
       <% end %>
@@ -29,7 +29,7 @@
   <div class="row g-5">
     <section class="col-lg-5 col-xl-4" aria-labelledby="setup_steps_heading">
       <h2 class="h5 mb-3" id="setup_steps_heading">Steps</h2>
-      <%= render "src/views/vms/_setup_steps.ecr" %>
+      <%= render partial: "vms/_setup_steps.ecr" %>
 
       <dl class="row mt-4 mb-3">
         <dt class="col-4">Public IP</dt><dd class="col-8 font-monospace"><%= h(vm.ip_address || "-") %></dd>
@@ -58,7 +58,7 @@
         <button class="btn btn-sm btn-outline-secondary" type="button" data-copy="#job_log">Copy</button>
         <a class="btn btn-sm btn-outline-secondary" href="/jobs/<%= job.id %>/log.txt" download>Download</a>
       </div>
-      <pre class="term term--fixed bg-black text-light rounded p-3 mb-2 overflow-auto" id="job_log" data-bs-theme="dark" data-job-log tabindex="0" aria-label="Setup log"><%= h(job.log) %></pre>
+      <pre class="term term--fixed bg-black text-light rounded p-3 mb-2 overflow-auto" id="job_log" data-bs-theme="dark" data-job-log tabindex="0" aria-label="Setup log"><%= h(details.setup_log) %></pre>
       <p class="form-text mb-0">When it's done this page turns into the VM's overview by itself. If a step fails, the step list says which one and the log stays here.</p>
     </section>
   </div>

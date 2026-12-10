@@ -4,7 +4,7 @@
 <div class="modal fade" id="modal_revert_<%= h(snapshot.name) %>" tabindex="-1" aria-labelledby="modal_revert_<%= h(snapshot.name) %>_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="<%= h(base) %>/snapshots/<%= h(URI.encode_path_segment(snapshot.name)) %>/revert" data-confirm-name="<%= h(vm.name) %>">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <input type="hidden" name="tab" value="protect">
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_revert_<%= h(snapshot.name) %>_title">Roll back <%= h(vm.name) %></h2>
@@ -29,7 +29,7 @@
 <div class="modal fade" id="modal_delete_snapshot_<%= h(snapshot.name) %>" tabindex="-1" aria-labelledby="modal_delete_snapshot_<%= h(snapshot.name) %>_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="<%= h(base) %>/snapshots/<%= h(URI.encode_path_segment(snapshot.name)) %>/delete">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <input type="hidden" name="tab" value="protect">
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_delete_snapshot_<%= h(snapshot.name) %>_title">Delete snapshot</h2>

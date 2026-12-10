@@ -30,7 +30,7 @@ module Hotdish
           end
           nic = Network.default_nic(capture("ip", ["-j", "route", "show", "default"]))
           say("the network card carrying the internet connection is #{nic}")
-          state = Network.read(nic, capture("sh", ["-c", Network.read_script(nic)]))
+          state = Network.read(nic, capture("sh", ["-c", Network::ReadScript.build(nic)]))
           say("#{state.describe}, its hardware address is #{state.mac}")
           stage = File.join(stage_root, "hotdish-bridge-#{Random::Secure.hex(8)}")
           Dir.mkdir(stage, 0o700)
@@ -40,7 +40,7 @@ module Hotdish
             FileUtils.rm_rf(stage)
           end
           wait(state)
-          stopped = Shell.run("sh", ["-c", Network.stop_rollback_command], timeout: 30.seconds)
+          stopped = Shell.run("sh", ["-c", Network::StopRollbackScript.build], timeout: 30.seconds)
           unless stopped.success?
             raise Failure.new("the bridge works, but the automatic undo couldn't be cancelled, so the old network comes back within 3 minutes. Check your provider's console, then run the command again")
           end
@@ -50,9 +50,9 @@ module Hotdish
 
         def schedule(state : Network::State, stage : String) : Nil
           timestamp = Time.utc.to_unix
-          write(stage, "bridge.yaml", Network.netplan_yaml(state))
-          write(stage, "rollback.sh", Network.rollback_script(state, timestamp))
-          write(stage, "apply.sh", Network.apply_script(state, timestamp, stage))
+          write(stage, "bridge.yaml", Network::Netplan.build(state))
+          write(stage, "rollback.sh", Network::RollbackScript.build(state, timestamp))
+          write(stage, "apply.sh", Network::ApplyScript.build(state, timestamp, stage))
           write(stage, "cloud-init.cfg", Network::CLOUD_INIT_CONTENT)
           say("moving the network onto #{Network::BRIDGE_NAME}. the connection drops for a few seconds, and everything goes back by itself in #{Network::ROLLBACK_SECONDS} seconds if the bridge doesn't work")
           result = Shell.run("sh", [File.join(stage, "apply.sh")], timeout: 60.seconds)
@@ -67,7 +67,7 @@ module Hotdish
           deadline = Time.instant + limit
           problem = nil
           loop do
-            result = Shell.run("sh", ["-c", Network.verify_script(state.nic)], timeout: 25.seconds)
+            result = Shell.run("sh", ["-c", Network::VerifyScript.build(state.nic)], timeout: 25.seconds)
             if result.success?
               problem = Network.verify(state, result.stdout)
               return if problem.nil?

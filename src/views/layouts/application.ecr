@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="csrf-token" content="<%= h(csrf_token(context)) %>">
+<title><%= h(title) %> - Hot Dish</title>
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="<%= h(asset("vendor/bootstrap.min.css")) %>">
+<link rel="stylesheet" href="<%= h(asset("theme.css")) %>">
+<link rel="stylesheet" href="<%= h(asset("app.css")) %>">
+<% context.page.styles.split.each do |style| %>
+<link rel="stylesheet" href="<%= h(asset(style)) %>">
+<% end %>
+<script src="<%= h(asset("theme.js")) %>"></script>
+</head>
+<body>
+<nav class="navbar border-bottom d-lg-none">
+  <div class="container-fluid">
+    <a class="navbar-brand fw-semibold" href="/">Hot Dish</a>
+    <button class="btn btn-sm btn-outline-secondary ms-auto me-2" type="button" data-palette-open>Search</button>
+    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-controls="sidebar">Menu</button>
+  </div>
+</nav>
+<div class="container-fluid">
+  <div class="row">
+    <div class="col-lg-2 border-end px-0">
+      <div class="offcanvas-lg offcanvas-start sticky-lg-top vh-100 overflow-auto" tabindex="-1" id="sidebar" aria-label="Navigation">
+        <div class="offcanvas-header">
+          <span class="offcanvas-title fw-semibold">Hot Dish</span>
+          <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#sidebar" aria-label="Close"></button>
+        </div>
+        <div class="offcanvas-body flex-column p-3">
+          <a class="fs-5 fw-semibold text-decoration-none mb-4 d-none d-lg-block px-3" href="/">Hot Dish</a>
+          <ul class="nav nav-pills flex-column gap-1">
+            <%= nav_link("Dashboard", "/", nav, "dashboard") %>
+            <%= nav_link("VMs", "/vms", nav, "vms") %>
+            <%= nav_link("Hosts", "/hosts", nav, "hosts") %>
+            <%= nav_link("Network", "/system/network", nav, "network") %>
+            <%= nav_link("Library", "/system/images", nav, "library") %>
+            <%= nav_link("Backups", "/backups", nav, "backups") %>
+            <%= nav_link("Monitoring", "/monitoring", nav, "monitoring") %>
+            <%= nav_link("Activity", "/jobs", nav, "activity") %>
+          </ul>
+          <ul class="nav nav-pills flex-column gap-1 mt-auto pt-4">
+            <%= nav_link("Settings", "/system/integrations", nav, "settings") %>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <main class="col-lg-10 px-4 px-lg-5 pb-5">
+      <header class="d-flex align-items-center gap-3 py-3 mb-4 border-bottom">
+        <button class="btn btn-outline-secondary text-start d-none d-md-flex justify-content-between align-items-center gap-5 text-nowrap" type="button" data-palette-open>
+          <span class="text-body-secondary">Search VMs, hosts and jobs</span><kbd data-palette-shortcut>Ctrl K</kbd>
+        </button>
+        <div class="ms-auto d-flex align-items-center gap-4">
+          <% if firing = application_layout.firing_alerts %>
+          <a class="d-inline-flex align-items-center gap-2 py-1 text-decoration-none" href="/monitoring"><span class="dot bg-danger"></span><%= h(firing) %> <%= firing == "1" ? "alert" : "alerts" %> firing</a>
+          <% end %>
+          <% if (running = application_layout.running_jobs) > 0 %>
+          <a class="d-none d-sm-inline-flex align-items-center gap-2 py-1 text-decoration-none" href="/jobs"><span class="dot bg-warning"></span><%= running %> <%= running == 1 ? "job" : "jobs" %> running</a>
+          <% end %>
+          <div class="dropdown">
+            <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><%= h(application_layout.username) %></button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><h6 class="dropdown-header">Theme</h6></li>
+              <li class="px-3 py-1">
+                <div class="form-check"><input class="form-check-input" type="radio" name="theme" id="theme_light" value="light"><label class="form-check-label" for="theme_light">Light</label></div>
+                <div class="form-check"><input class="form-check-input" type="radio" name="theme" id="theme_dark" value="dark"><label class="form-check-label" for="theme_dark">Dark</label></div>
+                <div class="form-check"><input class="form-check-input" type="radio" name="theme" id="theme_auto" value="auto"><label class="form-check-label" for="theme_auto">Match system</label></div>
+              </li>
+              <li><hr class="dropdown-divider"></li>
+              <li><a class="dropdown-item" href="/account">Account and 2FA</a></li>
+              <li>
+                <form method="post" action="/logout">
+                  <%= csrf_field(context) %>
+                  <button class="dropdown-item" type="submit">Sign out</button>
+                </form>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </header>
+      <% if panel_move_job = application_layout.panel_move_job %>
+      <div class="alert alert-info d-flex flex-wrap align-items-center gap-3" role="alert">
+        <span class="flex-grow-1">The panel is moving to another machine. Changes wait until it's done.</span>
+        <a class="btn btn-sm btn-outline-secondary" href="/jobs/<%= panel_move_job %>">Follow along</a>
+      </div>
+      <% end %>
+      <% if application_layout.backup_key_warning %>
+      <div class="alert alert-warning d-flex flex-wrap align-items-center gap-3" role="alert">
+        <span class="flex-grow-1">You haven't saved your backup key. Without it, you can't restore any backup.</span>
+        <a class="btn btn-sm btn-outline-secondary" href="/backups/key">Save the key</a>
+      </div>
+      <% end %>
+      <% application_layout.flashes.each do |(kind, message)| %>
+      <div class="alert alert-<%= h(kind == "error" ? "danger" : kind) %> alert-dismissible" role="alert">
+        <%= h(message) %>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+      </div>
+      <% end %>
+      <%= content %>
+      <footer class="border-top mt-5 pt-3 small text-body-tertiary">Hot Dish <%= h(application_layout.version) %></footer>
+    </main>
+  </div>
+</div>
+<%= render partial: "./_palette.ecr" %>
+<script src="<%= h(asset("vendor/bootstrap.bundle.min.js")) %>"></script>
+<script src="<%= h(asset("app.js")) %>"></script>
+<script src="<%= h(asset("js/palette.js")) %>"></script>
+<% context.page.scripts.split.each do |script| %>
+<script src="<%= h(asset(script)) %>"<%= script.ends_with?(".mjs") ? %( type="module") : "" %>></script>
+<% end %>
+</body>
+</html>

@@ -1,30 +1,28 @@
-<% period_action = Hotdish::Web::HostPresenter.path(row.id, "charts") %>
-<%= render "src/views/monitoring/_period.ecr" %>
-<% headline = page.charts.reject(&.detail).partition { |candidate| candidate.unit != "celsius" } %>
-<% details = page.charts.select(&.detail) %>
+<% period_action = Hotdish::Web::Presenters::HostPresenter.path(row.id, "charts") %>
+<%= render partial: "monitoring/_period.ecr" %>
 <div data-monitoring="host" data-host-id="<%= row.id %>" data-range="<%= h(page.range) %>"<% if (chart_from = page.range_from) && (chart_to = page.range_to) %> data-from="<%= chart_from %>" data-to="<%= chart_to %>"<% end %>>
   <div class="row row-cols-1 row-cols-xl-2 g-5 mb-5">
-    <% headline[0].each do |chart| %>
+    <% details.headline_charts.each do |chart| %>
     <div class="col">
-      <%= render "src/views/monitoring/_chart.ecr" %>
+      <%= render partial: "monitoring/_chart.ecr" %>
     </div>
     <% end %>
   </div>
-  <% headline[1].each do |chart| %>
+  <% details.temperature_charts.each do |chart| %>
   <section class="mb-4">
-    <%= render "src/views/monitoring/_chart.ecr" %>
+    <%= render partial: "monitoring/_chart.ecr" %>
   </section>
   <% end %>
-  <% unless details.empty? %>
+  <% unless details.detail_charts.empty? %>
   <div class="accordion accordion-flush border-top border-bottom mb-5" id="sensors">
     <div class="accordion-item">
       <h3 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#sensors_all" aria-expanded="false" aria-controls="sensors_all">All sensors, one chart per chip</button></h3>
       <div class="accordion-collapse collapse" id="sensors_all" data-bs-parent="#sensors">
         <div class="accordion-body px-0">
           <div class="row row-cols-1 row-cols-xl-2 g-5">
-            <% details.each do |chart| %>
+            <% details.detail_charts.each do |chart| %>
             <div class="col">
-              <%= render "src/views/monitoring/_chart.ecr" %>
+              <%= render partial: "monitoring/_chart.ecr" %>
             </div>
             <% end %>
           </div>
@@ -34,4 +32,4 @@
   </div>
   <% end %>
 </div>
-<%= render "src/views/hosts/_bandwidth.ecr" %>
+<%= render partial: "hosts/_bandwidth.ecr" %>

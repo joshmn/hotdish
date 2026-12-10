@@ -2,6 +2,7 @@ require "./backups"
 require "./naming"
 require "./manifest"
 require "./store"
+require "./schedules"
 require "./s3_targets"
 require "./due"
 require "./retention"
@@ -149,76 +150,6 @@ module Hotdish
           result[id] = {last[id]?, Due.next_slot(schedule, now).try(&.to_unix)}
         end
         result
-      end
-
-      def self.schedule(vm_id : Int64) : Schedule
-        Store.schedule(vm_id)
-      end
-
-      KEEP_FULL_EVERY = -1
-
-      def self.update_schedule(vm_id : Int64, frequency : String, hour : Int32, weekday : Int32, keep_daily : Int32, keep_weekly : Int32, drill_interval_days : Int32, actor : Audit::Actor, full_every_days : Int32? = KEEP_FULL_EVERY) : Schedule
-        current = Store.schedule(vm_id)
-        full_every_days = current.full_every_days if full_every_days == KEEP_FULL_EVERY
-        schedule = current.copy_with(frequency: frequency, hour: hour, weekday: weekday, keep_daily: keep_daily, keep_weekly: keep_weekly,
-          drill_interval_days: drill_interval_days, full_every_days: full_every_days, custom_timing: true, custom_retention: true)
-        save_schedule(schedule, actor)
-      end
-
-      def self.save_schedule(schedule : Schedule, actor : Audit::Actor) : Schedule
-        validate_schedule(schedule)
-        schedule = schedule.resolved
-        Store.save_schedule(schedule)
-        name = VMs::Repo.find?(schedule.vm_id).try(&.name) || schedule.vm_id.to_s
-        Audit.record("backup.schedule", actor, target: "vm:#{name}", details: schedule_details(schedule))
-        Store.schedule(schedule.vm_id)
-      end
-
-      def self.use_defaults(vm_id : Int64, actor : Audit::Actor) : Schedule
-        current = Store.schedule(vm_id)
-        save_schedule(current.copy_with(full_every_days: nil, custom_timing: false, custom_retention: false, custom_size: false), actor)
-      end
-
-      def self.validate_schedule(schedule : Schedule) : Nil
-        if schedule.custom_timing
-          raise ValidationError.new("frequency has to be daily, weekly or off") unless Schedule::FREQUENCIES.includes?(schedule.frequency)
-          raise ValidationError.new("hour has to be 0 to 23") unless (0..23).includes?(schedule.hour)
-          raise ValidationError.new("weekday has to be 0 (Sunday) to 6 (Saturday)") unless (0..6).includes?(schedule.weekday)
-        end
-        if schedule.custom_retention
-          raise ValidationError.new("keep daily has to be at least 1") if schedule.keep_daily < 1
-          raise ValidationError.new("keep daily can't go above #{ScheduleDefaults::KEEP_DAILY_MAX}") if schedule.keep_daily > ScheduleDefaults::KEEP_DAILY_MAX
-          raise ValidationError.new("keep weekly has to be 0 to #{ScheduleDefaults::KEEP_WEEKLY_MAX}") unless (0..ScheduleDefaults::KEEP_WEEKLY_MAX).includes?(schedule.keep_weekly)
-          raise ValidationError.new("keep monthly has to be 0 to #{ScheduleDefaults::KEEP_MONTHLY_MAX}") unless (0..ScheduleDefaults::KEEP_MONTHLY_MAX).includes?(schedule.keep_monthly)
-          if days = schedule.max_age_days
-            raise ValidationError.new("maximum age has to be 1 to #{ScheduleDefaults::MAX_AGE_MAX} days, or blank for no limit") unless (1..ScheduleDefaults::MAX_AGE_MAX).includes?(days)
-          end
-        end
-        if schedule.custom_size
-          if gb = schedule.max_size_gb
-            raise ValidationError.new("maximum size has to be 1 to #{ScheduleDefaults::SIZE_GB_MAX} GB, or blank for no limit") unless (1..ScheduleDefaults::SIZE_GB_MAX).includes?(gb)
-          end
-        end
-        raise ValidationError.new("drill interval has to be 0 to 365 days, and 0 turns drills off") unless (0..365).includes?(schedule.drill_interval_days)
-        if days = schedule.full_every_days
-          unless (0..Schedule::FULL_EVERY_MAX).includes?(days)
-            raise ValidationError.new("full backup interval has to be 0 to #{Schedule::FULL_EVERY_MAX} days, and 0 makes every backup a full copy")
-          end
-        end
-      end
-
-      private def self.schedule_details(schedule : Schedule) : Hash(String, String)
-        {
-          "summary"             => schedule.summary,
-          "keep_daily"          => schedule.keep_daily.to_s,
-          "keep_weekly"         => schedule.keep_weekly.to_s,
-          "keep_monthly"        => schedule.keep_monthly.to_s,
-          "max_age_days"        => schedule.max_age_days.try(&.to_s) || "none",
-          "max_size_gb"         => schedule.max_size_gb.try(&.to_s) || "none",
-          "drill_interval_days" => schedule.drill_interval_days.to_s,
-          "full_every_days"     => schedule.full_every_days.try(&.to_s) || "default",
-          "uses_defaults"       => Schedule::GROUPS.select { |group| schedule.uses_defaults?(group) }.join(" ").presence || "none",
-        }
       end
 
       def self.drills(vm_id : Int64) : Array(Drill)

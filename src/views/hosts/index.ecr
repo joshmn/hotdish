@@ -25,11 +25,11 @@
             <% end %>
             <% if install.failed? %>
             <form class="d-inline" method="post" action="/hosts/installs/<%= install.id %>/retry">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <button class="btn btn-sm btn-primary" type="submit">Retry install</button>
             </form>
             <form class="d-inline" method="post" action="/hosts/installs/<%= install.id %>/remove">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
             </form>
             <% end %>
@@ -45,8 +45,8 @@
             <div class="small text-body-secondary"><%= h(join.error.to_s) %></div>
             <% elsif join.running? %>
             <%= status_dot("warning", "Installing") %>
-            <% if text = join.step_text %>
-            <div class="small text-body-secondary"><%= h(VMPresenter.sentence(text)) %></div>
+            <% if text = list.join_steps[join.id]? %>
+            <div class="small text-body-secondary"><%= h(text) %></div>
             <% end %>
             <% else %>
             <%= status_dot("secondary", "Waiting for you to run the command") %>
@@ -59,7 +59,7 @@
             <a class="btn btn-sm btn-outline-secondary" href="/jobs/<%= job_id %>">Log</a>
             <% end %>
             <form class="d-inline" method="post" action="/hosts/joins/<%= join.id %>/cancel">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <button class="btn btn-sm btn-outline-secondary" type="submit"><%= join.failed? ? "Remove" : "Cancel" %></button>
             </form>
           </td>
@@ -71,28 +71,28 @@
 </section>
 <% end %>
 
-<% allocated = Hotdish::Web::DashboardPresenter.allocated %>
+
 <div class="table-responsive">
   <table class="table table-hover align-middle">
     <thead><tr><th>Name</th><th>Status</th><th>Address</th><th class="text-end">VMs</th><th>Capacity</th><th>Agent</th><th></th></tr></thead>
     <tbody>
       <% hosts.each do |host| %>
-      <% stats = Hotdish::Monitoring.latest_host(host.id) %>
-      <% used = allocated[host.id]? %>
+      <% stats = list.stats[host.id]? %>
+      <% used = list.allocated[host.id]? %>
       <tr>
         <td class="fw-medium">
           <a href="/hosts/<%= host.id %>"><%= h(host.name) %></a>
           <% if host.needs_hardening %>
-          <a class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle text-decoration-none" href="<%= Hotdish::Web::HostPresenter.path(host.id, "security") %>">Not hardened</a>
+          <a class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle text-decoration-none" href="<%= Hotdish::Web::Presenters::HostPresenter.path(host.id, "security") %>">Not hardened</a>
           <% end %>
           <% unless host.accepts_new_vms %>
-          <a class="badge bg-body-secondary text-body-secondary border text-decoration-none" href="<%= Hotdish::Web::HostPresenter.path(host.id, "settings") %>">No new VMs</a>
+          <a class="badge bg-body-secondary text-body-secondary border text-decoration-none" href="<%= Hotdish::Web::Presenters::HostPresenter.path(host.id, "settings") %>">No new VMs</a>
           <% end %>
           <% if host.local? %>
           <div class="fw-normal text-body-secondary small">The panel's machine</div>
           <% end %>
           <% if host.choices_blocked %>
-          <div class="fw-normal small"><a class="text-warning-emphasis" href="<%= Hotdish::Web::HostPresenter.path(host.id, "security") %>">Update this host to apply your hardening choices</a></div>
+          <div class="fw-normal small"><a class="text-warning-emphasis" href="<%= Hotdish::Web::Presenters::HostPresenter.path(host.id, "security") %>">Update this host to apply your hardening choices</a></div>
           <% end %>
           <% if !host.local? && !host.s3_custom && s3_global %>
           <div class="fw-normal small text-warning-emphasis">This host has the panel's main S3 key</div>
@@ -116,9 +116,9 @@
         <% end %>
         <td>
           <% if host.too_old? %>
-          <%= h(host.agent_version || "-") %> <a class="text-warning-emphasis" href="<%= Hotdish::Web::HostPresenter.path(host.id, "agent") %>">Too old to connect (needs <%= h(min_version) %>)</a>
+          <%= h(host.agent_version || "-") %> <a class="text-warning-emphasis" href="<%= Hotdish::Web::Presenters::HostPresenter.path(host.id, "agent") %>">Too old to connect (needs <%= h(min_version) %>)</a>
           <% elsif host.behind_panel? %>
-          <%= h(host.agent_version) %> <a class="text-warning-emphasis" href="<%= Hotdish::Web::HostPresenter.path(host.id, "agent") %>">Behind the panel</a>
+          <%= h(host.agent_version) %> <a class="text-warning-emphasis" href="<%= Hotdish::Web::Presenters::HostPresenter.path(host.id, "agent") %>">Behind the panel</a>
           <% elsif host.agent_version %>
           <%= h(host.agent_version) %>
           <% else %>
@@ -134,7 +134,7 @@
               <% if host.connected %>
               <li>
                 <form method="post" action="/hosts/<%= host.id %>/upgrade">
-                  <%= csrf_field(env) %>
+                  <%= csrf_field(context) %>
                   <button class="dropdown-item" type="submit">Upgrade agent</button>
                 </form>
               </li>
@@ -164,7 +164,7 @@
   </div>
   <% end %>
   <form class="col-lg-7" method="post" action="/hosts">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <div class="mb-3">
       <label class="form-label" for="host_name">Host name</label>
       <input class="form-control" id="host_name" name="name" type="text" value="<%= h(name) %>" autocomplete="off" spellcheck="false" required>
@@ -174,11 +174,11 @@
   </form>
 </section>
 
-<% hosts.reject(&.local?).each do |host| %>
+<% list.remote_hosts.each do |host| %>
 <div class="modal fade" id="s3-<%= host.id %>" tabindex="-1" aria-labelledby="s3-title-<%= host.id %>" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/hosts/<%= host.id %>/s3" autocomplete="off">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="s3-title-<%= host.id %>">S3 key for <%= h(host.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -215,7 +215,7 @@
 <div class="modal fade" id="remove-<%= host.id %>" tabindex="-1" aria-labelledby="remove-title-<%= host.id %>" aria-hidden="true" data-confirm-modal>
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/hosts/<%= host.id %>/remove">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="remove-title-<%= host.id %>">Remove <%= h(host.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

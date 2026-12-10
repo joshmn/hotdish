@@ -1,6 +1,5 @@
 require "../spec_helper"
-require "kemal"
-require "../../src/hotdish/web/routes/backups"
+require "../../src/hotdish/web/controllers/backups_controller"
 require "./support/fake_s3"
 require "./support/stubs"
 
@@ -20,8 +19,10 @@ module RouteSupport
     request = HTTP::Request.new(method, path, headers, body)
     io = IO::Memory.new
     context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(io))
-    context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "josh", token ? nil : 1_i64, "csrf-token", true, token ? "ci" : nil)
-    Kemal::RouteHandler::INSTANCE.call(context)
+    context.current_user = Hotdish::Auth::Identity.new(1_i64, "josh", token ? nil : 1_i64, "csrf-token", true, token ? "ci" : nil)
+    routing = Hotdish::Web::RoutingHandler.new
+    routing.next = Amber::Server.handler
+    routing.call(context)
     context.response.close
     text = io.to_s
     Reply.new(context.response.status_code, text.partition("\r\n\r\n")[2], context.response.headers)
@@ -192,7 +193,7 @@ describe "backup key routes" do
 
   it "no longer answers GET for the identity" do
     RouteSupport.setup
-    expect_raises(Kemal::Exceptions::MethodNotAllowed) { RouteSupport.call("GET", "/backups/key/identity") }
+    RouteSupport.call("GET", "/backups/key/identity").status.should eq(405)
   end
 
   it "closes the download once the key is confirmed" do
@@ -265,7 +266,7 @@ describe "backup storage page" do
     Hotdish.db.writer.exec("UPDATE backups SET size_bytes = 1000000000, manifest = NULL, incremental = 1 WHERE id = ?", second)
     Hotdish.db.writer.exec("UPDATE backups SET size_bytes = 4000000000, manifest = NULL, vm_id = NULL, vm_name = 'old-db', started_at = unixepoch() - 40 * 86400 WHERE id = ?", gone)
     Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_name, kind, object_prefix, status, size_bytes) VALUES (1, 'panel', 'database', 'db/1', 'succeeded', 5000000)")
-    usage = Hotdish::Web::BackupUsage.build
+    usage = Hotdish::Web::Presenters::BackupUsage.build
     usage.rows.map(&.name).should eq(["old-db", "web01"])
     usage.rows.first.deleted.should be_true
     usage.rows.last.full.should eq(1)

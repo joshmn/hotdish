@@ -1,6 +1,6 @@
 <% vm = page.vm %>
-<% vm_path = Hotdish::Web::VMPresenter.path(vm.name) %>
-<% v6_entries = page.addresses.select(&.ipv6?) %>
+<% vm_path = Hotdish::Web::Presenters::VMPresenter.path(vm.name) %>
+<% v6_entries = details.ipv6_addresses %>
 <% v6_entry = v6_entries.first? %>
 <% has_v4 = !vm.ip_address.nil? %>
 <div class="row g-5">
@@ -38,7 +38,7 @@
               <td class="text-end">
                 <% if !entry.is_primary && entry.state == "used" %>
                 <form method="post" action="<%= h(vm_path) %>/ips/remove">
-                  <%= csrf_field(env) %>
+                  <%= csrf_field(context) %>
                   <input type="hidden" name="tab" value="network">
                   <input type="hidden" name="address" value="<%= h(entry.address) %>">
                   <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
@@ -52,14 +52,14 @@
       </div>
       <div class="collapse" id="add_ip_form">
         <form class="border-top pt-3" method="post" action="<%= h(vm_path) %>/ips">
-          <%= csrf_field(env) %>
+          <%= csrf_field(context) %>
           <input type="hidden" name="tab" value="network">
           <% ip_id = "add_ip" %>
           <% ip_address = nil.as(String?) %>
           <% ip_truncated = false %>
           <% free_addresses = page.free_addresses %>
           <div class="mb-3">
-            <%= render "src/views/vms/_ip_picker.ecr" %>
+            <%= render partial: "vms/_ip_picker.ecr" %>
           </div>
           <button class="btn btn-primary" type="submit">Add IP</button>
         </form>
@@ -72,14 +72,14 @@
       <h2 class="h5 mb-1">Main address</h2>
       <p class="text-body-secondary">Currently <span class="font-monospace"><%= h(vm.ip_address || "-") %></span>. Changing it rewrites the VM's network settings through the guest agent. If the agent isn't answering, set it from the <a class="d-inline-block py-1" href="<%= h(vm_path) %>/vnc">VNC console</a> instead.</p>
       <form method="post" action="<%= h(vm_path) %>/ip">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <input type="hidden" name="tab" value="network">
         <% ip_id = "change_ip" %>
         <% ip_address = nil.as(String?) %>
         <% ip_truncated = false %>
         <% free_addresses = page.free_addresses %>
         <div class="mb-3">
-          <%= render "src/views/vms/_ip_picker.ecr" %>
+          <%= render partial: "vms/_ip_picker.ecr" %>
         </div>
         <button class="btn btn-outline-secondary" type="submit">Change address</button>
       </form>
@@ -88,7 +88,7 @@
 
     <section class="border-top pt-4 mb-5" id="ipv6">
       <h2 class="h5 mb-3">IPv6</h2>
-      <% has_block = Hotdish::VMs::IpPool.ipv6_block?(vm.host_id, Hotdish::VMs::IpPool::VlanMatch.only(page.vlan)) %>
+      <% has_block = details.ipv6_block %>
       <% if v6_entry %>
       <dl class="row mb-2">
         <% v6_entries.each_with_index do |entry, index| %>
@@ -102,7 +102,7 @@
       </dl>
       <p class="text-body-secondary"><%= v6_entry.routed ? "Routed to this VM through " + h(page.host_name) + ". " : "" %>Changing the first address rewrites the VM's network settings through the guest agent. Remove extra ones from the list above. The firewall below covers every address the same way.</p>
       <form method="post" action="<%= h(vm_path) %>/ip">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <input type="hidden" name="tab" value="network">
         <input type="hidden" name="family" value="6">
         <div class="mb-3">
@@ -113,7 +113,7 @@
       </form>
       <% if has_block %>
       <form class="border-top pt-3 mt-3" method="post" action="<%= h(vm_path) %>/ips">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <input type="hidden" name="tab" value="network">
         <input type="hidden" name="family" value="6">
         <div class="mb-3">
@@ -126,7 +126,7 @@
       <% elsif has_block %>
       <p class="text-body-secondary">This VM has no IPv6 address yet. Adding one takes an address from the IPv6 block on <%= h(page.host_name) %> and configures it inside the VM through the guest agent.</p>
       <form method="post" action="<%= h(vm_path) %>/ips">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <input type="hidden" name="tab" value="network">
         <input type="hidden" name="family" value="6">
         <div class="mb-3">
@@ -150,16 +150,16 @@
       <p class="mb-3">In use: <span class="font-monospace"><%= h(page.dns_effective.empty? ? "none" : page.dns_effective.join(", ")) %></span></p>
       <% if page.addresses.empty? %>
       <p class="text-body-secondary mb-0">This VM has no address from an IP pool, so Hot Dish doesn't manage its network settings.</p>
-      <% elsif Hotdish::VMs::GuestOs.profile_for(vm).nil? %>
-      <p class="text-body-secondary mb-0"><%= h(Hotdish::VMs::GuestOs.refusal(vm, "change its DNS servers")) %></p>
+      <% elsif details.manual_network %>
+      <p class="text-body-secondary mb-0"><%= h(details.dns_refusal) %></p>
       <% else %>
       <form method="post" action="<%= h(vm_path) %>/dns">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <input type="hidden" name="tab" value="network">
         <div class="mb-3">
           <label class="form-label" for="vm_dns">DNS servers for this VM</label>
           <input class="form-control font-monospace" id="vm_dns" name="dns" type="text" autocomplete="off" spellcheck="false" value="<%= h(page.dns_override.try(&.join(", ")) || "") %>" placeholder="1.1.1.1, 2606:4700:4700::1111">
-          <div class="form-text">Up to <%= Hotdish::VMs::VmDns::MAX %>, separated by commas. IPv4 servers go with the VM's IPv4 address and IPv6 servers with its IPv6 address. Hot Dish writes them into the VM through the guest agent, so it has to be running. They take effect right away, no restart needed.</div>
+          <div class="form-text">Up to <%= details.dns_max %>, separated by commas. IPv4 servers go with the VM's IPv4 address and IPv6 servers with its IPv6 address. Hot Dish writes them into the VM through the guest agent, so it has to be running. They take effect right away, no restart needed.</div>
         </div>
         <div class="d-flex flex-wrap gap-2">
           <button class="btn btn-outline-secondary" type="submit">Save DNS servers</button>
@@ -182,7 +182,7 @@
       <div class="alert alert-danger d-flex flex-wrap align-items-center gap-2" role="alert">
         <span>Couldn't apply the firewall: <%= h(page.firewall_error || "unknown error") %></span>
         <form class="ms-auto" method="post" action="<%= h(vm_path) %>/firewalls/retry">
-          <%= csrf_field(env) %>
+          <%= csrf_field(context) %>
           <input type="hidden" name="tab" value="network">
           <button class="btn btn-sm btn-outline-secondary" type="submit">Try again</button>
         </form>
@@ -191,7 +191,7 @@
       <p class="mb-3"><%= status_dot("secondary", "Off") %> <span class="text-body-secondary">All incoming traffic reaches the VM.</span></p>
       <% end %>
       <form method="post" action="<%= h(vm_path) %>/firewalls">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <input type="hidden" name="tab" value="network">
         <% if page.firewalls.empty? %>
         <p class="text-body-secondary mb-0">No firewalls yet. Create one on the <a class="d-inline-block py-1" href="/network/firewalls">Firewalls</a> page.</p>
@@ -262,11 +262,11 @@
       <p class="text-body-secondary mb-0"><% if page.private_networks.empty? %><%= h(page.host_name) %> has no private networks yet. <a class="d-inline-block py-1" href="/network/private">Create one</a>, then come back to join it.<% else %>This VM is already on every private network on <%= h(page.host_name) %>. <a class="d-inline-block py-1" href="/network/private">Create another</a> if you need one.<% end %></p>
       <% elsif !vm.ready? %>
       <p class="text-body-secondary mb-0"><%= h(vm.name) %> can join a private network after it finishes setting up.</p>
-      <% elsif ["shut_off", "shutdown", "crashed", "paused", "suspended"].includes?(page.state) %>
+      <% elsif details.private_stopped %>
       <p class="text-body-secondary mb-0">Start <%= h(vm.name) %> first. Hot Dish configures the private address from inside the VM, so it has to be running.</p>
       <% else %>
       <form class="d-flex flex-wrap gap-2 align-items-end" method="post" action="<%= h(vm_path) %>/private-networks">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <div>
           <label class="form-label" for="join_private_network">Join a private network</label>
           <select class="form-select" id="join_private_network" name="network_id">
@@ -283,7 +283,7 @@
       <div class="modal fade" id="modal_leave_private_<%= member.network_id %>" tabindex="-1" aria-labelledby="modal_leave_private_<%= member.network_id %>_title" aria-hidden="true">
         <div class="modal-dialog">
           <form class="modal-content" method="post" action="<%= h(vm_path) %>/private-networks/<%= member.network_id %>/remove">
-            <%= csrf_field(env) %>
+            <%= csrf_field(context) %>
             <div class="modal-header">
               <h2 class="modal-title h5" id="modal_leave_private_<%= member.network_id %>_title">Remove <%= h(vm.name) %> from <%= h(member.name) %></h2>
               <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

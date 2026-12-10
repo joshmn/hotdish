@@ -2,13 +2,13 @@
 <% console_name = vm.name %>
 <% console_current = "log" %>
 <% console_serial = vm.rescue? %>
-<%= render "src/views/vms/_console_nav.ecr" %>
-<p class="text-body-secondary mb-2">Output from the VM's serial console, saved to <span class="font-monospace"><%= h(Hotdish::Paths.console_log(vm.name)) %></span>. Read-only.</p>
+<%= render partial: "vms/_console_nav.ecr" %>
+<p class="text-body-secondary mb-2">Output from the VM's serial console, saved to <span class="font-monospace"><%= h(details.console_path) %></span>. Read-only.</p>
 <% unless vm.status == "ready" || vm.rescue? %>
 <p class="text-body-secondary">Terminal and VNC open once <%= h(vm.name) %> is ready. Until then, you can watch it boot below.</p>
 <% end %>
 <% if vm.status == "ready" %>
-<p class="form-text mb-3">Signing in on the VNC console or the serial terminal takes a password for the VM's user. Set one on the <a href="<%= h(Hotdish::Web::VMPresenter.settings_path(vm.name, "access", "password")) %>">Settings</a> tab.</p>
+<p class="form-text mb-3">Signing in on the VNC console or the serial terminal takes a password for the VM's user. Set one on the <a href="<%= h(Hotdish::Web::Presenters::VMPresenter.settings_path(vm.name, "access", "password")) %>">Settings</a> tab.</p>
 <% end %>
 <div class="ratio ratio-16x9">
   <pre class="bg-black text-light rounded p-3 m-0 small font-monospace overflow-auto" data-bs-theme="dark" data-console="<%= h(vm.name) %>" tabindex="0" aria-label="Console log"><%= h(page.console_text) %></pre>

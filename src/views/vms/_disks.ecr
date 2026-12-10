@@ -1,7 +1,7 @@
 <% vm = page.vm %>
-<% path = Hotdish::Web::VMPresenter.path(vm.name) %>
-<% format_refusal = Hotdish::VMs::Disks.format_refusal(vm) %>
-<% disk_filesystem = Hotdish::VMs::Disks.filesystem_for(vm) %>
+<% path = Hotdish::Web::Presenters::VMPresenter.path(vm.name) %>
+<% format_refusal = details.disk_refusal %>
+<% disk_filesystem = details.disk_filesystem %>
 <section class="border-top pt-4" id="disks">
   <div class="d-flex align-items-baseline gap-3 mb-1">
     <h2 class="h5 mb-0">Extra disks</h2>
@@ -46,12 +46,12 @@
     </table>
   </div>
   <% if (reason = format_refusal) && !page.data_disks.empty? %>
-  <p class="form-text"><%= h(Hotdish::Web::VMPresenter.sentence(reason)) %></p>
+  <p class="form-text"><%= h(reason) %></p>
   <% end %>
 
   <div class="collapse" id="add_disk_form">
     <form class="border-top pt-3 row g-3 align-items-end" method="post" action="<%= h(path) %>/disks">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="col-sm-5">
         <label class="form-label" for="disk_name">Name</label>
         <input class="form-control" id="disk_name" name="name" type="text" autocomplete="off" pattern="[a-z][a-z0-9]{0,11}" maxlength="12" placeholder="data" required>
@@ -72,7 +72,7 @@
 <div class="modal fade" id="modal_disk_grow_<%= h(disk.name) %>" tabindex="-1" aria-labelledby="modal_disk_grow_<%= h(disk.name) %>_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="<%= h(path) %>/disks/<%= h(disk.name) %>/grow">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_disk_grow_<%= h(disk.name) %>_title">Grow <%= h(disk.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -94,7 +94,7 @@
 <div class="modal fade" id="modal_disk_format_<%= h(disk.name) %>" tabindex="-1" aria-labelledby="modal_disk_format_<%= h(disk.name) %>_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="<%= h(path) %>/disks/<%= h(disk.name) %>/format">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_disk_format_<%= h(disk.name) %>_title">Format and mount <%= h(disk.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -102,7 +102,7 @@
       <div class="modal-body">
         <p>Hot Dish runs these steps inside <%= h(vm.name) %> through the guest agent:</p>
         <ol>
-          <% Hotdish::VMs::Disks.format_steps(disk.name, disk_filesystem).each do |step| %>
+          <% details.disk_steps[disk.name].each do |step| %>
           <li><%= h(step) %></li>
           <% end %>
         </ol>
@@ -120,7 +120,7 @@
 <div class="modal fade" id="modal_disk_remove_<%= h(disk.name) %>" tabindex="-1" aria-labelledby="modal_disk_remove_<%= h(disk.name) %>_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="<%= h(path) %>/disks/<%= h(disk.name) %>/remove">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_disk_remove_<%= h(disk.name) %>_title">Remove <%= h(disk.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

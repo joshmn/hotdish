@@ -24,11 +24,11 @@ private def drill_at(vm : Hotdish::VMs::VM, at : Time) : Nil
   Hotdish.db.writer.exec("INSERT INTO drills (vm_id, status, started_at, finished_at) VALUES (?, 'passed', ?, ?)", vm.id, at.to_unix, at.to_unix + 60)
 end
 
-private def summary(items : Array(Hotdish::Web::Upcoming::Item)) : Array({String, String, String})
+private def summary(items : Array(Hotdish::Web::Presenters::Upcoming::Item)) : Array({String, String, String})
   items.map { |item| {item.at.to_s("%b %-d %H:%M"), item.kind, item.vm_name} }
 end
 
-describe Hotdish::Web::Upcoming do
+describe Hotdish::Web::Presenters::Upcoming do
   before_each do
     WebHttp.setup
   end
@@ -39,11 +39,11 @@ describe Hotdish::Web::Upcoming do
     good_backup(web01, Time.local(2026, 12, 1, 3, 5, 0))
     web02 = old_vm("web02")
     good_backup(web02, Time.local(2026, 12, 1, 3, 5, 0))
-    Hotdish::Backups::Service.update_schedule(web02.id, "daily", 22, 0, 7, 4, 0, Hotdish::Audit::Actor.system)
+    Hotdish::Backups::Schedules.update(web02.id, "daily", 22, 0, 7, 4, 0, Hotdish::Audit::Actor.system)
     off = old_vm("off01")
-    Hotdish::Backups::Service.update_schedule(off.id, "off", 3, 0, 7, 4, 0, Hotdish::Audit::Actor.system)
+    Hotdish::Backups::Schedules.update(off.id, "off", 3, 0, 7, 4, 0, Hotdish::Audit::Actor.system)
     old_vm("new01").tap { |vm| Hotdish.db.writer.exec("UPDATE vms SET status = 'provisioning' WHERE id = ?", vm.id) }
-    items = Hotdish::Web::Upcoming.items(NOW).select { |item| item.kind == "backup" }
+    items = Hotdish::Web::Presenters::Upcoming.items(NOW).select { |item| item.kind == "backup" }
     summary(items).should eq([{"Dec 1 22:00", "backup", "web02"}, {"Dec 2 03:00", "backup", "web01"}])
     items.first.host_name.should eq("local")
   end
@@ -53,7 +53,7 @@ describe Hotdish::Web::Upcoming do
     missed = old_vm("web01")
     failed = old_vm("web02")
     Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, started_at, finished_at) VALUES (1, ?, 'web02', 'scheduled', 'x', 'failed', ?, ?)", failed.id, NOW.to_unix - 600, NOW.to_unix - 300)
-    items = Hotdish::Web::Upcoming.items(NOW).select { |item| item.kind == "backup" }
+    items = Hotdish::Web::Presenters::Upcoming.items(NOW).select { |item| item.kind == "backup" }
     now_item = items.find { |item| item.vm_id == missed.id && item.at == NOW }.not_nil!
     now_item.note.should eq("Due now, starts within a minute")
     retry = items.find { |item| item.vm_id == failed.id && item.note == "Tries again after a failed backup" }.not_nil!
@@ -63,7 +63,7 @@ describe Hotdish::Web::Upcoming do
   it "skips backups and drills when s3 isn't set up" do
     vm = old_vm("web01")
     good_backup(vm, Time.local(2026, 12, 1, 3, 5, 0))
-    Hotdish::Web::Upcoming.items(NOW).select { |item| item.kind.in?("backup", "drill") }.should be_empty
+    Hotdish::Web::Presenters::Upcoming.items(NOW).select { |item| item.kind.in?("backup", "drill") }.should be_empty
   end
 
   it "places a restore drill when it's due and moves it out of the backup window" do
@@ -78,7 +78,7 @@ describe Hotdish::Web::Upcoming do
     good_backup(later, Time.local(2026, 12, 1, 3, 5, 0))
     drill_at(later, NOW.shift(days: -10))
     never = old_vm("web04")
-    drills = Hotdish::Web::Upcoming.items(NOW).select { |item| item.kind == "drill" }
+    drills = Hotdish::Web::Presenters::Upcoming.items(NOW).select { |item| item.kind == "drill" }
     summary(drills).should eq([{"Dec 1 16:00", "drill", "web01"}, {"Dec 2 06:00", "drill", "web02"}])
     drills.none? { |item| item.vm_id == never.id }.should be_true
   end
@@ -88,14 +88,14 @@ describe Hotdish::Web::Upcoming do
     Hotdish::Settings.set("snapshot.minute", "15")
     vm = old_vm("web01")
     Hotdish.db.writer.exec("INSERT INTO snapshot_runs (vm_id, slot_at, started_at, status) VALUES (?, ?, ?, 'succeeded')", vm.id, Time.local(2026, 12, 1, 9, 15, 0).to_unix, Time.local(2026, 12, 1, 9, 15, 0).to_unix)
-    items = Hotdish::Web::Upcoming.items(NOW).select { |item| item.kind == "snapshot" }
+    items = Hotdish::Web::Presenters::Upcoming.items(NOW).select { |item| item.kind == "snapshot" }
     items.size.should eq(24)
     items.first.at.should eq(Time.local(2026, 12, 1, 10, 15, 0))
     items.last.at.should eq(Time.local(2026, 12, 2, 9, 15, 0))
     items.first.note.should eq("Only if the VM is running")
-    Hotdish::Web::Upcoming.grouped?(items).should be_true
-    Hotdish::Web::Upcoming.hour_label(items.first.at, NOW).should eq("Today, 10 AM")
-    Hotdish::Web::Upcoming.time_label(items.last.at, NOW).should eq("Tomorrow, 9:15 AM")
+    Hotdish::Web::Presenters::Upcoming.grouped?(items).should be_true
+    Hotdish::Web::Presenters::Upcoming.hour_label(items.first.at, NOW).should eq("Today, 10 AM")
+    Hotdish::Web::Presenters::Upcoming.time_label(items.last.at, NOW).should eq("Tomorrow, 9:15 AM")
   end
 
   it "shows the upcoming tab with plain times in the panel's local time" do

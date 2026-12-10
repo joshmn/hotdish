@@ -33,7 +33,7 @@ describe "snapshot progress on the snapshots tab" do
       WebHttp.vm("web01")
       info = Hotdish::HostTypes::SnapshotInfo.new(SnapshotSpec::FIRST, "", 1_796_126_400_i64, "running", 0_i64)
       id = SnapshotProgressSpec.job("snapshot.create", "running", SnapshotSpec::SECOND, description: "pre deploy")
-      rows = Hotdish::Web::SnapshotsPresenter.rows([info], Hotdish::Jobs.find(id))
+      rows = Hotdish::Web::Presenters::SnapshotsPresenter.rows([info], Hotdish::Jobs.find(id))
       rows.map(&.name).should eq([SnapshotSpec::FIRST, SnapshotSpec::SECOND])
       rows[0].busy.should be_nil
       rows[0].current.should be_true
@@ -51,12 +51,12 @@ describe "snapshot progress on the snapshots tab" do
       SnapshotSpec.setup
       WebHttp.vm("web01")
       infos = [SnapshotSpec::FIRST, SnapshotSpec::SECOND].map { |name| Hotdish::HostTypes::SnapshotInfo.new(name, "", 1_796_126_400_i64, "running", 0_i64) }
-      deleting = Hotdish::Web::SnapshotsPresenter.rows(infos, Hotdish::Jobs.find(SnapshotProgressSpec.job("snapshot.delete", "running", SnapshotSpec::SECOND, 42.0)))
+      deleting = Hotdish::Web::Presenters::SnapshotsPresenter.rows(infos, Hotdish::Jobs.find(SnapshotProgressSpec.job("snapshot.delete", "running", SnapshotSpec::SECOND, 42.0)))
       deleting.size.should eq(2)
       deleting[0].busy.should be_nil
       deleting[1].busy.not_nil!.label.should eq("Deleting")
       deleting[1].busy.not_nil!.percent.should eq(42.0)
-      reverting = Hotdish::Web::SnapshotsPresenter.rows(infos, Hotdish::Jobs.find(SnapshotProgressSpec.job("snapshot.revert", "queued", SnapshotSpec::FIRST)))
+      reverting = Hotdish::Web::Presenters::SnapshotsPresenter.rows(infos, Hotdish::Jobs.find(SnapshotProgressSpec.job("snapshot.revert", "queued", SnapshotSpec::FIRST)))
       reverting[0].busy.not_nil!.label.should eq("Rolling back to this")
       reverting[1].busy.should be_nil
     end
@@ -65,29 +65,29 @@ describe "snapshot progress on the snapshots tab" do
       SnapshotSpec.setup
       WebHttp.vm("web01")
       infos = [Hotdish::HostTypes::SnapshotInfo.new(SnapshotSpec::FIRST, "", 1_796_126_400_i64, "shutoff", 0_i64)]
-      Hotdish::Web::SnapshotsPresenter.rows(infos, nil).compact_map(&.busy).should be_empty
+      Hotdish::Web::Presenters::SnapshotsPresenter.rows(infos, nil).compact_map(&.busy).should be_empty
       other = Hotdish::Jobs.find(SnapshotProgressSpec.job("vm.restart", "running", SnapshotSpec::FIRST))
-      Hotdish::Web::SnapshotsPresenter.rows(infos, other).compact_map(&.busy).should be_empty
+      Hotdish::Web::Presenters::SnapshotsPresenter.rows(infos, other).compact_map(&.busy).should be_empty
       done = Hotdish::Jobs.find(SnapshotProgressSpec.job("snapshot.delete", "succeeded", SnapshotSpec::FIRST))
-      Hotdish::Web::SnapshotsPresenter.rows(infos, done).compact_map(&.busy).should be_empty
-      Hotdish::Web::SnapshotsPresenter.rows(infos, nil)[0].state_text.should eq("VM was off")
+      Hotdish::Web::Presenters::SnapshotsPresenter.rows(infos, done).compact_map(&.busy).should be_empty
+      Hotdish::Web::Presenters::SnapshotsPresenter.rows(infos, nil)[0].state_text.should eq("VM was off")
     end
 
     it "finds a snapshot job that failed in the last hour, and only if it was the latest one" do
       SnapshotSpec.setup
       vm = WebHttp.vm("web01")
       now = Time.utc
-      Hotdish::Web::SnapshotsPresenter.failure(vm.id, now).should be_nil
+      Hotdish::Web::Presenters::SnapshotsPresenter.failure(vm.id, now).should be_nil
       id = SnapshotProgressSpec.job("snapshot.delete", "failed", SnapshotSpec::FIRST, error: "the merge stopped", finished_at: now.to_unix - 120)
-      failure = Hotdish::Web::SnapshotsPresenter.failure(vm.id, now).not_nil!
+      failure = Hotdish::Web::Presenters::SnapshotsPresenter.failure(vm.id, now).not_nil!
       failure.job_id.should eq(id)
       failure.headline.should eq("Deleting #{SnapshotSpec::FIRST} failed.")
       failure.error.should eq("the merge stopped")
-      Hotdish::Web::SnapshotsPresenter.failure(vm.id, now + 2.hours).should be_nil
+      Hotdish::Web::Presenters::SnapshotsPresenter.failure(vm.id, now + 2.hours).should be_nil
       SnapshotProgressSpec.job("vm.restart", "failed", nil, finished_at: now.to_unix)
-      Hotdish::Web::SnapshotsPresenter.failure(vm.id, now).not_nil!.job_id.should eq(id)
+      Hotdish::Web::Presenters::SnapshotsPresenter.failure(vm.id, now).not_nil!.job_id.should eq(id)
       SnapshotProgressSpec.job("snapshot.create", "succeeded", SnapshotSpec::SECOND, finished_at: now.to_unix)
-      Hotdish::Web::SnapshotsPresenter.failure(vm.id, now).should be_nil
+      Hotdish::Web::Presenters::SnapshotsPresenter.failure(vm.id, now).should be_nil
     end
   end
 

@@ -22,13 +22,13 @@
     <% card.notes.each do |note| %>
     <p class="text-body-secondary"><%= h(note) %></p>
     <% end %>
-    <form method="post" action="<%= h(Hotdish::Web::Routes::Integrations.path(card)) %>" data-integration-form>
-      <%= csrf_field(env) %>
-      <% if card.id == "s3" %>
-      <%= render "src/views/system/_s3_fields.ecr" %>
+    <form method="post" action="<%= h(card_path) %>" data-integration-form>
+      <%= csrf_field(context) %>
+      <% if s3 %>
+      <%= render partial: "system/_s3_fields.ecr" %>
       <% else %>
       <% card.fields.each do |field| %>
-      <%= render "src/views/system/_field.ecr" %>
+      <%= render partial: "system/_field.ecr" %>
       <% end %>
       <% end %>
       <div data-integration-result aria-live="polite">
@@ -39,7 +39,7 @@
       <div class="d-flex flex-wrap gap-2">
         <button class="btn btn-primary" type="submit">Save</button>
         <% if test_label = card.test_label %>
-        <button class="btn btn-outline-secondary" type="submit" formaction="<%= h(Hotdish::Web::Routes::Integrations.path(card)) %>/test" formnovalidate data-integration-test><%= h(test_label) %></button>
+        <button class="btn btn-outline-secondary" type="submit" formaction="<%= h(card_path) %>/test" formnovalidate data-integration-test><%= h(test_label) %></button>
         <% end %>
       </div>
       <% if card.test_label %>

@@ -1,4 +1,4 @@
-<% path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<% path = Hotdish::Web::Presenters::VMPresenter.path(vm.name) %>
 <nav aria-label="breadcrumb">
   <ol class="breadcrumb">
     <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
@@ -28,7 +28,7 @@
                 <td><input class="form-check-input" type="radio" name="to" id="move_to_<%= destination.id %>" value="<%= destination.id %>" aria-label="<%= h(destination.name) %>"<%= checked(selected_id == destination.id) %><%= destination.usable ? "" : " disabled" %>></td>
                 <td class="fw-medium<%= destination.usable ? "" : " text-body-secondary" %>"><label class="d-block py-1" for="move_to_<%= destination.id %>"><%= h(destination.name) %></label></td>
                 <td class="text-end"><%= destination.free_addresses %></td>
-                <td><%= destination.usable ? status_dot("success", "Yes") : status_dot("danger", Hotdish::Web::VMPresenter.sentence(destination.reason)) %></td>
+                <td><%= destination.usable ? status_dot("success", "Yes") : status_dot("danger", move.destination_reasons[destination.id]) %></td>
               </tr>
               <% end %>
             </tbody>
@@ -50,8 +50,8 @@
       <div class="alert alert-warning" role="alert">
         <p class="mb-2"><%= h(vm.name) %> can't move to <%= h(current.target_name) %> yet:</p>
         <ul class="mb-0">
-          <% current.problems.each do |problem| %>
-          <li><%= h(Hotdish::Web::VMPresenter.sentence(problem)) %></li>
+          <% move.problems.each do |problem| %>
+          <li><%= h(problem) %></li>
           <% end %>
         </ul>
       </div>
@@ -60,11 +60,11 @@
         <dt class="col-sm-4 fw-normal text-body-secondary">Downtime</dt>
         <dd class="col-sm-8">
           <% if current.running %>
-          <%= h(Hotdish::VMs::Move.minutes_words(current.downtime_seconds).capitalize) %>
-          <div class="form-text"><%= h(vm.name) %> is down from the moment it shuts down until it starts on <%= h(current.target_name) %>. The estimate is based on <%= h(Hotdish::VMs::Move.human_bytes(current.disk_bytes)) %> to copy at <%= h(Hotdish::VMs::Move.rate_words(current.rate)) %><%= current.measured ? ", measured between the two hosts just now" : ", a guess, since the link wasn't measured" %>. If <%= h(vm.name) %> is slow to shut down, it can take <%= h(Hotdish::VMs::Move.minutes_words(current.downtime_high_seconds).sub("about ", "up to ")) %>.</div>
+          <%= h(move.downtime) %>
+          <div class="form-text"><%= h(vm.name) %> is down from the moment it shuts down until it starts on <%= h(current.target_name) %>. The estimate is based on <%= h(move.disk_bytes) %> to copy at <%= h(move.rate) %><%= current.measured ? ", measured between the two hosts just now" : ", a guess, since the link wasn't measured" %>. If <%= h(vm.name) %> is slow to shut down, it can take <%= h(move.downtime_high) %>.</div>
           <% else %>
           None. <%= h(vm.name) %> is off, and it stays off on <%= h(current.target_name) %>.
-          <div class="form-text">Copying <%= h(Hotdish::VMs::Move.human_bytes(current.disk_bytes)) %> should take <%= h(Hotdish::VMs::Move.minutes_words(current.disk_bytes // {current.rate, 1_i64}.max)) %>.</div>
+          <div class="form-text">Copying <%= h(move.disk_bytes) %> should take <%= h(move.copy_time) %>.</div>
           <% end %>
         </dd>
         <% unless current.ipv6_only %>
@@ -115,7 +115,7 @@
           <% else %>
           <ul class="list-unstyled mb-0">
             <% current.disks.each do |disk| %>
-            <li><%= h(disk.name == "main" ? "Main disk" : disk.name) %> <span class="text-body-secondary">(<span class="font-monospace"><%= h(disk.target) %></span>, <%= h(Hotdish::VMs::Move.human_bytes(disk.virtual_bytes)) %>, <%= h(Hotdish::VMs::Move.human_bytes(disk.bytes)) %> to copy<%= disk.files > 1 ? " in #{disk.files} files" : "" %>)</span></li>
+            <li><%= h(disk.name == "main" ? "Main disk" : disk.name) %> <span class="text-body-secondary">(<span class="font-monospace"><%= h(disk.target) %></span>, <%= h(move.disks[disk.name][0]) %>, <%= h(move.disks[disk.name][1]) %> to copy<%= disk.files > 1 ? " in #{disk.files} files" : "" %>)</span></li>
             <% end %>
           </ul>
           <div class="form-text">Every disk is copied and verified against its own checksum. Extra disks keep their names, so they appear at the same <span class="font-monospace">/dev/disk/by-id/virtio-</span> paths inside the VM.</div>
@@ -171,7 +171,7 @@
         <button class="btn btn-primary" type="button" disabled>Move <%= h(vm.name) %></button>
         <% end %>
         <a class="btn btn-outline-secondary" href="<%= h(path) %>/move?to=<%= current.target_id %>#check">Check again</a>
-        <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.settings_path(vm.name, "manage")) %>">Cancel</a>
+        <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::Presenters::VMPresenter.settings_path(vm.name, "manage")) %>">Cancel</a>
       </div>
     </section>
 
@@ -179,7 +179,7 @@
     <div class="modal fade" id="modal_move_vm" tabindex="-1" aria-labelledby="modal_move_vm_title" aria-hidden="true">
       <div class="modal-dialog">
         <form class="modal-content" method="post" action="<%= h(path) %>/move" data-confirm-name="<%= h(vm.name) %>">
-          <%= csrf_field(env) %>
+          <%= csrf_field(context) %>
           <input type="hidden" name="host_id" value="<%= current.target_id %>">
           <input type="hidden" name="address" value="<%= h(current.address || "") %>">
           <div class="modal-header">
@@ -194,13 +194,13 @@
             <div class="form-check mb-3">
               <input class="form-check-input" type="checkbox" id="move_force_off" disabled>
               <label class="form-check-label" for="move_force_off">Cut the power if it doesn't shut down</label>
-              <div class="form-text"><%= h(vm.name) %> is protected, so Hot Dish won't cut its power. If it doesn't shut down within <%= Hotdish::VMs::Service.shutdown_timeout.total_minutes.to_i %> minutes, the move stops and it keeps running on <%= h(current.source_name) %>.</div>
+              <div class="form-text"><%= h(vm.name) %> is protected, so Hot Dish won't cut its power. If it doesn't shut down within <%= move.shutdown_minutes %> minutes, the move stops and it keeps running on <%= h(current.source_name) %>.</div>
             </div>
             <% else %>
             <div class="form-check mb-3">
               <input class="form-check-input" type="checkbox" id="move_force_off" name="force_off" value="true">
               <label class="form-check-label" for="move_force_off">Cut the power if it doesn't shut down</label>
-              <div class="form-text">If <%= h(vm.name) %> doesn't shut down within <%= Hotdish::VMs::Service.shutdown_timeout.total_minutes.to_i %> minutes, Hot Dish switches it off. Anything it hadn't saved is lost. Leave this off and the move stops instead, leaving <%= h(vm.name) %> still running on <%= h(current.source_name) %>.</div>
+              <div class="form-text">If <%= h(vm.name) %> doesn't shut down within <%= move.shutdown_minutes %> minutes, Hot Dish switches it off. Anything it hadn't saved is lost. Leave this off and the move stops instead, leaving <%= h(vm.name) %> still running on <%= h(current.source_name) %>.</div>
             </div>
             <% end %>
             <% end %>

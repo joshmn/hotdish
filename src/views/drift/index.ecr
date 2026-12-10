@@ -10,7 +10,7 @@
       <% end %>
       <% if single %>
       <form class="ms-auto" method="post" action="/system/drift/refresh">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <input type="hidden" name="host_id" value="<%= drifts.first.host.id %>">
         <button class="btn btn-outline-secondary" type="submit">Check now</button>
       </form>
@@ -37,7 +37,7 @@
         <span class="text-body-secondary">Checked <%= h(time_ago(checked)) %></span>
         <% end %>
         <form class="ms-auto" method="post" action="/system/drift/refresh">
-          <%= csrf_field(env) %>
+          <%= csrf_field(context) %>
           <input type="hidden" name="host_id" value="<%= drift.host.id %>">
           <button class="btn btn-sm btn-outline-secondary" type="submit">Check now</button>
         </form>
@@ -93,7 +93,7 @@
           <tbody>
             <% report.ip_mismatches.each do |mismatch| %>
             <tr>
-              <td class="fw-medium"><a href="<%= h(Hotdish::Web::VMPresenter.path(mismatch.vm_name)) %>"><%= h(mismatch.vm_name) %></a></td>
+              <td class="fw-medium"><a href="<%= h(Hotdish::Web::Presenters::VMPresenter.path(mismatch.vm_name)) %>"><%= h(mismatch.vm_name) %></a></td>
               <td class="font-monospace"><%= h(mismatch.expected) %></td>
               <td class="font-monospace"><%= h(mismatch.actual.empty? ? "Nothing reported" : mismatch.actual.join(", ")) %></td>
             </tr>
@@ -110,7 +110,7 @@
       <h3 class="h6 mb-2">VMs missing from their host</h3>
       <ul class="list-group list-group-flush border-top">
         <% report.missing_domains.each do |name| %>
-        <li class="list-group-item px-0"><a class="fw-medium" href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a></li>
+        <li class="list-group-item px-0"><a class="fw-medium" href="<%= h(Hotdish::Web::Presenters::VMPresenter.path(name)) %>"><%= h(name) %></a></li>
         <% end %>
       </ul>
     </section>

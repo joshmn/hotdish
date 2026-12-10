@@ -2,8 +2,8 @@ require "../spec_helper"
 require "../../src/hotdish/realtime/access"
 require "../../src/hotdish/realtime/liveness"
 
-private def user(verified : Bool = true, token : String? = nil, scope : String = "full", session : Int64? = 1_i64) : Hotdish::Web::CurrentUser
-  Hotdish::Web::CurrentUser.new(1_i64, "josh", session, "csrf", verified, token, scope)
+private def user(verified : Bool = true, token : String? = nil, scope : String = "full", session : Int64? = 1_i64) : Hotdish::Auth::Identity
+  Hotdish::Auth::Identity.new(1_i64, "josh", session, "csrf", verified, token, scope)
 end
 
 describe Hotdish::Realtime::Access do

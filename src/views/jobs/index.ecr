@@ -4,7 +4,7 @@
   <div class="col-6 col-md-2">
     <label class="visually-hidden" for="jobs_status">Status</label>
     <select class="form-select" id="jobs_status" name="status">
-      <% Hotdish::Jobs::Filter::STATUS_CHOICES.each do |(key, label)| %>
+      <% status_choices.each do |(key, label)| %>
       <option value="<%= h(key) %>"<%= key == filters.status ? " selected" : "" %>><%= h(key == "all" ? "Any status" : label) %></option>
       <% end %>
     </select>
@@ -12,7 +12,7 @@
   <div class="col-6 col-md-2">
     <label class="visually-hidden" for="jobs_kind">Kind</label>
     <select class="form-select" id="jobs_kind" name="kind">
-      <% Hotdish::Jobs::Filter.kind_choices.each do |(key, label)| %>
+      <% kind_choices.each do |(key, label)| %>
       <option value="<%= h(key) %>"<%= key == filters.kind ? " selected" : "" %>><%= h(key == "all" ? "Any kind" : label) %></option>
       <% end %>
     </select>
@@ -46,19 +46,19 @@
       <tr><th>Job</th><th>Target</th><th>Status</th><th class="d-none d-lg-table-cell">By</th><th class="d-none d-md-table-cell">Started</th><th class="text-end d-none d-lg-table-cell">Duration</th><th><span class="visually-hidden">Actions</span></th></tr>
     </thead>
     <tbody>
-      <% jobs.each do |job| %>
-      <% percent_done = (job.percent || (job.status == "succeeded" ? 100.0 : 0.0)).clamp(0.0, 100.0) %>
-      <% began = job.started_at || job.created_at %>
-      <% about = job.subject %>
-      <tr<% unless job.finished? %> data-job-id="<%= job.id %>"<% end %>>
-        <td class="fw-medium"><a href="/jobs/<%= job.id %>"><%= h(Hotdish::Web::JobText.label(job.kind)) %></a><span class="d-block small text-body-secondary">#<%= job.id %></span></td>
-        <td><%= render "src/views/jobs/_subject.ecr" %></td>
+      <% job_rows.each do |job_row| %>
+      <% job = job_row.job %>
+      <% percent_done = job_row.percent %>
+
+      <tr<% unless job_row.finished %> data-job-id="<%= job.id %>"<% end %>>
+        <td class="fw-medium"><a href="/jobs/<%= job.id %>"><%= h(job_row.label) %></a><span class="d-block small text-body-secondary">#<%= job.id %></span></td>
+        <td><%= render partial: "jobs/_subject.ecr" %></td>
         <td>
           <span data-job-status><%= job.status == "running" ? status_dot("warning", "Running") : state_dot(job.status) %></span>
-          <% if job.waiting? && (line = Hotdish::Web::JobText.line(places[job.id]?)) %>
+          <% if line = job_row.place_line %>
           <span class="d-block small text-body-secondary" data-job-phase><%= h(line) %></span>
-          <% elsif !job.finished? %>
-          <div class="progress mt-2" role="progressbar" aria-label="<%= h(Hotdish::Web::JobText.label(job.kind)) %> progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= percent_done.round.to_i %>" data-job-progress>
+          <% elsif !job_row.finished %>
+          <div class="progress mt-2" role="progressbar" aria-label="<%= h(job_row.label) %> progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= percent_done.round.to_i %>" data-job-progress>
             <div class="progress-bar" style="width: <%= percent_done.round(1) %>%"></div>
           </div>
           <% elsif job.status == "failed" && percent_done > 0 %>
@@ -66,12 +66,12 @@
           <% end %>
         </td>
         <td class="d-none d-lg-table-cell"><%= h(job.actor) %><% if source = job.source_ip %><span class="d-block small text-body-secondary">from <%= h(source) %></span><% end %></td>
-        <td class="d-none d-md-table-cell text-nowrap"><%= h(timestamp(began)) %></td>
-        <td class="text-end d-none d-lg-table-cell"><%= h(duration(job.finished_at ? job.finished_at.not_nil! - began : (job.started_at ? Time.utc.to_unix - began : nil))) %></td>
+        <td class="d-none d-md-table-cell text-nowrap"><%= h(timestamp(job_row.began)) %></td>
+        <td class="text-end d-none d-lg-table-cell"><%= h(duration(job_row.elapsed)) %></td>
         <td class="text-end">
-          <% if Hotdish::Web::JobText.cancellable?(job) %>
+          <% if job_row.cancellable %>
           <form method="post" action="/jobs/<%= job.id %>/cancel">
-            <%= csrf_field(env) %>
+            <%= csrf_field(context) %>
             <button class="btn btn-sm btn-outline-secondary" type="submit">Cancel</button>
           </form>
           <% end %>
@@ -82,6 +82,6 @@
   </table>
 </div>
 <% end %>
-<% if jobs.size >= Hotdish::Web::Routes::Jobs::MAX_LIST %>
-<p class="form-text">Showing the newest <%= Hotdish::Web::Routes::Jobs::MAX_LIST %> jobs<%= filters.any? ? " that match" : "" %>.</p>
+<% if jobs.size >= Hotdish::Web::Presenters::JobListing::MAX_LIST %>
+<p class="form-text">Showing the newest <%= Hotdish::Web::Presenters::JobListing::MAX_LIST %> jobs<%= filters.any? ? " that match" : "" %>.</p>
 <% end %>

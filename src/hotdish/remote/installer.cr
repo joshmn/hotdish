@@ -259,7 +259,7 @@ module Hotdish
         pending = ssh.exec("systemctl is-active --quiet #{Network::ROLLBACK_UNIT}.timer", timeout: 20.seconds)
         return unless pending.success?
         reporter.log("an automatic network undo from an earlier try is still waiting. the bridge is already working, so cancelling the undo")
-        stopped = ssh.exec(Installer.as_root(request.username, ["sh", "-c", Network.stop_rollback_command]), timeout: 30.seconds)
+        stopped = ssh.exec(Installer.as_root(request.username, ["sh", "-c", Network::StopRollbackScript.build]), timeout: 30.seconds)
         raise Failure.new("an automatic network undo from an earlier try is still waiting and Hot Dish couldn't cancel it. Wait 3 minutes and try again") unless stopped.success?
       end
 
@@ -269,15 +269,15 @@ module Hotdish
         reporter.log("this host has no bridge yet, so Hot Dish is making #{Network::BRIDGE_NAME}. the host's connection drops for a few seconds while that happens")
         nic = Network.default_nic(ssh.exec!(Network::ROUTE_COMMAND).stdout)
         reporter.log("the network card carrying the host's internet connection is #{nic}")
-        state = Network.read(nic, ssh.exec!(Network.read_command(nic)).stdout)
+        state = Network.read(nic, ssh.exec!(Network::ReadScript.command(nic)).stdout)
         reporter.log("#{state.describe}, its hardware address is #{state.mac}")
         reporter.log("old network files that set up #{nic}: #{state.files.join(", ")}")
         reporter.log("DNS servers to keep: #{state.nameservers.join(", ")}") if state.static?
         timestamp = Time.utc.to_unix
-        yaml = Network.netplan_yaml(state)
+        yaml = Network::Netplan.build(state)
         put_file(ssh, "#{stage}/bridge.yaml", yaml)
-        put_file(ssh, "#{stage}/rollback.sh", Network.rollback_script(state, timestamp))
-        put_file(ssh, "#{stage}/apply.sh", Network.apply_script(state, timestamp, stage))
+        put_file(ssh, "#{stage}/rollback.sh", Network::RollbackScript.build(state, timestamp))
+        put_file(ssh, "#{stage}/apply.sh", Network::ApplyScript.build(state, timestamp, stage))
         put_file(ssh, "#{stage}/cloud-init.cfg", Network::CLOUD_INIT_CONTENT)
         reporter.log("the new network file, #{Network::NETPLAN_FILE}:")
         yaml.each_line { |line| reporter.log(line.chomp) }
@@ -292,7 +292,7 @@ module Hotdish
         ssh.close_master
         wait_for_bridge(ssh, state)
         reporter.log("the host is back on #{Network::BRIDGE_NAME} with its old address and route, cancelling the automatic undo")
-        stopped = ssh.exec(Installer.as_root(request.username, ["sh", "-c", Network.stop_rollback_command]), timeout: 30.seconds)
+        stopped = ssh.exec(Installer.as_root(request.username, ["sh", "-c", Network::StopRollbackScript.build]), timeout: 30.seconds)
         unless stopped.success?
           raise Failure.new("the bridge works, but Hot Dish couldn't cancel the automatic undo, which will put the old network back within 3 minutes. Use your provider's console to check, then try again")
         end
@@ -309,7 +309,7 @@ module Hotdish
         loop do
           attempts += 1
           reporter.check_cancelled!
-          result = ssh.exec(Network.verify_command(state.nic), timeout: 25.seconds)
+          result = ssh.exec(Network::VerifyScript.command(state.nic), timeout: 25.seconds)
           if result.success?
             problem = Network.verify(state, result.stdout)
             if problem.nil?

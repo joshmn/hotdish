@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "kemal"
 require "../../src/hotdish/auth/**"
 require "../../src/hotdish/web/auth_handler"
 
@@ -113,7 +112,7 @@ describe Hotdish::Web::AuthHandler do
     cookie, _, session = HandlerSupport.session
     result = HandlerSupport.auth(HandlerSupport.context("GET", "/vms", {"Cookie" => cookie}))
     result.reached.should be_true
-    user = result.context.current_user.as(Hotdish::Web::CurrentUser)
+    user = result.context.current_user.as(Hotdish::Auth::Identity)
     user.username.should eq("admin")
     user.csrf_token.should eq(session.csrf_token)
     user.totp_verified.should be_true
@@ -126,7 +125,8 @@ describe Hotdish::Web::AuthHandler do
     result = HandlerSupport.auth(HandlerSupport.context("GET", "/vms", {"Cookie" => forged}))
     result.reached.should be_false
     result.status.should eq(302)
-    result.context.response.headers.get?("Set-Cookie").try(&.join(";")).to_s.should contain("hotdish_session=;")
+    result.context.response.cookies["hotdish_session"].value.should eq("")
+    result.context.response.cookies["hotdish_session"].expires.should eq(Time.unix(0))
     unsigned = HandlerSupport.auth(HandlerSupport.context("GET", "/vms", {"Cookie" => "hotdish_session=#{token}"}))
     unsigned.reached.should be_false
   end
@@ -167,7 +167,7 @@ describe Hotdish::Web::AuthHandler do
     raw, _ = Hotdish::Auth::APITokens.create("laptop", "full")
     result = HandlerSupport.auth(HandlerSupport.context("POST", "/api/v1/vms", {"Authorization" => "Bearer #{raw}"}, body: "x=1"))
     result.reached.should be_true
-    user = result.context.current_user.as(Hotdish::Web::CurrentUser)
+    user = result.context.current_user.as(Hotdish::Auth::Identity)
     user.api_token?.should be_true
     user.token_name.should eq("laptop")
     user.username.should eq("admin")

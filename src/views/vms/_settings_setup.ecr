@@ -14,30 +14,30 @@
   <a class="btn btn-outline-secondary" href="/scripts">Open startup scripts</a>
 </section>
 
-<%= render "src/views/vms/_run.ecr" %>
+<%= render partial: "vms/_run.ecr" %>
 
 <section class="border-top pt-4 mb-5" id="vm-config">
   <h2 class="h5 mb-1">CPU and startup</h2>
   <p class="text-body-secondary">A new CPU model, watchdog or memory setting takes effect on the next restart. Start with the host applies immediately.</p>
   <% if config = page.config %>
-  <% iso = Hotdish::VMs::GuestOs.iso?(vm) || Hotdish::VMs::GuestOs.profile_for(vm).nil? %>
-  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/config">
-    <%= csrf_field(env) %>
+  <% iso = details.manual_network %>
+  <form method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/config">
+    <%= csrf_field(context) %>
     <input type="hidden" name="tab" value="settings">
     <input type="hidden" name="section" value="setup">
     <div class="mb-3">
       <label class="form-label" for="config_cpu_mode">CPU model</label>
       <% if config.kvm %>
       <select class="form-select" id="config_cpu_mode" name="cpu_mode">
-        <% unless Hotdish::HostTypes::CPU_MODES.includes?(config.saved.cpu_mode) %>
-        <option value="" selected><%= h(Hotdish::VMs::Pending.cpu_label(config.saved)) %> (set outside Hot Dish)</option>
+        <% unless details.cpu_known %>
+        <option value="" selected><%= h(details.cpu_label) %> (set outside Hot Dish)</option>
         <% end %>
         <option value="host-model"<%= selected(config.saved.cpu_mode == "host-model") %>>Like the host's CPU, host-model (recommended)</option>
         <option value="host-passthrough"<%= selected(config.saved.cpu_mode == "host-passthrough") %>>Exactly the host's CPU, host-passthrough</option>
       </select>
       <div class="form-text">host-model gives the VM a standard CPU model close to the host's. host-passthrough hands it every feature the host's CPU has, which some software needs. Move a VM to a host with an older CPU and it can lose features it was using, and software built for them can stop working.</div>
       <% else %>
-      <p class="form-control-plaintext py-0"><%= h(Hotdish::VMs::Pending.cpu_label(config.saved)) %></p>
+      <p class="form-control-plaintext py-0"><%= h(details.cpu_label) %></p>
       <div class="form-text"><%= h(page.host_name) %> runs VMs without KVM, so its VMs always get QEMU's max CPU.</div>
       <% end %>
     </div>
@@ -83,7 +83,7 @@
   <p class="text-body-secondary">New VMs get all of these. A VM made with an older Hot Dish can get them here.</p>
   <% if features = page.features %>
   <ul class="list-group list-group-flush border-top mb-3">
-    <% Hotdish::Web::VMPresenter.feature_rows(features).each do |label, help, on| %>
+    <% details.feature_rows.each do |label, help, on| %>
     <li class="list-group-item px-0 d-flex gap-3 align-items-start">
       <div class="flex-grow-1">
         <div class="fw-medium"><%= h(label) %></div>
@@ -94,8 +94,8 @@
     <% end %>
   </ul>
   <% unless features.complete? %>
-  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/features">
-    <%= csrf_field(env) %>
+  <form method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/features">
+    <%= csrf_field(context) %>
     <input type="hidden" name="tab" value="settings">
     <input type="hidden" name="section" value="setup">
     <button class="btn btn-outline-secondary" type="submit">Turn on</button>
@@ -109,4 +109,4 @@
   <% end %>
 </section>
 
-<%= render "src/views/vms/_integrations.ecr" %>
+<%= render partial: "vms/_integrations.ecr" %>

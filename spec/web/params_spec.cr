@@ -229,7 +229,7 @@ describe Hotdish::Web::Params do
   describe "create form" do
     it "rebuilds from posted fields and keeps what the user typed" do
       posted = form("name=Bad_Name&vcpus=3&ram=6G&disk=30G&address=10.0.0.4&ssh_keys_sent=1&baseline=false&protected=false")
-      rebuilt = Hotdish::Web::CreateForm.from_fields(posted)
+      rebuilt = Hotdish::Web::Forms::CreateForm.from_fields(posted)
       rebuilt.name.should eq("Bad_Name")
       rebuilt.vcpus.should eq("3")
       rebuilt.ram.should eq("6G")
@@ -240,7 +240,7 @@ describe Hotdish::Web::Params do
     end
 
     it "starts from the settings defaults" do
-      defaults = Hotdish::Web::CreateForm.defaults
+      defaults = Hotdish::Web::Forms::CreateForm.defaults
       defaults.vcpus.should eq(Hotdish::Settings.int("vm.vcpus").to_s)
       defaults.image_id.should_not be_nil
       defaults.protected.should be_true

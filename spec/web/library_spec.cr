@@ -1,5 +1,5 @@
 require "./support/http"
-require "../../src/hotdish/web/routes/ssh_keys"
+require "../../src/hotdish/web/controllers/ssh_keys_controller"
 
 describe "library and network pages over HTTP" do
   before_each do

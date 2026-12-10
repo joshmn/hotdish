@@ -14,7 +14,7 @@ describe "backup chains in the panel pages" do
     full = ChainSupport.record(vm_id, now - 2 * ChainSupport::DAY)
     one = ChainSupport.record(vm_id, now - ChainSupport::DAY, full)
     two = ChainSupport.record(vm_id, now, one)
-    items = Hotdish::Web::BackupsPresenter.items(vm_id).to_h { |item| {item.backup.not_nil!.id, item} }
+    items = Hotdish::Web::Presenters::BackupsPresenter.items(vm_id).to_h { |item| {item.backup.not_nil!.id, item} }
     items[full].chain.not_nil!.full.should be_true
     items[full].chain.not_nil!.dependents.should eq(1)
     items[full].deletable?.should be_false
@@ -23,12 +23,12 @@ describe "backup chains in the panel pages" do
     info.full.should be_false
     info.earlier.should eq(2)
     info.restore_bytes.should eq([full, one, two].sum { |id| ChainSupport.row(id).size_bytes.not_nil! })
-    text = Hotdish::Web::BackupsPresenter.needs_text(info)
+    text = Hotdish::Web::Presenters::BackupsPresenter.needs_text(info)
     text.should start_with("Builds on the full backup from ")
     text.should end_with("and the backup after it.")
-    Hotdish::Web::BackupsPresenter.needs_text(items[one].chain.not_nil!).should end_with(".")
-    Hotdish::Web::BackupsPresenter.full_every_text(Hotdish::Backups::Store.schedule(vm_id)).should eq("A full copy every 7 days, with changes only in between.")
-    Hotdish::Web::BackupsPresenter.full_every_text(Hotdish::Backups::Store.schedule(vm_id).copy_with(full_every_days: 0)).should eq("Every backup is a full copy.")
+    Hotdish::Web::Presenters::BackupsPresenter.needs_text(items[one].chain.not_nil!).should end_with(".")
+    Hotdish::Web::Presenters::BackupsPresenter.full_every_text(Hotdish::Backups::Store.schedule(vm_id)).should eq("A full copy every 7 days, with changes only in between.")
+    Hotdish::Web::Presenters::BackupsPresenter.full_every_text(Hotdish::Backups::Store.schedule(vm_id).copy_with(full_every_days: 0)).should eq("Every backup is a full copy.")
   end
 
   it "won't delete a backup that later backups build on" do

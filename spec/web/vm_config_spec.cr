@@ -21,8 +21,8 @@ class WebConfigHost < VMSpec::StubHost
   end
 end
 
-private def pending_page(changes : Array(Hotdish::VMs::Pending::Change), restart : Hotdish::VMs::Restarts::Scheduled? = nil, locked : Bool = false, tab : String = "overview") : Hotdish::Web::VmPage
-  page = Hotdish::Web::VmPage.new(WebSpec.vm(locked: locked), tab)
+private def pending_page(changes : Array(Hotdish::VMs::Pending::Change), restart : Hotdish::VMs::Restarts::Scheduled? = nil, locked : Bool = false, tab : String = "overview") : Hotdish::Web::Presenters::VmPage
+  page = Hotdish::Web::Presenters::VmPage.new(WebSpec.vm(locked: locked), tab)
   page.host_name = "local"
   page.image_name = "ubuntu-24.04"
   page.state = "running"
@@ -31,8 +31,8 @@ private def pending_page(changes : Array(Hotdish::VMs::Pending::Change), restart
   page
 end
 
-private def config_page(config : Hotdish::HostTypes::VmConfig?, error : String? = nil) : Hotdish::Web::VmPage
-  page = Hotdish::Web::VmPage.new(WebSpec.vm(locked: false), "settings")
+private def config_page(config : Hotdish::HostTypes::VmConfig?, error : String? = nil) : Hotdish::Web::Presenters::VmPage
+  page = Hotdish::Web::Presenters::VmPage.new(WebSpec.vm(locked: false), "settings")
   page.section = "setup"
   page.host_name = "local"
   page.image_name = "ubuntu-24.04"

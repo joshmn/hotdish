@@ -2,27 +2,21 @@
 <% tab = page.backups_tab.not_nil! %>
 <% readiness = tab.readiness %>
 <% ready = readiness.ready? %>
-<% here = Hotdish::Web::BackupsPresenter.vm_tab_path(vm.name) %>
+<% here = Hotdish::Web::Presenters::BackupsPresenter.vm_tab_path(vm.name) %>
 <% delete_return = here %>
-<% base = Hotdish::Web::VMPresenter.path(vm.name) %>
+<% base = Hotdish::Web::Presenters::VMPresenter.path(vm.name) %>
 <% create_path = "/backups/vms/#{URI.encode_path_segment(vm.name)}/backup" %>
 <% can_create = ready && !tab.busy? %>
 <% busy = !page.active_job.nil? %>
-<% limit = Hotdish::Snapshots::Service::MAX_PER_VM %>
+<% limit = details.snapshot_limit %>
 <% full = page.snapshots.size >= limit %>
-<% query = env.params.query %>
-<% retry_notes, retried = Hotdish::Web::BackupsPresenter.retry_notes(tab.items) %>
-<% takers = Hotdish::Web::SnapshotsPresenter.takers(vm.id) %>
-<% listing = Hotdish::Web::BackupsPresenter.listing(tab.items.reject { |entry| entry.backup.try { |found| retried.includes?(found.id) } || false }, page.snapshot_rows, query["show"]?, query["older"]? == "1") %>
-<% selected_item = tab.item_for(query["restore"]?.try(&.to_i64?)) %>
-<% selected_item = nil if selected_item && !selected_item.restorable? %>
-<% selected_id = selected_item.try(&.backup).try(&.id) %>
-<% panel_item = selected_item || tab.default_restore_item %>
-<% panel = panel_item.try { |picked| tab.panel(picked, !selected_item.nil?) } %>
-<% buckets = tab.buckets %>
-<% drill_kind, drill_text = Hotdish::Web::BackupsPresenter.drill_summary(tab.last_drill) %>
-<% drill_text = "Off" if tab.last_drill.nil? && !tab.schedule.drills_enabled? %>
-<% env.set "scripts", [env.get?("scripts").as?(String), "js/backups.js"].compact.join(" ") %>
+<% protection = details.protection.not_nil! %>
+<% retry_notes = protection.retry_notes %>
+<% listing = protection.listing %>
+<% selected_id = protection.selected_id %>
+<% panel = protection.panel %>
+<% drill_kind = protection.drill_kind %>
+<% drill_text = protection.drill_text %>
 
 <% if page.snapshot_error %>
 <div class="alert alert-warning" role="alert"><%= h(page.snapshot_error) %></div>
@@ -30,29 +24,29 @@
 
 <% if failure = page.snapshot_failure %>
 <div class="alert alert-danger alert-dismissible" role="alert">
-  <%= h(failure.headline) %><% unless failure.error.empty? %> <%= h(Hotdish::Web::VMPresenter.sentence(failure.error)) %><% end %> <a class="alert-link" href="/jobs/<%= failure.job_id %>">Open job</a>
+  <%= h(failure.headline) %><% unless failure.error.empty? %> <%= h(protection.failure_error) %><% end %> <a class="alert-link" href="/jobs/<%= failure.job_id %>">Open job</a>
   <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
 </div>
 <% end %>
 
-<%= render "src/views/backups/_readiness.ecr" %>
+<%= render partial: "backups/_readiness.ecr" %>
 
 <div class="row g-4">
   <div class="<%= panel && panel.open ? "col-lg-8" : "col-12" %>" data-restore-main>
     <% if vm.rescue? %>
-    <%= render "src/views/vms/_rescue.ecr" %>
+    <%= render partial: "vms/_rescue.ecr" %>
     <% end %>
 
-    <%= render "src/views/vms/_protection.ecr" %>
+    <%= render partial: "vms/_protection.ecr" %>
 
     <dl class="row row-cols-2 row-cols-md-4 g-3 mb-4">
       <div class="col">
         <dt class="small fw-normal text-body-secondary">Schedule</dt>
-        <dd class="mb-0"><%= h(Hotdish::Web::BackupsPresenter.timing_short(tab.schedule)) %> <a class="ms-2 small" href="#schedule" data-schedule-open>Edit</a></dd>
+        <dd class="mb-0"><%= h(Hotdish::Web::Presenters::BackupsPresenter.timing_short(tab.schedule)) %> <a class="ms-2 small" href="#schedule" data-schedule-open>Edit</a></dd>
       </div>
       <div class="col">
         <dt class="small fw-normal text-body-secondary">Keeping</dt>
-        <dd class="mb-0"><%= h(Hotdish::Web::BackupsPresenter.keeping_text(tab.schedule)) %></dd>
+        <dd class="mb-0"><%= h(Hotdish::Web::Presenters::BackupsPresenter.keeping_text(tab.schedule)) %></dd>
       </div>
       <div class="col">
         <dt class="small fw-normal text-body-secondary">Stored</dt>
@@ -64,24 +58,25 @@
       </div>
     </dl>
 
-    <%= render "src/views/vms/_restore_points.ecr" %>
+    <%= render partial: "vms/_restore_points.ecr" %>
 
-    <%= render "src/views/vms/_backup_schedule.ecr" %>
+    <%= render partial: "vms/_backup_schedule.ecr" %>
     <section class="border-top mt-5 pt-3" id="snapshot-schedule-section">
       <h2 class="visually-hidden">Snapshot schedule</h2>
-      <%= render "src/views/vms/_snapshots.ecr" %>
+      <%= render partial: "vms/_snapshots.ecr" %>
     </section>
-    <%= render "src/views/vms/_snapshot_modals.ecr" %>
-    <%= render "src/views/backups/_delete_modal.ecr" %>
+    <%= render partial: "vms/_snapshot_modals.ecr" %>
+    <%= render partial: "backups/_delete_modal.ecr" %>
 
     <% unless vm.rescue? %>
-    <%= render "src/views/vms/_rescue_offer.ecr" %>
+    <%= render partial: "vms/_rescue_offer.ecr" %>
     <% end %>
   </div>
   <% if panel %>
+  <% restore = protection.restore.not_nil! %>
   <div class="col-lg-4<%= panel.open ? "" : " d-none" %>" data-restore-side>
     <div class="sticky-lg-top">
-      <%= render "src/views/backups/_restore_panel.ecr" %>
+      <%= render partial: "backups/_restore_panel.ecr" %>
     </div>
   </div>
   <% end %>

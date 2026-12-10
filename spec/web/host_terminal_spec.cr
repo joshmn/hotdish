@@ -1,6 +1,6 @@
 require "./support/http"
-require "../../src/hotdish/web/routes/host_terminal"
-require "../../src/hotdish/web/routes/terminal"
+require "../../src/hotdish/web/controllers/host_terminal_controller"
+require "../../src/hotdish/web/controllers/terminal_controller"
 
 class ShellWebHost < VMSpec::StubHost
   def open_root_shell(cols : Int32, rows : Int32) : Hotdish::Realtime::Backend

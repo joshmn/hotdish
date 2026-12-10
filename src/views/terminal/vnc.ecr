@@ -9,7 +9,7 @@
 <% console_name = name %>
 <% console_current = "vnc" %>
 <% console_serial = false %>
-<%= render "src/views/vms/_console_nav.ecr" %>
+<%= render partial: "vms/_console_nav.ecr" %>
 <div data-vnc data-vm-name="<%= h(name) %>">
   <div class="d-flex flex-column bg-body" data-vnc-shell>
     <div class="d-flex flex-wrap align-items-center gap-3 mb-3">

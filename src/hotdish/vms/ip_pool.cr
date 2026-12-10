@@ -572,6 +572,13 @@ module Hotdish
         end
         raise PoolEmptyError.new("this host has no free addresses in its IP pool. Add a subnet or free one up on the Network page")
       end
+
+      def self.remove_address(host_id : Int64, host_name : String, address_id : Int64?, actor : Hotdish::Audit::Actor) : Nil
+        id = address_id || raise Hotdish::VMs::ValidationError.new("that isn't a valid address id")
+        owned = Hotdish.db.reader.query_one?("SELECT COUNT(*) FROM ips i JOIN subnets s ON s.id = i.subnet_id WHERE i.id = ? AND s.host_id = ?", id, host_id, as: Int64) || 0_i64
+        raise Hotdish::VMs::NotFoundError.new("that address isn't on #{host_name}") if owned == 0
+        Hotdish::VMs::IpPool.remove_address(id, actor)
+      end
     end
   end
 end

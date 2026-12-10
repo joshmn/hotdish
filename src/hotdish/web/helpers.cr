@@ -6,12 +6,17 @@ require "../remote/panel_move"
 
 module Hotdish
   module Web
+    def self.redirect(context : HTTP::Server::Context, path : String, status : Int32 = 302) : Nil
+      context.response.status_code = status
+      context.response.headers["Location"] = path
+    end
+
     module Helpers
       def h(value) : String
         HTML.escape(value.to_s)
       end
 
-      def current_user(env : HTTP::Server::Context) : CurrentUser?
+      def current_user(env : HTTP::Server::Context) : Auth::Identity?
         env.current_user
       end
 
@@ -38,7 +43,7 @@ module Hotdish
 
       def redirect_with(env : HTTP::Server::Context, path : String, kind : String, message : String) : String
         flash(env, kind, message)
-        env.redirect(path)
+        Web.redirect(env, path)
         ""
       end
 
@@ -289,23 +294,6 @@ module Hotdish
       Array({String, String}).from_json(URI.decode_www_form(raw))
     rescue JSON::ParseException
       [] of {String, String}
-    end
-  end
-end
-
-module Hotdish
-  module Web
-    def self.firing_alerts_badge : String?
-      count = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM alerts WHERE status = 'firing'", as: Int64)
-      count > 0 ? count.to_s : nil
-    end
-
-    def self.running_jobs_count : Int64
-      Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE status IN ('queued', 'waiting', 'running')", as: Int64)
-    end
-
-    def self.age_key_confirmed? : Bool
-      Settings.bool("backup.age_key_confirmed")
     end
   end
 end

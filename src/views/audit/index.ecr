@@ -1,4 +1,4 @@
-<% actions = %(<div class="ms-auto d-flex flex-wrap gap-2"><form method="post" action="/audit/verify">#{csrf_field(env)}<button class="btn btn-outline-secondary" type="submit">Verify chain</button></form><a class="btn btn-outline-secondary" href="/audit.csv?#{h(filter.to_query)}">Export CSV</a></div>) %>
+<% actions = %(<div class="ms-auto d-flex flex-wrap gap-2"><form method="post" action="/audit/verify">#{csrf_field(context)}<button class="btn btn-outline-secondary" type="submit">Verify chain</button></form><a class="btn btn-outline-secondary" href="/audit.csv?#{h(filter.to_query)}">Export CSV</a></div>) %>
 <%= page_head("Activity", actions) %>
 <%= section_tabs("activity", "audit") %>
 <form class="row g-2 align-items-end mb-3" method="get" action="/audit">
@@ -89,7 +89,7 @@
     <% else %>
     <li class="page-item"><a class="page-link" href="/audit?<%= h(filter.to_query({"page" => (current_page - 1).to_s})) %>">Previous</a></li>
     <% end %>
-    <% ({current_page - 2, 1}.max..{current_page + 2, pages}.min).each do |number| %>
+    <% page_numbers.each do |number| %>
     <% if number == current_page %>
     <li class="page-item active" aria-current="page"><span class="page-link"><%= number %></span></li>
     <% else %>

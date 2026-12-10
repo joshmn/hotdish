@@ -5,7 +5,7 @@
   <ul class="list-group list-group-flush border-top">
     <% page.integrations.each do |row| %>
     <% integration = row.integration %>
-    <% tone, label = Hotdish::Web::VMPresenter.integration_status(row) %>
+    <% tone, label = Hotdish::Web::Presenters::VMPresenter.integration_status(row) %>
     <li class="list-group-item px-0">
       <div class="d-flex flex-wrap align-items-start gap-3">
         <div class="flex-grow-1">
@@ -19,22 +19,22 @@
           <% elsif row.status.not_configured? %>
           <div class="form-text">Set its endpoint under <a href="<%= h(integration.settings_path) %>">Settings, Integrations, <%= h(integration.title) %></a> first.</div>
           <% elsif row.status.unavailable? %>
-          <div class="form-text"><%= h(Hotdish::Web::VMPresenter.sentence(row.reason)) %></div>
+          <div class="form-text"><%= h(details.integration_reasons[integration.id]) %></div>
           <% end %>
         </div>
         <%= status_dot(tone, label) %>
       </div>
       <% if row.status.not_installed? || row.status.installed? || row.status.outdated? %>
       <div class="d-flex flex-wrap gap-2 mt-2">
-        <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/integrations/<%= h(integration.id) %>/install">
-          <%= csrf_field(env) %>
+        <form method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/integrations/<%= h(integration.id) %>/install">
+          <%= csrf_field(context) %>
           <input type="hidden" name="tab" value="settings">
           <input type="hidden" name="section" value="setup">
           <button class="btn btn-sm btn-outline-secondary" type="submit"><%= row.status.outdated? ? "Update" : (row.status.installed? ? "Install again" : "Install") %></button>
         </form>
         <% if row.state %>
-        <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/integrations/<%= h(integration.id) %>/remove">
-          <%= csrf_field(env) %>
+        <form method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/integrations/<%= h(integration.id) %>/remove">
+          <%= csrf_field(context) %>
           <input type="hidden" name="tab" value="settings">
           <input type="hidden" name="section" value="setup">
           <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>

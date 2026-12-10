@@ -1,5 +1,5 @@
 require "./support/http"
-require "../../src/hotdish/web/routes/isos"
+require "../../src/hotdish/web/controllers/isos_controller"
 
 private def upload_through_api(browser : WebBrowser, data : String, name : String = "custom.iso") : JSON::Any
   begun = browser.post_json("/api/v1/hosts/local/isos/uploads", {name: name, size_bytes: data.bytesize}.to_json)
@@ -34,6 +34,21 @@ describe "ISOs over HTTP" do
     browser.get("/api/v1/isos").json["isos"].as_a.size.should eq(1)
   end
 
+  it "preserves binary upload bytes through the authenticated Amber request chain" do
+    browser = WebBrowser.session
+    data = String.new(Bytes[0, 255, 128, 0, 13, 10, 65])
+    begun = browser.post_json("/api/v1/hosts/1/isos/uploads", {name: "binary.iso", size_bytes: data.bytesize}.to_json)
+    begun.status.should eq(201)
+    iso_id = begun.json["iso"]["id"].as_i64
+    headers = {"Content-Type" => "application/octet-stream", "X-CSRF-Token" => browser.csrf.not_nil!}
+    uploaded = browser.send("PUT", "/api/v1/isos/#{iso_id}/upload?offset=0", data, headers)
+    uploaded.status.should eq(200)
+    uploaded.json["offset"].as_i64.should eq(data.bytesize)
+    finished = browser.post_json("/api/v1/isos/#{iso_id}/upload/finish", {sha256: Digest::SHA256.hexdigest(data)}.to_json)
+    finished.status.should eq(200)
+    finished.json["iso"]["sha256"].as_s.should eq(Digest::SHA256.hexdigest(data))
+  end
+
   it "refuses an upload chunk without the CSRF header from a browser session" do
     browser = WebBrowser.session
     begun = browser.post_json("/api/v1/hosts/1/isos/uploads", {name: "a.iso", size_bytes: 4}.to_json)
@@ -52,8 +67,8 @@ describe "ISOs over HTTP" do
     VMSpec.wait_idle
     subject = Hotdish::Jobs.find(reply.json["job_id"].as_i64).not_nil!.subject
     subject.type.should eq("iso")
-    Hotdish::Web::JobSubjects.path(subject).should eq("/hosts/1/isos")
-    Hotdish::Web::JobSubjects.type_label("iso").should eq("ISO")
+    Hotdish::Web::Presenters::JobSubjects.path(subject).should eq("/hosts/1/isos")
+    Hotdish::Web::Presenters::JobSubjects.type_label("iso").should eq("ISO")
     browser.post_json("/api/v1/hosts/1/isos", {url: "http://example.com/netinst.iso"}.to_json).status.should eq(422)
   end
 

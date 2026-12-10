@@ -1,5 +1,2 @@
-<% recent_jobs = page.jobs %>
-<% subject_paths = page.job_paths %>
-<% recent_places = page.job_places %>
-<%= render "src/views/jobs/_recent.ecr" %>
+<%= render partial: "jobs/_recent.ecr" %>
 <p class="form-text mt-2">The last 50 jobs for <%= h(row.name) %> itself: hardening, package upgrades, drift checks, agent upgrades. Jobs for a VM are on that VM's History tab.</p>

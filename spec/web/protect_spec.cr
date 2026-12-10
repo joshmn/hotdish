@@ -1,13 +1,15 @@
 require "./support/all"
 
-private alias Presenter = Hotdish::Web::BackupsPresenter
+private alias Presenter = Hotdish::Web::Presenters::BackupsPresenter
 
 module WebSpec
-  def self.render_protect(page : Hotdish::Web::VmPage, query : String = "") : String
-    env = HTTP::Server::Context.new(HTTP::Request.new("GET", "/vms/web01/protect#{query.empty? ? "" : "?#{query}"}"), HTTP::Server::Response.new(IO::Memory.new))
-    env.current_user = Hotdish::Web::CurrentUser.new(1_i64, "admin", 1_i64, "csrf-token-value", true)
+  def self.render_protect(page : Hotdish::Web::Presenters::VmPage, query : String = "") : String
+    context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/vms/web01/protect#{query.empty? ? "" : "?#{query}"}"), HTTP::Server::Response.new(IO::Memory.new))
+    context.current_user = Hotdish::Auth::Identity.new(1_i64, "admin", 1_i64, "csrf-token-value", true)
     io = IO::Memory.new
-    ECR.embed "src/views/vms/show.ecr", io
+    details = Hotdish::Web::Presenters::VMDetails.new(page, context.request.query_params)
+    chart_controls = Hotdish::Web::Presenters::ChartControls.build(page.range, page.charts, page.bandwidth)
+    WebSpec.without_queries { ECR.embed "src/views/vms/show.ecr", io }
     io.to_s
   end
 end
@@ -16,8 +18,8 @@ private def stored(id : Int64, started : Int64, status : String = "succeeded", i
   Hotdish::Backups::Backup.new(id, 1_i64, 1_i64, "web01", kind, "hotdish/web01/#{id}/", status, 1_048_576_i64, "0" * 64, 65_000_i64, "{}", nil, nil, started, started + 60, parent, incremental)
 end
 
-private def protect_page(vm : Hotdish::VMs::VM, backups : Array(Hotdish::Backups::Backup), snapshots : Array(Hotdish::HostTypes::SnapshotInfo) = [] of Hotdish::HostTypes::SnapshotInfo, hosts : Array(Presenter::HostChoice)? = nil, ready : Bool = true) : Hotdish::Web::VmPage
-  page = Hotdish::Web::VmPage.new(vm, "protect")
+private def protect_page(vm : Hotdish::VMs::VM, backups : Array(Hotdish::Backups::Backup), snapshots : Array(Hotdish::HostTypes::SnapshotInfo) = [] of Hotdish::HostTypes::SnapshotInfo, hosts : Array(Presenter::HostChoice)? = nil, ready : Bool = true) : Hotdish::Web::Presenters::VmPage
+  page = Hotdish::Web::Presenters::VmPage.new(vm, "protect")
   page.host_name = "local"
   page.state = "running"
   chains = Presenter.chain_infos(backups)
@@ -27,7 +29,7 @@ private def protect_page(vm : Hotdish::VMs::VM, backups : Array(Hotdish::Backups
   free = [Presenter::FreeIp.new("10.0.0.21", 1_i64, "10.0.0.0/24")]
   page.backups_tab = Presenter::Tab.new(vm, readiness, items, Hotdish::Backups::Schedule.default(vm.id), 1_700_100_000_i64, nil, choices, 1_i64, free, false, "web01-restored", 10_i64 * Hotdish::Backups::GIB)
   page.snapshots = snapshots
-  page.snapshot_rows = Hotdish::Web::SnapshotsPresenter.rows(snapshots, nil)
+  page.snapshot_rows = Hotdish::Web::Presenters::SnapshotsPresenter.rows(snapshots, nil)
   page
 end
 
@@ -313,7 +315,7 @@ describe "snapshot rows" do
   it "mark automatic snapshots" do
     snapshot = Hotdish::HostTypes::SnapshotInfo.new("hd-20261207T160500Z", "Automatic, daily", now - 3 * 3600, "shutoff", 1_048_576_i64)
     page = protect_page(WebSpec.vm, [] of Hotdish::Backups::Backup, [snapshot])
-    rows = Hotdish::Web::SnapshotsPresenter.rows([snapshot], nil, Set{"hd-20261207T160500Z"})
+    rows = Hotdish::Web::Presenters::SnapshotsPresenter.rows([snapshot], nil, Set{"hd-20261207T160500Z"})
     page.snapshot_rows = rows
     row_html(WebSpec.render_protect(page), "restore_point_snapshot_hd-20261207T160500Z").should contain(%(<span class="text-break">Automatic, daily</span> <span class="text-body-secondary text-break">automatic, 1 MB on local</span>))
   end

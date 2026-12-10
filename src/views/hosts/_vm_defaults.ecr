@@ -1,13 +1,12 @@
-<% panel_mode = Hotdish::Settings.string("vm.cpu_mode") %>
 <section class="border-top pt-4 mb-5" id="vm-defaults">
   <h2 class="h5 mb-1">New VM defaults</h2>
   <p class="text-body-secondary">New VMs made from an image or an ISO on this host start with these, and VMs you bring in get the memory setting. VMs already here keep what they have, and you can change each one on its Settings tab.</p>
   <form method="post" action="/hosts/<%= row.id %>/vm-defaults">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <div class="mb-3">
       <label class="form-label" for="host_cpu_mode">CPU model</label>
       <select class="form-select" id="host_cpu_mode" name="cpu_mode">
-        <option value=""<%= selected(row.cpu_mode.nil?) %>>Same as the Defaults page, <%= h(Hotdish::VMs::Pending::CPU_LABELS[panel_mode]? || panel_mode) %></option>
+        <option value=""<%= selected(row.cpu_mode.nil?) %>>Same as the Defaults page, <%= h(details.cpu_default) %></option>
         <option value="host-model"<%= selected(row.cpu_mode == "host-model") %>>Like the host's CPU, host-model</option>
         <option value="host-passthrough"<%= selected(row.cpu_mode == "host-passthrough") %>>Exactly the host's CPU, host-passthrough</option>
       </select>

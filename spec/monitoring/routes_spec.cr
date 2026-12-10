@@ -1,7 +1,6 @@
-require "kemal"
 require "./support/helpers"
 require "../../src/hotdish/web/helpers"
-require "../../src/hotdish/web/routes/monitoring"
+require "../../src/hotdish/web/controllers/monitoring_controller"
 
 record RouteResponse, status : Int32, body : String, location : String?
 
@@ -12,16 +11,16 @@ private def call_route(method : String, path : String, form : String? = nil) : R
   request = HTTP::Request.new(method, path, headers, form)
   response = HTTP::Server::Response.new(io)
   context = HTTP::Server::Context.new(request, response)
-  context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "tester", 1_i64, "csrf-token", true)
-  Kemal::ExceptionHandler::INSTANCE.next = Kemal::RouteHandler::INSTANCE
-  Kemal::ExceptionHandler::INSTANCE.call(context)
+  context.current_user = Hotdish::Auth::Identity.new(1_i64, "tester", 1_i64, "csrf-token", true)
+  request.route.call(context)
+  response.print(context.content)
   response.close
   io.rewind
   parsed = HTTP::Client::Response.from_io(io)
   RouteResponse.new(parsed.status_code, parsed.body, parsed.headers["Location"]?)
 end
 
-describe Hotdish::Web::Routes::Monitoring do
+describe Hotdish::Web::Controllers::MonitoringController do
   clock = MonitoringSpec::TestClock.new
   sink = MonitoringSpec::Sink.new
 

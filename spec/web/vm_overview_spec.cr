@@ -1,12 +1,12 @@
 require "./support/http"
 
 private def overview(vm : Hotdish::VMs::VM, state : String = "running", range : String = "24h", since : Int64? = nil) : String
-  page = Hotdish::Web::VmPage.new(vm, "overview", range)
+  page = Hotdish::Web::Presenters::VmPage.new(vm, "overview", range)
   page.host_name = "local"
   page.image_name = "ubuntu-24.04"
   page.state = state
   page.state_since = since
-  page.charts = Hotdish::Web::VMPresenter.overview_charts(vm, range)
+  page.charts = Hotdish::Web::Presenters::VMPresenter.overview_charts(vm, range)
   WebSpec.render_vm_show(page)
 end
 
@@ -38,11 +38,11 @@ describe "vm overview" do
 
   it "marks the chosen period and carries a custom range" do
     overview(WebSpec.vm, range: "7d").should contain(%(class="btn btn-outline-secondary active" type="submit" name="range" value="7d" aria-pressed="true"))
-    page = Hotdish::Web::VmPage.new(WebSpec.vm, "overview", "custom")
+    page = Hotdish::Web::Presenters::VmPage.new(WebSpec.vm, "overview", "custom")
     page.range_from = 1_700_000_000_i64
     page.range_to = 1_700_003_600_i64
     page.state = "running"
-    page.charts = Hotdish::Web::VMPresenter.overview_charts(page.vm, "custom", 1_700_000_000_i64, 1_700_003_600_i64)
+    page.charts = Hotdish::Web::Presenters::VMPresenter.overview_charts(page.vm, "custom", 1_700_000_000_i64, 1_700_003_600_i64)
     html = WebSpec.render_vm_show(page)
     html.should contain(%(data-range="custom" data-from="1700000000" data-to="1700003600"))
     html.should contain("from=1700000000")
@@ -67,7 +67,7 @@ describe "vm overview" do
     overview(vm).should contain(%(The guest baseline is on, so SSH only answers over Tailscale. Your key &quot;laptop-2024&quot; is on the VM.))
     other = Hotdish::SSHKeys::Key.new(2_i64, "desktop", "ssh-ed25519 BBBB", "SHA256:two", 0_i64)
     Hotdish.db.transaction { |conn| Hotdish::SSHKeys.record_for_vm(conn, id, [other]) }
-    Hotdish::Web::VmPage.new(vm, "overview", "24h").key_note.should eq(%(Your keys "desktop" and "laptop-2024" are on the VM.))
+    Hotdish::Web::Presenters::VMDetails.new(Hotdish::Web::Presenters::VmPage.new(vm, "overview", "24h")).key_note.should eq(%(Your keys "desktop" and "laptop-2024" are on the VM.))
   end
 
   it "falls back to the public address, then ipv6, and offers no command when baseline has no tailscale address" do
@@ -104,9 +104,9 @@ describe "vm overview" do
   end
 
   it "gives each chart its own heading, a running average for cpu and the month's traffic for network" do
-    page = Hotdish::Web::VmPage.new(WebSpec.vm, "overview", "24h")
+    page = Hotdish::Web::Presenters::VmPage.new(WebSpec.vm, "overview", "24h")
     page.state = "running"
-    page.charts = Hotdish::Web::VMPresenter.overview_charts(page.vm, "24h")
+    page.charts = Hotdish::Web::Presenters::VMPresenter.overview_charts(page.vm, "24h")
     page.month_out_bytes = 412.0 * 1024 ** 3
     html = WebSpec.render_vm_show(page)
     html.should contain(%(<h2 class="h5 mb-0">CPU</h2>))
@@ -126,7 +126,7 @@ describe "vm overview" do
   end
 
   it "fills the backups box with what's kept and the last drill" do
-    page = Hotdish::Web::VmPage.new(WebSpec.vm, "overview", "24h")
+    page = Hotdish::Web::Presenters::VmPage.new(WebSpec.vm, "overview", "24h")
     page.state = "running"
     html = WebSpec.render_vm_show(page)
     html.should contain(%(<a href="/vms/web01/protect#backups">Manage</a>))
@@ -157,7 +157,7 @@ describe "vm header time in state" do
   end
 
   it "formats the duration compactly" do
-    page = Hotdish::Web::VmPage.new(WebSpec.vm, "overview")
+    page = Hotdish::Web::Presenters::VmPage.new(WebSpec.vm, "overview")
     now = 1_800_000_000_i64
     page.state_duration(now).should be_nil
     {
@@ -208,6 +208,6 @@ end
 describe "connect command for an ISO install" do
   it "has nothing to offer without a login name" do
     vm = WebSpec.vm.copy_with(username: "", ip_address: "10.0.0.5")
-    Hotdish::Web::VmPage.new(vm, "overview").connect_command.should be_nil
+    Hotdish::Web::Presenters::VmPage.new(vm, "overview").connect_command.should be_nil
   end
 end

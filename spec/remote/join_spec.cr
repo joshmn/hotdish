@@ -1,10 +1,10 @@
 require "./rigs"
-require "kemal"
+require "amber"
 require "../../src/hotdish/remote/join"
 require "../../src/hotdish/remote/installer/local_bridge"
 require "../../src/hotdish/web/helpers"
-require "../../src/hotdish/web/routes/hosts"
-require "../../src/hotdish/web/routes/join"
+require "../../src/hotdish/web/controllers/hosts_controller"
+require "../../src/hotdish/web/controllers/join_controller"
 
 module JoinSpec
   def self.setup(public : Bool = false) : String
@@ -37,7 +37,7 @@ module JoinSpec
     request = HTTP::Request.new(method, path, headers, body)
     response = HTTP::Server::Response.new(IO::Memory.new)
     context = HTTP::Server::Context.new(request, response)
-    context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "josh", nil, "csrf-token", true)
+    context.current_user = Hotdish::Auth::Identity.new(1_i64, "josh", nil, "csrf-token", true)
     context
   end
 
@@ -420,7 +420,7 @@ end
 describe "join command on the panel" do
   it "shows the paste a command tab with the address it will use" do
     JoinSpec.setup
-    html = Hotdish::Web::Routes::Hosts.new_server(JoinSpec.context("/hosts/new?via=command"))
+    html = Hotdish::Web::Controllers::HostEnrollmentController.new(JoinSpec.context("/hosts/new?via=command")).new_server
     html.should contain("Paste a command on the host")
     html.should contain(%(action="/hosts/join"))
     html.should contain("https://panel.tailnet.ts.net:8041")
@@ -430,7 +430,7 @@ describe "join command on the panel" do
   it "makes a command and shows it once with a copy button and the -k note" do
     JoinSpec.setup
     context = JoinSpec.context("/hosts/join", HTTP::Headers{"Host" => "panel.tailnet.ts.net:8040"}, "POST", "name=rack2&create_bridge=1&tailscale=yes")
-    html = Hotdish::Web::Routes::Hosts.create_join(context)
+    html = Hotdish::Web::Controllers::HostEnrollmentController.new(context).create_join
     row = Hotdish::Remote::Join.pending.first
     row.name.should eq("rack2")
     row.create_bridge.should be_true
@@ -443,14 +443,14 @@ describe "join command on the panel" do
   it "waits on the command page for the host and loads the script that moves to the log" do
     JoinSpec.setup
     context = JoinSpec.context("/hosts/join", HTTP::Headers{"Host" => "panel.tailnet.ts.net:8040"}, "POST", "name=rack2&tailscale=yes")
-    html = Hotdish::Web::Routes::Hosts.create_join(context)
+    html = Hotdish::Web::Controllers::HostEnrollmentController.new(context).create_join
     row = Hotdish::Remote::Join.pending.first
     html.should contain(%(data-join-watch="#{row.id}"))
     html.should contain("Waiting for the host to run the command")
     html.should contain("It expires in 60 minutes.")
     html.should contain(%(data-join-state="running" hidden))
-    context.get("scripts").should eq("js/system.js js/join.js")
-    form = Hotdish::Web::Routes::Hosts.new_server(JoinSpec.context("/hosts/new?via=command"))
+    context.page.scripts.should eq("js/system.js js/join.js")
+    form = Hotdish::Web::Controllers::HostEnrollmentController.new(JoinSpec.context("/hosts/new?via=command")).new_server
     form.should_not contain("data-join-watch")
   end
 
@@ -471,8 +471,8 @@ describe "join command on the panel" do
       job_id = message["data"]["job_id"].as_i64
       job_id.should eq(Hotdish::Remote::Join.find(created.row.id).not_nil!.job_id)
       context = JoinSpec.context("/hosts/joins/#{created.row.id}")
-      context.params.url["id"] = created.row.id.to_s
-      state = JSON.parse(Hotdish::Web::Routes::Hosts.join_state(context))
+      context.request.matched_route.params["id"] = created.row.id.to_s
+      state = JSON.parse(Hotdish::Web::Controllers::HostEnrollmentController.new(context).join_state)
       state["status"].as_s.should eq("running")
       state["job_id"].as_i64.should eq(job_id)
       context.response.headers["Content-Type"].should eq("application/json")
@@ -485,11 +485,11 @@ describe "join command on the panel" do
   end
 
   it "routes the state lookup to the join, not to a host tab" do
-    router = Kemal::RouteHandler::INSTANCE
-    Hotdish::Web::Routes::Hosts.draw unless router.lookup_route("GET", "/hosts/joins/1").found?
-    found = router.lookup_route("GET", "/hosts/joins/5")
+    router = Amber::Server.router
+    Hotdish::Web::Controllers::HostEnrollmentController.routes unless router.match("GET", "/hosts/joins/1").found?
+    found = router.match("GET", "/hosts/joins/5")
     found.found?.should be_true
-    found.payload.path.should eq("/hosts/joins/:id")
+    found.payload.not_nil!.resource.should eq("/hosts/joins/:id")
     found.params["id"].should eq("5")
   end
 
@@ -499,8 +499,8 @@ describe "join command on the panel" do
     request = HTTP::Request.new("POST", "/hosts/join", headers.merge!({"Content-Type" => "application/x-www-form-urlencoded"}), "name=rack2")
     request.remote_address = Socket::IPAddress.new("127.0.0.1", 40000)
     context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
-    context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "josh", nil, "csrf-token", true)
-    html = Hotdish::Web::Routes::Hosts.create_join(context)
+    context.current_user = Hotdish::Auth::Identity.new(1_i64, "josh", nil, "csrf-token", true)
+    html = Hotdish::Web::Controllers::HostEnrollmentController.new(context).create_join
     html.should match(/curl -fsSL https:\/\/panel\.example\.com\/join\/[A-Za-z0-9_-]{32} \| sudo bash/)
     html.should_not contain("fine over Tailscale")
   end
@@ -511,7 +511,7 @@ describe "join command on the panel" do
     running = JoinSpec.create("rack3")
     Hotdish.db.writer.exec("UPDATE host_joins SET status = 'running', step = 'installing', source_ip = '203.0.113.30' WHERE id = ?", running.row.id)
     JoinSpec.create("gone", now: Time.utc - 2.hours)
-    html = Hotdish::Web::Routes::Hosts.page(JoinSpec.context)
+    html = Hotdish::Web::Controllers::HostsController.new(JoinSpec.context).index
     html.should contain("rack2")
     html.should contain("Waiting for you to run the command")
     html.should contain("Expires in 60 minutes")
@@ -526,7 +526,7 @@ describe "join command on the panel" do
     JoinSpec.setup
     context = JoinSpec.context("/api/v1/hosts/join", method: "POST", body: "name=rack9&tailscale=false&bridge=true")
     Hotdish::Settings.set("agent.connect", "public")
-    json = JSON.parse(Hotdish::Web::Api.call(context) { Hotdish::Web::Routes::Hosts.make_join(context, "rack9", false, true).to_json_hash.to_json })
+    json = JSON.parse(Hotdish::Web::Api.call(context) { Hotdish::Web::Controllers::HostEnrollmentController.new(context).make_join("rack9", false, true).to_json_hash.to_json })
     json["command"].as_s.should contain("/join/")
     json["tailscale"].as_bool.should be_false
     json["bridge"].as_bool.should be_true
@@ -574,9 +574,9 @@ describe Hotdish::Remote::Installer::LocalBridge do
     Hotdish::Shell.runner = runner
     runner.on("sh", [] of String, stdout: Hotdish::Remote::Installer::Network::SCHEDULED_MARKER)
     runner.on("ip", ["-j", "route", "show", "default"], stdout: network_fixture("default_route.json"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.read_script("eth0")], stdout: network_fixture("static_onlink.txt"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.verify_script("eth0")], stdout: network_fixture("verify_ok.txt"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.stop_rollback_command])
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network::ReadScript.build("eth0")], stdout: network_fixture("static_onlink.txt"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network::VerifyScript.build("eth0")], stdout: network_fixture("verify_ok.txt"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network::StopRollbackScript.build])
     output = IO::Memory.new
     bridge = Hotdish::Remote::Installer::LocalBridge.new(output)
     bridge.net_dir = SpecSupport.tmpdir
@@ -585,7 +585,7 @@ describe Hotdish::Remote::Installer::LocalBridge do
     bridge.run.should eq("br0")
     applied = runner.calls.find { |call| call.command == "sh" && call.args.first?.try(&.ends_with?("apply.sh")) }.not_nil!
     File.exists?(applied.args.first).should be_false
-    runner.ran?("sh", "-c", Hotdish::Remote::Installer::Network.stop_rollback_command).should be_true
+    runner.ran?("sh", "-c", Hotdish::Remote::Installer::Network::StopRollbackScript.build).should be_true
     output.to_s.should contain("goes back by itself in 180 seconds")
   end
 
@@ -594,8 +594,8 @@ describe Hotdish::Remote::Installer::LocalBridge do
     Hotdish::Shell.runner = runner
     runner.on("sh", [] of String, stdout: Hotdish::Remote::Installer::Network::SCHEDULED_MARKER)
     runner.on("ip", ["-j", "route", "show", "default"], stdout: network_fixture("default_route.json"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.read_script("eth0")], stdout: network_fixture("static_onlink.txt"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.verify_script("eth0")], stdout: network_fixture("verify_early.txt"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network::ReadScript.build("eth0")], stdout: network_fixture("static_onlink.txt"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network::VerifyScript.build("eth0")], stdout: network_fixture("verify_early.txt"))
     bridge = Hotdish::Remote::Installer::LocalBridge.new(IO::Memory.new)
     bridge.net_dir = SpecSupport.tmpdir
     bridge.stage_root = SpecSupport.tmpdir
@@ -603,7 +603,7 @@ describe Hotdish::Remote::Installer::LocalBridge do
     bridge.interval = 10.milliseconds
     bridge.limit = 30.milliseconds
     expect_raises(Hotdish::Remote::Installer::Failure, /comes back by itself within 3 minutes/) { bridge.run }
-    runner.ran?("sh", "-c", Hotdish::Remote::Installer::Network.stop_rollback_command).should be_false
+    runner.ran?("sh", "-c", Hotdish::Remote::Installer::Network::StopRollbackScript.build).should be_false
   end
 
   it "keeps the undo armed when the bridge has the address and route but the card never joined it" do
@@ -611,8 +611,8 @@ describe Hotdish::Remote::Installer::LocalBridge do
     Hotdish::Shell.runner = runner
     runner.on("sh", [] of String, stdout: Hotdish::Remote::Installer::Network::SCHEDULED_MARKER)
     runner.on("ip", ["-j", "route", "show", "default"], stdout: network_fixture("default_route.json"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.read_script("eth0")], stdout: network_fixture("static_onlink.txt"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.verify_script("eth0")], stdout: network_fixture("verify_empty_bridge.txt"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network::ReadScript.build("eth0")], stdout: network_fixture("static_onlink.txt"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network::VerifyScript.build("eth0")], stdout: network_fixture("verify_empty_bridge.txt"))
     bridge = Hotdish::Remote::Installer::LocalBridge.new(IO::Memory.new)
     bridge.net_dir = SpecSupport.tmpdir
     bridge.stage_root = SpecSupport.tmpdir
@@ -620,14 +620,14 @@ describe Hotdish::Remote::Installer::LocalBridge do
     bridge.interval = 10.milliseconds
     bridge.limit = 30.milliseconds
     expect_raises(Hotdish::Remote::Installer::Failure, /eth0 isn't part of br0/) { bridge.run }
-    runner.ran?("sh", "-c", Hotdish::Remote::Installer::Network.stop_rollback_command).should be_false
+    runner.ran?("sh", "-c", Hotdish::Remote::Installer::Network::StopRollbackScript.build).should be_false
   end
 
   it "refuses to move a card that VMs use through macvtap, without scheduling anything" do
     runner = SpecSupport::FakeRunner.new
     Hotdish::Shell.runner = runner
     runner.on("ip", ["-j", "route", "show", "default"], stdout: network_fixture("default_route.json"))
-    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network.read_script("eth0")], stdout: network_fixture("static_macvtap.txt"))
+    runner.on("sh", ["-c", Hotdish::Remote::Installer::Network::ReadScript.build("eth0")], stdout: network_fixture("static_macvtap.txt"))
     bridge = Hotdish::Remote::Installer::LocalBridge.new(IO::Memory.new)
     bridge.net_dir = SpecSupport.tmpdir
     bridge.stage_root = SpecSupport.tmpdir
@@ -645,7 +645,7 @@ describe "join routes on the web port" do
     io = IO::Memory.new
     response = HTTP::Server::Response.new(io)
     context = HTTP::Server::Context.new(request, response)
-    Hotdish::Web::Routes::Join.serve(context)
+    Hotdish::Web::Controllers::JoinController.new(context).serve
     response.close
     io.to_s.should contain("HD_TOKEN=#{created.token}")
     Hotdish::Web::AuthHandler.public_path?("/join/#{created.token}").should be_true

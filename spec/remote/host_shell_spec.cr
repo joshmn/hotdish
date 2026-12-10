@@ -1,8 +1,8 @@
 require "./rigs"
-require "kemal"
+require "amber"
 require "../../src/hotdish/web/helpers"
-require "../../src/hotdish/web/routes/hosts"
-require "../../src/hotdish/web/routes/host_terminal"
+require "../../src/hotdish/web/controllers/hosts_controller"
+require "../../src/hotdish/web/controllers/host_terminal_controller"
 
 private def read_until(backend : Hotdish::Realtime::Backend, needle : String, timeout : Time::Span = 10.seconds) : String
   seen = IO::Memory.new
@@ -30,12 +30,12 @@ private def shell_context(method : String = "GET", body : String? = nil, token :
   request = HTTP::Request.new(method, "/hosts/2/terminal", headers, body)
   response = HTTP::Server::Response.new(IO::Memory.new)
   context = HTTP::Server::Context.new(request, response)
-  context.current_user = Hotdish::Web::CurrentUser.new(1_i64, "josh", token ? nil : session, "csrf-token", true, token ? "cli" : nil)
+  context.current_user = Hotdish::Auth::Identity.new(1_i64, "josh", token ? nil : session, "csrf-token", true, token ? "cli" : nil)
   context
 end
 
 private def with_id(context : HTTP::Server::Context, id : Int64) : HTTP::Server::Context
-  context.params.url["id"] = id.to_s
+  context.request.matched_route.params["id"] = id.to_s
   context
 end
 
@@ -101,7 +101,7 @@ describe "host terminal over the agent" do
   end
 end
 
-describe Hotdish::Web::Routes::HostTerminal do
+describe Hotdish::Web::Controllers::HostTerminalController do
   before_each do
     Hotdish::Realtime::HostShell::Tickets.reset!
   end
@@ -111,7 +111,7 @@ describe Hotdish::Web::Routes::HostTerminal do
     rig.start
     rig.settle
     Hotdish::Realtime::Recordings.begin_session("rack", "josh", "host", true, rig.host_id)
-    html = Hotdish::Web::Routes::HostTerminal.confirm_page(with_id(shell_context, rig.host_id))
+    html = Hotdish::Web::Controllers::HostTerminalController.new(with_id(shell_context, rig.host_id)).confirm_page
     html.should contain(%(data-confirm-name="rack"))
     html.should contain(%(action="/hosts/#{rig.host_id}/terminal"))
     html.should contain("csrf-token")
@@ -125,7 +125,7 @@ describe Hotdish::Web::Routes::HostTerminal do
     rig.start
     rig.settle
     context = with_id(shell_context("POST", "confirm_name=rac"), rig.host_id)
-    html = Hotdish::Web::Routes::HostTerminal.open_page(context)
+    html = Hotdish::Web::Controllers::HostTerminalController.new(context).open_page
     context.response.status_code.should eq(422)
     html.should contain("Type rack to open the terminal")
     html.should_not contain("data-socket-path")
@@ -137,7 +137,7 @@ describe Hotdish::Web::Routes::HostTerminal do
     rig.start
     rig.settle
     context = with_id(shell_context("POST", "confirm_name=rack"), rig.host_id)
-    html = Hotdish::Web::Routes::HostTerminal.open_page(context)
+    html = Hotdish::Web::Controllers::HostTerminalController.new(context).open_page
     context.response.status_code.should eq(200)
     html.should contain(%(data-socket-path="/ws/hosts/#{rig.host_id}/terminal?ticket=))
     Hotdish::Realtime::HostShell::Tickets.size.should eq(1)
@@ -150,10 +150,10 @@ describe Hotdish::Web::Routes::HostTerminal do
     rig.start
     rig.settle
     get = with_id(shell_context(token: true), rig.host_id)
-    Hotdish::Web::Routes::HostTerminal.confirm_page(get)
+    Hotdish::Web::Controllers::HostTerminalController.new(get).confirm_page
     get.response.status_code.should eq(403)
     post = with_id(shell_context("POST", "confirm_name=rack", token: true), rig.host_id)
-    Hotdish::Web::Routes::HostTerminal.open_page(post).should_not contain("data-socket-path")
+    Hotdish::Web::Controllers::HostTerminalController.new(post).open_page.should_not contain("data-socket-path")
     post.response.status_code.should eq(403)
     Hotdish::Realtime::HostShell::Tickets.size.should eq(0)
   end
@@ -162,7 +162,7 @@ describe Hotdish::Web::Routes::HostTerminal do
     id = SpecSupport.add_remote_host("shelf")
     Hotdish::Hosts.register(Hotdish::Remote::RemoteHost.new(id, "shelf"))
     context = with_id(shell_context("POST", "confirm_name=shelf"), id)
-    html = Hotdish::Web::Routes::HostTerminal.open_page(context)
+    html = Hotdish::Web::Controllers::HostTerminalController.new(context).open_page
     context.response.status_code.should eq(409)
     html.should contain("isn't connected right now")
     Hotdish::Realtime::HostShell::Tickets.size.should eq(0)
@@ -171,20 +171,20 @@ describe Hotdish::Web::Routes::HostTerminal do
   it "still offers a remote host that hasn't connected since the panel started, and says it's offline" do
     id = SpecSupport.add_remote_host("attic")
     get = with_id(shell_context, id)
-    html = Hotdish::Web::Routes::HostTerminal.confirm_page(get)
+    html = Hotdish::Web::Controllers::HostTerminalController.new(get).confirm_page
     get.response.status_code.should eq(200)
     html.should contain("attic isn't connected right now")
     post = with_id(shell_context("POST", "confirm_name=attic"), id)
-    Hotdish::Web::Routes::HostTerminal.open_page(post)
+    Hotdish::Web::Controllers::HostTerminalController.new(post).open_page
     post.response.status_code.should eq(409)
     Hotdish::Realtime::HostShell::Tickets.size.should eq(0)
-    row = Hotdish::Web::Routes::Hosts.rows.find! { |item| item.id == id }
-    Hotdish::Web::Routes::Hosts.host_page(with_id(shell_context, id), row).should contain(%(href="/hosts/#{id}/terminal"))
+    row = Hotdish::Web::Presenters::HostInventory.rows.find! { |item| item.id == id }
+    Hotdish::Web::Controllers::HostsController.new(with_id(shell_context, id)).host_page(row).should contain(%(href="/hosts/#{id}/terminal"))
   end
 
   it "has no terminal for a host the panel can't reach, like a local host row on a panel in a container" do
     context = with_id(shell_context, 1_i64)
-    html = Hotdish::Web::Routes::HostTerminal.confirm_page(context)
+    html = Hotdish::Web::Controllers::HostTerminalController.new(context).confirm_page
     context.response.status_code.should eq(404)
     html.should contain("No terminal for local")
   end
@@ -193,11 +193,11 @@ describe Hotdish::Web::Routes::HostTerminal do
     rig = LoopRig.new
     rig.start
     rig.settle
-    row = Hotdish::Web::Routes::Hosts.rows.find! { |item| item.id == rig.host_id }
-    remote_html = Hotdish::Web::Routes::Hosts.host_page(with_id(shell_context, rig.host_id), row)
+    row = Hotdish::Web::Presenters::HostInventory.rows.find! { |item| item.id == rig.host_id }
+    remote_html = Hotdish::Web::Controllers::HostsController.new(with_id(shell_context, rig.host_id)).host_page(row)
     remote_html.should contain(%(href="/hosts/#{rig.host_id}/terminal"))
-    local = Hotdish::Web::Routes::Hosts.rows.find! { |item| item.local? }
-    local_html = Hotdish::Web::Routes::Hosts.host_page(with_id(shell_context, local.id), local)
+    local = Hotdish::Web::Presenters::HostInventory.rows.find! { |item| item.local? }
+    local_html = Hotdish::Web::Controllers::HostsController.new(with_id(shell_context, local.id)).host_page(local)
     local_html.should_not contain(%(href="/hosts/#{local.id}/terminal"))
   end
 end

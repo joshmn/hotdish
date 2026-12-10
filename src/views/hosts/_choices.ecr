@@ -1,5 +1,4 @@
-<% policy = Hotdish::HostHardening::Policy %>
-<% connected = !Hotdish::Hosts.get?(row.id).nil? %>
+<% connected = details.connected %>
 <% choice_overrides = page.overrides %>
 <% editable = page.choices_supported %>
 <section class="border-top pt-4 mb-5" id="hardening-choices">
@@ -9,31 +8,21 @@
   <p class="text-body-secondary">This host isn't on Tailscale. If the panel default for SSH is Tailscale only, this host uses Anywhere instead, and SSH keys only still applies. Pick an SSH option here to override that.</p>
   <% end %>
   <% unless editable %>
-  <div class="alert alert-warning" role="alert"><% if connected %>Update this host to change these. Its agent is older than the panel and only knows the standard hardening. Upgrade it from <a class="alert-link" href="<%= Hotdish::Web::HostPresenter.path(row.id, "agent") %>">Agent</a>.<% else %>This host isn't connected, so you can't change these right now.<% end %></div>
+  <div class="alert alert-warning" role="alert"><% if connected %>Update this host to change these. Its agent is older than the panel and only knows the standard hardening. Upgrade it from <a class="alert-link" href="<%= Hotdish::Web::Presenters::HostPresenter.path(row.id, "agent") %>">Agent</a>.<% else %>This host isn't connected, so you can't change these right now.<% end %></div>
   <% end %>
   <form method="post" action="/hosts/<%= row.id %>/hardening-choices">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <fieldset<%= editable ? "" : " disabled" %>>
       <div class="row">
         <div class="col-lg-8">
-          <% Hotdish::HostHardening::Policy::LABELS.each do |key, label| %>
-          <% current = choice_overrides[key]? || "default" %>
-          <% panel = page.panel_values[key]? || "" %>
-          <div class="mb-3">
+          <% details.choices.each do |choice| %>
+          <% key, label, current = choice.key, choice.label, choice.current %>
+                    <div class="mb-3">
             <label class="form-label" for="choice_<%= key %>"><%= h(label) %></label>
             <select class="form-select" id="choice_<%= key %>" name="<%= key %>">
-              <option value="default"<%= selected(current == "default") %>>Panel default (<%= h(policy.describe(key, panel)) %>)</option>
-              <% if key == "ssh_listen" %>
-              <% Hotdish::HostHardening::Policy::SSH_LISTEN_LABELS.each do |value, text| %>
+              <option value="default"<%= selected(current == "default") %>>Panel default (<%= h(choice.panel) %>)</option>
+              <% choice.options.each do |value, text| %>
               <option value="<%= value %>"<%= selected(current == value) %>><%= h(text) %></option>
-              <% end %>
-              <% elsif key == "firewall" %>
-              <% Hotdish::HostHardening::Policy::FIREWALL_LABELS.each do |value, text| %>
-              <option value="<%= value %>"<%= selected(current == value) %>><%= h(text) %></option>
-              <% end %>
-              <% else %>
-              <option value="true"<%= selected(current == "true") %>>On</option>
-              <option value="false"<%= selected(current == "false") %>>Off</option>
               <% end %>
             </select>
             <% if key == "ssh_listen" %>

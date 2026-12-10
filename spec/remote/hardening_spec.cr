@@ -1,7 +1,7 @@
 require "./rigs"
-require "kemal"
+require "amber"
 require "../../src/hotdish/web/helpers"
-require "../../src/hotdish/web/routes/hosts"
+require "../../src/hotdish/web/controllers/hosts_controller"
 
 class FakeSource < Hotdish::Remote::Agent::Upgrade::Source
   getter looked_up = [] of String
@@ -197,7 +197,7 @@ describe "liveness and removal" do
     Hotdish.db.writer.exec("INSERT INTO enrollment_tokens (host_name, token_hash, expires_at) VALUES ('rack', 'h1', 9999999999)")
     Hotdish::Hosts.get?(rig.host_id).should_not be_nil
     Hotdish::Remote::Controller.registry.remote_for(rig.host_id, "rack")
-    Hotdish::Web::Routes::Hosts.delete_host(rig.host_id)
+    Hotdish::Hosts::Removal.delete(rig.host_id)
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM hosts WHERE id = ?", rig.host_id, as: Int64).should eq(0)
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM enrollment_tokens WHERE host_name = 'rack'", as: Int64).should eq(0)
     Hotdish::Hosts.get?(rig.host_id).should be_nil
@@ -524,7 +524,7 @@ describe "agent certificate renewal" do
     begin
       expires = Hotdish.db.reader.query_one("SELECT cert_not_after FROM hosts WHERE id = ?", rig.host_id, as: Int64?)
       expires.not_nil!.should be > Time.utc.to_unix + 1000 * 86400
-      Hotdish::Web::Routes::Hosts.rows.find { |row| row.id == rig.host_id }.not_nil!.cert_not_after.should eq(expires)
+      Hotdish::Web::Presenters::HostInventory.rows.find { |row| row.id == rig.host_id }.not_nil!.cert_not_after.should eq(expires)
     ensure
       rig.finish
     end

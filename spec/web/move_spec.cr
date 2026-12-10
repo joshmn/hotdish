@@ -37,7 +37,7 @@ end
 
 describe "vm move views" do
   it "links to the move page from the settings tab" do
-    page = Hotdish::Web::VmPage.new(WebSpec.vm(locked: false), "settings")
+    page = Hotdish::Web::Presenters::VmPage.new(WebSpec.vm(locked: false), "settings")
     page.section = "manage"
     page.host_name = "local"
     page.state = "running"
@@ -47,7 +47,7 @@ describe "vm move views" do
   end
 
   it "shows a moving vm as moving and hides the power buttons" do
-    page = Hotdish::Web::VmPage.new(WebSpec.vm(locked: false))
+    page = Hotdish::Web::Presenters::VmPage.new(WebSpec.vm(locked: false))
     page.host_name = "local"
     page.state = "moving"
     page.moving_to = "rack"

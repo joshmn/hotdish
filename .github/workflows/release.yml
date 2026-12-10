@@ -64,7 +64,7 @@ jobs:
           persist-credentials: false
       - name: build a static binary
         run: |
-          docker run --rm -v "$PWD:/src" -w /src crystallang/crystal:1.19.1-alpine sh -ec '
+          docker run --rm -v "$PWD:/src" -w /src crystallang/crystal:1.22.3-alpine sh -ec '
             apk add --no-cache sqlite-static openssl-dev openssl-libs-static zlib-static yaml-static
             shards install --production
             shards build hotdish --production -O3 --static --no-debug

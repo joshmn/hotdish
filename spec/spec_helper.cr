@@ -118,13 +118,12 @@ module SpecSupport
 end
 
 Hotdish.setup_logging(Log::Severity::Error, IO::Memory.new)
-Hotdish::Web::App.draw_routes
-Hotdish::Web::App.draw_error_pages
+Hotdish::Web::App.handler
 
 REAL_ROLLUP_HOUR    = Hotdish::Remote::Hooks.rollup_hour
 REAL_RECONCILE_HOST = Hotdish::Remote::Hooks.reconcile_host
-REAL_S3_TEST        = Hotdish::Web::Routes::Integrations.s3_test
-REAL_SMTP_TEST      = Hotdish::Web::Routes::Integrations.smtp_test
+REAL_S3_TEST        = Hotdish::Web::Forms::IntegrationForm.s3_test
+REAL_SMTP_TEST      = Hotdish::Web::Forms::IntegrationForm.smtp_test
 
 Spec.before_each do
   root = SpecSupport.tmpdir
@@ -132,8 +131,8 @@ Spec.before_each do
   Hotdish::Paths.etc = File.join(root, "etc")
   Hotdish::Remote::Hooks.rollup_hour = REAL_ROLLUP_HOUR
   Hotdish::Remote::Hooks.reconcile_host = REAL_RECONCILE_HOST
-  Hotdish::Web::Routes::Integrations.s3_test = REAL_S3_TEST
-  Hotdish::Web::Routes::Integrations.smtp_test = REAL_SMTP_TEST
+  Hotdish::Web::Forms::IntegrationForm.s3_test = REAL_S3_TEST
+  Hotdish::Web::Forms::IntegrationForm.smtp_test = REAL_SMTP_TEST
   SpecSupport.fresh_database
   SpecSupport.fresh_secret_box
   Hotdish::Shell.runner = SpecSupport::FakeRunner.new

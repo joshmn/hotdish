@@ -11,7 +11,7 @@
       </thead>
       <tbody>
         <% v6_blocks.each do |(v6_host_id, v6_host_name, block)| %>
-        <% in_use = block.count("used") + block.count("reserved") %>
+        <% in_use = block.in_use %>
         <tr>
           <td class="fw-medium font-monospace"><%= h(block.subnet.cidr) %><% if vlan = block.subnet.vlan %> <%= label_badge("VLAN #{vlan}") %><% end %></td>
           <% if v6_show_host %><td><a href="/hosts/<%= v6_host_id %>/ips"><%= h(v6_host_name) %></a></td><% end %>
@@ -24,7 +24,7 @@
             <button class="btn btn-sm btn-outline-secondary" type="button" disabled>Remove</button>
             <% else %>
             <form method="post" action="/system/network/subnets/<%= block.subnet.id %>/remove">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <input type="hidden" name="back" value="<%= h(v6_back) %>">
               <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
             </form>
@@ -34,7 +34,7 @@
         <% unless block.addresses.empty? %>
         <tr>
           <td class="small text-body-secondary" colspan="<%= v6_show_host ? 7 : 6 %>">
-            <% block.addresses.each_with_index do |address, index| %><%= index > 0 ? ", " : "" %><span class="font-monospace"><%= h(address.address) %></span><% if (vm_id = address.vm_id) && (name = v6_vm_names[vm_id]?) %> (<a href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a>)<% end %><% end %>
+            <% block.addresses.each_with_index do |address, index| %><%= index > 0 ? ", " : "" %><span class="font-monospace"><%= h(address.address) %></span><% if (vm_id = address.vm_id) && (name = v6_vm_names[vm_id]?) %> (<a href="<%= h(Hotdish::Web::Presenters::VMPresenter.path(name)) %>"><%= h(name) %></a>)<% end %><% end %>
           </td>
         </tr>
         <% end %>
@@ -50,7 +50,7 @@
   <div class="alert alert-danger" role="alert"><%= h(v6_error) %></div>
   <% end %>
   <form class="col-lg-8 col-xl-6" method="post" action="/system/network/ipv6">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <input type="hidden" name="back" value="<%= h(v6_back) %>">
     <div class="row g-3 mb-3">
       <% if v6_hosts.size == 1 %>

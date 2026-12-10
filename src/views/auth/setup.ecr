@@ -11,12 +11,12 @@
   </div>
   <div class="mb-3">
     <label class="form-label" for="setup_password">Password</label>
-    <input class="form-control" id="setup_password" name="password" type="password" autocomplete="new-password" minlength="<%= Hotdish::Auth::MIN_PASSWORD_LENGTH %>" required>
-    <div class="form-text">At least <%= Hotdish::Auth::MIN_PASSWORD_LENGTH %> characters.</div>
+    <input class="form-control" id="setup_password" name="password" type="password" autocomplete="new-password" minlength="<%= minimum_password_length %>" required>
+    <div class="form-text">At least <%= minimum_password_length %> characters.</div>
   </div>
   <div class="mb-4">
     <label class="form-label" for="setup_password_confirmation">Confirm password</label>
-    <input class="form-control" id="setup_password_confirmation" name="password_confirmation" type="password" autocomplete="new-password" minlength="<%= Hotdish::Auth::MIN_PASSWORD_LENGTH %>" required>
+    <input class="form-control" id="setup_password_confirmation" name="password_confirmation" type="password" autocomplete="new-password" minlength="<%= minimum_password_length %>" required>
   </div>
   <button class="btn btn-primary w-100" type="submit">Create account</button>
 </form>

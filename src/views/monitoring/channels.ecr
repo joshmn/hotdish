@@ -1,5 +1,4 @@
 <% show_form = !error.nil? || !form.empty? %>
-<% renotify = Hotdish::Settings.int("alerts.renotify_hours") %>
 <%= page_head("Monitoring", %(<button class="btn btn-primary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#add_channel" aria-expanded="#{show_form}" aria-controls="add_channel">Add a channel</button>)) %>
 <%= section_tabs("monitoring", "channels") %>
 <% if error %>
@@ -8,7 +7,7 @@
 <p class="text-body-secondary">Channels get a message when an alert starts, again every <%= renotify == 1 ? "hour" : "#{renotify} hours" %> while it keeps firing, and once more when it clears.</p>
 <div class="collapse mb-4<%= show_form ? " show" : "" %>" id="add_channel">
   <form class="border-bottom pb-4 col-lg-8" method="post" action="/monitoring/channels">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <h2 class="h5 mb-3">Add a channel</h2>
     <% unless smtp_ready %>
     <p class="text-body-secondary">Email channels need SMTP settings first. Set them under <a href="/system/integrations/smtp">Integrations, Email</a>.</p>
@@ -47,24 +46,25 @@
       <tr><th>Name</th><th>Type</th><th class="d-none d-md-table-cell">Sends to</th><th>Status</th><th><span class="visually-hidden">Actions</span></th></tr>
     </thead>
     <tbody>
-      <% channels.each do |channel| %>
+      <% channels.each do |row| %>
+      <% channel = row.channel %>
       <tr>
         <td class="fw-medium"><%= h(channel.name) %></td>
         <td><%= h(channel.type_label) %></td>
-        <td class="d-none d-md-table-cell"><%= h(channel_target(channel)) %></td>
+        <td class="d-none d-md-table-cell"><%= h(row.target) %></td>
         <td><%= channel.enabled ? status_dot("success", "On") : status_dot("secondary", "Off") %></td>
         <td class="text-end">
           <div class="d-inline-flex gap-1">
             <form method="post" action="/monitoring/channels/<%= channel.id %>/test">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <button class="btn btn-sm btn-outline-secondary text-nowrap" type="submit">Send a test</button>
             </form>
             <form method="post" action="/monitoring/channels/<%= channel.id %>/toggle">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <button class="btn btn-sm btn-outline-secondary" type="submit"><%= channel.enabled ? "Pause" : "Resume" %></button>
             </form>
             <form method="post" action="/monitoring/channels/<%= channel.id %>/delete">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
             </form>
           </div>

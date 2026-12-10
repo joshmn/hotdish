@@ -90,13 +90,13 @@ end
 
 describe "s3 provider setting" do
   it "infers the provider for installs that never saved one" do
-    Hotdish::Web::SettingsForm.effective("s3.provider").should eq("aws")
+    Hotdish::Web::Forms::SettingsForm.effective("s3.provider").should eq("aws")
     Hotdish::Settings.set("s3.endpoint", "https://storage.example.com")
-    Hotdish::Web::SettingsForm.effective("s3.provider").should eq("other")
+    Hotdish::Web::Forms::SettingsForm.effective("s3.provider").should eq("other")
     Hotdish::Settings.set("s3.endpoint", "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com")
-    Hotdish::Web::SettingsForm.effective("s3.provider").should eq("r2")
+    Hotdish::Web::Forms::SettingsForm.effective("s3.provider").should eq("r2")
     Hotdish::Settings.set("s3.provider", "minio")
-    Hotdish::Web::SettingsForm.effective("s3.provider").should eq("minio")
+    Hotdish::Web::Forms::SettingsForm.effective("s3.provider").should eq("minio")
   end
 
   it "saves the chosen provider with the settings the backend reads" do

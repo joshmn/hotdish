@@ -1,6 +1,6 @@
 require "./support/http"
-require "../../src/hotdish/web/routes/isos"
-require "../../src/hotdish/web/routes/images"
+require "../../src/hotdish/web/controllers/isos_controller"
+require "../../src/hotdish/web/controllers/images_controller"
 
 class WebImagesHost < VMSpec::StubHost
   property image_files = [] of Hotdish::HostTypes::ImageFile
@@ -35,6 +35,15 @@ private def golden_body : String
 end
 
 describe "Images over HTTP" do
+  it "does not dispatch image mutation actions for OPTIONS requests from a read-only token" do
+    images_host
+    browser = WebBrowser.token("read")
+    choice = Hotdish::VMs::Systems.all.find!(&.enabled?)
+    reply = browser.send("OPTIONS", "/system/images/systems/#{choice.id}/disable", nil, {} of String => String)
+    reply.status.should eq(405)
+    Hotdish::VMs::Systems.all.find! { |system| system.id == choice.id }.enabled?.should be_true
+  end
+
   it "renders the page with systems, the server's images and the custom form" do
     host = images_host
     host.image_files = [Hotdish::HostTypes::ImageFile.new("noble-server-cloudimg-amd64.img", 600_000_000_i64, 10_i64, "ab" * 32, nil, nil, "Tue, 02 Dec 2026 10:00:00 GMT", 20_i64)]
@@ -100,7 +109,7 @@ describe "Images over HTTP" do
     entry = browser.get("/api/v1/os").json["os"].as_a.find! { |item| item["id"] == "custom-golden-web" }
     entry["custom"].as_bool.should be_true
     entry["family_label"].as_s.should eq("Your images")
-    Hotdish::Web::VMPresenter.os_choices.map(&.id).should contain("custom-golden-web")
+    Hotdish::Web::Presenters::VMPresenter.os_choices.map(&.id).should contain("custom-golden-web")
     edited = browser.post_json("/api/v1/images/custom/custom-golden-web", {url: "https://images.example.com/golden-v2.qcow2"}.to_json)
     edited.status.should eq(200)
     edited.json["image"]["url"].as_s.should end_with("golden-v2.qcow2")
@@ -114,9 +123,9 @@ describe "Images over HTTP" do
     vm = WebHttp.vm("web01")
     Hotdish.db.writer.exec("UPDATE vms SET image_id = (SELECT id FROM images WHERE name = 'fedora-45') WHERE id = ?", vm.id)
     Hotdish::VMs::Systems.set_enabled("fedora-45", false, VMSpec.actor)
-    Hotdish::Web::VMPresenter.os_choices.map(&.id).should_not contain("fedora-45")
+    Hotdish::Web::Presenters::VMPresenter.os_choices.map(&.id).should_not contain("fedora-45")
     image = Hotdish::VMs::Images.find_by_name?("fedora-45")
-    Hotdish::Web::VMPresenter.os_choices(image).map(&.id).should contain("fedora-45")
+    Hotdish::Web::Presenters::VMPresenter.os_choices(image).map(&.id).should contain("fedora-45")
   end
 
   it "lists, downloads and deletes a server's images through the API" do
@@ -133,7 +142,7 @@ describe "Images over HTTP" do
     VMSpec.wait_idle
     job = Hotdish::Jobs.find(reply.json["job_id"].as_i64).not_nil!
     job.status.should eq("succeeded")
-    Hotdish::Web::JobSubjects.path(job.subject).should eq("/system/images")
+    Hotdish::Web::Presenters::JobSubjects.path(job.subject).should eq("/system/images")
     browser.get("/api/v1/hosts/1/images").json["images"].as_a.find! { |row| row["os_id"] == "debian-12" }["state"].as_s.should eq("downloaded")
     browser.post_json("/api/v1/hosts/1/images/delete", {file: "old.img"}.to_json).status.should eq(200)
     host.deleted_images.should eq(["old.img"])

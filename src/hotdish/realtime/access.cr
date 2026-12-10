@@ -1,5 +1,5 @@
 require "http/server"
-require "../web/current"
+require "../auth/identity"
 require "./realtime"
 require "./recordings"
 
@@ -8,7 +8,7 @@ module Hotdish
     module Access
       record Lookup, status : Int32, message : String, row : Recordings::Row? = nil, path : String? = nil, download : Bool = false
 
-      def self.socket(user : Web::CurrentUser?, same_origin : Bool, write : Bool) : String?
+      def self.socket(user : Auth::Identity?, same_origin : Bool, write : Bool) : String?
         return "not signed in" unless user
         return "two-factor verification required" unless user.api_token? || user.totp_verified
         return "origin doesn't match the panel" unless same_origin
@@ -16,7 +16,7 @@ module Hotdish
         nil
       end
 
-      def self.recording(user : Web::CurrentUser?, raw_id : String) : Lookup
+      def self.recording(user : Auth::Identity?, raw_id : String) : Lookup
         return Lookup.new(401, "sign in first") unless user
         return Lookup.new(403, "tokens can't open recordings") if user.api_token?
         return Lookup.new(403, "two-factor verification required") unless user.totp_verified

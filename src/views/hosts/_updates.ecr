@@ -29,7 +29,7 @@
 <button class="btn btn-outline-secondary" type="button" disabled>Upgrade running</button>
 <% else %>
 <form method="post" action="/system/updates/<%= row.id %>/upgrade">
-  <%= csrf_field(env) %>
+  <%= csrf_field(context) %>
   <button class="btn btn-outline-secondary" type="submit"<%= page.checking? ? " disabled" : "" %>>Run full upgrade</button>
 </form>
 <% end %>

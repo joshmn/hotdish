@@ -15,19 +15,19 @@
       <div class="alert alert-danger" role="alert"><%= h(error) %></div>
       <% end %>
       <form method="post" action="/account/password">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <div class="mb-3">
           <label class="form-label" for="current_password">Current password</label>
           <input class="form-control" id="current_password" name="current_password" type="password" autocomplete="current-password" required>
         </div>
         <div class="mb-3">
           <label class="form-label" for="new_password">New password</label>
-          <input class="form-control" id="new_password" name="new_password" type="password" autocomplete="new-password" minlength="<%= Hotdish::Auth::MIN_PASSWORD_LENGTH %>" required>
-          <div class="form-text"><%= Hotdish::Auth::MIN_PASSWORD_LENGTH %> characters minimum.</div>
+          <input class="form-control" id="new_password" name="new_password" type="password" autocomplete="new-password" minlength="<%= minimum_password_length %>" required>
+          <div class="form-text"><%= minimum_password_length %> characters minimum.</div>
         </div>
         <div class="mb-3">
           <label class="form-label" for="confirm_password">Confirm new password</label>
-          <input class="form-control" id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" minlength="<%= Hotdish::Auth::MIN_PASSWORD_LENGTH %>" required>
+          <input class="form-control" id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" minlength="<%= minimum_password_length %>" required>
         </div>
         <button class="btn btn-primary" type="submit">Change password</button>
       </form>
@@ -49,7 +49,7 @@
     <% if user.totp_enabled %>
     <section class="border-top pt-4">
       <h3 class="h6 mb-2">Recovery codes</h3>
-      <p class="text-body-secondary"><%= recovery_left %> of <%= Hotdish::Auth::RecoveryCodes::COUNT %> left. If you lose your authenticator, each code signs you in one time. Regenerating makes new codes and kills the old ones.</p>
+      <p class="text-body-secondary"><%= recovery_left %> of <%= recovery_code_count %> left. If you lose your authenticator, each code signs you in one time. Regenerating makes new codes and kills the old ones.</p>
       <% if error && error_form == "codes" %>
       <div class="alert alert-danger" role="alert"><%= h(error) %></div>
       <% end %>
@@ -63,13 +63,13 @@
 <div class="modal fade" id="modal_regen" tabindex="-1" aria-labelledby="modal_regen_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/account/recovery-codes">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_regen_title">Regenerate recovery codes</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <p>The <%= recovery_left == 1 ? "1 code" : "#{recovery_left} codes" %> you have left <%= recovery_left == 1 ? "stops" : "stop" %> working. You get <%= Hotdish::Auth::RecoveryCodes::COUNT %> new ones, shown once.</p>
+        <p>The <%= recovery_left == 1 ? "1 code" : "#{recovery_left} codes" %> you have left <%= recovery_left == 1 ? "stops" : "stop" %> working. You get <%= recovery_code_count %> new ones, shown once.</p>
         <label class="form-label" for="codes_password">Password</label>
         <input class="form-control" id="codes_password" name="password" type="password" autocomplete="current-password" required>
       </div>

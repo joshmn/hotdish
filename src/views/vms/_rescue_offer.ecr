@@ -1,13 +1,13 @@
 <% vm = page.vm %>
-<% path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<% path = Hotdish::Web::Presenters::VMPresenter.path(vm.name) %>
 <% running = !page.state.in?("shut_off", "crashed", "host_offline") %>
-<% rescue_refusal = Hotdish::VMs::RescueSteps.refusal(vm) %>
+<% rescue_refusal = details.rescue_refusal %>
 <section class="border-top pt-4" id="rescue">
   <h2 class="h5 mb-1">Rescue mode</h2>
   <p class="text-body-secondary">If <%= h(vm.name) %> won't boot, for example after a bad line in <span class="font-monospace">/etc/fstab</span> or a broken kernel update, boot it into a rescue system. Hot Dish starts a clean Ubuntu and attaches <%= h(vm.name) %>'s disk as a second disk, so you can mount it and fix it from the console.</p>
   <% if reason = rescue_refusal %>
   <button class="btn btn-outline-secondary" type="button" disabled>Boot the rescue system</button>
-  <div class="form-text mt-2"><%= h(Hotdish::Web::VMPresenter.sentence(reason)) %></div>
+  <div class="form-text mt-2"><%= h(reason) %></div>
   <% else %>
   <button class="btn btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_rescue"<%= vm.ready? && page.state != "host_offline" ? "" : " disabled" %>>Boot the rescue system</button>
   <% end %>
@@ -17,7 +17,7 @@
 <div class="modal fade" id="modal_rescue" tabindex="-1" aria-labelledby="modal_rescue_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="<%= h(path) %>/rescue">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_rescue_title">Boot <%= h(vm.name) %> into rescue</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -29,7 +29,7 @@
           <li>shut <%= h(vm.name) %> down, and turn it off if it hasn't stopped after 2 minutes</li>
           <% end %>
           <li>start a clean Ubuntu rescue system in its place, on the same address</li>
-          <li>attach <%= h(vm.name) %>'s own disk to it as <span class="font-monospace"><%= Hotdish::VMs::Rescue::DISK_DEVICE %></span>, without changing anything on it</li>
+          <li>attach <%= h(vm.name) %>'s own disk to it as <span class="font-monospace"><%= details.rescue_device %></span>, without changing anything on it</li>
           <li>show you a console password and the steps to mount and fix the disk</li>
         </ul>
         <p>Whatever <%= h(vm.name) %> was serving is down while you're in rescue. Backups, snapshots and other changes to <%= h(vm.name) %> wait until you leave rescue. Leave rescue starts <%= h(vm.name) %> from its own disk again.</p>

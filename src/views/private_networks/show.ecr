@@ -57,7 +57,7 @@
       <% end %>
       <% else %>
       <form method="post" action="/network/private/<%= network.id %>/members">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <div class="mb-3">
           <% candidates.each do |candidate| %>
           <div class="form-check">
@@ -65,7 +65,7 @@
             <label class="form-check-label" for="private_vm_<%= candidate.vm.id %>"><%= h(candidate.vm.name) %><% unless candidate.running %> <span class="text-body-secondary">(stopped, start it first)</span><% end %></label>
           </div>
           <% end %>
-          <% unless candidates.all?(&.running) %>
+          <% unless all_candidates_running %>
           <div class="form-text">A VM has to be running to join, because Hot Dish sets up its private address from inside the VM.</div>
           <% end %>
         </div>
@@ -78,7 +78,7 @@
 
 <section class="border-top pt-4 mb-5">
   <h2 class="h5 mb-3">Jobs</h2>
-  <%= render "src/views/jobs/_recent.ecr" %>
+  <%= render partial: "jobs/_recent.ecr" %>
 </section>
 
 <section class="border-top pt-4 mb-5">
@@ -101,7 +101,7 @@
 <div class="modal fade" id="modal_remove_private_member_<%= index %>" tabindex="-1" aria-labelledby="modal_remove_private_member_<%= index %>_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/network/private/<%= network.id %>/members/<%= h(URI.encode_path_segment(item.vm_name)) %>/remove">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_remove_private_member_<%= index %>_title">Remove <%= h(item.vm_name) %> from <%= h(network.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -121,7 +121,7 @@
 <div class="modal fade" id="modal_delete_private_network" tabindex="-1" aria-labelledby="modal_delete_private_network_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/network/private/<%= network.id %>/delete" data-confirm-name="<%= h(network.name) %>">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_delete_private_network_title">Delete <%= h(network.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

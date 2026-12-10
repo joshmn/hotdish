@@ -19,8 +19,8 @@ private def limits_setup : WebLimitsHost
   host
 end
 
-private def page_for(vm : Hotdish::VMs::VM, tab : String) : Hotdish::Web::VmPage
-  page = Hotdish::Web::VmPage.new(vm, tab)
+private def page_for(vm : Hotdish::VMs::VM, tab : String) : Hotdish::Web::Presenters::VmPage
+  page = Hotdish::Web::Presenters::VmPage.new(vm, tab)
   page.host_name = "local"
   page.image_name = "ubuntu-24.04"
   page.state = "running"

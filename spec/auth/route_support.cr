@@ -1,21 +1,20 @@
 require "../spec_helper"
-require "kemal"
 require "../../src/hotdish/auth/**"
 require "../../src/hotdish/tailscale/**"
 require "../../src/hotdish/web/auth_handler"
-require "../../src/hotdish/web/routes/auth"
-require "../../src/hotdish/web/routes/account"
-require "../../src/hotdish/web/routes/integrations"
-require "../../src/hotdish/web/routes/defaults"
-require "../../src/hotdish/web/routes/tokens"
-require "../../src/hotdish/web/routes/audit"
+require "../../src/hotdish/web/controllers/auth_controller"
+require "../../src/hotdish/web/controllers/account_controller"
+require "../../src/hotdish/web/controllers/integrations_controller"
+require "../../src/hotdish/web/controllers/defaults_controller"
+require "../../src/hotdish/web/controllers/tokens_controller"
+require "../../src/hotdish/web/controllers/audit_controller"
 
 Hotdish::Auth.bcrypt_cost = 4
 Hotdish::Auth::RecoveryCodes.cost = 4
 
 Spec.before_each do
-  Hotdish::Web::Routes::Integrations.s3_test = -> { "put get delete ok" }
-  Hotdish::Web::Routes::Integrations.smtp_test = -> { "250 queued" }
+  Hotdish::Web::Forms::IntegrationForm.s3_test = -> { "put get delete ok" }
+  Hotdish::Web::Forms::IntegrationForm.smtp_test = -> { "250 queued" }
   Hotdish::Auth.bcrypt_limiter.reset
   Hotdish::Auth::CookieSigner.reset_cache
 end
@@ -59,14 +58,7 @@ class RouteBrowser
     io = IO::Memory.new
     response = HTTP::Server::Response.new(io)
     context = HTTP::Server::Context.new(request, response)
-    handlers = [Hotdish::Web::AuthHandler.new, Hotdish::Web::CsrfHandler.new, Kemal::RouteHandler::INSTANCE] of HTTP::Handler
-    handlers.each_cons(2) { |pair| pair[0].next = pair[1] }
-    handlers.last.next = ->(ctx : HTTP::Server::Context) { ctx.response.status_code = 404; nil }
-    begin
-      handlers.first.call(context)
-    rescue Kemal::Exceptions::RouteNotFound
-      response.status_code = 404
-    end
+    Hotdish::Web::App.handler.call(context)
     response.close
     io.rewind
     parsed = HTTP::Client::Response.from_io(io)

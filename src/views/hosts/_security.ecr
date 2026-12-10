@@ -1,5 +1,5 @@
 <% summary = page.hardening_summary %>
-<% connected = !Hotdish::Hosts.get?(row.id).nil? %>
+<% connected = details.connected %>
 <% running = page.harden_job %>
 <% if running %>
 <div class="alert alert-info" role="alert">Hardening is running on <%= h(row.name) %> right now. <a class="alert-link" href="/jobs/<%= running %>">Open the job</a>.</div>
@@ -9,30 +9,29 @@
 <% end %>
 
 <% if row.choices_blocked && summary.try(&.current) %>
-<div class="alert alert-warning" role="alert">Update this host to apply your hardening choices. Its agent is older than the panel and only knows the standard hardening, so Hot Dish won't harden it with your choices until it's updated. Upgrade it from <a class="alert-link" href="<%= Hotdish::Web::HostPresenter.path(row.id, "agent") %>">Agent</a>.</div>
+<div class="alert alert-warning" role="alert">Update this host to apply your hardening choices. Its agent is older than the panel and only knows the standard hardening, so Hot Dish won't harden it with your choices until it's updated. Upgrade it from <a class="alert-link" href="<%= Hotdish::Web::Presenters::HostPresenter.path(row.id, "agent") %>">Agent</a>.</div>
 <% end %>
 
-<% can_run = connected && running.nil? %>
-<% can_harden = false %>
+<% can_run = details.can_run %>
+<% can_harden = details.can_harden %>
 <% if summary %>
 <% if !summary.current %>
 <div class="alert alert-warning" role="alert">
   <div class="fw-medium">Update the agent first</div>
-  Its agent is older than the panel, so it can't run the newer checks or Harden. Upgrade it from <a class="alert-link" href="<%= Hotdish::Web::HostPresenter.path(row.id, "agent") %>">Agent</a>, then come back here. If automatic hardening is on under Defaults and this host has never been hardened, Hot Dish hardens it once by itself after the update.
+  Its agent is older than the panel, so it can't run the newer checks or Harden. Upgrade it from <a class="alert-link" href="<%= Hotdish::Web::Presenters::HostPresenter.path(row.id, "agent") %>">Agent</a>, then come back here. If automatic hardening is on under Defaults and this host has never been hardened, Hot Dish hardens it once by itself after the update.
 </div>
 <% else %>
-<% can_harden = can_run && (!summary.fixes.empty? || page.choices_changed) %>
 <div class="mb-4">
   <p class="fw-medium mb-1"><%= h(summary.headline) %></p>
   <% if summary.locked_down? && page.choices_changed %>
   <p class="text-body-secondary mb-0">Your choices changed since this host was hardened. Apply puts them on, and they undo themselves if the panel can't reach the host afterwards.</p>
   <% elsif summary.locked_down? %>
-  <p class="text-body-secondary mb-0">It matches your choices: <%= h(page.choices.summary) %>.</p>
+  <p class="text-body-secondary mb-0">It matches your choices: <%= h(details.choices_summary) %>.</p>
   <% elsif summary.fixes.empty? %>
   <p class="text-body-secondary mb-0">Everything Harden can do is already done. The rest is listed below, with the steps.</p>
   <% else %>
   <p class="text-body-secondary mb-0">Harden makes all of these changes at once. If the panel can't reach the host afterwards, they undo themselves within about two and a half minutes. Your VMs keep running.</p>
-  <% if page.tailscale_ssh == "off" && page.choices.ssh_keys_only && page.choices.ssh_listen != "closed" %>
+  <% if details.ssh_access_note %>
   <p class="text-warning-emphasis mt-2 mb-0">Turn on Tailscale SSH below first unless you already log in to this host with an SSH key. Harden turns off SSH passwords.</p>
   <% end %>
   <% end %>
@@ -133,7 +132,7 @@
   <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#modal_harden"<%= page.checking? ? " disabled" : "" %>><%= page.harden_error ? "Try again" : "Harden this host" %></button>
   <% elsif can_harden %>
   <form method="post" action="/hosts/<%= row.id %>/harden">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <button class="btn btn-primary" type="submit"<%= page.checking? ? " disabled" : "" %>><%= page.harden_error ? "Try again" : "Apply" %></button>
   </form>
   <% end %>
@@ -162,7 +161,7 @@
   <% end %>
   <% if state.in?("on", "off") %>
   <form method="post" action="/hosts/<%= row.id %>/tailscale-ssh">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <input type="hidden" name="on" value="<%= state == "on" ? "0" : "1" %>">
     <button class="btn btn-sm <%= state == "on" ? "btn-outline-secondary" : "btn-primary" %>" type="submit"<%= page.checking? ? " disabled" : "" %>><%= state == "on" ? "Turn off" : "Turn on" %></button>
   </form>
@@ -192,7 +191,7 @@
   <% end %>
   <% if state.in?("on", "off", "pending") %>
   <form method="post" action="/hosts/<%= row.id %>/vm-firewalls">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <input type="hidden" name="on" value="<%= state == "off" ? "1" : "0" %>">
     <button class="btn btn-sm btn-outline-secondary" type="submit"<%= page.checking? ? " disabled" : "" %>><%= state == "off" ? "Turn on" : "Turn off" %></button>
   </form>
@@ -204,7 +203,7 @@
 <div class="modal fade" id="modal_harden" tabindex="-1" aria-labelledby="modal_harden_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/hosts/<%= row.id %>/harden">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_harden_title">Harden <%= h(row.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -224,4 +223,4 @@
   </div>
 </div>
 <% end %>
-<%= render "src/views/hosts/_undo_hardening.ecr" %>
+<%= render partial: "hosts/_undo_hardening.ecr" %>

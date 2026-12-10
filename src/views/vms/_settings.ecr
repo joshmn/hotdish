@@ -1,20 +1,20 @@
 <% vm = page.vm %>
-<% settings_items = Hotdish::Web::VMPresenter::SETTINGS_SECTIONS.map { |(key, label)| {key, label, Hotdish::Web::VMPresenter.settings_path(vm.name, key)} } %>
+<% settings_items = details.settings_items %>
 <div class="row g-5">
   <div class="col-lg-3">
     <%= side_nav(settings_items, page.section, "VM settings sections") %>
   </div>
   <div class="col-lg-8 col-xl-6">
     <% if page.section == "details" %>
-    <%= render "src/views/vms/_settings_details.ecr" %>
+    <%= render partial: "vms/_settings_details.ecr" %>
     <% elsif page.section == "access" %>
-    <%= render "src/views/vms/_settings_access.ecr" %>
+    <%= render partial: "vms/_settings_access.ecr" %>
     <% elsif page.section == "setup" %>
-    <%= render "src/views/vms/_settings_setup.ecr" %>
+    <%= render partial: "vms/_settings_setup.ecr" %>
     <% elsif page.section == "manage" %>
-    <%= render "src/views/vms/_settings_manage.ecr" %>
+    <%= render partial: "vms/_settings_manage.ecr" %>
     <% else %>
-    <%= render "src/views/vms/_settings_resources.ecr" %>
+    <%= render partial: "vms/_settings_resources.ecr" %>
     <% end %>
   </div>
 </div>

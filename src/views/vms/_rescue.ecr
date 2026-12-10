@@ -1,9 +1,9 @@
 <% vm = page.vm %>
 <% if !vm.rescue? %>
-<%= render "src/views/vms/_rescue_offer.ecr" %>
+<%= render partial: "vms/_rescue_offer.ecr" %>
 <% else %>
 <% session = page.rescue_session %>
-<% path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<% path = Hotdish::Web::Presenters::VMPresenter.path(vm.name) %>
 <section class="border-top pt-4" id="rescue">
   <h2 class="h5 mb-3">Rescue mode</h2>
   <% if session.nil? %>
@@ -17,15 +17,15 @@
   <% else %>
   <% if session.stuck? %>
   <div class="alert alert-warning" role="alert">
-    <%= h(Hotdish::Web::VMPresenter.sentence(session.error || "the last rescue step didn't finish")) %>
+    <%= h(details.rescue_error) %>
     Leave rescue puts <%= h(vm.name) %> back on its own disk and starts it. Boot the rescue system again retries the boot.
   </div>
   <% end %>
   <p class="text-body-secondary"><%= h(vm.name) %> is running a rescue system: a clean Ubuntu with <%= h(vm.name) %>'s own disk attached as a second disk. That disk is untouched until you change something on it, and changes to it are kept.</p>
-  <% steps = Hotdish::VMs::RescueSteps.for(vm) %>
+  <% steps = details.rescue_steps.not_nil! %>
   <ol class="mb-3">
-    <li class="mb-2">Open the <a href="<%= h(path) %>/terminal?mode=serial">Terminal</a> or the <a href="<%= h(path) %>/vnc">VNC console</a> and log in as <span class="font-monospace"><%= h(Hotdish::VMs::RescueSteps.login(vm)) %></span> with the password <span class="font-monospace user-select-all"><%= h(page.rescue_password || "-") %></span>. That password only works on these two consoles.</li>
-    <li class="mb-2"><%= h(vm.name) %>'s disk is <span class="font-monospace"><%= Hotdish::VMs::Rescue::DISK_DEVICE %></span>. Check before you change anything: <span class="font-monospace user-select-all">lsblk -f <%= Hotdish::VMs::Rescue::DISK_DEVICE %></span> shows it as the <%= vm.disk_gb %> GB disk with its partitions and filesystems, and the rescue system's own disk is <span class="font-monospace">/dev/vda</span>.</li>
+    <li class="mb-2">Open the <a href="<%= h(path) %>/terminal?mode=serial">Terminal</a> or the <a href="<%= h(path) %>/vnc">VNC console</a> and log in as <span class="font-monospace"><%= h(details.rescue_login) %></span> with the password <span class="font-monospace user-select-all"><%= h(page.rescue_password || "-") %></span>. That password only works on these two consoles.</li>
+    <li class="mb-2"><%= h(vm.name) %>'s disk is <span class="font-monospace"><%= details.rescue_device %></span>. Check before you change anything: <span class="font-monospace user-select-all">lsblk -f <%= details.rescue_device %></span> shows it as the <%= vm.disk_gb %> GB disk with its partitions and filesystems, and the rescue system's own disk is <span class="font-monospace">/dev/vda</span>.</li>
     <% if mount = steps.mount %>
     <li class="mb-2">Mount the system: <span class="font-monospace user-select-all"><%= h(mount) %></span>
       <% if steps.filesystem == "xfs" %>
@@ -77,7 +77,7 @@ sudo chroot /mnt</pre>
   <div class="d-flex flex-wrap gap-2">
     <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#modal_rescue_leave"<%= busy ? " disabled" : "" %>>Leave rescue</button>
     <form method="post" action="<%= h(path) %>/rescue/boot">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <button class="btn btn-outline-secondary" type="submit"<%= busy ? " disabled" : "" %>>Boot the rescue system again</button>
     </form>
     <a class="btn btn-outline-secondary" href="<%= h(path) %>/terminal?mode=serial">Terminal</a>
@@ -88,7 +88,7 @@ sudo chroot /mnt</pre>
 <div class="modal fade" id="modal_rescue_leave" tabindex="-1" aria-labelledby="modal_rescue_leave_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="<%= h(path) %>/rescue/leave">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_rescue_leave_title">Leave rescue</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

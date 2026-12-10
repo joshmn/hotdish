@@ -21,35 +21,30 @@
 </div>
 <% end %>
 
-<% if hosts.none?(&.accepts_new_vms) %>
+<% if !creation.available %>
 <div class="alert alert-warning" role="alert">
   No host is taking new VMs right now. Turn on Accept new VMs on a host's Settings tab under <a class="alert-link" href="/hosts">Hosts</a>.
 </div>
 <% else %>
-<% size_choices = Hotdish::Web::VMPresenter.size_choices %>
-<% preset = Hotdish::Web::VMPresenter.size_preset(form.vcpus, form.ram, form.disk, size_choices) %>
-<% os_choices = Hotdish::Web::VMPresenter.os_choices %>
-<% os_tiles = !os_choices.empty? %>
-<% os_checked = os_choices.find { |choice| choice.id == form.os } || os_choices.first? %>
-<% os_label = os_checked.try(&.label) || "" %>
-<% pick_entry = placement.try(&.pick_entry) %>
-<% chosen_host = hosts.find { |host| host.id == form.host_id } %>
-<% host_label = chosen_host.try(&.name) || (pick_entry ? "#{pick_entry.name}, best fit" : "Best fit") %>
-<% after_entry = placement.try { |result| result.entry(chosen_host.try(&.id)) || pick_entry || (hosts.size == 1 ? result.entry(hosts.first.id) : nil) } %>
-<% after_shown = !after_entry.nil? && !after_entry.after.nil? %>
-<% cached_images = Hotdish::VMs::CachedImages.all %>
-<% note_host = chosen_host ? {chosen_host.id, chosen_host.name} : (pick_entry ? {pick_entry.id, pick_entry.name} : (hosts.size == 1 ? {hosts.first.id, hosts.first.name} : nil)) %>
-<% open_ssh_keys = Hotdish::Web::NewVmSections.open?(errors, "ssh_keys") %>
-<% open_addresses = Hotdish::Web::NewVmSections.open?(errors, "addresses") %>
-<% open_private_networks = Hotdish::Web::NewVmSections.open?(errors, "private_networks") %>
-<% open_firewall = Hotdish::Web::NewVmSections.open?(errors, "firewall") %>
-<% open_startup = Hotdish::Web::NewVmSections.open?(errors, "startup") %>
-<% open_password = Hotdish::Web::NewVmSections.open?(errors, "password") %>
-<% open_protection = Hotdish::Web::NewVmSections.open?(errors, "protection") %>
+<% preset = creation.preset %>
+<% os_tiles = !creation.os_tiles.empty? %>
+<% os_checked = creation.os_checked %>
+<% os_label = creation.os_label %>
+<% pick_entry = creation.pick_entry %>
+<% host_label = creation.host_label %>
+<% after_entry = creation.after_entry %>
+<% after_shown = creation.after_shown %>
+<% open_ssh_keys = creation.open_sections.includes?("ssh_keys") %>
+<% open_addresses = creation.open_sections.includes?("addresses") %>
+<% open_private_networks = creation.open_sections.includes?("private_networks") %>
+<% open_firewall = creation.open_sections.includes?("firewall") %>
+<% open_startup = creation.open_sections.includes?("startup") %>
+<% open_password = creation.open_sections.includes?("password") %>
+<% open_protection = creation.open_sections.includes?("protection") %>
 <div class="row g-5">
   <div class="col-lg-7">
-    <form id="new_vm_form" method="post" action="/vms" data-new-vm data-placement-url="/api/v1/vms/placement" data-placement="<%= h(placement.try(&.to_json) || "") %>" data-os-cache="<%= h(cached_images.transform_keys(&.to_s).to_json) %>" data-host-names="<%= h(hosts.to_h { |host| {host.id.to_s, host.name} }.to_json) %>">
-      <%= csrf_field(env) %>
+    <form id="new_vm_form" method="post" action="/vms" data-new-vm data-placement-url="/api/v1/vms/placement" data-placement="<%= h(placement.try(&.to_json) || "") %>" data-os-cache="<%= h(creation.cache_json) %>" data-host-names="<%= h(creation.host_names_json) %>">
+      <%= csrf_field(context) %>
       <section class="mb-4">
         <label class="form-label" for="vm_name">Name</label>
         <div class="input-group">
@@ -63,10 +58,10 @@
         <legend class="form-label fs-6">System</legend>
         <% if os_tiles %>
         <div class="row row-cols-2 row-cols-md-4 g-2">
-          <% os_choices.each_with_index do |choice, index| %>
-          <% os_title = choice.custom? ? choice.label : choice.group_label %>
-          <% os_detail = choice.custom? ? "Your image" : (choice.label.starts_with?(choice.group_label) ? choice.label[choice.group_label.size..].strip : choice.label) %>
-          <% os_detail = choice.label if os_detail.empty? %>
+          <% creation.os_tiles.each_with_index do |tile, index| %>
+          <% choice = tile.choice %>
+          <% os_title = tile.title %>
+          <% os_detail = tile.detail %>
           <div class="col">
             <label class="choice-tile d-block h-100 rounded px-3 py-2" for="vm_os_<%= index %>">
               <input class="form-check-input me-2" type="radio" name="os" id="vm_os_<%= index %>" value="<%= h(choice.id) %>" autocomplete="off" data-os-choice data-label="<%= h(choice.label) %>"<%= checked(choice.id == os_checked.try(&.id)) %>><%= h(os_title) %>
@@ -78,15 +73,13 @@
         <% else %>
         <p class="text-body-secondary mb-0">No systems are turned on. Turn some on under <a href="/system/images">Images</a>.</p>
         <% end %>
-        <div class="form-text"><span data-os-note><%= h(Hotdish::Web::VMPresenter.image_note(os_label, os_checked.try(&.id), note_host.try(&.[0]), note_host.try(&.[1]), cached_images)) %></span> <a href="/vms/new/iso">Install from an ISO instead</a></div>
+        <div class="form-text"><span data-os-note><%= h(creation.image_note) %></span> <a href="/vms/new/iso">Install from an ISO instead</a></div>
       </fieldset>
 
       <fieldset class="mb-4">
         <legend class="form-label fs-6"><label for="vm_size">Size</label></legend>
         <select class="form-select" id="vm_size" name="size" autocomplete="off" data-size-preset>
-          <% {"yours" => "Same as a VM you have", "standard" => "Standard sizes"}.each do |group, heading| %>
-          <% members = size_choices.select { |choice| choice.group == group } %>
-          <% next if members.empty? %>
+          <% creation.size_groups.each do |heading, members| %>
           <optgroup label="<%= h(heading) %>">
             <% members.each do |choice| %>
             <option value="<%= h(choice.key) %>" data-vcpus="<%= choice.vcpus %>" data-ram="<%= h(choice.ram) %>" data-disk="<%= h(choice.disk) %>"<%= preset == choice.key ? " selected" : "" %>><%= h(choice.option_text) %></option>
@@ -117,7 +110,7 @@
       </fieldset>
 
       <% if hosts.size > 1 %>
-      <% auto_checked = chosen_host.nil? || hosts.none? { |candidate| (found = placement.try(&.entry(candidate.id))); candidate.id == form.host_id && candidate.accepts_new_vms && candidate.online? && (found.nil? || found.selectable) } %>
+      <% auto_checked = creation.auto_checked %>
       <fieldset class="mb-4" data-host-select>
         <legend class="form-label fs-6">Host</legend>
         <div class="list-group" data-host-list>
@@ -125,20 +118,12 @@
             <input class="form-check-input mt-0" type="radio" name="host_id" id="vm_host_auto" value="" autocomplete="off" data-host-name=""<%= checked(auto_checked) %>>
             <span class="flex-grow-1"><span class="fw-medium">Pick for me</span> <span class="text-body-secondary" data-host-pick><% if pick_entry %>goes to <%= h(pick_entry.name) %>, the one with the most room<% elsif placement %>no host has room for this size<% else %>goes to the host with the most room<% end %></span></span>
           </label>
-          <% hosts.each do |host| %>
-          <% entry = placement.try(&.entry(host.id)) %>
-          <% blocked = !host.accepts_new_vms || !host.online? || (!entry.nil? && !entry.selectable) %>
-          <% info = if entry
-                      text = entry.reason || entry.summary || ""
-                      entry.note ? "#{text}. #{entry.note}" : text
-                    elsif !host.accepts_new_vms
-                      "Not taking new VMs"
-                    elsif !host.online?
-                      host.status.tr("_", " ").capitalize
-                    else
-                      ""
-                    end %>
-          <% is_chosen = !blocked && host.id == form.host_id %>
+          <% creation.host_options.each do |option| %>
+          <% host = option.host %>
+          <% entry = option.entry %>
+          <% blocked = option.blocked %>
+          <% is_chosen = option.chosen %>
+          <% info = option.info %>
           <label class="list-group-item d-flex flex-wrap align-items-center gap-2<%= blocked ? " disabled" : "" %><%= is_chosen ? " bg-primary-subtle" : "" %>" for="vm_host_<%= host.id %>" data-host-row data-host-id="<%= host.id %>"<%= blocked ? %( aria-disabled="true") : "" %>>
             <input class="form-check-input mt-0" type="radio" name="host_id" id="vm_host_<%= host.id %>" value="<%= host.id %>" autocomplete="off" data-host-name="<%= h(host.name) %>"<%= checked(is_chosen) %><%= blocked ? " disabled" : "" %>>
             <span class="flex-grow-1"><%= h(host.name) %></span>
@@ -154,7 +139,7 @@
       <p class="form-text mt-0">These use your defaults. Open one to change it for this VM.</p>
       <div class="border-top mb-4" id="new_vm_settings">
         <div class="border-bottom">
-          <h3 class="h6 fw-normal mb-0"><button class="btn btn-link link-body-emphasis text-decoration-none w-100 d-flex align-items-center gap-3 px-0 py-2 text-start<%= open_ssh_keys ? "" : " collapsed" %>" type="button" data-bs-toggle="collapse" data-bs-target="#setting_ssh_keys" aria-expanded="<%= open_ssh_keys %>" aria-controls="setting_ssh_keys"><span class="fw-medium col-5 col-sm-3 flex-shrink-0">SSH keys</span><span class="text-body-secondary flex-grow-1" data-setting-summary="ssh_keys"><%= h(Hotdish::Web::NewVmSections.ssh_keys(form, keys)) %></span><span>Edit</span></button></h3>
+          <h3 class="h6 fw-normal mb-0"><button class="btn btn-link link-body-emphasis text-decoration-none w-100 d-flex align-items-center gap-3 px-0 py-2 text-start<%= open_ssh_keys ? "" : " collapsed" %>" type="button" data-bs-toggle="collapse" data-bs-target="#setting_ssh_keys" aria-expanded="<%= open_ssh_keys %>" aria-controls="setting_ssh_keys"><span class="fw-medium col-5 col-sm-3 flex-shrink-0">SSH keys</span><span class="text-body-secondary flex-grow-1" data-setting-summary="ssh_keys"><%= h(creation.summaries["ssh_keys"]) %></span><span>Edit</span></button></h3>
           <div id="setting_ssh_keys" class="collapse<%= open_ssh_keys ? " show" : "" %>">
             <div class="pb-3">
               <fieldset>
@@ -176,7 +161,7 @@
         </div>
 
         <div class="border-bottom">
-          <h3 class="h6 fw-normal mb-0"><button class="btn btn-link link-body-emphasis text-decoration-none w-100 d-flex align-items-center gap-3 px-0 py-2 text-start<%= open_addresses ? "" : " collapsed" %>" type="button" data-bs-toggle="collapse" data-bs-target="#setting_addresses" aria-expanded="<%= open_addresses %>" aria-controls="setting_addresses"><span class="fw-medium col-5 col-sm-3 flex-shrink-0">Addresses</span><% address_lead, address_rest = Hotdish::Web::NewVmSections.addresses(form, free_addresses.first?.try(&.address)) %><span class="text-body-secondary flex-grow-1" data-setting-summary="addresses" data-next-address="<%= h(free_addresses.first?.try(&.address) || "") %>"><span class="font-monospace" data-summary-address><%= h(address_lead || "") %></span><span data-summary-rest><%= h(address_rest) %></span></span><span>Edit</span></button></h3>
+          <h3 class="h6 fw-normal mb-0"><button class="btn btn-link link-body-emphasis text-decoration-none w-100 d-flex align-items-center gap-3 px-0 py-2 text-start<%= open_addresses ? "" : " collapsed" %>" type="button" data-bs-toggle="collapse" data-bs-target="#setting_addresses" aria-expanded="<%= open_addresses %>" aria-controls="setting_addresses"><span class="fw-medium col-5 col-sm-3 flex-shrink-0">Addresses</span><% address_lead, address_rest = creation.address_summary %><span class="text-body-secondary flex-grow-1" data-setting-summary="addresses" data-next-address="<%= h(free_addresses.first?.try(&.address) || "") %>"><span class="font-monospace" data-summary-address><%= h(address_lead || "") %></span><span data-summary-rest><%= h(address_rest) %></span></span><span>Edit</span></button></h3>
           <div id="setting_addresses" class="collapse<%= open_addresses ? " show" : "" %>">
             <div class="pb-3">
               <div class="mb-3">
@@ -193,7 +178,7 @@
                 <span class="form-label d-block">IPv4 address</span>
                 <% ip_id = "vm_ip" %>
                 <% ip_address = form.address %>
-                <%= render "src/views/vms/_ip_picker.ecr" %>
+                <%= render partial: "vms/_ip_picker.ecr" %>
               </div>
 
               <div class="mb-3">
@@ -205,11 +190,11 @@
               <div class="row g-3">
                 <div class="col-sm-6">
                   <label class="form-label" for="vm_extra_ipv4">Extra IPv4 addresses</label>
-                  <input class="form-control" id="vm_extra_ipv4" name="extra_ipv4" type="number" min="0" max="<%= Hotdish::VMs::Networking::MAX_ADDRESSES - 2 %>" step="1" inputmode="numeric" placeholder="0" value="<%= h(form.extra_ipv4) %>">
+                  <input class="form-control" id="vm_extra_ipv4" name="extra_ipv4" type="number" min="0" max="<%= creation.extra_addresses_max %>" step="1" inputmode="numeric" placeholder="0" value="<%= h(form.extra_ipv4) %>">
                 </div>
                 <div class="col-sm-6">
                   <label class="form-label" for="vm_extra_ipv6">Extra IPv6 addresses</label>
-                  <input class="form-control" id="vm_extra_ipv6" name="extra_ipv6" type="number" min="0" max="<%= Hotdish::VMs::Networking::MAX_ADDRESSES - 2 %>" step="1" inputmode="numeric" placeholder="0" value="<%= h(form.extra_ipv6) %>">
+                  <input class="form-control" id="vm_extra_ipv6" name="extra_ipv6" type="number" min="0" max="<%= creation.extra_addresses_max %>" step="1" inputmode="numeric" placeholder="0" value="<%= h(form.extra_ipv6) %>">
                 </div>
                 <div class="col-12 form-text mt-1">Free addresses from the same pool, all on the VM's one network card and set up from the first boot. If an extra address uses a different gateway than the main one, the VM sends its replies back through that gateway.</div>
               </div>
@@ -218,7 +203,7 @@
         </div>
 
         <div class="border-bottom">
-          <h3 class="h6 fw-normal mb-0"><button class="btn btn-link link-body-emphasis text-decoration-none w-100 d-flex align-items-center gap-3 px-0 py-2 text-start<%= open_private_networks ? "" : " collapsed" %>" type="button" data-bs-toggle="collapse" data-bs-target="#setting_private_networks" aria-expanded="<%= open_private_networks %>" aria-controls="setting_private_networks"><span class="fw-medium col-5 col-sm-3 flex-shrink-0">Private networks</span><span class="text-body-secondary flex-grow-1" data-setting-summary="private_networks"><%= h(Hotdish::Web::NewVmSections.private_networks(form, private_choices)) %></span><span>Edit</span></button></h3>
+          <h3 class="h6 fw-normal mb-0"><button class="btn btn-link link-body-emphasis text-decoration-none w-100 d-flex align-items-center gap-3 px-0 py-2 text-start<%= open_private_networks ? "" : " collapsed" %>" type="button" data-bs-toggle="collapse" data-bs-target="#setting_private_networks" aria-expanded="<%= open_private_networks %>" aria-controls="setting_private_networks"><span class="fw-medium col-5 col-sm-3 flex-shrink-0">Private networks</span><span class="text-body-secondary flex-grow-1" data-setting-summary="private_networks"><%= h(creation.summaries["private_networks"]) %></span><span>Edit</span></button></h3>
           <div id="setting_private_networks" class="collapse<%= open_private_networks ? " show" : "" %>">
             <div class="pb-3">
               <fieldset>
@@ -226,7 +211,7 @@
                 <% if private_choices.empty? %>
                 <p class="text-body-secondary mb-0">No private networks yet. <a href="/network/private">Create one</a> if this VM needs to reach other VMs on the same host over addresses the internet can't see, like an app talking to its database.</p>
                 <% else %>
-                <% host_names = hosts.to_h { |host| {host.id, host.name} } %>
+                <% host_names = creation.host_names %>
                 <% private_choices.each do |choice| %>
                 <div class="form-check" data-private-network data-host-id="<%= choice.host_id %>">
                   <input class="form-check-input" type="checkbox" id="vm_private_<%= choice.id %>" name="private_network_ids[]" value="<%= choice.id %>" data-name="<%= h(choice.name) %>"<%= checked(form.private_network_ids.includes?(choice.id)) %>>
@@ -241,7 +226,7 @@
         </div>
 
         <div class="border-bottom">
-          <h3 class="h6 fw-normal mb-0"><button class="btn btn-link link-body-emphasis text-decoration-none w-100 d-flex align-items-center gap-3 px-0 py-2 text-start<%= open_firewall ? "" : " collapsed" %>" type="button" data-bs-toggle="collapse" data-bs-target="#setting_firewall" aria-expanded="<%= open_firewall %>" aria-controls="setting_firewall"><span class="fw-medium col-5 col-sm-3 flex-shrink-0">Firewall</span><span class="text-body-secondary flex-grow-1" data-setting-summary="firewall"><%= h(Hotdish::Web::NewVmSections.firewall(form, firewalls)) %></span><span>Edit</span></button></h3>
+          <h3 class="h6 fw-normal mb-0"><button class="btn btn-link link-body-emphasis text-decoration-none w-100 d-flex align-items-center gap-3 px-0 py-2 text-start<%= open_firewall ? "" : " collapsed" %>" type="button" data-bs-toggle="collapse" data-bs-target="#setting_firewall" aria-expanded="<%= open_firewall %>" aria-controls="setting_firewall"><span class="fw-medium col-5 col-sm-3 flex-shrink-0">Firewall</span><span class="text-body-secondary flex-grow-1" data-setting-summary="firewall"><%= h(creation.summaries["firewall"]) %></span><span>Edit</span></button></h3>
           <div id="setting_firewall" class="collapse<%= open_firewall ? " show" : "" %>">
             <div class="pb-3">
               <fieldset>
@@ -263,7 +248,7 @@
         </div>
 
         <div class="border-bottom">
-          <h3 class="h6 fw-normal mb-0"><button class="btn btn-link link-body-emphasis text-decoration-none w-100 d-flex align-items-center gap-3 px-0 py-2 text-start<%= open_startup ? "" : " collapsed" %>" type="button" data-bs-toggle="collapse" data-bs-target="#setting_startup" aria-expanded="<%= open_startup %>" aria-controls="setting_startup"><span class="fw-medium col-5 col-sm-3 flex-shrink-0">Startup</span><span class="text-body-secondary flex-grow-1" data-setting-summary="startup"><%= h(Hotdish::Web::NewVmSections.startup(form, saved_scripts)) %></span><span>Edit</span></button></h3>
+          <h3 class="h6 fw-normal mb-0"><button class="btn btn-link link-body-emphasis text-decoration-none w-100 d-flex align-items-center gap-3 px-0 py-2 text-start<%= open_startup ? "" : " collapsed" %>" type="button" data-bs-toggle="collapse" data-bs-target="#setting_startup" aria-expanded="<%= open_startup %>" aria-controls="setting_startup"><span class="fw-medium col-5 col-sm-3 flex-shrink-0">Startup</span><span class="text-body-secondary flex-grow-1" data-setting-summary="startup"><%= h(creation.summaries["startup"]) %></span><span>Edit</span></button></h3>
           <div id="setting_startup" class="collapse<%= open_startup ? " show" : "" %>">
             <div class="pb-3">
               <div class="form-check form-switch mb-3">
@@ -292,7 +277,7 @@
         </div>
 
         <div class="border-bottom">
-          <h3 class="h6 fw-normal mb-0"><button class="btn btn-link link-body-emphasis text-decoration-none w-100 d-flex align-items-center gap-3 px-0 py-2 text-start<%= open_password ? "" : " collapsed" %>" type="button" data-bs-toggle="collapse" data-bs-target="#setting_password" aria-expanded="<%= open_password %>" aria-controls="setting_password"><span class="fw-medium col-5 col-sm-3 flex-shrink-0">Password</span><span class="text-body-secondary flex-grow-1" data-setting-summary="password"><%= h(Hotdish::Web::NewVmSections.password(form)) %></span><span>Edit</span></button></h3>
+          <h3 class="h6 fw-normal mb-0"><button class="btn btn-link link-body-emphasis text-decoration-none w-100 d-flex align-items-center gap-3 px-0 py-2 text-start<%= open_password ? "" : " collapsed" %>" type="button" data-bs-toggle="collapse" data-bs-target="#setting_password" aria-expanded="<%= open_password %>" aria-controls="setting_password"><span class="fw-medium col-5 col-sm-3 flex-shrink-0">Password</span><span class="text-body-secondary flex-grow-1" data-setting-summary="password"><%= h(creation.summaries["password"]) %></span><span>Edit</span></button></h3>
           <div id="setting_password" class="collapse<%= open_password ? " show" : "" %>">
             <div class="pb-3">
               <div data-password-choice>
@@ -313,13 +298,13 @@
                 <div class="row g-3 mb-3<%= form.password_mode == "set" ? "" : " d-none" %>" data-password-own>
                   <div class="col-sm-6">
                     <label class="form-label" for="vm_password">Password</label>
-                    <input class="form-control" id="vm_password" name="password" type="password" minlength="<%= Hotdish::VMs::Password::MIN_LENGTH %>" maxlength="<%= Hotdish::VMs::Password::MAX_LENGTH %>" autocomplete="new-password">
+                    <input class="form-control" id="vm_password" name="password" type="password" minlength="<%= creation.password_min %>" maxlength="<%= creation.password_max %>" autocomplete="new-password">
                   </div>
                   <div class="col-sm-6">
                     <label class="form-label" for="vm_password_confirm">Type it again</label>
-                    <input class="form-control" id="vm_password_confirm" name="password_confirm" type="password" minlength="<%= Hotdish::VMs::Password::MIN_LENGTH %>" maxlength="<%= Hotdish::VMs::Password::MAX_LENGTH %>" autocomplete="new-password">
+                    <input class="form-control" id="vm_password_confirm" name="password_confirm" type="password" minlength="<%= creation.password_min %>" maxlength="<%= creation.password_max %>" autocomplete="new-password">
                   </div>
-                  <div class="col-12 form-text mt-1">At least <%= Hotdish::VMs::Password::MIN_LENGTH %> characters. Hot Dish doesn't store it. Only a hash goes to the host and into the VM.</div>
+                  <div class="col-12 form-text mt-1">At least <%= creation.password_min %> characters. Hot Dish doesn't store it. Only a hash goes to the host and into the VM.</div>
                 </div>
                 <div class="form-check form-switch">
                   <input type="hidden" name="ssh_password" value="false">
@@ -333,7 +318,7 @@
         </div>
 
         <div class="border-bottom">
-          <h3 class="h6 fw-normal mb-0"><button class="btn btn-link link-body-emphasis text-decoration-none w-100 d-flex align-items-center gap-3 px-0 py-2 text-start<%= open_protection ? "" : " collapsed" %>" type="button" data-bs-toggle="collapse" data-bs-target="#setting_protection" aria-expanded="<%= open_protection %>" aria-controls="setting_protection"><span class="fw-medium col-5 col-sm-3 flex-shrink-0">Protection</span><span class="text-body-secondary flex-grow-1" data-setting-summary="protection"><%= h(Hotdish::Web::NewVmSections.protection(form)) %></span><span>Edit</span></button></h3>
+          <h3 class="h6 fw-normal mb-0"><button class="btn btn-link link-body-emphasis text-decoration-none w-100 d-flex align-items-center gap-3 px-0 py-2 text-start<%= open_protection ? "" : " collapsed" %>" type="button" data-bs-toggle="collapse" data-bs-target="#setting_protection" aria-expanded="<%= open_protection %>" aria-controls="setting_protection"><span class="fw-medium col-5 col-sm-3 flex-shrink-0">Protection</span><span class="text-body-secondary flex-grow-1" data-setting-summary="protection"><%= h(creation.summaries["protection"]) %></span><span>Edit</span></button></h3>
           <div id="setting_protection" class="collapse<%= open_protection ? " show" : "" %>">
             <div class="pb-3">
               <div class="form-check form-switch">
@@ -358,13 +343,12 @@
           <dt class="col-4 fw-normal text-body-secondary">Size</dt><dd class="col-8" data-review="size"><%= h(form.vcpus) %> vCPU, <%= h(Hotdish::Web::Params.ram_text(form.ram)) %>, <%= h(Hotdish::Web::Params.disk_text(form.disk)) %></dd>
           <dt class="col-4 fw-normal text-body-secondary">Host</dt><dd class="col-8" data-review="host"><%= h(host_label) %></dd>
           <dt class="col-4 fw-normal text-body-secondary">Address</dt><dd class="col-8 font-monospace" data-review="address"><%= h(form.address || free_addresses.first?.try(&.address) || "None free") %></dd>
-          <dt class="col-4 fw-normal text-body-secondary">Backups</dt><dd class="col-8"><%= h(Hotdish::Web::VMPresenter.default_backup_text) %></dd>
+          <dt class="col-4 fw-normal text-body-secondary">Backups</dt><dd class="col-8"><%= h(creation.default_backup_text) %></dd>
         </dl>
         <div class="border-top pt-3 mb-3<%= after_shown ? "" : " d-none" %>" data-after>
           <h3 class="h6 mb-2"><span data-after-host><%= h(after_entry.try(&.name) || "") %></span> after this VM</h3>
           <dl class="row small mb-0">
-            <% [{"vcpu", "vCPUs free"}, {"ram", "Memory free"}, {"disk", "Storage free"}].each do |(key, label)| %>
-            <% left_text = after_entry.try(&.left).try { |free| key == "vcpu" ? free.vcpus.to_s : (key == "ram" ? Hotdish::Web::Params.size_text(free.ram_mb) : Hotdish::Web::PlacementPresenter.disk_text(free.disk_gb)) } || "" %>
+            <% creation.capacity_rows.each do |key, label, left_text| %>
             <dt class="col-6 fw-normal text-body-secondary"><%= label %></dt><dd class="col-6 text-end mb-1" data-after-left="<%= key %>"><%= h(left_text) %></dd>
             <% end %>
           </dl>
