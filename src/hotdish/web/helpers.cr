@@ -6,6 +6,11 @@ require "../remote/panel_move"
 
 module Hotdish
   module Web
+    def self.redirect(context : HTTP::Server::Context, path : String, status : Int32 = 302) : Nil
+      context.response.status_code = status
+      context.response.headers["Location"] = path
+    end
+
     module Helpers
       def h(value) : String
         HTML.escape(value.to_s)
