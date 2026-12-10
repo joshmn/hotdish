@@ -37,13 +37,13 @@ module Hotdish
         Controllers::RescueController.routes
         Controllers::DisksController.routes
         Controllers::JobsController.routes
-        Routes::Scripts.draw
+        Controllers::ScriptsController.routes
         Controllers::NetworkController.routes
         Controllers::PrivateNetworksController.routes
         Controllers::FirewallsController.routes
         Controllers::HostsController.routes
-        Routes::Isos.draw
-        Routes::Images.draw
+        Controllers::IsosController.routes
+        Controllers::ImagesController.routes
         Routes::HostTerminal.draw
         Routes::SSHKeys.draw
         Routes::Integrations.draw

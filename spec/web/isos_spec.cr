@@ -1,5 +1,5 @@
 require "./support/http"
-require "../../src/hotdish/web/routes/isos"
+require "../../src/hotdish/web/controllers/isos_controller"
 
 private def upload_through_api(browser : WebBrowser, data : String, name : String = "custom.iso") : JSON::Any
   begun = browser.post_json("/api/v1/hosts/local/isos/uploads", {name: name, size_bytes: data.bytesize}.to_json)

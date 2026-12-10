@@ -1,6 +1,6 @@
 require "./support/http"
-require "../../src/hotdish/web/routes/isos"
-require "../../src/hotdish/web/routes/images"
+require "../../src/hotdish/web/controllers/isos_controller"
+require "../../src/hotdish/web/controllers/images_controller"
 
 class WebImagesHost < VMSpec::StubHost
   property image_files = [] of Hotdish::HostTypes::ImageFile
