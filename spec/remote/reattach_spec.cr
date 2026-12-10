@@ -9,7 +9,7 @@ module ReattachSpec
     Hotdish::Jobs::Resume.reset!
     Hotdish::Remote::Reattach.reconnect_window = 5.seconds
     Hotdish::Remote::Reattach.poll = 20.milliseconds
-    Hotdish::Remote::RemoteHost.await_poll = 200.milliseconds
+    Hotdish::Remote::Connection.await_poll = 200.milliseconds
     @@lost.clear
     finish = ->(job : Hotdish::Jobs::Job, reporter : Hotdish::Jobs::DatabaseReporter, outcome : Hotdish::Jobs::Resume::Outcome) do
       uuid = outcome.value!.as_s
@@ -25,7 +25,7 @@ module ReattachSpec
     Hotdish::Jobs::Resume.reset!
     Hotdish::Remote::Reattach.reconnect_window = 30.minutes
     Hotdish::Remote::Reattach.poll = 1.second
-    Hotdish::Remote::RemoteHost.await_poll = 30.seconds
+    Hotdish::Remote::Connection.await_poll = 30.seconds
   end
 
   def self.vm(host_id : Int64) : Int64

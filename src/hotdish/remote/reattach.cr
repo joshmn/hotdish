@@ -68,7 +68,7 @@ module Hotdish
             value = remote.resume_call(call_id, method, reporter)
             reporter.log("#{name} finished #{method}")
             return Jobs::Resume::Outcome.new(value)
-          rescue error : RemoteHost::CallLost
+          rescue error : Connection::CallLost
             raise Lost.new(error.message)
           rescue error : Host::AgentUnavailable
             reporter.log("#{name} dropped off again, waiting for it to reconnect")
