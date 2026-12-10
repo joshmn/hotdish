@@ -249,15 +249,17 @@ describe Hotdish::Backups::AgentScheduler do
     end
 
     it "turns a run that was interrupted by a restart into a failed one" do
-      now = at(10)
+      now = Time.local
+      schedule = daily(hour: (now.hour + 23) % 24)
       database = agent_database
-      slot = Hotdish::Backups::Due.latest_slot(Hotdish::Backups::AgentScheduler.to_schedule(daily), now).not_nil!.to_unix
+      slot = Hotdish::Backups::Due.latest_slot(Hotdish::Backups::AgentScheduler.to_schedule(schedule), now).not_nil!.to_unix
       Hotdish::Remote::Agent::State.set(database, Hotdish::Backups::AgentScheduler::RUNS_KEY, %({"web01":[{"started_at":#{slot + 60},"finished_at":null,"status":"running"}]}))
       started = 0
-      scheduler = Hotdish::Backups::AgentScheduler.new(database, -> : Hotdish::Remote::AgentConfig? { agent_config([daily]) }, -> { false }, -> { now.to_unix - 2 * 86_400 }, ->(kind : String, vm_name : String?) { Hotdish::Remote::Agent::JobReporter.new(nil, kind, vm_name, ->(_event : Hotdish::Remote::Protocol::JobEvent) { }, ->(event : Hotdish::Remote::Protocol::JobEvent) { started += 1 if event.op == "status"; nil }) })
+      scheduler = Hotdish::Backups::AgentScheduler.new(database, -> : Hotdish::Remote::AgentConfig? { agent_config([schedule]) }, -> { false }, -> { now.to_unix - 2 * 86_400 }, ->(kind : String, vm_name : String?) { Hotdish::Remote::Agent::JobReporter.new(nil, kind, vm_name, ->(_event : Hotdish::Remote::Protocol::JobEvent) { }, ->(event : Hotdish::Remote::Protocol::JobEvent) { started += 1 if event.op == "status"; nil }) })
       scheduler.runner = ->(request : Hotdish::HostTypes::BackupRequest, _reporter : Hotdish::Jobs::Reporter) { raise Hotdish::Backups::Error.new("not here") }
       scheduler.tick(now + 1.minute).should eq(0)
       scheduler.recover
+      scheduler.tick(now + 20.minutes).should eq(0)
       scheduler.tick(now + 40.minutes).should eq(1)
       started.should eq(1)
     end
