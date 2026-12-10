@@ -1,5 +1,5 @@
 require "./support/http"
-require "../../src/hotdish/web/routes/search"
+require "../../src/hotdish/web/controllers/search_controller"
 
 module SearchSpec
   def self.group(reply : WebBrowser::Reply, key : String) : Array(JSON::Any)
@@ -109,7 +109,7 @@ describe "search endpoint" do
     WebHttp.vm("myapp")
     WebHttp.vm("app")
     titles = SearchSpec.titles(SearchSpec.search("app"), "vms")
-    titles.size.should eq(Hotdish::Web::Routes::Search::LIMIT)
+    titles.size.should eq(Hotdish::Web::Presenters::SearchResults::LIMIT)
     titles.first.should eq("app")
     titles.should_not contain("myapp")
   end

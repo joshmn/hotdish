@@ -1,26 +1,23 @@
-require "kemal"
-require "../helpers"
-require "../auth_handler"
+require "../controller"
 
 module Hotdish
   module Web
-    module Routes
-      module Logs
-        extend Helpers
-
-        LINES = 500
-
-        def self.draw : Nil
+    module Controllers
+      class LogsController < Controller
+        def self.routes : Nil
           get "/system/logs" do |env|
-            page(env)
+            LogsController.new(env).index
+          rescue error : Hotdish::Web::Halt
+            env.response.status_code = error.status
+            error.body
           end
         end
 
-        def self.page(env : HTTP::Server::Context) : String
+        def index : String
           title = "Logs"
           nav = "logs"
           hosts = Hotdish::Hosts.all.sort_by(&.id)
-          requested = env.params.query["host_id"]?.try(&.to_i64?)
+          requested = request.query_params["host_id"]?.try(&.to_i64?)
           current_host = hosts.find { |host| host.id == requested } || hosts.first?
           journal = nil
           error = nil
@@ -31,8 +28,11 @@ module Hotdish
               error = exception.message || "couldn't read the journal"
             end
           end
+          env = context
           render "src/views/system/logs.ecr", "src/views/layout.ecr"
         end
+
+        LINES = 500
       end
     end
   end

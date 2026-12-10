@@ -82,6 +82,6 @@
   </table>
 </div>
 <% end %>
-<% if jobs.size >= Hotdish::Web::Routes::Jobs::MAX_LIST %>
-<p class="form-text">Showing the newest <%= Hotdish::Web::Routes::Jobs::MAX_LIST %> jobs<%= filters.any? ? " that match" : "" %>.</p>
+<% if jobs.size >= Hotdish::Web::Presenters::JobListing::MAX_LIST %>
+<p class="form-text">Showing the newest <%= Hotdish::Web::Presenters::JobListing::MAX_LIST %> jobs<%= filters.any? ? " that match" : "" %>.</p>
 <% end %>

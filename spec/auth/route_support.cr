@@ -8,7 +8,7 @@ require "../../src/hotdish/web/controllers/account_controller"
 require "../../src/hotdish/web/routes/integrations"
 require "../../src/hotdish/web/routes/defaults"
 require "../../src/hotdish/web/routes/tokens"
-require "../../src/hotdish/web/routes/audit"
+require "../../src/hotdish/web/controllers/audit_controller"
 
 Hotdish::Auth.bcrypt_cost = 4
 Hotdish::Auth::RecoveryCodes.cost = 4
