@@ -1,6 +1,6 @@
 require "../spec_helper"
 require "kemal"
-require "../../src/hotdish/web/routes/backups"
+require "../../src/hotdish/web/controllers/backups_controller"
 require "./support/fake_s3"
 require "./support/stubs"
 

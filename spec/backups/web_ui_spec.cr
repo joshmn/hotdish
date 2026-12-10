@@ -170,13 +170,13 @@ end
 
 describe "backup return paths" do
   it "only goes back inside the panel" do
-    Hotdish::Web::Routes::Backups.safe_return("/vms/web01/protect").should eq("/vms/web01/protect")
-    Hotdish::Web::Routes::Backups.safe_return("/backups").should eq("/backups")
-    Hotdish::Web::Routes::Backups.safe_return("//evil.example").should eq("/backups")
-    Hotdish::Web::Routes::Backups.safe_return("https://evil.example/").should eq("/backups")
-    Hotdish::Web::Routes::Backups.safe_return("/\\evil.example").should eq("/backups")
-    Hotdish::Web::Routes::Backups.safe_return("/jobs/1", "/x").should eq("/x")
-    Hotdish::Web::Routes::Backups.safe_return(nil, "/x").should eq("/x")
+    Hotdish::Web::Forms::BackupSchedule.safe_return("/vms/web01/protect").should eq("/vms/web01/protect")
+    Hotdish::Web::Forms::BackupSchedule.safe_return("/backups").should eq("/backups")
+    Hotdish::Web::Forms::BackupSchedule.safe_return("//evil.example").should eq("/backups")
+    Hotdish::Web::Forms::BackupSchedule.safe_return("https://evil.example/").should eq("/backups")
+    Hotdish::Web::Forms::BackupSchedule.safe_return("/\\evil.example").should eq("/backups")
+    Hotdish::Web::Forms::BackupSchedule.safe_return("/jobs/1", "/x").should eq("/x")
+    Hotdish::Web::Forms::BackupSchedule.safe_return(nil, "/x").should eq("/x")
   end
 end
 
