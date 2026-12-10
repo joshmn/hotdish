@@ -55,7 +55,7 @@ module Hotdish
         Controllers::LogsController.routes
         Controllers::AuditController.routes
         Controllers::BackupsController.routes
-        Routes::Monitoring.draw
+        Controllers::MonitoringController.routes
         Controllers::SearchController.routes
         Routes::Socket.draw
         Routes::Terminal.draw

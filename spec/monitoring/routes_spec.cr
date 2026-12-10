@@ -1,7 +1,7 @@
 require "kemal"
 require "./support/helpers"
 require "../../src/hotdish/web/helpers"
-require "../../src/hotdish/web/routes/monitoring"
+require "../../src/hotdish/web/controllers/monitoring_controller"
 
 record RouteResponse, status : Int32, body : String, location : String?
 
@@ -21,7 +21,7 @@ private def call_route(method : String, path : String, form : String? = nil) : R
   RouteResponse.new(parsed.status_code, parsed.body, parsed.headers["Location"]?)
 end
 
-describe Hotdish::Web::Routes::Monitoring do
+describe Hotdish::Web::Controllers::MonitoringController do
   clock = MonitoringSpec::TestClock.new
   sink = MonitoringSpec::Sink.new
 
