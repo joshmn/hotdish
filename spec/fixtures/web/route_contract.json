@@ -1,0 +1,1398 @@
+[
+  {
+    "method": "GET",
+    "path": "/"
+  },
+  {
+    "method": "GET",
+    "path": "/account"
+  },
+  {
+    "method": "POST",
+    "path": "/account/password"
+  },
+  {
+    "method": "POST",
+    "path": "/account/recovery-codes"
+  },
+  {
+    "method": "GET",
+    "path": "/account/totp/setup"
+  },
+  {
+    "method": "POST",
+    "path": "/account/totp/setup"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/alerts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/alerts/:id/ack"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/audit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/backups/:id/restore"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/backups/:id/restore-estimate"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/defaults/snapshots"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/defaults/snapshots"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/defaults/snapshots"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/drift"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/drift/adopt"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/drift/refresh"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/firewalls"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/firewalls"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/firewalls/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/firewalls/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/firewalls/:id/delete"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/host/:id/stats"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/hosts"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/hosts/:id"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/hosts/:id/bring-in"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/hosts/:id/bring-in"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/hosts/:id/images"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/hosts/:id/images/delete"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/hosts/:id/images/download"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/hosts/:id/images/refresh"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/hosts/:id/ips"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/hosts/:id/ips/:address_id/remove"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/hosts/:id/iso-folder"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/hosts/:id/isos"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/hosts/:id/isos"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/hosts/:id/isos/uploads"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/hosts/:id/isos/virtio"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/hosts/:id/outside/ignore"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/hosts/:id/outside/unignore"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/hosts/join"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/images"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/images/custom"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/images/custom/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/images/custom/:id/delete"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/ips"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/ipv6-blocks"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/isos"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/isos/:iso_id/delete"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/isos/:iso_id/upload"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/isos/:iso_id/upload/cancel"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/isos/:iso_id/upload/finish"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/jobs"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/jobs/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/jobs/:id/cancel"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/jobs/:id/log"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/metrics"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/os"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/os/:id/default"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/os/:id/disable"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/os/:id/enable"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/private-networks"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/private-networks"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/private-networks/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/private-networks/:id/delete"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/private-networks/:id/members"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/private-networks/:id/members/:vm/remove"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/scripts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/scripts"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/scripts/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/scripts/:id/delete"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/search"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/ssh-keys"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/ssh-keys"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/subnets"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/subnets/:id/remove"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name/backups"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/backups"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name/backups/schedule"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/vms/:name/backups/schedule"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/cleanup"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name/config"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/config"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/delete"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name/delete-preview"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name/disks"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/disks"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/disks/:disk/format"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/disks/:disk/grow"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/disks/:disk/remove"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/dns"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/eject-iso"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name/events"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/exec"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name/features"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/features"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name/firewalls"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/firewalls"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/force-off"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name/integrations"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/integrations/:integration/install"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/integrations/:integration/remove"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/ip"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/ips"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/ips/remove"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name/limits"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/limits"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name/move"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/move"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name/move/check"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/notes"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/password"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/password/remove"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name/private-networks"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/private-networks"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/private-networks/:id/remove"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/protect"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/reboot"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/reinstall"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name/rescue"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/rescue"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/rescue/boot"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/rescue/leave"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/resize"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/restart"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/restart/cancel"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/run-scripts"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name/snapshot-schedule"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/snapshot-schedule"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/vms/:name/snapshot-schedule"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/snapshot-schedule/reset"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name/snapshots"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/snapshots"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/snapshots/:snapshot/delete"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/snapshots/:snapshot/revert"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/ssh-keys/:key_id/push"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/ssh-keys/:key_id/revoke"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/start"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/:name/stop"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/:name/vnc"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/bulk"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vms/iso"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vms/placement"
+  },
+  {
+    "method": "GET",
+    "path": "/audit"
+  },
+  {
+    "method": "GET",
+    "path": "/audit.csv"
+  },
+  {
+    "method": "POST",
+    "path": "/audit/verify"
+  },
+  {
+    "method": "GET",
+    "path": "/backups"
+  },
+  {
+    "method": "POST",
+    "path": "/backups/:id/delete"
+  },
+  {
+    "method": "GET",
+    "path": "/backups/:id/manifest"
+  },
+  {
+    "method": "GET",
+    "path": "/backups/:id/restore"
+  },
+  {
+    "method": "POST",
+    "path": "/backups/:id/restore"
+  },
+  {
+    "method": "POST",
+    "path": "/backups/jobs/:id/cancel"
+  },
+  {
+    "method": "GET",
+    "path": "/backups/key"
+  },
+  {
+    "method": "POST",
+    "path": "/backups/key/confirm"
+  },
+  {
+    "method": "POST",
+    "path": "/backups/key/identity"
+  },
+  {
+    "method": "POST",
+    "path": "/backups/key/kit"
+  },
+  {
+    "method": "GET",
+    "path": "/backups/usage"
+  },
+  {
+    "method": "GET",
+    "path": "/backups/vms/:name"
+  },
+  {
+    "method": "POST",
+    "path": "/backups/vms/:name/backup"
+  },
+  {
+    "method": "POST",
+    "path": "/backups/vms/:name/drill"
+  },
+  {
+    "method": "POST",
+    "path": "/backups/vms/:name/schedule"
+  },
+  {
+    "method": "POST",
+    "path": "/backups/vms/:name/schedule/defaults"
+  },
+  {
+    "method": "GET",
+    "path": "/healthz"
+  },
+  {
+    "method": "GET",
+    "path": "/hosts"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts"
+  },
+  {
+    "method": "GET",
+    "path": "/hosts/:id"
+  },
+  {
+    "method": "GET",
+    "path": "/hosts/:id/:tab"
+  },
+  {
+    "method": "GET",
+    "path": "/hosts/:id/:tab/fresh"
+  },
+  {
+    "method": "GET",
+    "path": "/hosts/:id/bring-in"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/bring-in"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/harden"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/harden/undo"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/hardening-choices"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/ips"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/ips/:address_id/remove"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/iso-folder"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/isos"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/isos/:iso_id/delete"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/isos/virtio"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/new-vms"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/outside/ignore"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/outside/unignore"
+  },
+  {
+    "method": "GET",
+    "path": "/hosts/:id/panel-move"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/panel-move"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/remove"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/s3"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/tailscale-ssh"
+  },
+  {
+    "method": "GET",
+    "path": "/hosts/:id/terminal"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/terminal"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/upgrade"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/vm-defaults"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/vm-firewalls"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/install"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/installs/:id/remove"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/installs/:id/retry"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/join"
+  },
+  {
+    "method": "GET",
+    "path": "/hosts/joins/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/joins/:id/cancel"
+  },
+  {
+    "method": "GET",
+    "path": "/hosts/move"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/move"
+  },
+  {
+    "method": "GET",
+    "path": "/hosts/new"
+  },
+  {
+    "method": "GET",
+    "path": "/jobs"
+  },
+  {
+    "method": "GET",
+    "path": "/jobs/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/jobs/:id/cancel"
+  },
+  {
+    "method": "GET",
+    "path": "/jobs/:id/log.txt"
+  },
+  {
+    "method": "GET",
+    "path": "/jobs/upcoming"
+  },
+  {
+    "method": "GET",
+    "path": "/join/:token"
+  },
+  {
+    "method": "GET",
+    "path": "/join/:token/:action"
+  },
+  {
+    "method": "POST",
+    "path": "/join/:token/:action"
+  },
+  {
+    "method": "GET",
+    "path": "/login"
+  },
+  {
+    "method": "POST",
+    "path": "/login"
+  },
+  {
+    "method": "GET",
+    "path": "/login/setup"
+  },
+  {
+    "method": "POST",
+    "path": "/login/setup"
+  },
+  {
+    "method": "GET",
+    "path": "/login/totp"
+  },
+  {
+    "method": "POST",
+    "path": "/login/totp"
+  },
+  {
+    "method": "POST",
+    "path": "/logout"
+  },
+  {
+    "method": "GET",
+    "path": "/monitoring"
+  },
+  {
+    "method": "POST",
+    "path": "/monitoring/alerts/:id/ack"
+  },
+  {
+    "method": "GET",
+    "path": "/monitoring/channels"
+  },
+  {
+    "method": "POST",
+    "path": "/monitoring/channels"
+  },
+  {
+    "method": "POST",
+    "path": "/monitoring/channels/:id/delete"
+  },
+  {
+    "method": "POST",
+    "path": "/monitoring/channels/:id/test"
+  },
+  {
+    "method": "POST",
+    "path": "/monitoring/channels/:id/toggle"
+  },
+  {
+    "method": "GET",
+    "path": "/monitoring/checks"
+  },
+  {
+    "method": "POST",
+    "path": "/monitoring/checks"
+  },
+  {
+    "method": "POST",
+    "path": "/monitoring/checks/:id/delete"
+  },
+  {
+    "method": "GET",
+    "path": "/monitoring/checks/:id/edit"
+  },
+  {
+    "method": "POST",
+    "path": "/monitoring/checks/:id/toggle"
+  },
+  {
+    "method": "POST",
+    "path": "/monitoring/checks/:id/update"
+  },
+  {
+    "method": "GET",
+    "path": "/monitoring/host"
+  },
+  {
+    "method": "GET",
+    "path": "/monitoring/rules"
+  },
+  {
+    "method": "POST",
+    "path": "/monitoring/rules"
+  },
+  {
+    "method": "GET",
+    "path": "/network/firewalls/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/network/firewalls/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/network/firewalls/:id/delete"
+  },
+  {
+    "method": "GET",
+    "path": "/network/firewalls/new"
+  },
+  {
+    "method": "GET",
+    "path": "/network/private/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/network/private/:id/delete"
+  },
+  {
+    "method": "POST",
+    "path": "/network/private/:id/members"
+  },
+  {
+    "method": "POST",
+    "path": "/network/private/:id/members/:vm/remove"
+  },
+  {
+    "method": "GET",
+    "path": "/recordings/:id"
+  },
+  {
+    "method": "GET",
+    "path": "/scripts"
+  },
+  {
+    "method": "POST",
+    "path": "/scripts"
+  },
+  {
+    "method": "POST",
+    "path": "/scripts/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/scripts/:id/delete"
+  },
+  {
+    "method": "GET",
+    "path": "/scripts/:id/edit"
+  },
+  {
+    "method": "GET",
+    "path": "/scripts/new"
+  },
+  {
+    "method": "GET",
+    "path": "/system/defaults"
+  },
+  {
+    "method": "POST",
+    "path": "/system/defaults"
+  },
+  {
+    "method": "GET",
+    "path": "/system/defaults/:card"
+  },
+  {
+    "method": "POST",
+    "path": "/system/defaults/:card"
+  },
+  {
+    "method": "GET",
+    "path": "/system/drift"
+  },
+  {
+    "method": "POST",
+    "path": "/system/drift/adopt"
+  },
+  {
+    "method": "POST",
+    "path": "/system/drift/refresh"
+  },
+  {
+    "method": "POST",
+    "path": "/system/images/custom"
+  },
+  {
+    "method": "POST",
+    "path": "/system/images/custom/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/system/images/custom/:id/delete"
+  },
+  {
+    "method": "POST",
+    "path": "/system/images/hosts/:host_id/delete"
+  },
+  {
+    "method": "POST",
+    "path": "/system/images/hosts/:host_id/download"
+  },
+  {
+    "method": "POST",
+    "path": "/system/images/hosts/:host_id/refresh"
+  },
+  {
+    "method": "POST",
+    "path": "/system/images/systems/:id/default"
+  },
+  {
+    "method": "POST",
+    "path": "/system/images/systems/:id/disable"
+  },
+  {
+    "method": "POST",
+    "path": "/system/images/systems/:id/enable"
+  },
+  {
+    "method": "GET",
+    "path": "/system/integrations"
+  },
+  {
+    "method": "GET",
+    "path": "/system/integrations/:card"
+  },
+  {
+    "method": "POST",
+    "path": "/system/integrations/:card"
+  },
+  {
+    "method": "POST",
+    "path": "/system/integrations/:card/test"
+  },
+  {
+    "method": "GET",
+    "path": "/system/logs"
+  },
+  {
+    "method": "GET",
+    "path": "/system/network"
+  },
+  {
+    "method": "POST",
+    "path": "/system/network/addresses"
+  },
+  {
+    "method": "POST",
+    "path": "/system/network/ipv6"
+  },
+  {
+    "method": "POST",
+    "path": "/system/network/subnets"
+  },
+  {
+    "method": "POST",
+    "path": "/system/network/subnets/:id/remove"
+  },
+  {
+    "method": "GET",
+    "path": "/system/ssh-keys"
+  },
+  {
+    "method": "POST",
+    "path": "/system/ssh-keys"
+  },
+  {
+    "method": "POST",
+    "path": "/system/ssh-keys/:id/remove"
+  },
+  {
+    "method": "GET",
+    "path": "/system/tokens"
+  },
+  {
+    "method": "POST",
+    "path": "/system/tokens"
+  },
+  {
+    "method": "POST",
+    "path": "/system/tokens/:id/revoke"
+  },
+  {
+    "method": "GET",
+    "path": "/system/updates"
+  },
+  {
+    "method": "POST",
+    "path": "/system/updates/:host_id/reboot"
+  },
+  {
+    "method": "POST",
+    "path": "/system/updates/:host_id/upgrade"
+  },
+  {
+    "method": "GET",
+    "path": "/vms"
+  },
+  {
+    "method": "POST",
+    "path": "/vms"
+  },
+  {
+    "method": "GET",
+    "path": "/vms/:name"
+  },
+  {
+    "method": "GET",
+    "path": "/vms/:name/:tab"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/cleanup"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/config"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/delete"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/disks"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/disks/:disk/format"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/disks/:disk/grow"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/disks/:disk/remove"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/dns"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/eject-iso"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/features"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/firewalls"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/firewalls/retry"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/force-off"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/integrations/:integration/install"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/integrations/:integration/remove"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/ip"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/ips"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/ips/remove"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/limits"
+  },
+  {
+    "method": "GET",
+    "path": "/vms/:name/move"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/move"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/notes"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/password"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/password/remove"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/private-networks"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/private-networks/:id/remove"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/protect"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/reboot"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/reinstall"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/rescue"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/rescue/boot"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/rescue/leave"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/resize"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/restart"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/restart/cancel"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/restart/schedule"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/run"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/run-scripts"
+  },
+  {
+    "method": "GET",
+    "path": "/vms/:name/settings/:section"
+  },
+  {
+    "method": "GET",
+    "path": "/vms/:name/snapshot-schedule"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/snapshot-schedule"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/snapshot-schedule/reset"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/snapshots"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/snapshots/:snapshot/delete"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/snapshots/:snapshot/revert"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/ssh-keys/:key_id/push"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/ssh-keys/:key_id/revoke"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/start"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/:name/stop"
+  },
+  {
+    "method": "GET",
+    "path": "/vms/:name/terminal"
+  },
+  {
+    "method": "GET",
+    "path": "/vms/:name/vnc"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/bulk"
+  },
+  {
+    "method": "POST",
+    "path": "/vms/iso"
+  },
+  {
+    "method": "GET",
+    "path": "/vms/new"
+  },
+  {
+    "method": "GET",
+    "path": "/vms/new/iso"
+  },
+  {
+    "method": "GET",
+    "path": "/vms/new/name"
+  },
+  {
+    "method": "WS",
+    "path": "/ws"
+  },
+  {
+    "method": "WS",
+    "path": "/ws/hosts/:id/terminal"
+  },
+  {
+    "method": "WS",
+    "path": "/ws/terminal/:name"
+  },
+  {
+    "method": "WS",
+    "path": "/ws/vnc/:name"
+  }
+]
