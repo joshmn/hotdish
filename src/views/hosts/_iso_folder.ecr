@@ -2,7 +2,7 @@
   <h2 class="h5 mb-1">ISO folder</h2>
   <p class="text-body-secondary">Where <%= h(row.name) %> keeps ISOs. Right now it's <span class="font-monospace"><%= h(page.iso_folder_set || page.iso_default_folder) %></span><% unless page.iso_folder_set %>, the default from <a href="/system/defaults">Defaults</a><% end %>.</p>
   <form method="post" action="/hosts/<%= row.id %>/iso-folder" autocomplete="off">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <div class="d-flex flex-wrap gap-2 align-items-end">
       <div class="flex-grow-1">
         <label class="form-label" for="host_iso_folder">Folder</label>

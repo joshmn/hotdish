@@ -29,7 +29,7 @@
             <div class="font-monospace text-break"><%= h(iso.name) %></div>
             <% if sha = iso.sha256 %>
             <% checksum_kind, checksum_value, checksum_id = "sha256", sha, "iso_sha_#{iso.id}" %>
-            <%= render "src/views/_checksum.ecr" %>
+            <%= render partial: "./_checksum.ecr" %>
             <% end %>
           </td>
           <td class="text-nowrap"><%= iso.size_bytes ? h(bytes(iso.size_bytes)) : "-" %></td>
@@ -50,7 +50,7 @@
           <td class="text-end">
             <% unless iso.status == "downloading" %>
             <form method="post" action="/hosts/<%= row.id %>/isos/<%= iso.id %>/delete" data-iso-confirm="Delete <%= h(iso.name) %> from <%= h(row.name) %>? The file is removed from its ISO folder.">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <button class="btn btn-sm btn-outline-danger" type="submit"<%= users.empty? ? "" : " disabled title=\"Eject it from #{h(users.join(", "))} first\"" %>><%= iso.status == "uploading" ? "Cancel upload" : "Delete" %></button>
             </form>
             <% end %>
@@ -66,7 +66,7 @@
     <div class="col-lg-6">
       <h3 class="h6">Download from a link</h3>
       <form method="post" action="/hosts/<%= row.id %>/isos" autocomplete="off">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <div class="mb-3">
           <label class="form-label" for="iso_url">Link</label>
           <input class="form-control font-monospace" id="iso_url" name="url" type="url" placeholder="https://" pattern="https://.*" required>
@@ -84,7 +84,7 @@
         <button class="btn btn-outline-secondary" type="submit">Download</button>
       </form>
       <form class="mt-3" method="post" action="/hosts/<%= row.id %>/isos/virtio">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <button class="btn btn-outline-secondary" type="submit">Get the VirtIO drivers for Windows</button>
         <div class="form-text">Downloads virtio-win.iso, the stable build from the Fedora project. Windows needs it to see VirtIO disks and network cards.</div>
       </form>
@@ -113,4 +113,4 @@
   <% end %>
 </section>
 
-<%= render "src/views/hosts/_iso_folder.ecr" %>
+<%= render partial: "hosts/_iso_folder.ecr" %>

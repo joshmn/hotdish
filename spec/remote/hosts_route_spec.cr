@@ -1,5 +1,5 @@
 require "./rigs"
-require "kemal"
+require "amber"
 require "../../src/hotdish/web/helpers"
 require "../../src/hotdish/web/controllers/hosts_controller"
 
@@ -80,7 +80,7 @@ def host_tab_context(tab : String, headers : HTTP::Headers = HTTP::Headers{"Host
   response = HTTP::Server::Response.new(IO::Memory.new)
   context = HTTP::Server::Context.new(request, response)
   context.current_user = Hotdish::Auth::Identity.new(1_i64, "josh", nil, "csrf-token", true)
-  context.params.url["tab"] = name
+  context.request.matched_route.params["tab"] = name
   context
 end
 

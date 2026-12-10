@@ -1,7 +1,7 @@
 <div class="modal fade" id="modal_reinstall_vm" tabindex="-1" aria-labelledby="modal_reinstall_vm_title" aria-hidden="true">
   <div class="modal-dialog modal-dialog-scrollable">
     <form class="modal-content" method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/reinstall" data-confirm-name="<%= h(vm.name) %>">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <input type="hidden" name="tab" value="settings">
       <input type="hidden" name="ssh_keys_sent" value="1">
       <input type="hidden" name="scripts_sent" value="1">
@@ -26,7 +26,7 @@
           <% current_image = Hotdish::VMs::Images.find?(vm.image_id) %>
           <% os_selected = current_image.try { |image| Hotdish::VMs::Images.os_id_for(image) } || Hotdish::VMs::Systems.default_id %>
           <% os_choices = Hotdish::Web::VMPresenter.os_choices(current_image) %>
-          <%= render "src/views/vms/_os_select.ecr" %>
+          <%= render partial: "vms/_os_select.ecr" %>
           <div class="form-text">Currently <%= h(page.image_name) %>.</div>
         </div>
         <div class="form-check form-switch mb-3">

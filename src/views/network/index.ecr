@@ -28,7 +28,7 @@
           <button class="btn btn-sm btn-outline-secondary" type="button" disabled>Remove</button>
           <% else %>
           <form method="post" action="/system/network/subnets/<%= block.subnet.id %>/remove">
-            <%= csrf_field(env) %>
+            <%= csrf_field(context) %>
             <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
           </form>
           <% end %>
@@ -43,7 +43,7 @@
 
 <div class="collapse mb-5<%= open_addresses ? " show" : "" %>" id="add_addresses">
   <form class="border-top pt-4 col-lg-8 col-xl-6" method="post" action="/system/network/addresses">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <h3 class="h6 mb-1">Add IP addresses</h3>
     <p class="text-body-secondary">Single addresses, ranges or blocks from your provider, plus the gateway they gave you.</p>
     <% if addr_error %>
@@ -94,7 +94,7 @@
 
 <div class="collapse mb-5<%= open_form ? " show" : "" %>" id="add_subnet">
   <form class="border-top pt-4 col-lg-8 col-xl-6" method="post" action="/system/network/subnets">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <h3 class="h6 mb-3">Add an IPv4 subnet</h3>
     <% if error %>
     <div class="alert alert-danger" role="alert"><%= h(error) %></div>
@@ -163,7 +163,7 @@
                 <td class="text-end">
                   <% if address.free? %>
                   <form method="post" action="/hosts/<%= host.id %>/ips/<%= address.id %>/remove">
-                    <%= csrf_field(env) %>
+                    <%= csrf_field(context) %>
                     <input type="hidden" name="back" value="/system/network">
                     <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
                   </form>
@@ -181,4 +181,4 @@
 </div>
 <% end %>
 
-<%= render "src/views/network/_ipv6.ecr" %>
+<%= render partial: "network/_ipv6.ecr" %>

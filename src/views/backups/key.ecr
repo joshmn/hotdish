@@ -29,7 +29,7 @@
     <% else %>
     <p class="text-body-secondary">Download it and store it in a password manager or somewhere offline. After you confirm below, you can't download it again.</p>
     <form method="post" action="/backups/key/identity">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <button class="btn btn-outline-secondary" type="submit">Download private key</button>
     </form>
     <% end %>
@@ -39,7 +39,7 @@
   <section class="mb-5">
     <h2 class="h5 mb-3">Confirm you saved it</h2>
     <form method="post" action="/backups/key/confirm">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="form-check mb-3">
         <input class="form-check-input" type="checkbox" id="key_stored" name="stored">
         <label class="form-check-label" for="key_stored">I saved the private key somewhere that isn't this panel</label>
@@ -53,7 +53,7 @@
     <h2 class="h5 mb-3">Recovery kit</h2>
     <p class="text-body-secondary">One file holding the backup key, the secrets key, the SSH keypair and the panel's certificate, sealed with a passphrase. You need it to rebuild the panel from S3 if the panel's machine is lost. Because it includes the certificate, your hosts reconnect to the rebuilt panel without being added again. Anyone with the kit and its passphrase can pose as this panel to your hosts, so treat it like a password. It's never stored in S3.</p>
     <form method="post" action="/backups/key/kit">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="mb-3">
         <label class="form-label" for="kit_passphrase">Passphrase</label>
         <input class="form-control" id="kit_passphrase" name="passphrase" type="password" minlength="12" autocomplete="new-password" required>

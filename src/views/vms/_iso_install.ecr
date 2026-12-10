@@ -40,7 +40,7 @@
     <% end %>
     <p class="small text-body-secondary">When the install is done, eject the ISO so the VM boots from its disk. If the VM is running, the CD comes out right away and the boot order changes at the next start.</p>
     <form method="post" action="<%= h(vm_path) %>/eject-iso">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <button class="btn btn-outline-secondary" type="submit">Eject ISO and boot from disk</button>
     </form>
     <% end %>

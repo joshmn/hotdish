@@ -5,35 +5,14 @@ module Hotdish
     module Controllers
       class AccountController < Controller
         def self.routes : Nil
-          get "/account" do |env|
-            AccountController.new(env).show
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/account/password" do |env|
-            AccountController.new(env).update_password
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/account/recovery-codes" do |env|
-            AccountController.new(env).replace_recovery_codes
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/account/totp/setup" do |env|
-            AccountController.new(env).totp_setup
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/account/totp/setup" do |env|
-            AccountController.new(env).enable_totp
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/account", AccountController, :show
+            route :head, "/account", AccountController, :show
+            route :post, "/account/password", AccountController, :update_password
+            route :post, "/account/recovery-codes", AccountController, :replace_recovery_codes
+            route :get, "/account/totp/setup", AccountController, :totp_setup
+            route :head, "/account/totp/setup", AccountController, :totp_setup
+            route :post, "/account/totp/setup", AccountController, :enable_totp
           end
         end
 
@@ -43,9 +22,9 @@ module Hotdish
 
         def update_password : String?
           current = context.current_user.as(Hotdish::Auth::Identity)
-          existing = context.params.body["current_password"]? || ""
-          replacement = context.params.body["new_password"]? || ""
-          confirmation = context.params.body["confirm_password"]? || ""
+          existing = RequestData.form(context)["current_password"]? || ""
+          replacement = RequestData.form(context)["new_password"]? || ""
+          confirmation = RequestData.form(context)["confirm_password"]? || ""
           if replacement != confirmation
             context.response.status_code = 422
             return account_page("The two new passwords don't match.", "password")
@@ -67,7 +46,7 @@ module Hotdish
 
         def replace_recovery_codes : String?
           current = context.current_user.as(Hotdish::Auth::Identity)
-          verdict = check_password(context.params.body["password"]? || "", "auth.recovery_codes_regenerate")
+          verdict = check_password(RequestData.form(context)["password"]? || "", "auth.recovery_codes_regenerate")
           return refuse_password(verdict, "codes", "That password is wrong.") unless verdict == :ok
           unless Hotdish::Auth::TwoFactor.enabled?(current.user_id)
             return redirect_to("/account/totp/setup")
@@ -97,7 +76,7 @@ module Hotdish
             context.response.status_code = 429
             return setup_page(secret, "Too many failed attempts. Try again in a few minutes.")
           end
-          code = (context.params.body["code"]? || "").strip
+          code = (RequestData.form(context)["code"]? || "").strip
           unless Hotdish::Auth::TwoFactor.confirm_setup(current.user_id, session_id, code)
             kind = Hotdish::Auth::Lockout.record_failure(current.username, ip)
             unless kind.repeat?
@@ -122,8 +101,7 @@ module Hotdish
           nav = "account"
           user = Hotdish::Auth.find_user(context.current_user.as(Hotdish::Auth::Identity).user_id).as(Hotdish::Auth::User)
           recovery_left = Hotdish::Auth::RecoveryCodes.remaining(user.id)
-          env = context
-          render "src/views/account/show.ecr", "src/views/layout.ecr"
+          render "account/show.ecr"
         end
 
         private def setup_page(secret : String, error : String? = nil) : String
@@ -135,8 +113,7 @@ module Hotdish
           rescue Hotdish::Auth::QR::TooLong
             nil
           end
-          env = context
-          render "src/views/account/totp_setup.ecr", "src/views/bare.ecr"
+          render "account/totp_setup.ecr", layout: "bare.ecr"
         end
 
         private def codes_page(codes : Array(String), bare : Bool) : String
@@ -145,11 +122,9 @@ module Hotdish
           continue_path = bare ? "/" : "/account"
           context.response.headers["Cache-Control"] = "no-store"
           if bare
-            env = context
-            render "src/views/account/recovery_codes.ecr", "src/views/bare.ecr"
+            render "account/recovery_codes.ecr", layout: "bare.ecr"
           else
-            env = context
-            render "src/views/account/recovery_codes.ecr", "src/views/layout.ecr"
+            render "account/recovery_codes.ecr"
           end
         end
 

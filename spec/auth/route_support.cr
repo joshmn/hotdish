@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "kemal"
 require "../../src/hotdish/auth/**"
 require "../../src/hotdish/tailscale/**"
 require "../../src/hotdish/web/auth_handler"
@@ -59,14 +58,7 @@ class RouteBrowser
     io = IO::Memory.new
     response = HTTP::Server::Response.new(io)
     context = HTTP::Server::Context.new(request, response)
-    handlers = [Hotdish::Web::AuthHandler.new, Hotdish::Web::CsrfHandler.new, Kemal::RouteHandler::INSTANCE] of HTTP::Handler
-    handlers.each_cons(2) { |pair| pair[0].next = pair[1] }
-    handlers.last.next = ->(ctx : HTTP::Server::Context) { ctx.response.status_code = 404; nil }
-    begin
-      handlers.first.call(context)
-    rescue Kemal::Exceptions::RouteNotFound
-      response.status_code = 404
-    end
+    Hotdish::Web::App.handler.call(context)
     response.close
     io.rewind
     parsed = HTTP::Client::Response.from_io(io)

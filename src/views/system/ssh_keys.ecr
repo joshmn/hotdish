@@ -6,7 +6,7 @@
 
 <div class="collapse mb-4<%= open_form ? " show" : "" %>" id="add_key">
   <form class="border-bottom pb-4 col-lg-8" method="post" action="/system/ssh-keys">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <% if error %>
     <div class="alert alert-danger" role="alert"><%= h(error) %></div>
     <% end %>
@@ -40,7 +40,7 @@
         <td class="text-body-secondary text-nowrap"><%= h(timestamp(key_time(key))) %></td>
         <td class="text-end">
           <form method="post" action="/system/ssh-keys/<%= key.id %>/remove">
-            <%= csrf_field(env) %>
+            <%= csrf_field(context) %>
             <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
           </form>
         </td>

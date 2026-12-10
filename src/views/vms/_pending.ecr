@@ -40,14 +40,14 @@
   <div class="d-flex flex-wrap align-items-end gap-3">
     <% unless waiting.empty? %>
     <form method="post" action="<%= h(path) %>/restart">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <input type="hidden" name="tab" value="<%= h(page.tab) %>">
       <input type="hidden" name="section" value="<%= h(page.section) %>">
       <button class="btn btn-warning" type="submit">Restart now</button>
     </form>
     <% end %>
     <form class="d-flex flex-wrap align-items-end gap-2" method="post" action="<%= h(path) %>/restart/schedule">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <input type="hidden" name="tab" value="<%= h(page.tab) %>">
       <input type="hidden" name="section" value="<%= h(page.section) %>">
       <div>
@@ -58,7 +58,7 @@
     </form>
     <% if scheduled %>
     <form method="post" action="<%= h(path) %>/restart/cancel">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <input type="hidden" name="tab" value="<%= h(page.tab) %>">
       <input type="hidden" name="section" value="<%= h(page.section) %>">
       <button class="btn btn-sm btn-link text-warning-emphasis" type="submit">Cancel the scheduled restart</button>

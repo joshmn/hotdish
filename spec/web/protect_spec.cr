@@ -4,8 +4,8 @@ private alias Presenter = Hotdish::Web::BackupsPresenter
 
 module WebSpec
   def self.render_protect(page : Hotdish::Web::VmPage, query : String = "") : String
-    env = HTTP::Server::Context.new(HTTP::Request.new("GET", "/vms/web01/protect#{query.empty? ? "" : "?#{query}"}"), HTTP::Server::Response.new(IO::Memory.new))
-    env.current_user = Hotdish::Auth::Identity.new(1_i64, "admin", 1_i64, "csrf-token-value", true)
+    context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/vms/web01/protect#{query.empty? ? "" : "?#{query}"}"), HTTP::Server::Response.new(IO::Memory.new))
+    context.current_user = Hotdish::Auth::Identity.new(1_i64, "admin", 1_i64, "csrf-token-value", true)
     io = IO::Memory.new
     ECR.embed "src/views/vms/show.ecr", io
     io.to_s

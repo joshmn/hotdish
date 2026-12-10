@@ -14,65 +14,21 @@ module Hotdish
         Log = ::Log.for("web.scripts")
 
         def self.routes : Nil
-          get "/scripts" do |env|
-            Hotdish::Web::Controllers::ScriptsController.new(env).index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/scripts/new" do |env|
-            Hotdish::Web::Controllers::ScriptsController.new(env).new_script
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/scripts" do |env|
-            Hotdish::Web::Controllers::ScriptsController.new(env).create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/scripts/:id/edit" do |env|
-            Hotdish::Web::Controllers::ScriptsController.new(env).edit
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/scripts/:id" do |env|
-            Hotdish::Web::Controllers::ScriptsController.new(env).update
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/scripts/:id/delete" do |env|
-            Hotdish::Web::Controllers::ScriptsController.new(env).delete
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/scripts" do |env|
-            Hotdish::Web::Controllers::ScriptsController.new(env).api_index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/scripts" do |env|
-            Hotdish::Web::Controllers::ScriptsController.new(env).api_create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/scripts/:id" do |env|
-            Hotdish::Web::Controllers::ScriptsController.new(env).api_update
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/scripts/:id/delete" do |env|
-            Hotdish::Web::Controllers::ScriptsController.new(env).api_delete
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/scripts", Hotdish::Web::Controllers::ScriptsController, :index
+            route :head, "/scripts", Hotdish::Web::Controllers::ScriptsController, :index
+            route :get, "/scripts/new", Hotdish::Web::Controllers::ScriptsController, :new_script
+            route :head, "/scripts/new", Hotdish::Web::Controllers::ScriptsController, :new_script
+            route :post, "/scripts", Hotdish::Web::Controllers::ScriptsController, :create
+            route :get, "/scripts/:id/edit", Hotdish::Web::Controllers::ScriptsController, :edit
+            route :head, "/scripts/:id/edit", Hotdish::Web::Controllers::ScriptsController, :edit
+            route :post, "/scripts/:id", Hotdish::Web::Controllers::ScriptsController, :update
+            route :post, "/scripts/:id/delete", Hotdish::Web::Controllers::ScriptsController, :delete
+            route :get, "/api/v1/scripts", Hotdish::Web::Controllers::ScriptsController, :api_index
+            route :head, "/api/v1/scripts", Hotdish::Web::Controllers::ScriptsController, :api_index
+            route :post, "/api/v1/scripts", Hotdish::Web::Controllers::ScriptsController, :api_create
+            route :post, "/api/v1/scripts/:id", Hotdish::Web::Controllers::ScriptsController, :api_update
+            route :post, "/api/v1/scripts/:id/delete", Hotdish::Web::Controllers::ScriptsController, :api_delete
           end
         end
 
@@ -120,7 +76,7 @@ module Hotdish
         end
 
         def find : Hotdish::VMs::Script?
-          id = context.params.url["id"]?.try(&.to_i64?)
+          id = request.matched_route.params["id"]?.try(&.to_i64?)
           id ? Hotdish::VMs::Scripts.find?(id) : nil
         end
 
@@ -136,20 +92,18 @@ module Hotdish
           title = "Startup scripts"
           nav = "scripts"
           scripts = Hotdish::VMs::Scripts.all
-          env = context
-          render "src/views/scripts/index.ecr", "src/views/layout.ecr"
+          render "scripts/index.ecr"
         end
 
         def form_page(script : Hotdish::VMs::Script?, name : String = script.try(&.name) || "", body : String = script.try(&.body) || "", error : String? = nil) : String
           title = script ? "Edit #{script.name}" : "New startup script"
           nav = "scripts"
-          env = context
-          render "src/views/scripts/form.ecr", "src/views/layout.ecr"
+          render "scripts/form.ecr"
         end
 
         def create : String
-          name = (context.params.body["name"]? || "").strip
-          body = context.params.body["body"]? || ""
+          name = (RequestData.form(context)["name"]? || "").strip
+          body = RequestData.form(context)["body"]? || ""
           begin
             script = Hotdish::VMs::Scripts.create(name, body, actor(context))
             redirect_with(context, "/scripts", "success", "Saved #{script.name}.")
@@ -168,8 +122,8 @@ module Hotdish
         def update : String
           script = find()
           return not_found() unless script
-          name = script.builtin? ? script.name : (context.params.body["name"]? || "").strip
-          body = context.params.body["body"]? || ""
+          name = script.builtin? ? script.name : (RequestData.form(context)["name"]? || "").strip
+          body = RequestData.form(context)["body"]? || ""
           begin
             saved = Hotdish::VMs::Scripts.update(script.id, name, body, actor(context))
             redirect_with(context, "/scripts", "success", "Saved #{saved.name}.")

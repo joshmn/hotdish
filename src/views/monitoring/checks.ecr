@@ -7,9 +7,9 @@
 <p class="text-body-secondary">A check hits a URL or a port on a VM on a schedule. When it keeps failing, its rule fires and your channels get a message.</p>
 <div class="collapse mb-4<%= show_form ? " show" : "" %>" id="add_check">
   <form class="border-bottom pb-4 col-lg-8 col-xl-6" method="post" action="/monitoring/checks">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <h2 class="h5 mb-3">Add a check</h2>
-    <%= render "src/views/monitoring/_check_form.ecr" %>
+    <%= render partial: "monitoring/_check_form.ecr" %>
     <button class="btn btn-primary mt-3" type="submit">Add check</button>
   </form>
 </div>
@@ -48,11 +48,11 @@
           <div class="d-inline-flex gap-1">
             <a class="btn btn-sm btn-outline-secondary" href="/monitoring/checks/<%= item.id %>/edit">Edit</a>
             <form method="post" action="/monitoring/checks/<%= item.id %>/toggle">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <button class="btn btn-sm btn-outline-secondary" type="submit"><%= item.enabled ? "Pause" : "Resume" %></button>
             </form>
             <form method="post" action="/monitoring/checks/<%= item.id %>/delete">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
             </form>
           </div>

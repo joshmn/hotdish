@@ -21,7 +21,7 @@
             <div class="d-inline-flex gap-2">
               <a class="btn btn-sm btn-outline-secondary" href="/hosts/<%= host.id %>/bring-in">Bring in</a>
               <form method="post" action="/hosts/<%= host.id %>/outside/ignore">
-                <%= csrf_field(env) %>
+                <%= csrf_field(context) %>
                 <input type="hidden" name="name" value="<%= h(domain.name) %>">
                 <input type="hidden" name="back" value="vms">
                 <button class="btn btn-sm btn-outline-secondary" type="submit">Leave alone</button>
@@ -50,7 +50,7 @@
           <td class="text-body-secondary">By <%= h(entry.ignored_by) %>, <%= h(time_ago(entry.created_at)) %></td>
           <td class="pe-0 text-end">
             <form method="post" action="/hosts/<%= entry.host_id %>/outside/unignore">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <input type="hidden" name="uuid" value="<%= h(entry.uuid) %>">
               <input type="hidden" name="back" value="vms">
               <button class="btn btn-sm btn-outline-secondary" type="submit">List it again</button>

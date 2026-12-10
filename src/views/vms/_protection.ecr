@@ -8,7 +8,7 @@
   </div>
   <% else %>
   <form method="post" action="<%= h(path) %>/protect">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <input type="hidden" name="tab" value="protect">
     <input type="hidden" name="protected" value="true">
     <div class="form-check form-switch">
@@ -24,7 +24,7 @@
 <div class="modal fade" id="modal_protect_off" tabindex="-1" aria-labelledby="modal_protect_off_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="<%= h(path) %>/protect" data-confirm-name="<%= h(vm.name) %>">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <input type="hidden" name="tab" value="protect">
       <input type="hidden" name="protected" value="false">
       <div class="modal-header">

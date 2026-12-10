@@ -12,10 +12,10 @@
       <span role="status" data-terminal-status><%= status_dot("warning", "Connecting") %></span>
       <span class="text-body-secondary d-none d-xl-inline">Closes after <%= idle_minutes %> minutes idle. Recorded for <%= Hotdish::Settings.int("terminal.recording_retention_days") %> days.</span>
       <div class="ms-auto d-flex flex-wrap align-items-center gap-2">
-        <%= render "src/views/terminal/_capture.ecr" %>
+        <%= render partial: "terminal/_capture.ecr" %>
         <a class="btn btn-sm btn-outline-secondary d-none" href="/hosts/<%= target.id %>/terminal" data-terminal-again>Open a new session</a>
         <% popout_href = "/hosts/#{target.id}/terminal" %>
-        <%= render "src/views/terminal/_size.ecr" %>
+        <%= render partial: "terminal/_size.ecr" %>
         <a class="btn btn-sm btn-outline-secondary" href="/hosts/<%= target.id %>">End session</a>
       </div>
     </div>

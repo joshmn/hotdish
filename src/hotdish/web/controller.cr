@@ -1,25 +1,10 @@
-require "kemal"
+require "./framework"
 require "./helpers"
 
 module Hotdish
   module Web
-    class Halt < Exception
-      getter status : Int32
-      getter body : String
-
-      def initialize(@status : Int32, @body : String)
-        super(body)
-      end
-    end
-
-    abstract class Controller
+    abstract class Controller < Amber::Controller::Base
       include Helpers
-
-      protected getter context : HTTP::Server::Context
-      delegate request, response, to: context
-
-      def initialize(@context : HTTP::Server::Context)
-      end
 
       def abort!(status : Int32, body : String) : NoReturn
         raise Halt.new(status, body)

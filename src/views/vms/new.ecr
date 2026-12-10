@@ -49,7 +49,7 @@
 <div class="row g-5">
   <div class="col-lg-7">
     <form id="new_vm_form" method="post" action="/vms" data-new-vm data-placement-url="/api/v1/vms/placement" data-placement="<%= h(placement.try(&.to_json) || "") %>" data-os-cache="<%= h(cached_images.transform_keys(&.to_s).to_json) %>" data-host-names="<%= h(hosts.to_h { |host| {host.id.to_s, host.name} }.to_json) %>">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <section class="mb-4">
         <label class="form-label" for="vm_name">Name</label>
         <div class="input-group">
@@ -193,7 +193,7 @@
                 <span class="form-label d-block">IPv4 address</span>
                 <% ip_id = "vm_ip" %>
                 <% ip_address = form.address %>
-                <%= render "src/views/vms/_ip_picker.ecr" %>
+                <%= render partial: "vms/_ip_picker.ecr" %>
               </div>
 
               <div class="mb-3">

@@ -45,7 +45,7 @@
 <div class="row">
   <div class="col-lg-7">
     <form method="post" action="/vms/iso">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <input type="hidden" name="host_id" value="<%= chosen.id %>">
       <div class="mb-3">
         <label class="form-label" for="iso_vm_name">Name</label>
@@ -134,7 +134,7 @@
         <span class="form-label d-block">IP address</span>
         <% ip_id = "iso_vm_ip" %>
         <% ip_address = form.address %>
-        <%= render "src/views/vms/_ip_picker.ecr" %>
+        <%= render partial: "vms/_ip_picker.ecr" %>
         <div class="form-text">Hot Dish reserves this address and only lets the VM send traffic from it. You type it into the installer.</div>
       </div>
 

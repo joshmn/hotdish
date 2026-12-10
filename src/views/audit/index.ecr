@@ -1,4 +1,4 @@
-<% actions = %(<div class="ms-auto d-flex flex-wrap gap-2"><form method="post" action="/audit/verify">#{csrf_field(env)}<button class="btn btn-outline-secondary" type="submit">Verify chain</button></form><a class="btn btn-outline-secondary" href="/audit.csv?#{h(filter.to_query)}">Export CSV</a></div>) %>
+<% actions = %(<div class="ms-auto d-flex flex-wrap gap-2"><form method="post" action="/audit/verify">#{csrf_field(context)}<button class="btn btn-outline-secondary" type="submit">Verify chain</button></form><a class="btn btn-outline-secondary" href="/audit.csv?#{h(filter.to_query)}">Export CSV</a></div>) %>
 <%= page_head("Activity", actions) %>
 <%= section_tabs("activity", "audit") %>
 <form class="row g-2 align-items-end mb-3" method="get" action="/audit">

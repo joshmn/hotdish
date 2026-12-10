@@ -17,131 +17,31 @@ module Hotdish
         PATH = "/system/images"
 
         def self.routes : Nil
-          get PATH do |env|
-            ImagesController.new(env).index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "#{PATH}/systems/:id/enable" do |env|
-            ImagesController.new(env).enable
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "#{PATH}/systems/:id/disable" do |env|
-            ImagesController.new(env).disable
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "#{PATH}/systems/:id/default" do |env|
-            ImagesController.new(env).make_default
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "#{PATH}/hosts/:host_id/download" do |env|
-            ImagesController.new(env).download
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "#{PATH}/hosts/:host_id/refresh" do |env|
-            ImagesController.new(env).refresh
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "#{PATH}/hosts/:host_id/delete" do |env|
-            ImagesController.new(env).delete_file
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "#{PATH}/custom" do |env|
-            ImagesController.new(env).add_custom
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "#{PATH}/custom/:id" do |env|
-            ImagesController.new(env).edit_custom
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "#{PATH}/custom/:id/delete" do |env|
-            ImagesController.new(env).delete_custom
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/images" do |env|
-            ImagesController.new(env).api_index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/os/:id/enable" do |env|
-            ImagesController.new(env).api_enable
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/os/:id/disable" do |env|
-            ImagesController.new(env).api_disable
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/os/:id/default" do |env|
-            ImagesController.new(env).api_default
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/hosts/:id/images" do |env|
-            ImagesController.new(env).api_host_images
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/hosts/:id/images/download" do |env|
-            ImagesController.new(env).api_download
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/hosts/:id/images/refresh" do |env|
-            ImagesController.new(env).api_refresh
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/hosts/:id/images/delete" do |env|
-            ImagesController.new(env).api_delete
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/images/custom" do |env|
-            ImagesController.new(env).api_add_custom
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/images/custom/:id" do |env|
-            ImagesController.new(env).api_edit_custom
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/images/custom/:id/delete" do |env|
-            ImagesController.new(env).api_delete_custom
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, PATH, ImagesController, :index
+            route :head, PATH, ImagesController, :index
+            route :post, "#{PATH}/systems/:id/enable", ImagesController, :enable
+            route :post, "#{PATH}/systems/:id/disable", ImagesController, :disable
+            route :post, "#{PATH}/systems/:id/default", ImagesController, :make_default
+            route :post, "#{PATH}/hosts/:host_id/download", ImagesController, :download
+            route :post, "#{PATH}/hosts/:host_id/refresh", ImagesController, :refresh
+            route :post, "#{PATH}/hosts/:host_id/delete", ImagesController, :delete_file
+            route :post, "#{PATH}/custom", ImagesController, :add_custom
+            route :post, "#{PATH}/custom/:id", ImagesController, :edit_custom
+            route :post, "#{PATH}/custom/:id/delete", ImagesController, :delete_custom
+            route :get, "/api/v1/images", ImagesController, :api_index
+            route :head, "/api/v1/images", ImagesController, :api_index
+            route :post, "/api/v1/os/:id/enable", ImagesController, :api_enable
+            route :post, "/api/v1/os/:id/disable", ImagesController, :api_disable
+            route :post, "/api/v1/os/:id/default", ImagesController, :api_default
+            route :get, "/api/v1/hosts/:id/images", ImagesController, :api_host_images
+            route :head, "/api/v1/hosts/:id/images", ImagesController, :api_host_images
+            route :post, "/api/v1/hosts/:id/images/download", ImagesController, :api_download
+            route :post, "/api/v1/hosts/:id/images/refresh", ImagesController, :api_refresh
+            route :post, "/api/v1/hosts/:id/images/delete", ImagesController, :api_delete
+            route :post, "/api/v1/images/custom", ImagesController, :api_add_custom
+            route :post, "/api/v1/images/custom/:id", ImagesController, :api_edit_custom
+            route :post, "/api/v1/images/custom/:id/delete", ImagesController, :api_delete_custom
           end
         end
 
@@ -166,20 +66,20 @@ module Hotdish
         end
 
         def api_enable : String
-          Api.call(context) { {system: Hotdish::VMs::Systems.set_enabled(context.params.url["id"], true, actor(context))}.to_json }
+          Api.call(context) { {system: Hotdish::VMs::Systems.set_enabled(request.matched_route.params["id"], true, actor(context))}.to_json }
         end
 
         def api_disable : String
-          Api.call(context) { {system: Hotdish::VMs::Systems.set_enabled(context.params.url["id"], false, actor(context))}.to_json }
+          Api.call(context) { {system: Hotdish::VMs::Systems.set_enabled(request.matched_route.params["id"], false, actor(context))}.to_json }
         end
 
         def api_default : String
-          Api.call(context) { {system: Hotdish::VMs::Systems.set_default(context.params.url["id"], actor(context))}.to_json }
+          Api.call(context) { {system: Hotdish::VMs::Systems.set_default(request.matched_route.params["id"], actor(context))}.to_json }
         end
 
         def api_host_images : String
           Api.call(context) do
-            host = Presenters::HostLookup.connected_host!(context.params.url["id"])
+            host = Presenters::HostLookup.connected_host!(request.matched_route.params["id"])
             listing = Hotdish::VMs::HostImages.listing(host)
             {host: listing.host_name, arch: listing.arch, error: listing.error, images: listing.rows}.to_json
           end
@@ -195,7 +95,7 @@ module Hotdish
 
         def api_delete : String
           Api.call(context) do
-            host = Presenters::HostLookup.connected_host!(context.params.url["id"])
+            host = Presenters::HostLookup.connected_host!(request.matched_route.params["id"])
             file = Params.text(Params.from_request(context), "file") || raise Hotdish::VMs::ValidationError.new("send file, the name of the image file to delete")
             Hotdish::VMs::HostImages.delete(host, file, actor(context))
             {ok: true}.to_json
@@ -212,7 +112,7 @@ module Hotdish
 
         def api_edit_custom : String
           Api.call(context) do
-            image = Hotdish::VMs::CustomImages.find!(context.params.url["id"])
+            image = Hotdish::VMs::CustomImages.find!(request.matched_route.params["id"])
             updated = Hotdish::VMs::CustomImages.update(image, custom_input(Params.from_request(context)), actor(context))
             {image: Presenters::ImageLibrary.custom_json(updated)}.to_json
           end
@@ -220,7 +120,7 @@ module Hotdish
 
         def api_delete_custom : String
           Api.call(context) do
-            Hotdish::VMs::CustomImages.delete(Hotdish::VMs::CustomImages.find!(context.params.url["id"]), actor(context))
+            Hotdish::VMs::CustomImages.delete(Hotdish::VMs::CustomImages.find!(request.matched_route.params["id"]), actor(context))
             {ok: true}.to_json
           end
         end
@@ -236,7 +136,7 @@ module Hotdish
         end
 
         def api_fetch(refresh : Bool) : String
-          host = Presenters::HostLookup.connected_host!(context.params.url["id"])
+          host = Presenters::HostLookup.connected_host!(request.matched_route.params["id"])
           fields = Params.from_request(context)
           os = Params.text(fields, "os", "image") || raise Hotdish::VMs::ValidationError.new("send os, the id of the image, see GET /api/v1/os")
           image = Hotdish::VMs::HostImages.image_for(host, os)
@@ -256,27 +156,26 @@ module Hotdish
           wanted = request.query_params["host"]?.try(&.to_i64?)
           server = servers.find { |choice| choice.id == wanted } || servers.first?
           listing = server.try(&.live).try { |live| Hotdish::VMs::HostImages.listing(live) }
-          context.set "scripts", "js/images.js"
-          env = context
-          render "src/views/system/images.ecr", "src/views/layout.ecr"
+          context.page.scripts = "js/images.js"
+          render "system/images.ecr"
         end
 
         def switch(on : Bool) : String
-          choice = Hotdish::VMs::Systems.set_enabled(context.params.url["id"], on, actor(context))
+          choice = Hotdish::VMs::Systems.set_enabled(request.matched_route.params["id"], on, actor(context))
           redirect_with(context, "#{PATH}#systems", "success", on ? "#{choice.label} is back on the New VM form." : "#{choice.label} is off the New VM form. VMs already running it keep working.")
         rescue error : Hotdish::VMs::Error
           redirect_with(context, "#{PATH}#systems", "error", VMPresenter.sentence(error.message))
         end
 
         def make_default : String
-          choice = Hotdish::VMs::Systems.set_default(context.params.url["id"], actor(context))
+          choice = Hotdish::VMs::Systems.set_default(request.matched_route.params["id"], actor(context))
           redirect_with(context, "#{PATH}#systems", "success", "New VM now starts on #{choice.label}.")
         rescue error : Hotdish::VMs::Error
           redirect_with(context, "#{PATH}#systems", "error", VMPresenter.sentence(error.message))
         end
 
         def form_host : {Int64, Host?}
-          id = context.params.url["host_id"]?.try(&.to_i64?) || raise Hotdish::VMs::NotFoundError.new("that host doesn't exist")
+          id = request.matched_route.params["host_id"]?.try(&.to_i64?) || raise Hotdish::VMs::NotFoundError.new("that host doesn't exist")
           raise Hotdish::VMs::NotFoundError.new("that host doesn't exist") unless Hotdish.db.reader.query_one?("SELECT id FROM hosts WHERE id = ?", id, as: Int64)
           {id, Hotdish::Hosts.get?(id)}
         end
@@ -285,7 +184,7 @@ module Hotdish
           id, host = form_host()
           back = Presenters::ImageLibrary.host_path(id)
           return redirect_with(context, back, "error", "That host isn't connected right now.") unless host
-          image = Hotdish::VMs::HostImages.image_for(host, context.params.body["os"]? || "")
+          image = Hotdish::VMs::HostImages.image_for(host, RequestData.form(context)["os"]? || "")
           job_id = Hotdish::VMs::HostImages.fetch(host, image, refresh, actor(context))
           label = Hotdish::VMs::Images.label_for(image)
           redirect_with(context, back, "success", "#{refresh ? "Refreshing" : "Downloading"} #{label} on #{host.name} as job #{job_id}. It shows up here once the download is finished and checked.")
@@ -297,7 +196,7 @@ module Hotdish
           id, host = form_host()
           back = Presenters::ImageLibrary.host_path(id)
           return redirect_with(context, back, "error", "That host isn't connected right now.") unless host
-          file = context.params.body["file"]? || ""
+          file = RequestData.form(context)["file"]? || ""
           Hotdish::VMs::HostImages.delete(host, file, actor(context))
           redirect_with(context, back, "success", "Deleted #{file} from #{host.name}.")
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
@@ -305,23 +204,23 @@ module Hotdish
         end
 
         def found_back : String
-          context.params.url["host_id"]?.try(&.to_i64?).try { |id| Presenters::ImageLibrary.host_path(id) } || PATH
+          request.matched_route.params["host_id"]?.try(&.to_i64?).try { |id| Presenters::ImageLibrary.host_path(id) } || PATH
         end
 
         def add_custom : String
-          fields = Params.from_form(context.params.body)
+          fields = Params.from_form(RequestData.form(context))
           image = Hotdish::VMs::CustomImages.add(custom_input(fields), actor(context))
           redirect_with(context, "#{PATH}#custom", "success", "Added #{Hotdish::VMs::Images.label_for(image)}. Each host downloads it when a VM there first uses it.")
         rescue error : Hotdish::VMs::Error
-          body = context.params.body
+          body = RequestData.form(context)
           context.response.status_code = 422
           form = Forms::CustomImage.new(body["name"]? || "", body["url"]? || "", body["checksum"]? || "", body["arch"]? || "amd64", body["behaves_like"]? || "ubuntu")
           index(form, [VMPresenter.sentence(error.message)])
         end
 
         def edit_custom : String
-          image = Hotdish::VMs::CustomImages.find!(context.params.url["id"])
-          body = context.params.body
+          image = Hotdish::VMs::CustomImages.find!(request.matched_route.params["id"])
+          body = RequestData.form(context)
           input = Hotdish::VMs::CustomImages::Input.new(body["name"]?, body["url"]?, body["checksum"]?)
           updated = Hotdish::VMs::CustomImages.update(image, input, actor(context))
           note = updated.local_path == image.local_path ? "" : " Hosts will download it again when a VM next uses it."
@@ -331,7 +230,7 @@ module Hotdish
         end
 
         def delete_custom : String
-          image = Hotdish::VMs::CustomImages.find!(context.params.url["id"])
+          image = Hotdish::VMs::CustomImages.find!(request.matched_route.params["id"])
           label = Hotdish::VMs::Images.label_for(image)
           Hotdish::VMs::CustomImages.delete(image, actor(context))
           redirect_with(context, "#{PATH}#custom", "success", "Deleted #{label}. Hot Dish is removing its copies from your hosts.")

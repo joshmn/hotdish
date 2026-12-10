@@ -101,6 +101,21 @@ describe "firewalls over HTTP" do
     browser.get("/api/v1/firewalls/#{id}").status.should eq(404)
   end
 
+  it "validates nested JSON rules and accepts an explicitly empty rules value" do
+    browser = WebBrowser.token
+    invalid_list = browser.post_json("/api/v1/firewalls", %({"name": "Broken", "rules": {"protocol": "tcp"}}))
+    invalid_list.status.should eq(422)
+    invalid_list.json["error"].as_s.should eq("rules has to be a list")
+    invalid_rule = browser.post_json("/api/v1/firewalls", %({"name": "Broken", "rules": [42]}))
+    invalid_rule.status.should eq(422)
+    invalid_rule.json["error"].as_s.should eq("each rule has to be an object")
+    Hotdish::Firewalls::Repo.find_by_name?("Broken").should be_nil
+
+    empty = browser.post_json("/api/v1/firewalls", %({"name": "Empty", "rules": null}))
+    empty.status.should eq(201)
+    empty.json["firewall"]["rules"].as_a.should be_empty
+  end
+
   it "assigns firewalls to a vm from its settings tab and the API" do
     vm = WebHttp.vm("web01")
     web = starter("Web")

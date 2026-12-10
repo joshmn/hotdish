@@ -12,53 +12,21 @@ module Hotdish
     module Controllers
       class RescueController < VMResourceController
         def self.routes : Nil
-          post "/vms/:name/rescue" do |env|
-            Hotdish::Web::Controllers::RescueController.new(env).create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/rescue/boot" do |env|
-            Hotdish::Web::Controllers::RescueController.new(env).boot
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/rescue/leave" do |env|
-            Hotdish::Web::Controllers::RescueController.new(env).leave
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms/:name/rescue" do |env|
-            Hotdish::Web::Controllers::RescueController.new(env).api_show
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/rescue" do |env|
-            Hotdish::Web::Controllers::RescueController.new(env).api_create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/rescue/boot" do |env|
-            Hotdish::Web::Controllers::RescueController.new(env).api_boot
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/rescue/leave" do |env|
-            Hotdish::Web::Controllers::RescueController.new(env).api_leave
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :post, "/vms/:name/rescue", Hotdish::Web::Controllers::RescueController, :create
+            route :post, "/vms/:name/rescue/boot", Hotdish::Web::Controllers::RescueController, :boot
+            route :post, "/vms/:name/rescue/leave", Hotdish::Web::Controllers::RescueController, :leave
+            route :get, "/api/v1/vms/:name/rescue", Hotdish::Web::Controllers::RescueController, :api_show
+            route :head, "/api/v1/vms/:name/rescue", Hotdish::Web::Controllers::RescueController, :api_show
+            route :post, "/api/v1/vms/:name/rescue", Hotdish::Web::Controllers::RescueController, :api_create
+            route :post, "/api/v1/vms/:name/rescue/boot", Hotdish::Web::Controllers::RescueController, :api_boot
+            route :post, "/api/v1/vms/:name/rescue/leave", Hotdish::Web::Controllers::RescueController, :api_leave
           end
         end
 
         def create : String
           with_vm do |vm|
-            stop = Params.bool(Params.text(Params.from_form(context.params.body), "stop"), false)
+            stop = Params.bool(Params.text(Params.from_form(RequestData.form(context)), "stop"), false)
             Hotdish::VMs::Rescue.enter(vm, stop, actor(context))
             redirect_with(context, overview(vm), "success", "Booting #{vm.name} into rescue mode. The steps show up here once it's ready.")
           end

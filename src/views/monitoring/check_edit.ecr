@@ -10,8 +10,8 @@
 <div class="alert alert-danger" role="alert"><%= h(error) %></div>
 <% end %>
 <form class="col-lg-8 col-xl-6" method="post" action="/monitoring/checks/<%= check.id %>/update">
-  <%= csrf_field(env) %>
-  <%= render "src/views/monitoring/_check_form.ecr" %>
+  <%= csrf_field(context) %>
+  <%= render partial: "monitoring/_check_form.ecr" %>
   <div class="d-flex gap-2 mt-4">
     <button class="btn btn-primary" type="submit">Save check</button>
     <a class="btn btn-outline-secondary" href="/monitoring/checks">Cancel</a>

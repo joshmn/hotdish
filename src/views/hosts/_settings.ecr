@@ -1,5 +1,5 @@
-<%= render "src/views/hosts/_new_vms.ecr" %>
-<%= render "src/views/hosts/_vm_defaults.ecr" %>
+<%= render partial: "hosts/_new_vms.ecr" %>
+<%= render partial: "hosts/_vm_defaults.ecr" %>
 
 <% if row.local? %>
 <section class="border-top pt-4 mb-5" id="s3">
@@ -22,7 +22,7 @@
   <div class="row">
     <div class="col-12">
       <form method="post" action="/hosts/<%= row.id %>/s3" autocomplete="off">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <input type="hidden" name="back" value="host">
         <div class="mb-3">
           <label class="form-label" for="host_s3_prefix">Prefix</label>
@@ -73,7 +73,7 @@
 <div class="modal fade" id="modal_remove_host" tabindex="-1" aria-labelledby="modal_remove_host_title" aria-hidden="true" data-confirm-modal>
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/hosts/<%= row.id %>/remove">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_remove_host_title">Remove <%= h(row.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

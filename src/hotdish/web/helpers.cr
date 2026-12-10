@@ -16,7 +16,7 @@ module Hotdish
         HTML.escape(value.to_s)
       end
 
-      def current_user(env : HTTP::Server::Context) : Hotdish::Auth::Identity?
+      def current_user(env : HTTP::Server::Context) : Auth::Identity?
         env.current_user
       end
 
@@ -43,7 +43,7 @@ module Hotdish
 
       def redirect_with(env : HTTP::Server::Context, path : String, kind : String, message : String) : String
         flash(env, kind, message)
-        env.redirect(path)
+        Web.redirect(env, path)
         ""
       end
 

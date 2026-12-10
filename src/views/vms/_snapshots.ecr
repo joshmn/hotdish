@@ -13,7 +13,7 @@
     <div class="d-flex gap-1 ms-auto">
       <% if plan.custom? %>
       <form method="post" action="<%= h(schedule_path) %>/reset">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <input type="hidden" name="tab" value="protect">
         <button class="btn btn-sm btn-outline-secondary" type="submit">Go back to defaults</button>
       </form>

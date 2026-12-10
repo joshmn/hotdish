@@ -23,107 +23,29 @@ module Hotdish
         record Candidate, vm : Hotdish::VMs::VM, running : Bool
 
         def self.routes : Nil
-          get "/network/private" do |env|
-            Hotdish::Web::Controllers::PrivateNetworksController.new(env).index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/network/private" do |env|
-            Hotdish::Web::Controllers::PrivateNetworksController.new(env).create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/network/private/:id" do |env|
-            Hotdish::Web::Controllers::PrivateNetworksController.new(env).show
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/network/private/:id/members" do |env|
-            Hotdish::Web::Controllers::PrivateNetworksController.new(env).add_members
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/network/private/:id/members/:vm/remove" do |env|
-            Hotdish::Web::Controllers::PrivateNetworksController.new(env).remove_member
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/network/private/:id/delete" do |env|
-            Hotdish::Web::Controllers::PrivateNetworksController.new(env).delete
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/private-networks" do |env|
-            Hotdish::Web::Controllers::PrivateNetworksController.new(env).vm_join
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/private-networks/:id/remove" do |env|
-            Hotdish::Web::Controllers::PrivateNetworksController.new(env).vm_leave
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms/:name/private-networks" do |env|
-            Hotdish::Web::Controllers::PrivateNetworksController.new(env).api_vm_memberships
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/private-networks" do |env|
-            Hotdish::Web::Controllers::PrivateNetworksController.new(env).api_vm_join
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/private-networks/:id/remove" do |env|
-            Hotdish::Web::Controllers::PrivateNetworksController.new(env).api_vm_leave
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/private-networks" do |env|
-            Hotdish::Web::Controllers::PrivateNetworksController.new(env).api_index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/private-networks" do |env|
-            Hotdish::Web::Controllers::PrivateNetworksController.new(env).api_create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/private-networks/:id" do |env|
-            Hotdish::Web::Controllers::PrivateNetworksController.new(env).api_show
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/private-networks/:id/members" do |env|
-            Hotdish::Web::Controllers::PrivateNetworksController.new(env).api_add_members
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/private-networks/:id/members/:vm/remove" do |env|
-            Hotdish::Web::Controllers::PrivateNetworksController.new(env).api_remove_member
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/private-networks/:id/delete" do |env|
-            Hotdish::Web::Controllers::PrivateNetworksController.new(env).api_delete
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/network/private", Hotdish::Web::Controllers::PrivateNetworksController, :index
+            route :head, "/network/private", Hotdish::Web::Controllers::PrivateNetworksController, :index
+            route :post, "/network/private", Hotdish::Web::Controllers::PrivateNetworksController, :create
+            route :get, "/network/private/:id", Hotdish::Web::Controllers::PrivateNetworksController, :show
+            route :head, "/network/private/:id", Hotdish::Web::Controllers::PrivateNetworksController, :show
+            route :post, "/network/private/:id/members", Hotdish::Web::Controllers::PrivateNetworksController, :add_members
+            route :post, "/network/private/:id/members/:vm/remove", Hotdish::Web::Controllers::PrivateNetworksController, :remove_member
+            route :post, "/network/private/:id/delete", Hotdish::Web::Controllers::PrivateNetworksController, :delete
+            route :post, "/vms/:name/private-networks", Hotdish::Web::Controllers::PrivateNetworksController, :vm_join
+            route :post, "/vms/:name/private-networks/:id/remove", Hotdish::Web::Controllers::PrivateNetworksController, :vm_leave
+            route :get, "/api/v1/vms/:name/private-networks", Hotdish::Web::Controllers::PrivateNetworksController, :api_vm_memberships
+            route :head, "/api/v1/vms/:name/private-networks", Hotdish::Web::Controllers::PrivateNetworksController, :api_vm_memberships
+            route :post, "/api/v1/vms/:name/private-networks", Hotdish::Web::Controllers::PrivateNetworksController, :api_vm_join
+            route :post, "/api/v1/vms/:name/private-networks/:id/remove", Hotdish::Web::Controllers::PrivateNetworksController, :api_vm_leave
+            route :get, "/api/v1/private-networks", Hotdish::Web::Controllers::PrivateNetworksController, :api_index
+            route :head, "/api/v1/private-networks", Hotdish::Web::Controllers::PrivateNetworksController, :api_index
+            route :post, "/api/v1/private-networks", Hotdish::Web::Controllers::PrivateNetworksController, :api_create
+            route :get, "/api/v1/private-networks/:id", Hotdish::Web::Controllers::PrivateNetworksController, :api_show
+            route :head, "/api/v1/private-networks/:id", Hotdish::Web::Controllers::PrivateNetworksController, :api_show
+            route :post, "/api/v1/private-networks/:id/members", Hotdish::Web::Controllers::PrivateNetworksController, :api_add_members
+            route :post, "/api/v1/private-networks/:id/members/:vm/remove", Hotdish::Web::Controllers::PrivateNetworksController, :api_remove_member
+            route :post, "/api/v1/private-networks/:id/delete", Hotdish::Web::Controllers::PrivateNetworksController, :api_delete
           end
         end
 
@@ -204,29 +126,29 @@ module Hotdish
         end
 
         def text(key : String) : String?
-          value = (context.params.json.transform_values { |value| JSON::Any.new(value) })[key]?
-          raw = value.try(&.as_s?) || context.params.body[key]?
+          value = RequestData.json(context)[key]?
+          raw = value.try(&.as_s?) || RequestData.form(context)[key]?
           raw.try(&.strip).presence
         end
 
         def number(key : String) : Int64?
-          case value = (context.params.json.transform_values { |value| JSON::Any.new(value) })[key]?.try(&.raw)
+          case value = RequestData.json(context)[key]?.try(&.raw)
           when Int64  then value
           when String then value.strip.to_i64?
-          else             context.params.body[key]?.try(&.strip.to_i64?)
+          else             RequestData.form(context)[key]?.try(&.strip.to_i64?)
           end
         end
 
         def vm_refs : Array(String)
           refs = [] of String
-          if value = (context.params.json.transform_values { |value| JSON::Any.new(value) })["vm_ids"]?.try(&.as_a?)
+          if value = RequestData.json(context)["vm_ids"]?.try(&.as_a?)
             value.each { |item| refs << item.to_s }
           end
-          if value = (context.params.json.transform_values { |value| JSON::Any.new(value) })["vms"]?.try(&.as_a?)
+          if value = RequestData.json(context)["vms"]?.try(&.as_a?)
             value.each { |item| refs << item.to_s }
           end
-          refs.concat(context.params.body.fetch_all("vm_ids[]"))
-          refs.concat(context.params.body.fetch_all("vm_ids"))
+          refs.concat(RequestData.form(context).fetch_all("vm_ids[]"))
+          refs.concat(RequestData.form(context).fetch_all("vm_ids"))
           refs.map(&.strip).reject(&.empty?).uniq!
         end
 
@@ -235,7 +157,7 @@ module Hotdish
         end
 
         def find : Hotdish::PrivateNetworks::Network?
-          context.params.url["id"]?.try(&.to_i64?).try { |id| Hotdish::PrivateNetworks::Repo.find?(id) }
+          request.matched_route.params["id"]?.try(&.to_i64?).try { |id| Hotdish::PrivateNetworks::Repo.find?(id) }
         end
 
         def find! : Hotdish::PrivateNetworks::Network
@@ -243,12 +165,12 @@ module Hotdish
         end
 
         def find_vm! : Hotdish::VMs::VM
-          ref = context.params.url["vm"]? || ""
+          ref = request.matched_route.params["vm"]? || ""
           resolve_vm(URI.decode(ref)) || raise Hotdish::VMs::NotFoundError.new("no VM named #{ref}")
         end
 
         def find_vm_named! : Hotdish::VMs::VM
-          name = context.params.url["name"]? || ""
+          name = request.matched_route.params["name"]? || ""
           Hotdish::VMs::Repo.find_by_name?(name) || raise Hotdish::VMs::NotFoundError.new("no VM named #{name}")
         end
 
@@ -265,7 +187,7 @@ module Hotdish
         end
 
         def vm_join : String
-          vm = Hotdish::VMs::Repo.find_by_name?(context.params.url["name"]? || "")
+          vm = Hotdish::VMs::Repo.find_by_name?(request.matched_route.params["name"]? || "")
           return redirect_with(context, "/vms", "error", "No VM with that name.") unless vm
           network = number("network_id").try { |id| Hotdish::PrivateNetworks::Repo.find?(id) }
           return redirect_with(context, vm_path(vm), "error", "Pick a private network to join.") unless network
@@ -278,7 +200,7 @@ module Hotdish
         end
 
         def vm_leave : String
-          vm = Hotdish::VMs::Repo.find_by_name?(context.params.url["name"]? || "")
+          vm = Hotdish::VMs::Repo.find_by_name?(request.matched_route.params["name"]? || "")
           return redirect_with(context, "/vms", "error", "No VM with that name.") unless vm
           network = find()
           return redirect_with(context, vm_path(vm), "error", "There's no private network with that ID.") unless network
@@ -356,8 +278,7 @@ module Hotdish
           groups = self.groups
           hosts = self.hosts
           selected_host = host_id || hosts.first?.try(&.id)
-          env = context
-          render "src/views/private_networks/index.ecr", "src/views/layout.ecr"
+          render "private_networks/index.ecr"
         end
 
         def show : String
@@ -372,8 +293,7 @@ module Hotdish
           recent_jobs = Hotdish::Jobs.for_subject(Hotdish::Jobs::Subject::PRIVATE_NETWORK, network.id, 20)
           subject_paths = JobSubjects.paths_for(recent_jobs)
           recent_places = Hotdish::Jobs::Slots.places(recent_jobs.select(&.waiting?).map(&.id))
-          env = context
-          render "src/views/private_networks/show.ecr", "src/views/layout.ecr"
+          render "private_networks/show.ecr"
         end
 
         def create : String

@@ -34,7 +34,7 @@
   </dl>
   <h3 class="h6 mt-4 mb-2" id="notes"><label for="vm_notes">Notes</label></h3>
   <form method="post" action="<%= h(path) %>/notes">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <input type="hidden" name="tab" value="settings">
     <input type="hidden" name="section" value="details">
     <textarea class="form-control mb-2" id="vm_notes" name="notes" rows="4"><%= h(vm.notes) %></textarea>

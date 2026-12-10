@@ -9,10 +9,10 @@
     <% end %>
   </div>
   <% if live_key == "storage" %>
-  <%= render "src/views/hosts/_storage.ecr" %>
+  <%= render partial: "hosts/_storage.ecr" %>
   <% elsif live_key == "security" %>
-  <%= render "src/views/hosts/_security.ecr" %>
+  <%= render partial: "hosts/_security.ecr" %>
   <% elsif live_key == "updates" %>
-  <%= render "src/views/hosts/_updates.ecr" %>
+  <%= render partial: "hosts/_updates.ecr" %>
   <% end %>
 </div>

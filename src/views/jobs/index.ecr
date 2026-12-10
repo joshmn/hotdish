@@ -52,7 +52,7 @@
       <% about = job.subject %>
       <tr<% unless job.finished? %> data-job-id="<%= job.id %>"<% end %>>
         <td class="fw-medium"><a href="/jobs/<%= job.id %>"><%= h(Hotdish::Web::JobText.label(job.kind)) %></a><span class="d-block small text-body-secondary">#<%= job.id %></span></td>
-        <td><%= render "src/views/jobs/_subject.ecr" %></td>
+        <td><%= render partial: "jobs/_subject.ecr" %></td>
         <td>
           <span data-job-status><%= job.status == "running" ? status_dot("warning", "Running") : state_dot(job.status) %></span>
           <% if job.waiting? && (line = Hotdish::Web::JobText.line(places[job.id]?)) %>
@@ -71,7 +71,7 @@
         <td class="text-end">
           <% if Hotdish::Web::JobText.cancellable?(job) %>
           <form method="post" action="/jobs/<%= job.id %>/cancel">
-            <%= csrf_field(env) %>
+            <%= csrf_field(context) %>
             <button class="btn btn-sm btn-outline-secondary" type="submit">Cancel</button>
           </form>
           <% end %>

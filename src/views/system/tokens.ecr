@@ -32,7 +32,7 @@
             <td class="text-end">
               <% unless token.revoked? %>
               <form method="post" action="/system/tokens/<%= token.id %>/revoke">
-                <%= csrf_field(env) %>
+                <%= csrf_field(context) %>
                 <button class="btn btn-sm btn-outline-secondary" type="submit">Revoke</button>
               </form>
               <% end %>
@@ -43,7 +43,7 @@
       </table>
     </div>
     <form class="border-top pt-4" method="post" action="/system/tokens">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <h3 class="h6 mb-3">Create a token</h3>
       <% if error %>
       <div class="alert alert-danger" role="alert"><%= h(error) %></div>

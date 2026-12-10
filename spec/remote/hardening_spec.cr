@@ -1,5 +1,5 @@
 require "./rigs"
-require "kemal"
+require "amber"
 require "../../src/hotdish/web/helpers"
 require "../../src/hotdish/web/controllers/hosts_controller"
 

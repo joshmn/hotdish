@@ -10,7 +10,7 @@
       <% end %>
       <% if single %>
       <form class="ms-auto" method="post" action="/system/drift/refresh">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <input type="hidden" name="host_id" value="<%= drifts.first.host.id %>">
         <button class="btn btn-outline-secondary" type="submit">Check now</button>
       </form>
@@ -37,7 +37,7 @@
         <span class="text-body-secondary">Checked <%= h(time_ago(checked)) %></span>
         <% end %>
         <form class="ms-auto" method="post" action="/system/drift/refresh">
-          <%= csrf_field(env) %>
+          <%= csrf_field(context) %>
           <input type="hidden" name="host_id" value="<%= drift.host.id %>">
           <button class="btn btn-sm btn-outline-secondary" type="submit">Check now</button>
         </form>

@@ -27,7 +27,7 @@
 <% if via == "ssh" %>
 <% advanced_open = !!error || !name.empty? || !bridge.empty? || !use_tailscale %>
 <form class="col-lg-7" method="post" action="/hosts/install" autocomplete="off">
-  <%= csrf_field(env) %>
+  <%= csrf_field(context) %>
   <div class="row g-3 mb-3">
     <div class="col-sm-8">
       <label class="form-label" for="server_address">IP address or name</label>
@@ -151,7 +151,7 @@
 <p class="col-lg-7">The command will use <code><%= h(join_web || join_agent.not_nil!) %></code><% if join_web %> and the host then connects to <code><%= h(join_agent) %></code><% end %>. The host must be able to reach <%= join_web ? "both" : "it" %>, over Tailscale or, if this panel has a public address, over the internet.</p>
 <% end %>
 <form class="col-lg-7" method="post" action="/hosts/join" autocomplete="off">
-  <%= csrf_field(env) %>
+  <%= csrf_field(context) %>
   <div class="mb-3">
     <label class="form-label" for="join_name">Name in the panel</label>
     <input class="form-control" id="join_name" name="name" type="text" value="<%= h(name) %>" autocomplete="off" spellcheck="false">

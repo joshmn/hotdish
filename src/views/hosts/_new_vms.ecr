@@ -1,7 +1,7 @@
 <section class="mb-5" id="new-vms">
   <h2 class="h5 mb-3">New VMs</h2>
   <form method="post" action="/hosts/<%= row.id %>/new-vms">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <input type="hidden" name="on" value="<%= row.accepts_new_vms ? "0" : "1" %>">
     <div class="form-check form-switch mb-0">
       <input class="form-check-input" type="checkbox" role="switch" id="host_accepts_new_vms"<%= checked(row.accepts_new_vms) %> data-submit-on-change>

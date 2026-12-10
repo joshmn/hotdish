@@ -9,7 +9,7 @@ module Hotdish
         Log = ::Log.for("web.vms")
 
         protected def back_path(vm : Hotdish::VMs::VM) : String
-          VMPresenter.tab_path(vm.name, context.params.body["tab"]?, context.params.body["section"]?)
+          VMPresenter.tab_path(vm.name, RequestData.form(context)["tab"]?, RequestData.form(context)["section"]?)
         end
 
         protected def vm_not_found(name : String) : String
@@ -17,7 +17,7 @@ module Hotdish
         end
 
         protected def with_vm(& : Hotdish::VMs::VM -> String) : String
-          name = context.params.url["name"]
+          name = request.matched_route.params["name"]
           vm = Hotdish::VMs::Repo.find_by_name?(name)
           return vm_not_found(name) unless vm
           begin

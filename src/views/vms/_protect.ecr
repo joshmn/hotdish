@@ -10,7 +10,7 @@
 <% busy = !page.active_job.nil? %>
 <% limit = Hotdish::Snapshots::Service::MAX_PER_VM %>
 <% full = page.snapshots.size >= limit %>
-<% query = env.params.query %>
+<% query = context.request.query_params %>
 <% retry_notes, retried = Hotdish::Web::BackupsPresenter.retry_notes(tab.items) %>
 <% takers = Hotdish::Web::SnapshotsPresenter.takers(vm.id) %>
 <% listing = Hotdish::Web::BackupsPresenter.listing(tab.items.reject { |entry| entry.backup.try { |found| retried.includes?(found.id) } || false }, page.snapshot_rows, query["show"]?, query["older"]? == "1") %>
@@ -22,7 +22,7 @@
 <% buckets = tab.buckets %>
 <% drill_kind, drill_text = Hotdish::Web::BackupsPresenter.drill_summary(tab.last_drill) %>
 <% drill_text = "Off" if tab.last_drill.nil? && !tab.schedule.drills_enabled? %>
-<% env.set "scripts", [env.get?("scripts").as?(String), "js/backups.js"].compact.join(" ") %>
+<% context.page.scripts = [context.page.scripts, "js/backups.js"].join(" ") %>
 
 <% if page.snapshot_error %>
 <div class="alert alert-warning" role="alert"><%= h(page.snapshot_error) %></div>
@@ -35,15 +35,15 @@
 </div>
 <% end %>
 
-<%= render "src/views/backups/_readiness.ecr" %>
+<%= render partial: "backups/_readiness.ecr" %>
 
 <div class="row g-4">
   <div class="<%= panel && panel.open ? "col-lg-8" : "col-12" %>" data-restore-main>
     <% if vm.rescue? %>
-    <%= render "src/views/vms/_rescue.ecr" %>
+    <%= render partial: "vms/_rescue.ecr" %>
     <% end %>
 
-    <%= render "src/views/vms/_protection.ecr" %>
+    <%= render partial: "vms/_protection.ecr" %>
 
     <dl class="row row-cols-2 row-cols-md-4 g-3 mb-4">
       <div class="col">
@@ -64,24 +64,24 @@
       </div>
     </dl>
 
-    <%= render "src/views/vms/_restore_points.ecr" %>
+    <%= render partial: "vms/_restore_points.ecr" %>
 
-    <%= render "src/views/vms/_backup_schedule.ecr" %>
+    <%= render partial: "vms/_backup_schedule.ecr" %>
     <section class="border-top mt-5 pt-3" id="snapshot-schedule-section">
       <h2 class="visually-hidden">Snapshot schedule</h2>
-      <%= render "src/views/vms/_snapshots.ecr" %>
+      <%= render partial: "vms/_snapshots.ecr" %>
     </section>
-    <%= render "src/views/vms/_snapshot_modals.ecr" %>
-    <%= render "src/views/backups/_delete_modal.ecr" %>
+    <%= render partial: "vms/_snapshot_modals.ecr" %>
+    <%= render partial: "backups/_delete_modal.ecr" %>
 
     <% unless vm.rescue? %>
-    <%= render "src/views/vms/_rescue_offer.ecr" %>
+    <%= render partial: "vms/_rescue_offer.ecr" %>
     <% end %>
   </div>
   <% if panel %>
   <div class="col-lg-4<%= panel.open ? "" : " d-none" %>" data-restore-side>
     <div class="sticky-lg-top">
-      <%= render "src/views/backups/_restore_panel.ecr" %>
+      <%= render partial: "backups/_restore_panel.ecr" %>
     </div>
   </div>
   <% end %>

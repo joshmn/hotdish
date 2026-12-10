@@ -30,7 +30,7 @@
   </div>
   <% ["s3.bucket", "s3.prefix", "s3.access_key", "s3.secret_key"].each do |key| %>
   <% if field = s3_fields[key]? %>
-  <%= render "src/views/system/_field.ecr" %>
+  <%= render partial: "system/_field.ecr" %>
   <% end %>
   <% end %>
   <div class="accordion accordion-flush border-top border-bottom mb-4" id="s3_accordion">
@@ -43,7 +43,7 @@
           <p class="form-text mt-0 mb-3" data-s3-advanced-intro><%= provider.id == "other" ? "Your provider's docs list these. Fill them in." : "Filled in for the provider you picked. Only change them if your provider says to." %></p>
           <% ["s3.endpoint", "s3.region", "s3.path_style"].each do |key| %>
           <% if field = s3_fields[key]? %>
-          <%= render "src/views/system/_field.ecr" %>
+          <%= render partial: "system/_field.ecr" %>
           <% end %>
           <% end %>
         </div>

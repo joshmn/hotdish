@@ -5,11 +5,9 @@ module Hotdish
     module Controllers
       class LogsController < Controller
         def self.routes : Nil
-          get "/system/logs" do |env|
-            LogsController.new(env).index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/system/logs", LogsController, :index
+            route :head, "/system/logs", LogsController, :index
           end
         end
 
@@ -28,8 +26,7 @@ module Hotdish
               error = exception.message || "couldn't read the journal"
             end
           end
-          env = context
-          render "src/views/system/logs.ecr", "src/views/layout.ecr"
+          render "system/logs.ecr"
         end
 
         LINES = 500

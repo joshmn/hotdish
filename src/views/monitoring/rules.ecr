@@ -5,7 +5,7 @@
 <% end %>
 <p class="text-body-secondary">A rule fires when its value goes past the threshold. Rules with a duration wait until the value has stayed past it that long. Turning a rule off clears its alerts.</p>
 <form method="post" action="/monitoring/rules">
-  <%= csrf_field(env) %>
+  <%= csrf_field(context) %>
   <div class="table-responsive">
     <table class="table align-middle">
       <thead>

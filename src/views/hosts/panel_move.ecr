@@ -33,7 +33,7 @@
   <p>The panel is unavailable for a minute or two. If <%= h(target.name) %> can't start it, this panel stays in charge and nothing moves.</p>
 
   <form method="post" action="/hosts/<%= target.id %>/panel-move" autocomplete="off">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <div class="mb-3">
       <label class="form-label" for="panel_move_address">Address your hosts will use</label>
       <input class="form-control font-monospace" id="panel_move_address" name="address" type="text" value="<%= h(address || "") %>" placeholder="203.0.113.10:8041" spellcheck="false" required>

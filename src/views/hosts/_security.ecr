@@ -133,7 +133,7 @@
   <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#modal_harden"<%= page.checking? ? " disabled" : "" %>><%= page.harden_error ? "Try again" : "Harden this host" %></button>
   <% elsif can_harden %>
   <form method="post" action="/hosts/<%= row.id %>/harden">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <button class="btn btn-primary" type="submit"<%= page.checking? ? " disabled" : "" %>><%= page.harden_error ? "Try again" : "Apply" %></button>
   </form>
   <% end %>
@@ -162,7 +162,7 @@
   <% end %>
   <% if state.in?("on", "off") %>
   <form method="post" action="/hosts/<%= row.id %>/tailscale-ssh">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <input type="hidden" name="on" value="<%= state == "on" ? "0" : "1" %>">
     <button class="btn btn-sm <%= state == "on" ? "btn-outline-secondary" : "btn-primary" %>" type="submit"<%= page.checking? ? " disabled" : "" %>><%= state == "on" ? "Turn off" : "Turn on" %></button>
   </form>
@@ -192,7 +192,7 @@
   <% end %>
   <% if state.in?("on", "off", "pending") %>
   <form method="post" action="/hosts/<%= row.id %>/vm-firewalls">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <input type="hidden" name="on" value="<%= state == "off" ? "1" : "0" %>">
     <button class="btn btn-sm btn-outline-secondary" type="submit"<%= page.checking? ? " disabled" : "" %>><%= state == "off" ? "Turn on" : "Turn off" %></button>
   </form>
@@ -204,7 +204,7 @@
 <div class="modal fade" id="modal_harden" tabindex="-1" aria-labelledby="modal_harden_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/hosts/<%= row.id %>/harden">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_harden_title">Harden <%= h(row.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -224,4 +224,4 @@
   </div>
 </div>
 <% end %>
-<%= render "src/views/hosts/_undo_hardening.ecr" %>
+<%= render partial: "hosts/_undo_hardening.ecr" %>

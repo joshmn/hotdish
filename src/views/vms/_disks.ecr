@@ -51,7 +51,7 @@
 
   <div class="collapse" id="add_disk_form">
     <form class="border-top pt-3 row g-3 align-items-end" method="post" action="<%= h(path) %>/disks">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="col-sm-5">
         <label class="form-label" for="disk_name">Name</label>
         <input class="form-control" id="disk_name" name="name" type="text" autocomplete="off" pattern="[a-z][a-z0-9]{0,11}" maxlength="12" placeholder="data" required>
@@ -72,7 +72,7 @@
 <div class="modal fade" id="modal_disk_grow_<%= h(disk.name) %>" tabindex="-1" aria-labelledby="modal_disk_grow_<%= h(disk.name) %>_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="<%= h(path) %>/disks/<%= h(disk.name) %>/grow">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_disk_grow_<%= h(disk.name) %>_title">Grow <%= h(disk.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -94,7 +94,7 @@
 <div class="modal fade" id="modal_disk_format_<%= h(disk.name) %>" tabindex="-1" aria-labelledby="modal_disk_format_<%= h(disk.name) %>_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="<%= h(path) %>/disks/<%= h(disk.name) %>/format">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_disk_format_<%= h(disk.name) %>_title">Format and mount <%= h(disk.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -120,7 +120,7 @@
 <div class="modal fade" id="modal_disk_remove_<%= h(disk.name) %>" tabindex="-1" aria-labelledby="modal_disk_remove_<%= h(disk.name) %>_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="<%= h(path) %>/disks/<%= h(disk.name) %>/remove">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_disk_remove_<%= h(disk.name) %>_title">Remove <%= h(disk.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

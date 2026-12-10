@@ -1,4 +1,4 @@
-require "kemal"
+require "./framework"
 require "./helpers"
 require "../remote/panel_move"
 
@@ -6,10 +6,11 @@ module Hotdish
   module Web
     module PanelMovePage
       extend Helpers
+      include Amber::Controller::Helpers::Render
 
-      def self.moved(env : HTTP::Server::Context, moved_to : String, moved_url : String?) : String
+      def self.moved(context : HTTP::Server::Context, moved_to : String, moved_url : String?) : String
         title = "This panel moved"
-        render "src/views/hosts/panel_moved.ecr", "src/views/bare.ecr"
+        render "hosts/panel_moved.ecr", layout: "bare.ecr"
       end
     end
 

@@ -17,7 +17,7 @@
 <div class="modal fade" id="modal_rescue" tabindex="-1" aria-labelledby="modal_rescue_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="<%= h(path) %>/rescue">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_rescue_title">Boot <%= h(vm.name) %> into rescue</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

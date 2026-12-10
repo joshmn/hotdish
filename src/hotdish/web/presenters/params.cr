@@ -1,4 +1,4 @@
-require "kemal"
+require "../framework"
 require "json"
 require "../../vms/service"
 require "../../vms/images"
@@ -56,8 +56,8 @@ module Hotdish
       end
 
       def self.from_request(env : HTTP::Server::Context) : Fields
-        fields = from_form(env.params.body)
-        from_json(env.params.json.transform_values { |value| JSON::Any.new(value) }).each { |key, value| fields[key] = value }
+        fields = from_form(RequestData.form(env))
+        from_json(RequestData.json(env)).each { |key, value| fields[key] = value }
         fields
       end
 

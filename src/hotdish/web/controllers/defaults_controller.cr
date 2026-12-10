@@ -20,47 +20,17 @@ module Hotdish
         include Forms::DefaultsForm
 
         def self.routes : Nil
-          get "/system/defaults" do |env|
-            DefaultsController.new(env).list
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/system/defaults" do |env|
-            DefaultsController.new(env).update_all
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/system/defaults/:card" do |env|
-            DefaultsController.new(env).show
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/system/defaults/:card" do |env|
-            DefaultsController.new(env).update
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/defaults/snapshots" do |env|
-            DefaultsController.new(env).api_snapshots
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/defaults/snapshots" do |env|
-            DefaultsController.new(env).api_update_snapshots
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          put "/api/v1/defaults/snapshots" do |env|
-            DefaultsController.new(env).api_replace_snapshots
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/system/defaults", DefaultsController, :list
+            route :head, "/system/defaults", DefaultsController, :list
+            route :post, "/system/defaults", DefaultsController, :update_all
+            route :get, "/system/defaults/:card", DefaultsController, :show
+            route :head, "/system/defaults/:card", DefaultsController, :show
+            route :post, "/system/defaults/:card", DefaultsController, :update
+            route :get, "/api/v1/defaults/snapshots", DefaultsController, :api_snapshots
+            route :head, "/api/v1/defaults/snapshots", DefaultsController, :api_snapshots
+            route :post, "/api/v1/defaults/snapshots", DefaultsController, :api_update_snapshots
+            route :put, "/api/v1/defaults/snapshots", DefaultsController, :api_replace_snapshots
           end
         end
 
@@ -73,12 +43,12 @@ module Hotdish
         end
 
         def show : String?
-          card = find_card(context.params.url["card"]?)
+          card = find_card(request.matched_route.params["card"]?)
           card ? page(card) : ErrorPages.not_found(context)
         end
 
         def update : String?
-          card = find_card(context.params.url["card"]?)
+          card = find_card(request.matched_route.params["card"]?)
           card ? save([card]) : ErrorPages.not_found(context)
         end
 
@@ -116,8 +86,7 @@ module Hotdish
           title = "Defaults"
           nav = "defaults"
           sections = sections(groups).map { |(id, label, cards)| {id, label, cards.map { |card| {card, status(card)} }} }
-          env = context
-          render "src/views/system/defaults.ecr", "src/views/layout.ecr"
+          render "system/defaults.ecr"
         end
 
         private def page(card : Forms::SettingsForm::Card, errors : Array(String) = [] of String, submitted : Hash(String, String) = {} of String => String) : String
@@ -128,14 +97,13 @@ module Hotdish
           secret_state = {} of String => Bool
           tabs = tabs(card.id)
           section = section_for(card.id)
-          env = context
-          render "src/views/system/default.ecr", "src/views/layout.ecr"
+          render "system/default.ecr"
         end
 
         private def save(cards : Array(Forms::SettingsForm::Card)) : String?
           all = cards.flat_map(&.fields)
           back = cards.size == 1 ? path(cards.first) : "/system/defaults"
-          params = Forms::SettingsForm.params_hash(context.params.body)
+          params = Forms::SettingsForm.params_hash(RequestData.form(context))
           problems = cross_check(all, params)
           if problems.empty?
             result = Forms::SettingsForm.apply(all, params, actor(context), "defaults", record_values: true)

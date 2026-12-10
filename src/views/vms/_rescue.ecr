@@ -1,6 +1,6 @@
 <% vm = page.vm %>
 <% if !vm.rescue? %>
-<%= render "src/views/vms/_rescue_offer.ecr" %>
+<%= render partial: "vms/_rescue_offer.ecr" %>
 <% else %>
 <% session = page.rescue_session %>
 <% path = Hotdish::Web::VMPresenter.path(vm.name) %>
@@ -77,7 +77,7 @@ sudo chroot /mnt</pre>
   <div class="d-flex flex-wrap gap-2">
     <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#modal_rescue_leave"<%= busy ? " disabled" : "" %>>Leave rescue</button>
     <form method="post" action="<%= h(path) %>/rescue/boot">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <button class="btn btn-outline-secondary" type="submit"<%= busy ? " disabled" : "" %>>Boot the rescue system again</button>
     </form>
     <a class="btn btn-outline-secondary" href="<%= h(path) %>/terminal?mode=serial">Terminal</a>
@@ -88,7 +88,7 @@ sudo chroot /mnt</pre>
 <div class="modal fade" id="modal_rescue_leave" tabindex="-1" aria-labelledby="modal_rescue_leave_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="<%= h(path) %>/rescue/leave">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_rescue_leave_title">Leave rescue</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

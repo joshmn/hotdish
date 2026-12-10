@@ -48,7 +48,7 @@
 </section>
 
 <form method="post" action="/hosts/<%= host_id %>/bring-in">
-  <%= csrf_field(env) %>
+  <%= csrf_field(context) %>
   <section class="mb-4">
     <h2 class="h5 mb-3">VMs</h2>
     <div class="table-responsive">

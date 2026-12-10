@@ -7,47 +7,17 @@ module Hotdish
     module Controllers
       class AuthController < Controller
         def self.routes : Nil
-          get "/login" do |env|
-            AuthController.new(env).index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/login" do |env|
-            AuthController.new(env).create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/login/setup" do |env|
-            AuthController.new(env).setup
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/login/setup" do |env|
-            AuthController.new(env).create_account
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/login/totp" do |env|
-            AuthController.new(env).totp
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/login/totp" do |env|
-            AuthController.new(env).verify_totp
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/logout" do |env|
-            AuthController.new(env).destroy
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/login", AuthController, :index
+            route :head, "/login", AuthController, :index
+            route :post, "/login", AuthController, :create
+            route :get, "/login/setup", AuthController, :setup
+            route :head, "/login/setup", AuthController, :setup
+            route :post, "/login/setup", AuthController, :create_account
+            route :get, "/login/totp", AuthController, :totp
+            route :head, "/login/totp", AuthController, :totp
+            route :post, "/login/totp", AuthController, :verify_totp
+            route :post, "/logout", AuthController, :destroy
           end
         end
 
@@ -66,10 +36,10 @@ module Hotdish
 
         def create : String?
           ip = Web.client_ip(context)
-          username = (context.params.body["username"]? || "").strip
-          password = context.params.body["password"]? || ""
-          remember = context.params.body["remember"]? == "1"
-          submitted = context.params.body["_csrf"]? || ""
+          username = (RequestData.form(context)["username"]? || "").strip
+          password = RequestData.form(context)["password"]? || ""
+          remember = RequestData.form(context)["remember"]? == "1"
+          submitted = RequestData.form(context)["_csrf"]? || ""
           expected = context.request.cookies[LOGIN_COOKIE]?.try(&.value) || ""
           if expected.empty? || !Crypto::Subtle.constant_time_compare(expected, submitted)
             context.response.status_code = 400
@@ -109,10 +79,10 @@ module Hotdish
 
         def create_account : String?
           ip = Web.client_ip(context)
-          username = (context.params.body["username"]? || "").strip
-          password = context.params.body["password"]? || ""
-          confirmation = context.params.body["password_confirmation"]? || ""
-          submitted = context.params.body["_csrf"]? || ""
+          username = (RequestData.form(context)["username"]? || "").strip
+          password = RequestData.form(context)["password"]? || ""
+          confirmation = RequestData.form(context)["password_confirmation"]? || ""
+          submitted = RequestData.form(context)["_csrf"]? || ""
           expected = context.request.cookies[LOGIN_COOKIE]?.try(&.value) || ""
           if expected.empty? || !Crypto::Subtle.constant_time_compare(expected, submitted)
             context.response.status_code = 400
@@ -162,7 +132,7 @@ module Hotdish
           return redirect_to("/account/totp/setup") unless Hotdish::Auth::TwoFactor.enabled?(user.user_id)
           ip = Web.client_ip(context)
           who = Hotdish::Audit::Actor.new(user.username, ip)
-          code = (context.params.body["code"]? || "").strip
+          code = (RequestData.form(context)["code"]? || "").strip
           if Hotdish::Auth::Lockout.locked?(user.username, ip) || (Web.public_panel? && Hotdish::Auth::Lockout.source_locked?(ip))
             context.response.status_code = 429
             return totp_page(LOCKED_MESSAGE)
@@ -219,21 +189,18 @@ module Hotdish
           error ||= HTTPS_MESSAGE if Web.insecure_sign_in?(context)
           title = "Sign in"
           login_csrf = login_token
-          env = context
-          render "src/views/auth/login.ecr", "src/views/bare.ecr"
+          render "auth/login.ecr", layout: "bare.ecr"
         end
 
         private def setup_page(error : String? = nil, username : String = "") : String
           title = "Create your account"
           login_csrf = login_token
-          env = context
-          render "src/views/auth/setup.ecr", "src/views/bare.ecr"
+          render "auth/setup.ecr", layout: "bare.ecr"
         end
 
         private def totp_page(error : String? = nil) : String
           title = "Two-factor code"
-          env = context
-          render "src/views/auth/totp.ecr", "src/views/bare.ecr"
+          render "auth/totp.ecr", layout: "bare.ecr"
         end
 
         private def audit_failure(who : Hotdish::Audit::Actor, stage : String, reason : String, kind : Hotdish::Auth::Lockout::Failure) : Nil

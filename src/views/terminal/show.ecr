@@ -9,7 +9,7 @@
 <% console_name = name %>
 <% console_current = "terminal" %>
 <% console_serial = false %>
-<%= render "src/views/vms/_console_nav.ecr" %>
+<%= render partial: "vms/_console_nav.ecr" %>
 <div data-terminal data-vm-name="<%= h(name) %>" data-capture-name="<%= h(name) %>" data-mode="<%= h(mode) %>">
   <div class="d-flex flex-column bg-body" data-term-shell>
     <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
@@ -22,10 +22,10 @@
       <span role="status" data-terminal-status><%= status_dot("warning", "Connecting") %></span>
       <span class="text-body-secondary d-none d-xl-inline">Closes after <%= Hotdish::Settings.int("terminal.idle_minutes") %> minutes idle. Recorded for <%= Hotdish::Settings.int("terminal.recording_retention_days") %> days.</span>
       <div class="ms-auto d-flex flex-wrap align-items-center gap-2">
-        <%= render "src/views/terminal/_capture.ecr" %>
+        <%= render partial: "terminal/_capture.ecr" %>
         <button class="btn btn-sm btn-outline-secondary d-none" type="button" data-terminal-reconnect>Reconnect</button>
         <% popout_href = "#{Hotdish::Web::VMPresenter.path(name)}/terminal?mode=#{mode}" %>
-        <%= render "src/views/terminal/_size.ecr" %>
+        <%= render partial: "terminal/_size.ecr" %>
         <a class="btn btn-sm btn-outline-secondary" href="/vms/<%= h(name) %>">End session</a>
       </div>
     </div>

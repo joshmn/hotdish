@@ -1,4 +1,4 @@
-require "kemal"
+require "../framework"
 require "json"
 require "../../vms/errors"
 require "../../vms/vm"
@@ -33,10 +33,10 @@ module Hotdish
       rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
         Log.info { "api request refused: #{error.message}" }
         fail(env, status_for(error), error.message || "the request failed")
-      rescue error : JSON::ParseException | Kemal::Exceptions::BadRequest
-        fail(env, 400, "the request body isn't valid JSON")
-      rescue error : Kemal::Exceptions::PayloadTooLarge
+      rescue error : RequestData::PayloadTooLarge
         fail(env, 413, "the request body is too large")
+      rescue error : JSON::ParseException | RequestData::BadRequest | Amber::Exceptions::BadRequest
+        fail(env, 400, "the request body isn't valid JSON")
       rescue error
         Log.error(exception: error) { "api request failed" }
         fail(env, 500, "the panel hit an error, check the logs")
@@ -44,7 +44,7 @@ module Hotdish
 
       def self.vm(env : HTTP::Server::Context, & : Hotdish::VMs::VM -> String) : String
         call(env) do
-          yield Hotdish::VMs::Repo.find_by_name!(env.params.url["name"])
+          yield Hotdish::VMs::Repo.find_by_name!(env.request.matched_route.params["name"])
         end
       end
     end

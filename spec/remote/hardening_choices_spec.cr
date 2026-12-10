@@ -1,6 +1,6 @@
 require "./remote_helper"
 require "../../src/hotdish/remote/installer"
-require "kemal"
+require "amber"
 require "../../src/hotdish/web/helpers"
 require "../../src/hotdish/web/controllers/hosts_controller"
 

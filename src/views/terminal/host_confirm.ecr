@@ -16,7 +16,7 @@
 
 <div class="alert alert-warning col-lg-7" role="alert"><strong>This is a root shell on the host itself.</strong> Anything you run can take down every VM on it. The session is recorded for <%= retention_days %> days, closes after <%= idle_minutes %> minutes with no typing, and opening and closing it are written to the audit log.</div>
 <form class="col-lg-7" method="post" action="/hosts/<%= target.id %>/terminal" data-confirm-name="<%= h(target.name) %>">
-  <%= csrf_field(env) %>
+  <%= csrf_field(context) %>
   <label class="form-label" for="host_terminal_confirm">Type <span class="fw-semibold"><%= h(target.name) %></span> to open the terminal</label>
   <input class="form-control mb-3" id="host_terminal_confirm" name="confirm_name" type="text" value="<%= h(typed) %>" autocomplete="off" spellcheck="false" autofocus>
   <button class="btn btn-primary" type="submit" disabled>Open terminal</button>

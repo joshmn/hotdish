@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "kemal"
 require "../../src/hotdish/auth/**"
 require "../../src/hotdish/web/auth_handler"
 
@@ -126,7 +125,8 @@ describe Hotdish::Web::AuthHandler do
     result = HandlerSupport.auth(HandlerSupport.context("GET", "/vms", {"Cookie" => forged}))
     result.reached.should be_false
     result.status.should eq(302)
-    result.context.response.headers.get?("Set-Cookie").try(&.join(";")).to_s.should contain("hotdish_session=;")
+    result.context.response.cookies["hotdish_session"].value.should eq("")
+    result.context.response.cookies["hotdish_session"].expires.should eq(Time.unix(0))
     unsigned = HandlerSupport.auth(HandlerSupport.context("GET", "/vms", {"Cookie" => "hotdish_session=#{token}"}))
     unsigned.reached.should be_false
   end

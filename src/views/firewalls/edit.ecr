@@ -12,7 +12,7 @@
 <% end %>
 
 <form method="post" action="<%= h(action) %>" data-firewall-form>
-  <%= csrf_field(env) %>
+  <%= csrf_field(context) %>
   <div class="mb-4 col-md-6 col-xl-4">
     <label class="form-label" for="firewall_name">Name</label>
     <input class="form-control" id="firewall_name" name="name" type="text" maxlength="60" autocomplete="off" value="<%= h(name) %>" placeholder="web-public" required>
@@ -33,7 +33,7 @@
       </thead>
       <tbody data-firewall-rules>
         <% rule_rows.each_with_index do |row, index| %>
-        <%= render "src/views/firewalls/_rule_row.ecr" %>
+        <%= render partial: "firewalls/_rule_row.ecr" %>
         <% end %>
       </tbody>
     </table>
@@ -50,7 +50,7 @@
 <template data-firewall-template>
   <% row = BLANK_ROW %>
   <% index = "__INDEX__" %>
-  <%= render "src/views/firewalls/_rule_row.ecr" %>
+  <%= render partial: "firewalls/_rule_row.ecr" %>
 </template>
 
 <% if firewall %>
@@ -66,7 +66,7 @@
 
 <section class="border-top pt-4 mb-5">
   <h2 class="h5 mb-3">Jobs</h2>
-  <%= render "src/views/jobs/_recent.ecr" %>
+  <%= render partial: "jobs/_recent.ecr" %>
 </section>
 
 <section class="border-top pt-4">
@@ -84,7 +84,7 @@
 <div class="modal fade" id="modal_delete_firewall" tabindex="-1" aria-labelledby="modal_delete_firewall_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/network/firewalls/<%= firewall.id %>/delete" data-confirm-name="<%= h(firewall.name) %>">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_delete_firewall_title">Delete <%= h(firewall.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

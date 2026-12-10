@@ -14,7 +14,7 @@
 <main class="container min-vh-100 d-flex flex-column justify-content-center py-5">
   <div class="col-sm-8 col-md-6 col-lg-4 mx-auto">
     <div class="d-flex align-items-center gap-2 fs-4 fw-semibold mb-4"><img src="<%= h(asset("logo.webp")) %>" alt="" width="44" height="32">Hot Dish</div>
-    <% flashes(env).each do |(kind, message)| %>
+    <% flashes(context).each do |(kind, message)| %>
     <div class="alert alert-<%= h(kind == "error" ? "danger" : kind) %>" role="alert"><%= h(message) %></div>
     <% end %>
     <%= content %>

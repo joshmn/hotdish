@@ -20,7 +20,7 @@
         </div>
         <% unless alert.acknowledged? %>
         <form method="post" action="/monitoring/alerts/<%= alert.id %>/ack">
-          <%= csrf_field(env) %>
+          <%= csrf_field(context) %>
           <button class="btn btn-sm btn-outline-secondary" type="submit">Acknowledge</button>
         </form>
         <% end %>

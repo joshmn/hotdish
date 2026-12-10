@@ -14,41 +14,15 @@ module Hotdish
         Log = ::Log.for("web.drift")
 
         def self.routes : Nil
-          get "/system/drift" do |env|
-            Hotdish::Web::Controllers::DriftController.new(env).page
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/system/drift/adopt" do |env|
-            Hotdish::Web::Controllers::DriftController.new(env).adopt
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/system/drift/refresh" do |env|
-            Hotdish::Web::Controllers::DriftController.new(env).refresh
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/drift" do |env|
-            Hotdish::Web::Controllers::DriftController.new(env).api_index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/drift/adopt" do |env|
-            Hotdish::Web::Controllers::DriftController.new(env).api_adopt
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/drift/refresh" do |env|
-            Hotdish::Web::Controllers::DriftController.new(env).api_refresh
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/system/drift", Hotdish::Web::Controllers::DriftController, :page
+            route :head, "/system/drift", Hotdish::Web::Controllers::DriftController, :page
+            route :post, "/system/drift/adopt", Hotdish::Web::Controllers::DriftController, :adopt
+            route :post, "/system/drift/refresh", Hotdish::Web::Controllers::DriftController, :refresh
+            route :get, "/api/v1/drift", Hotdish::Web::Controllers::DriftController, :api_index
+            route :head, "/api/v1/drift", Hotdish::Web::Controllers::DriftController, :api_index
+            route :post, "/api/v1/drift/adopt", Hotdish::Web::Controllers::DriftController, :api_adopt
+            route :post, "/api/v1/drift/refresh", Hotdish::Web::Controllers::DriftController, :api_refresh
           end
         end
 
@@ -85,12 +59,11 @@ module Hotdish
           title = "Drift"
           nav = "drift"
           drifts = DriftPresenter.reports
-          env = context
-          render "src/views/drift/index.ecr", "src/views/layout.ecr"
+          render "drift/index.ecr"
         end
 
         def adopt : String
-          vm = adopt_vm(Params.from_form(context.params.body), actor(context))
+          vm = adopt_vm(Params.from_form(RequestData.form(context)), actor(context))
           redirect_with(context, VMPresenter.path(vm.name), "success", "Adopted #{vm.name}. It's in your VM list now.")
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
           Log.warn { "couldn't adopt a domain: #{error.message}" }
@@ -98,7 +71,7 @@ module Hotdish
         end
 
         def refresh : String
-          job_id = refresh_host(Params.from_form(context.params.body), actor(context))
+          job_id = refresh_host(Params.from_form(RequestData.form(context)), actor(context))
           redirect_with(context, "/jobs/#{job_id}", "success", "Checking the host for drift.")
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
           Log.warn { "couldn't start a drift check: #{error.message}" }

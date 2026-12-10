@@ -1,6 +1,6 @@
 require "./remote_helper"
 require "../../src/hotdish/remote/installer"
-require "kemal"
+require "amber"
 require "../../src/hotdish/web/helpers"
 require "../../src/hotdish/web/controllers/hosts_controller"
 
@@ -85,14 +85,14 @@ def security_context(id : Int64) : HTTP::Server::Context
   request = HTTP::Request.new("GET", "/hosts/#{id}/security", HTTP::Headers{"Host" => "panel.tailnet.ts.net"})
   context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
   context.current_user = Hotdish::Auth::Identity.new(1_i64, "josh", nil, "csrf-token", true)
-  context.params.url["tab"] = "security"
+  context.request.matched_route.params["tab"] = "security"
   context
 end
 
 def fresh_security(id : Int64) : String
   context = security_context(id)
-  context.params.url["id"] = id.to_s
-  context.params.url["tab"] = "security"
+  context.request.matched_route.params["id"] = id.to_s
+  context.request.matched_route.params["tab"] = "security"
   Hotdish::Web::Controllers::HostsController.new(context).fresh_tab
 end
 

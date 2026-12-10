@@ -4,7 +4,7 @@
     <li class="breadcrumb-item active" aria-current="page">Job <%= job.id %></li>
   </ol>
 </nav>
-<% cancel_form = Hotdish::Web::JobText.cancellable?(job) ? %(<form class="ms-auto" method="post" action="/jobs/#{job.id}/cancel">#{csrf_field(env)}<button class="btn btn-outline-danger" type="submit">Cancel</button></form>) : "" %>
+<% cancel_form = Hotdish::Web::JobText.cancellable?(job) ? %(<form class="ms-auto" method="post" action="/jobs/#{job.id}/cancel">#{csrf_field(context)}<button class="btn btn-outline-danger" type="submit">Cancel</button></form>) : "" %>
 <div data-job-id="<%= job.id %>"<%= job.finished? ? "" : " data-reload-on-finish" %>>
   <%= page_head(Hotdish::Web::JobText.label(job.kind) + (job.vm_name ? " #{job.vm_name}" : ""), cancel_form) %>
 
@@ -20,7 +20,7 @@
     </div>
     <div class="col">
       <dt>Target</dt>
-      <dd><%= render "src/views/jobs/_subject.ecr" %></dd>
+      <dd><%= render partial: "jobs/_subject.ecr" %></dd>
     </div>
     <div class="col">
       <dt>Started</dt>

@@ -5,23 +5,11 @@ module Hotdish
     module Controllers
       class UpdatesController < Controller
         def self.routes : Nil
-          get "/system/updates" do |env|
-            UpdatesController.new(env).index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/system/updates/:host_id/upgrade" do |env|
-            UpdatesController.new(env).perform_upgrade
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/system/updates/:host_id/reboot" do |env|
-            UpdatesController.new(env).perform_reboot
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/system/updates", UpdatesController, :index
+            route :head, "/system/updates", UpdatesController, :index
+            route :post, "/system/updates/:host_id/upgrade", UpdatesController, :perform_upgrade
+            route :post, "/system/updates/:host_id/reboot", UpdatesController, :perform_reboot
           end
         end
 
@@ -49,7 +37,7 @@ module Hotdish
           host = host_for
           return redirect_with(context, "/hosts", "error", "That host isn't connected right now.") unless host
           who = actor(context)
-          unless context.params.body["confirm"]? == host.name
+          unless RequestData.form(context)["confirm"]? == host.name
             return redirect_with(context, updates_path(host.id), "error", "Type #{host.name} to confirm the reboot.")
           end
           vms = restarting_vms(host.id)
@@ -76,7 +64,7 @@ module Hotdish
         end
 
         private def host_for : Hotdish::Host?
-          id = context.params.url["host_id"]?.try(&.to_i64?)
+          id = request.matched_route.params["host_id"]?.try(&.to_i64?)
           id ? Hotdish::Hosts.get?(id) : nil
         end
       end

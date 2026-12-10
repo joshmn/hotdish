@@ -179,7 +179,7 @@
     <div class="modal fade" id="modal_move_vm" tabindex="-1" aria-labelledby="modal_move_vm_title" aria-hidden="true">
       <div class="modal-dialog">
         <form class="modal-content" method="post" action="<%= h(path) %>/move" data-confirm-name="<%= h(vm.name) %>">
-          <%= csrf_field(env) %>
+          <%= csrf_field(context) %>
           <input type="hidden" name="host_id" value="<%= current.target_id %>">
           <input type="hidden" name="address" value="<%= h(current.address || "") %>">
           <div class="modal-header">

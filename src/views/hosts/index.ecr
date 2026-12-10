@@ -25,11 +25,11 @@
             <% end %>
             <% if install.failed? %>
             <form class="d-inline" method="post" action="/hosts/installs/<%= install.id %>/retry">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <button class="btn btn-sm btn-primary" type="submit">Retry install</button>
             </form>
             <form class="d-inline" method="post" action="/hosts/installs/<%= install.id %>/remove">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button>
             </form>
             <% end %>
@@ -59,7 +59,7 @@
             <a class="btn btn-sm btn-outline-secondary" href="/jobs/<%= job_id %>">Log</a>
             <% end %>
             <form class="d-inline" method="post" action="/hosts/joins/<%= join.id %>/cancel">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <button class="btn btn-sm btn-outline-secondary" type="submit"><%= join.failed? ? "Remove" : "Cancel" %></button>
             </form>
           </td>
@@ -134,7 +134,7 @@
               <% if host.connected %>
               <li>
                 <form method="post" action="/hosts/<%= host.id %>/upgrade">
-                  <%= csrf_field(env) %>
+                  <%= csrf_field(context) %>
                   <button class="dropdown-item" type="submit">Upgrade agent</button>
                 </form>
               </li>
@@ -164,7 +164,7 @@
   </div>
   <% end %>
   <form class="col-lg-7" method="post" action="/hosts">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <div class="mb-3">
       <label class="form-label" for="host_name">Host name</label>
       <input class="form-control" id="host_name" name="name" type="text" value="<%= h(name) %>" autocomplete="off" spellcheck="false" required>
@@ -178,7 +178,7 @@
 <div class="modal fade" id="s3-<%= host.id %>" tabindex="-1" aria-labelledby="s3-title-<%= host.id %>" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/hosts/<%= host.id %>/s3" autocomplete="off">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="s3-title-<%= host.id %>">S3 key for <%= h(host.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -215,7 +215,7 @@
 <div class="modal fade" id="remove-<%= host.id %>" tabindex="-1" aria-labelledby="remove-title-<%= host.id %>" aria-hidden="true" data-confirm-modal>
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/hosts/<%= host.id %>/remove">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="remove-title-<%= host.id %>">Remove <%= h(host.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

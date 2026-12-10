@@ -12,7 +12,7 @@
   <div class="alert alert-warning" role="alert"><% if connected %>Update this host to change these. Its agent is older than the panel and only knows the standard hardening. Upgrade it from <a class="alert-link" href="<%= Hotdish::Web::HostPresenter.path(row.id, "agent") %>">Agent</a>.<% else %>This host isn't connected, so you can't change these right now.<% end %></div>
   <% end %>
   <form method="post" action="/hosts/<%= row.id %>/hardening-choices">
-    <%= csrf_field(env) %>
+    <%= csrf_field(context) %>
     <fieldset<%= editable ? "" : " disabled" %>>
       <div class="row">
         <div class="col-lg-8">

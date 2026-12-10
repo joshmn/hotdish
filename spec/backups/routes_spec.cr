@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "kemal"
 require "../../src/hotdish/web/controllers/backups_controller"
 require "./support/fake_s3"
 require "./support/stubs"
@@ -21,7 +20,9 @@ module RouteSupport
     io = IO::Memory.new
     context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(io))
     context.current_user = Hotdish::Auth::Identity.new(1_i64, "josh", token ? nil : 1_i64, "csrf-token", true, token ? "ci" : nil)
-    Kemal::RouteHandler::INSTANCE.call(context)
+    routing = Hotdish::Web::RoutingHandler.new
+    routing.next = Amber::Server.handler
+    routing.call(context)
     context.response.close
     text = io.to_s
     Reply.new(context.response.status_code, text.partition("\r\n\r\n")[2], context.response.headers)
@@ -192,7 +193,7 @@ describe "backup key routes" do
 
   it "no longer answers GET for the identity" do
     RouteSupport.setup
-    expect_raises(Kemal::Exceptions::MethodNotAllowed) { RouteSupport.call("GET", "/backups/key/identity") }
+    RouteSupport.call("GET", "/backups/key/identity").status.should eq(405)
   end
 
   it "closes the download once the key is confirmed" do

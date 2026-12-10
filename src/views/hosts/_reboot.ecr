@@ -10,7 +10,7 @@
 <div class="modal fade" id="modal_reboot" tabindex="-1" aria-labelledby="modal_reboot_title" aria-hidden="true" data-confirm-modal>
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/system/updates/<%= row.id %>/reboot">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_reboot_title">Reboot <%= h(row.name) %></h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

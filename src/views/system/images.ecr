@@ -17,7 +17,7 @@
           <td class="font-monospace"><%= h(choice.username) %></td>
           <td>
             <form method="post" action="/system/images/systems/<%= h(URI.encode_path_segment(choice.id)) %>/<%= choice.enabled? ? "disable" : "enable" %>">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <div class="form-check form-switch mb-0">
                 <input class="form-check-input" type="checkbox" role="switch" id="system_<%= h(choice.id) %>" data-images-switch<%= checked(choice.enabled?) %><%= choice.default? ? " disabled" : "" %>>
                 <label class="form-check-label visually-hidden" for="system_<%= h(choice.id) %>">Offer <%= h(choice.label) %></label>
@@ -27,7 +27,7 @@
           <td class="text-end">
             <% if choice.enabled? && !choice.default? %>
             <form method="post" action="/system/images/systems/<%= h(URI.encode_path_segment(choice.id)) %>/default">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <button class="btn btn-sm btn-outline-secondary" type="submit">Make default</button>
             </form>
             <% end %>
@@ -84,7 +84,7 @@
             <% if published %>Published <%= h(published.to_s("%b %-d, %Y")) %><% elsif row.downloaded? %>Unknown<% else %>-<% end %>
             <% if sha = row.sha256 %>
             <% checksum_kind, checksum_value, checksum_id = "sha256", sha, "image_sha_#{server.id}_#{row_index}" %>
-            <%= render "src/views/_checksum.ecr" %>
+            <%= render partial: "./_checksum.ecr" %>
             <% end %>
           </td>
           <td class="text-end">
@@ -96,13 +96,13 @@
               <% if (os_id = row.os_id) && row.image_id && listing.error.nil? %>
               <% if row.missing? %>
               <form method="post" action="/system/images/hosts/<%= server.id %>/download">
-                <%= csrf_field(env) %>
+                <%= csrf_field(context) %>
                 <input type="hidden" name="os" value="<%= h(os_id) %>">
                 <button class="btn btn-sm btn-outline-secondary" type="submit">Download now</button>
               </form>
               <% elsif !row.custom %>
               <form method="post" action="/system/images/hosts/<%= server.id %>/refresh">
-                <%= csrf_field(env) %>
+                <%= csrf_field(context) %>
                 <input type="hidden" name="os" value="<%= h(os_id) %>">
                 <button class="btn btn-sm btn-outline-secondary" type="submit">Refresh</button>
               </form>
@@ -110,7 +110,7 @@
               <% end %>
               <% if row.downloaded? && row.state != "unknown" && listing.error.nil? %>
               <form method="post" action="/system/images/hosts/<%= server.id %>/delete" data-images-confirm="Delete <%= h(row.file) %> from <%= h(server.name) %>? <%= h(server.name) %> downloads it again the next time a VM needs it.">
-                <%= csrf_field(env) %>
+                <%= csrf_field(context) %>
                 <input type="hidden" name="file" value="<%= h(row.file) %>">
                 <button class="btn btn-sm btn-outline-secondary" type="submit"<%= row.in_use? ? %( disabled title="#{h((row.used_by + row.rescue_for).uniq.join(", "))} still #{(row.used_by + row.rescue_for).uniq.size == 1 ? "needs" : "need"} it") : "" %>>Delete</button>
               </form>
@@ -139,7 +139,7 @@
 
   <div class="collapse mb-4<%= open_form ? " show" : "" %>" id="add_image">
     <form class="border-top pt-4 col-xl-8" method="post" action="/system/images/custom" autocomplete="off">
-      <%= csrf_field(env) %>
+      <%= csrf_field(context) %>
       <h3 class="h6 mb-3">Add an image</h3>
       <% unless errors.empty? %>
       <div class="alert alert-danger" role="alert"><% errors.each do |message| %><div><%= h(message) %></div><% end %></div>
@@ -202,12 +202,12 @@
           <td class="small">
             <div class="font-monospace text-break"><%= h(image.source_url) %></div>
             <% checksum_kind, checksum_value, checksum_id = image.checksum.partition(':')[0], image.checksum.partition(':')[2], "custom_image_sha_#{image.id}" %>
-            <%= render "src/views/_checksum.ecr" %>
+            <%= render partial: "./_checksum.ecr" %>
           </td>
           <td class="text-end"><% if users.empty? %>0<% else %><span title="<%= h(users.join(", ")) %>"><%= users.size %></span><% end %></td>
           <td>
             <form method="post" action="/system/images/systems/<%= h(URI.encode_path_segment(image.name)) %>/<%= image.enabled? ? "disable" : "enable" %>">
-              <%= csrf_field(env) %>
+              <%= csrf_field(context) %>
               <div class="form-check form-switch mb-0">
                 <input class="form-check-input" type="checkbox" role="switch" id="system_<%= h(image.name) %>" data-images-switch<%= checked(image.enabled?) %><%= choice.try(&.default?) ? " disabled" : "" %>>
                 <label class="form-check-label visually-hidden" for="system_<%= h(image.name) %>">Offer <%= h(label) %></label>
@@ -218,13 +218,13 @@
             <div class="d-flex justify-content-end gap-2">
               <% if image.enabled? && !choice.try(&.default?) %>
               <form method="post" action="/system/images/systems/<%= h(URI.encode_path_segment(image.name)) %>/default">
-                <%= csrf_field(env) %>
+                <%= csrf_field(context) %>
                 <button class="btn btn-sm btn-outline-secondary" type="submit">Make default</button>
               </form>
               <% end %>
               <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#modal_image_<%= image.id %>">Edit</button>
               <form method="post" action="/system/images/custom/<%= image.id %>/delete" data-images-confirm="Delete <%= h(label) %>? Every host deletes its copy too.">
-                <%= csrf_field(env) %>
+                <%= csrf_field(context) %>
                 <button class="btn btn-sm btn-outline-secondary" type="submit"<%= users.empty? ? "" : %( disabled title="#{h(users.join(", "))} #{users.size == 1 ? "was" : "were"} made from it") %>>Delete</button>
               </form>
             </div>
@@ -238,7 +238,7 @@
   <div class="modal fade" id="modal_image_<%= image.id %>" tabindex="-1" aria-labelledby="modal_image_<%= image.id %>_title" aria-hidden="true">
     <div class="modal-dialog">
       <form class="modal-content" method="post" action="/system/images/custom/<%= image.id %>" autocomplete="off">
-        <%= csrf_field(env) %>
+        <%= csrf_field(context) %>
         <div class="modal-header">
           <h2 class="modal-title h5" id="modal_image_<%= image.id %>_title">Edit <%= h(Hotdish::VMs::Images.label_for(image)) %></h2>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>

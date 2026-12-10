@@ -39,512 +39,116 @@ module Hotdish
         Log = ::Log.for("web.vms")
 
         def self.routes : Nil
-          get "/vms" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/vms/new" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).new_vm
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/vms/new/name" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).suggest_name
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/bulk" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).bulk
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/bulk" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_bulk
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/vms/:name" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).show
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/vms/:name/settings/:section" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).show
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/start" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).start
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/stop" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).stop
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/force-off" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).force_off
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/reboot" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).reboot
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/protect" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).protect
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/notes" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).notes
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/resize" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).resize
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/ip" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).change_ip
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/ips" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).add_ip
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/ips/remove" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).remove_ip
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/run" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).run
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/run-scripts" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).run_scripts
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/integrations/:integration/install" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).install_integration
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/integrations/:integration/remove" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).remove_integration
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/firewalls" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).firewalls
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/firewalls/retry" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).retry_firewalls
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/ssh-keys/:key_id/push" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).push_ssh_key
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/ssh-keys/:key_id/revoke" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).revoke_ssh_key
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/password" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).reset_password
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/password/remove" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).remove_password
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/delete" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).delete
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/cleanup" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).cleanup
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/reinstall" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).reinstall
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/vms/:name/move" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).move_page
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/move" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).move
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms/:name/move" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_move_destinations
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms/:name/move/check" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_check_move
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/move" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_move
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/config" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).change_config
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/dns" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).set_dns
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/restart" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).restart_now
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/restart/schedule" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).schedule_restart
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/restart/cancel" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).cancel_restart
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms/:name/events" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_events
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms/:name/config" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_config
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/config" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_change_config
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/dns" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_dns
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/restart" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_restart
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/restart/cancel" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_restart_cancel
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/features" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).enable_features
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/vms/:name/limits" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).set_limits
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/os" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_os
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms/placement" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_placement
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms/:name" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_show
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_create
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/start" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_start
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/stop" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_stop
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/force-off" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_force_off
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/reboot" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_reboot
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/resize" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_resize
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/ip" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_change_ip
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/ips" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_add_ip
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/ips/remove" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_remove_ip
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/exec" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_exec
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms/:name/integrations" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_integrations
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/integrations/:integration/install" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_install_integration
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/integrations/:integration/remove" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_remove_integration
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/run-scripts" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_run_scripts
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms/:name/delete-preview" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_delete_preview
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/delete" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_delete
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/cleanup" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_cleanup
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/reinstall" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_reinstall
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms/:name/limits" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_limits
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/limits" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_set_limits
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms/:name/features" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_features
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/features" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_enable_features
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/protect" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_protect
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/notes" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_notes
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/vms/:name/firewalls" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_firewalls
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/firewalls" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_assign_firewalls
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/ssh-keys/:key_id/push" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_push_ssh_key
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/ssh-keys/:key_id/revoke" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_revoke_ssh_key
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/password" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_reset_password
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/api/v1/vms/:name/password/remove" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).api_remove_password
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/vms", Hotdish::Web::Controllers::VMsController, :index
+            route :head, "/vms", Hotdish::Web::Controllers::VMsController, :index
+            route :get, "/vms/new", Hotdish::Web::Controllers::VMsController, :new_vm
+            route :head, "/vms/new", Hotdish::Web::Controllers::VMsController, :new_vm
+            route :get, "/vms/new/name", Hotdish::Web::Controllers::VMsController, :suggest_name
+            route :head, "/vms/new/name", Hotdish::Web::Controllers::VMsController, :suggest_name
+            route :post, "/vms", Hotdish::Web::Controllers::VMsController, :create
+            route :post, "/vms/bulk", Hotdish::Web::Controllers::VMsController, :bulk
+            route :post, "/api/v1/vms/bulk", Hotdish::Web::Controllers::VMsController, :api_bulk
+            route :get, "/vms/:name", Hotdish::Web::Controllers::VMsController, :show
+            route :head, "/vms/:name", Hotdish::Web::Controllers::VMsController, :show
+            route :get, "/vms/:name/settings/:section", Hotdish::Web::Controllers::VMsController, :show
+            route :head, "/vms/:name/settings/:section", Hotdish::Web::Controllers::VMsController, :show
+            route :post, "/vms/:name/start", Hotdish::Web::Controllers::VMsController, :start
+            route :post, "/vms/:name/stop", Hotdish::Web::Controllers::VMsController, :stop
+            route :post, "/vms/:name/force-off", Hotdish::Web::Controllers::VMsController, :force_off
+            route :post, "/vms/:name/reboot", Hotdish::Web::Controllers::VMsController, :reboot
+            route :post, "/vms/:name/protect", Hotdish::Web::Controllers::VMsController, :protect
+            route :post, "/vms/:name/notes", Hotdish::Web::Controllers::VMsController, :notes
+            route :post, "/vms/:name/resize", Hotdish::Web::Controllers::VMsController, :resize
+            route :post, "/vms/:name/ip", Hotdish::Web::Controllers::VMsController, :change_ip
+            route :post, "/vms/:name/ips", Hotdish::Web::Controllers::VMsController, :add_ip
+            route :post, "/vms/:name/ips/remove", Hotdish::Web::Controllers::VMsController, :remove_ip
+            route :post, "/vms/:name/run", Hotdish::Web::Controllers::VMsController, :run
+            route :post, "/vms/:name/run-scripts", Hotdish::Web::Controllers::VMsController, :run_scripts
+            route :post, "/vms/:name/integrations/:integration/install", Hotdish::Web::Controllers::VMsController, :install_integration
+            route :post, "/vms/:name/integrations/:integration/remove", Hotdish::Web::Controllers::VMsController, :remove_integration
+            route :post, "/vms/:name/firewalls", Hotdish::Web::Controllers::VMsController, :firewalls
+            route :post, "/vms/:name/firewalls/retry", Hotdish::Web::Controllers::VMsController, :retry_firewalls
+            route :post, "/vms/:name/ssh-keys/:key_id/push", Hotdish::Web::Controllers::VMsController, :push_ssh_key
+            route :post, "/vms/:name/ssh-keys/:key_id/revoke", Hotdish::Web::Controllers::VMsController, :revoke_ssh_key
+            route :post, "/vms/:name/password", Hotdish::Web::Controllers::VMsController, :reset_password
+            route :post, "/vms/:name/password/remove", Hotdish::Web::Controllers::VMsController, :remove_password
+            route :post, "/vms/:name/delete", Hotdish::Web::Controllers::VMsController, :delete
+            route :post, "/vms/:name/cleanup", Hotdish::Web::Controllers::VMsController, :cleanup
+            route :post, "/vms/:name/reinstall", Hotdish::Web::Controllers::VMsController, :reinstall
+            route :get, "/vms/:name/move", Hotdish::Web::Controllers::VMsController, :move_page
+            route :head, "/vms/:name/move", Hotdish::Web::Controllers::VMsController, :move_page
+            route :post, "/vms/:name/move", Hotdish::Web::Controllers::VMsController, :move
+            route :get, "/api/v1/vms/:name/move", Hotdish::Web::Controllers::VMsController, :api_move_destinations
+            route :head, "/api/v1/vms/:name/move", Hotdish::Web::Controllers::VMsController, :api_move_destinations
+            route :get, "/api/v1/vms/:name/move/check", Hotdish::Web::Controllers::VMsController, :api_check_move
+            route :head, "/api/v1/vms/:name/move/check", Hotdish::Web::Controllers::VMsController, :api_check_move
+            route :post, "/api/v1/vms/:name/move", Hotdish::Web::Controllers::VMsController, :api_move
+            route :post, "/vms/:name/config", Hotdish::Web::Controllers::VMsController, :change_config
+            route :post, "/vms/:name/dns", Hotdish::Web::Controllers::VMsController, :set_dns
+            route :post, "/vms/:name/restart", Hotdish::Web::Controllers::VMsController, :restart_now
+            route :post, "/vms/:name/restart/schedule", Hotdish::Web::Controllers::VMsController, :schedule_restart
+            route :post, "/vms/:name/restart/cancel", Hotdish::Web::Controllers::VMsController, :cancel_restart
+            route :get, "/api/v1/vms/:name/events", Hotdish::Web::Controllers::VMsController, :api_events
+            route :head, "/api/v1/vms/:name/events", Hotdish::Web::Controllers::VMsController, :api_events
+            route :get, "/api/v1/vms/:name/config", Hotdish::Web::Controllers::VMsController, :api_config
+            route :head, "/api/v1/vms/:name/config", Hotdish::Web::Controllers::VMsController, :api_config
+            route :post, "/api/v1/vms/:name/config", Hotdish::Web::Controllers::VMsController, :api_change_config
+            route :post, "/api/v1/vms/:name/dns", Hotdish::Web::Controllers::VMsController, :api_dns
+            route :post, "/api/v1/vms/:name/restart", Hotdish::Web::Controllers::VMsController, :api_restart
+            route :post, "/api/v1/vms/:name/restart/cancel", Hotdish::Web::Controllers::VMsController, :api_restart_cancel
+            route :post, "/vms/:name/features", Hotdish::Web::Controllers::VMsController, :enable_features
+            route :post, "/vms/:name/limits", Hotdish::Web::Controllers::VMsController, :set_limits
+            route :get, "/api/v1/vms", Hotdish::Web::Controllers::VMsController, :api_index
+            route :head, "/api/v1/vms", Hotdish::Web::Controllers::VMsController, :api_index
+            route :get, "/api/v1/os", Hotdish::Web::Controllers::VMsController, :api_os
+            route :head, "/api/v1/os", Hotdish::Web::Controllers::VMsController, :api_os
+            route :get, "/api/v1/vms/placement", Hotdish::Web::Controllers::VMsController, :api_placement
+            route :head, "/api/v1/vms/placement", Hotdish::Web::Controllers::VMsController, :api_placement
+            route :get, "/api/v1/vms/:name", Hotdish::Web::Controllers::VMsController, :api_show
+            route :head, "/api/v1/vms/:name", Hotdish::Web::Controllers::VMsController, :api_show
+            route :post, "/api/v1/vms", Hotdish::Web::Controllers::VMsController, :api_create
+            route :post, "/api/v1/vms/:name/start", Hotdish::Web::Controllers::VMsController, :api_start
+            route :post, "/api/v1/vms/:name/stop", Hotdish::Web::Controllers::VMsController, :api_stop
+            route :post, "/api/v1/vms/:name/force-off", Hotdish::Web::Controllers::VMsController, :api_force_off
+            route :post, "/api/v1/vms/:name/reboot", Hotdish::Web::Controllers::VMsController, :api_reboot
+            route :post, "/api/v1/vms/:name/resize", Hotdish::Web::Controllers::VMsController, :api_resize
+            route :post, "/api/v1/vms/:name/ip", Hotdish::Web::Controllers::VMsController, :api_change_ip
+            route :post, "/api/v1/vms/:name/ips", Hotdish::Web::Controllers::VMsController, :api_add_ip
+            route :post, "/api/v1/vms/:name/ips/remove", Hotdish::Web::Controllers::VMsController, :api_remove_ip
+            route :post, "/api/v1/vms/:name/exec", Hotdish::Web::Controllers::VMsController, :api_exec
+            route :get, "/api/v1/vms/:name/integrations", Hotdish::Web::Controllers::VMsController, :api_integrations
+            route :head, "/api/v1/vms/:name/integrations", Hotdish::Web::Controllers::VMsController, :api_integrations
+            route :post, "/api/v1/vms/:name/integrations/:integration/install", Hotdish::Web::Controllers::VMsController, :api_install_integration
+            route :post, "/api/v1/vms/:name/integrations/:integration/remove", Hotdish::Web::Controllers::VMsController, :api_remove_integration
+            route :post, "/api/v1/vms/:name/run-scripts", Hotdish::Web::Controllers::VMsController, :api_run_scripts
+            route :get, "/api/v1/vms/:name/delete-preview", Hotdish::Web::Controllers::VMsController, :api_delete_preview
+            route :head, "/api/v1/vms/:name/delete-preview", Hotdish::Web::Controllers::VMsController, :api_delete_preview
+            route :post, "/api/v1/vms/:name/delete", Hotdish::Web::Controllers::VMsController, :api_delete
+            route :post, "/api/v1/vms/:name/cleanup", Hotdish::Web::Controllers::VMsController, :api_cleanup
+            route :post, "/api/v1/vms/:name/reinstall", Hotdish::Web::Controllers::VMsController, :api_reinstall
+            route :get, "/api/v1/vms/:name/limits", Hotdish::Web::Controllers::VMsController, :api_limits
+            route :head, "/api/v1/vms/:name/limits", Hotdish::Web::Controllers::VMsController, :api_limits
+            route :post, "/api/v1/vms/:name/limits", Hotdish::Web::Controllers::VMsController, :api_set_limits
+            route :get, "/api/v1/vms/:name/features", Hotdish::Web::Controllers::VMsController, :api_features
+            route :head, "/api/v1/vms/:name/features", Hotdish::Web::Controllers::VMsController, :api_features
+            route :post, "/api/v1/vms/:name/features", Hotdish::Web::Controllers::VMsController, :api_enable_features
+            route :post, "/api/v1/vms/:name/protect", Hotdish::Web::Controllers::VMsController, :api_protect
+            route :post, "/api/v1/vms/:name/notes", Hotdish::Web::Controllers::VMsController, :api_notes
+            route :get, "/api/v1/vms/:name/firewalls", Hotdish::Web::Controllers::VMsController, :api_firewalls
+            route :head, "/api/v1/vms/:name/firewalls", Hotdish::Web::Controllers::VMsController, :api_firewalls
+            route :post, "/api/v1/vms/:name/firewalls", Hotdish::Web::Controllers::VMsController, :api_assign_firewalls
+            route :post, "/api/v1/vms/:name/ssh-keys/:key_id/push", Hotdish::Web::Controllers::VMsController, :api_push_ssh_key
+            route :post, "/api/v1/vms/:name/ssh-keys/:key_id/revoke", Hotdish::Web::Controllers::VMsController, :api_revoke_ssh_key
+            route :post, "/api/v1/vms/:name/password", Hotdish::Web::Controllers::VMsController, :api_reset_password
+            route :post, "/api/v1/vms/:name/password/remove", Hotdish::Web::Controllers::VMsController, :api_remove_password
           end
         end
 
         def self.page_routes : Nil
-          get "/vms/:name/:tab" do |env|
-            Hotdish::Web::Controllers::VMsController.new(env).show
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/vms/:name/:tab", Hotdish::Web::Controllers::VMsController, :show
+            route :head, "/vms/:name/:tab", Hotdish::Web::Controllers::VMsController, :show
           end
         end
 
@@ -767,7 +371,7 @@ module Hotdish
 
         def api_install_integration : String
           Api.vm(context) do |vm|
-            job_id = Hotdish::VMs::Service.install_integration(vm, context.params.url["integration"], actor(context))
+            job_id = Hotdish::VMs::Service.install_integration(vm, request.matched_route.params["integration"], actor(context))
             response.status_code = 202
             {job_id: job_id}.to_json
           end
@@ -775,7 +379,7 @@ module Hotdish
 
         def api_remove_integration : String
           Api.vm(context) do |vm|
-            job_id = Hotdish::VMs::Service.remove_integration(vm, context.params.url["integration"], actor(context))
+            job_id = Hotdish::VMs::Service.remove_integration(vm, request.matched_route.params["integration"], actor(context))
             response.status_code = 202
             {job_id: job_id}.to_json
           end
@@ -917,7 +521,7 @@ module Hotdish
 
         def api_ssh_key(push : Bool) : String
           Api.vm(context) do |vm|
-            key_id = context.params.url["key_id"].to_i64? || raise Hotdish::VMs::ValidationError.new("#{context.params.url["key_id"]} isn't an SSH key id")
+            key_id = request.matched_route.params["key_id"].to_i64? || raise Hotdish::VMs::ValidationError.new("#{request.matched_route.params["key_id"]} isn't an SSH key id")
             if push
               Hotdish::VMs::Service.push_ssh_key(vm, key_id, actor(context))
             else
@@ -965,14 +569,13 @@ module Hotdish
             domains.map { |domain| {host, domain} }
           end
           host_names = hosts.to_h { |host| {host.id, host.name} }
-          context.set "scripts", "js/vms.js js/vm_list.js"
-          env = context
-          render "src/views/vms/index.ecr", "src/views/layout.ecr"
+          context.page.scripts = "js/vms.js js/vm_list.js"
+          render "vms/index.ecr"
         end
 
         def bulk : String
-          fields = Params.from_form(context.params.body)
-          back = VmList::Params.from(context.params.body).path
+          fields = Params.from_form(RequestData.form(context))
+          back = VmList::Params.from(RequestData.form(context)).path
           begin
             outcome = BulkActions.run(Params.text(fields, "action") || "", Params.list(fields, "vm_names") || [] of String, actor(context))
             redirect_with(context, back, outcome.flash_kind, outcome.flash_text)
@@ -1001,13 +604,12 @@ module Hotdish
           free_addresses = free_addresses.select { |free| open_ids.includes?(free.host_id) }
           private_choices = VMPresenter.private_choices.select { |choice| open_ids.includes?(choice.host_id) }
           placement = PlacementPresenter.for_form(form, hosts)
-          context.set "scripts", "js/vms.js js/new_vm.js"
-          env = context
-          render "src/views/vms/new.ecr", "src/views/layout.ecr"
+          context.page.scripts = "js/vms.js js/new_vm.js"
+          render "vms/new.ecr"
         end
 
         def create : String
-          fields = Params.from_form(context.params.body)
+          fields = Params.from_form(RequestData.form(context))
           begin
             choice = Params.password_choice(fields)
             params = Params.create(fields, choice)
@@ -1028,11 +630,11 @@ module Hotdish
         end
 
         def show(error : String? = nil, agent_dead : Bool = false, forced_tab : String? = nil) : String
-          name = context.params.url["name"]
+          name = request.matched_route.params["name"]
           vm = Hotdish::VMs::Repo.find_by_name?(name)
           return vm_not_found(name) unless vm
-          section = context.params.url["section"]?
-          tab = section ? "settings" : context.params.url["tab"]?
+          section = request.matched_route.params["section"]?
+          tab = section ? "settings" : request.matched_route.params["tab"]?
           unless forced_tab
             if target = VMPresenter.redirect_for(vm.name, tab, section, context.request.query_params)
               Web.redirect(context, target, 301)
@@ -1047,11 +649,10 @@ module Hotdish
           page.agent_dead = agent_dead
           title = vm.name
           nav = "vms"
-          context.set "scripts", "vendor/uplot/uPlot.iife.min.js js/charts.js js/vms.js js/system.js"
-          context.set "scripts", "#{(context.get?("scripts").try(&.as?(String)) || "")} js/setup_steps.js" if vm.provisioning? && page.active_job
-          context.set "styles", "vendor/uplot/uPlot.min.css"
-          env = context
-          render "src/views/vms/show.ecr", "src/views/layout.ecr"
+          context.page.scripts = "vendor/uplot/uPlot.iife.min.js js/charts.js js/vms.js js/system.js"
+          context.page.scripts = "#{context.page.scripts} js/setup_steps.js" if vm.provisioning? && page.active_job
+          context.page.styles = "vendor/uplot/uPlot.min.css"
+          render "vms/show.ecr"
         end
 
         def power(action : String) : String
@@ -1069,7 +670,7 @@ module Hotdish
 
         def protect : String
           with_vm do |vm|
-            fields = Params.from_form(context.params.body)
+            fields = Params.from_form(RequestData.form(context))
             on = Params.bool(Params.text(fields, "protected"), true)
             Hotdish::VMs::Service.set_protected(vm, on, Params.text(fields, "confirm_name"), actor(context))
             redirect_with(context, back_path(vm), "success", on ? "#{vm.name} is protected. Stop, force off, reinstall, delete, restore in place and snapshot roll-back are blocked until you turn protection off." : "Protection is off on #{vm.name}. Everything protection blocked works on it again.")
@@ -1078,14 +679,14 @@ module Hotdish
 
         def notes : String
           with_vm do |vm|
-            Hotdish::VMs::Service.update_notes(vm, context.params.body["notes"]? || "", actor(context))
+            Hotdish::VMs::Service.update_notes(vm, RequestData.form(context)["notes"]? || "", actor(context))
             redirect_with(context, back_path(vm), "success", "Saved the notes for #{vm.name}.")
           end
         end
 
         def resize : String
           with_vm do |vm|
-            change = Params.resize(Params.from_form(context.params.body))
+            change = Params.resize(Params.from_form(RequestData.form(context)))
             job_id = Hotdish::VMs::Service.resize(vm, change.vcpus, change.ram_mb, change.disk_gb, change.restart, actor(context))
             if job_id
               redirect_with(context, "/jobs/#{job_id}", "success", "Resized #{vm.name}. Restarting it now.")
@@ -1097,7 +698,7 @@ module Hotdish
 
         def change_ip : String
           with_vm do |vm|
-            fields = Params.from_form(context.params.body)
+            fields = Params.from_form(RequestData.form(context))
             job_id = Hotdish::VMs::Service.change_ip(vm, Params.address(fields), actor(context), Params.family(fields))
             redirect_with(context, VMPresenter.path(vm.name), "success", "Changing the address of #{vm.name} (job #{job_id}).")
           rescue error : Hotdish::VMs::AgentDeadError
@@ -1108,7 +709,7 @@ module Hotdish
 
         def add_ip : String
           with_vm do |vm|
-            fields = Params.from_form(context.params.body)
+            fields = Params.from_form(RequestData.form(context))
             job_id = Hotdish::VMs::Service.add_ip(vm, Params.address(fields), actor(context), Params.family(fields))
             redirect_with(context, "/jobs/#{job_id}", "success", "Adding another address to #{vm.name}.")
           end
@@ -1116,7 +717,7 @@ module Hotdish
 
         def remove_ip : String
           with_vm do |vm|
-            address = Params.text(Params.from_form(context.params.body), "address") || raise Hotdish::VMs::ValidationError.new("say which address to remove")
+            address = Params.text(Params.from_form(RequestData.form(context)), "address") || raise Hotdish::VMs::ValidationError.new("say which address to remove")
             job_id = Hotdish::VMs::Service.remove_ip(vm, address, actor(context))
             redirect_with(context, "/jobs/#{job_id}", "success", "Removing #{address} from #{vm.name}.")
           end
@@ -1124,7 +725,7 @@ module Hotdish
 
         def run : String
           with_vm do |vm|
-            command = Params.command(Params.from_form(context.params.body))
+            command = Params.command(Params.from_form(RequestData.form(context)))
             result = Hotdish::VMs::Service.run_command(vm, command, actor(context))
             redirect_with(context, VMPresenter.settings_path(vm.name, "setup", "run-command"), result.success? ? "success" : "warning", VMPresenter.run_summary(result))
           end
@@ -1132,14 +733,14 @@ module Hotdish
 
         def run_scripts : String
           with_vm do |vm|
-            job_id = Hotdish::VMs::Service.run_scripts(vm, Params.script_ids(Params.from_form(context.params.body)), actor(context))
+            job_id = Hotdish::VMs::Service.run_scripts(vm, Params.script_ids(Params.from_form(RequestData.form(context))), actor(context))
             redirect_with(context, "/jobs/#{job_id}", "success", "Running scripts on #{vm.name}.")
           end
         end
 
         def integration(install : Bool) : String
           with_vm do |vm|
-            id = context.params.url["integration"]
+            id = request.matched_route.params["integration"]
             title = Hotdish::GuestIntegrations.find!(id).title
             if install
               job_id = Hotdish::VMs::Service.install_integration(vm, id, actor(context))
@@ -1153,7 +754,7 @@ module Hotdish
 
         def firewalls : String
           with_vm do |vm|
-            ids = Params.firewall_ids(Params.from_form(context.params.body))
+            ids = Params.firewall_ids(Params.from_form(RequestData.form(context)))
             job_id = Hotdish::Firewalls::Service.assign(vm, ids, actor(context))
             message = ids.empty? ? "Taking the firewall off #{vm.name} (job #{job_id})." : "Updating the firewall on #{vm.name} (job #{job_id})."
             redirect_with(context, VMPresenter.path(vm.name, "/network#firewall"), "success", message)
@@ -1169,7 +770,7 @@ module Hotdish
 
         def ssh_key(push : Bool) : String
           with_vm do |vm|
-            key_id = context.params.url["key_id"].to_i64? || raise Hotdish::VMs::ValidationError.new("#{context.params.url["key_id"]} isn't an SSH key id")
+            key_id = request.matched_route.params["key_id"].to_i64? || raise Hotdish::VMs::ValidationError.new("#{request.matched_route.params["key_id"]} isn't an SSH key id")
             key = Hotdish::SSHKeys.find?(key_id)
             label = key.try(&.name) || "the key"
             if push
@@ -1188,14 +789,13 @@ module Hotdish
           current = Hotdish::VMs::Repo.find?(vm.id) || vm
           username = current.username.presence || "the VM's user"
           response.headers["Cache-Control"] = "no-store"
-          context.set "scripts", "js/vms.js"
-          env = context
-          render "src/views/vms/password.ecr", "src/views/layout.ecr"
+          context.page.scripts = "js/vms.js"
+          render "vms/password.ecr"
         end
 
         def reset_password : String
           with_vm do |vm|
-            choice = Params.password_choice(Params.from_form(context.params.body))
+            choice = Params.password_choice(Params.from_form(RequestData.form(context)))
             Hotdish::VMs::Service.reset_password(vm, choice.password, choice.password_hash, actor(context), !choice.generated.nil?)
             if generated = choice.generated
               next password_page(vm, generated, false, Hotdish::VMs::Passwords.state(vm.id).ssh)
@@ -1213,21 +813,21 @@ module Hotdish
 
         def delete : String
           with_vm do |vm|
-            job_id = Hotdish::VMs::Service.delete(vm, Params.confirm_name(Params.from_form(context.params.body)), actor(context))
+            job_id = Hotdish::VMs::Service.delete(vm, Params.confirm_name(Params.from_form(RequestData.form(context))), actor(context))
             redirect_with(context, "/jobs/#{job_id}", "success", "Deleting #{vm.name}.")
           end
         end
 
         def reinstall : String
           with_vm do |vm|
-            fields = Params.from_form(context.params.body)
+            fields = Params.from_form(RequestData.form(context))
             Hotdish::VMs::Service.reinstall(vm, Params.reinstall(fields), Params.confirm_name(fields), actor(context))
             redirect_with(context, VMPresenter.path(vm.name), "success", "Reinstalling #{vm.name}.")
           end
         end
 
         def move_page : String
-          name = context.params.url["name"]
+          name = request.matched_route.params["name"]
           vm = Hotdish::VMs::Repo.find_by_name?(name)
           return vm_not_found(name) unless vm
           title = "Move #{vm.name}"
@@ -1244,14 +844,13 @@ module Hotdish
               check_error = VMPresenter.sentence(error.message)
             end
           end
-          context.set "scripts", "js/vms.js"
-          env = context
-          render "src/views/vms/move.ecr", "src/views/layout.ecr"
+          context.page.scripts = "js/vms.js"
+          render "vms/move.ecr"
         end
 
         def move : String
           with_vm do |vm|
-            fields = Params.from_form(context.params.body)
+            fields = Params.from_form(RequestData.form(context))
             host_id = Params.existing_host_id(fields)
             force_off = Params.bool(Params.text(fields, "force_off"), false)
             by_hand = Params.bool(Params.text(fields, "network_by_hand"), false)
@@ -1262,7 +861,7 @@ module Hotdish
 
         def set_limits : String
           with_vm do |vm|
-            limits = Params.limits(Params.from_form(context.params.body), Hotdish::VMs::Service.limits(vm))
+            limits = Params.limits(Params.from_form(RequestData.form(context)), Hotdish::VMs::Service.limits(vm))
             Hotdish::VMs::Service.set_limits(vm, limits, actor(context))
             message = limits.none? ? "#{vm.name} has no speed limits now." : "Saved. Speed limits are in effect on #{vm.name}."
             redirect_with(context, VMPresenter.settings_path(vm.name, "resources", "speed-limits"), "success", message)
@@ -1297,7 +896,7 @@ module Hotdish
 
         def change_config : String
           with_vm do |vm|
-            fields = Params.from_form(context.params.body)
+            fields = Params.from_form(RequestData.form(context))
             result = Hotdish::VMs::Service.change_config(vm, Params.text(fields, "cpu_mode"), Params.flag(fields, "watchdog"), Params.flag(fields, "autostart"), actor(context), Params.flag(fields, "return_memory"))
             message = result.pending.waiting? ? "Saved. The changes wait for #{vm.name} to restart. The top of the page lists what's waiting." : "Saved."
             message = ([message] + result.notes.map { |note| VMPresenter.sentence(note) }).join(" ")
@@ -1307,7 +906,7 @@ module Hotdish
 
         def set_dns : String
           with_vm do |vm|
-            fields = Params.from_form(context.params.body)
+            fields = Params.from_form(RequestData.form(context))
             entries = Params.bool(Params.text(fields, "use_range"), false) ? [] of String : Params.words(fields, "dns")
             job_id = Hotdish::VMs::Service.set_dns(vm, entries, actor(context))
             redirect_with(context, "/jobs/#{job_id}", "success", "Changing the DNS servers on #{vm.name}.")
@@ -1323,7 +922,7 @@ module Hotdish
 
         def schedule_restart : String
           with_vm do |vm|
-            at = VMPresenter.parse_datetime(Params.text(Params.from_form(context.params.body), "at"))
+            at = VMPresenter.parse_datetime(Params.text(Params.from_form(RequestData.form(context)), "at"))
             scheduled = Hotdish::VMs::Restarts.schedule(vm, at, actor(context))
             redirect_with(context, back_path(vm), "success", "Scheduled a restart of #{vm.name} for #{timestamp(scheduled.run_at)}.")
           end
@@ -1338,7 +937,7 @@ module Hotdish
 
         def cleanup : String
           with_vm do |vm|
-            job_id = Hotdish::VMs::Service.cleanup(vm, Params.confirm_name(Params.from_form(context.params.body)), actor(context))
+            job_id = Hotdish::VMs::Service.cleanup(vm, Params.confirm_name(Params.from_form(RequestData.form(context))), actor(context))
             redirect_with(context, "/jobs/#{job_id}", "success", "Cleaning up #{vm.name}.")
           end
         end

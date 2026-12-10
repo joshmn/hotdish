@@ -4,7 +4,7 @@
 <div class="alert alert-danger" role="alert"><%= h(error) %></div>
 <% end %>
 <form method="post" action="/login/totp">
-  <%= csrf_field(env) %>
+  <%= csrf_field(context) %>
   <div class="mb-4">
     <label class="form-label" for="login_code">Code</label>
     <input class="form-control form-control-lg font-monospace" id="login_code" name="code" type="text" inputmode="text" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required autofocus>
@@ -13,6 +13,6 @@
   <button class="btn btn-primary w-100 mb-3" type="submit">Sign in</button>
 </form>
 <form method="post" action="/logout">
-  <%= csrf_field(env) %>
+  <%= csrf_field(context) %>
   <button class="btn btn-link px-0" type="submit">Sign out instead</button>
 </form>

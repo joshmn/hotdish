@@ -35,6 +35,15 @@ private def golden_body : String
 end
 
 describe "Images over HTTP" do
+  it "does not dispatch image mutation actions for OPTIONS requests from a read-only token" do
+    images_host
+    browser = WebBrowser.token("read")
+    choice = Hotdish::VMs::Systems.all.find!(&.enabled?)
+    reply = browser.send("OPTIONS", "/system/images/systems/#{choice.id}/disable", nil, {} of String => String)
+    reply.status.should eq(405)
+    Hotdish::VMs::Systems.all.find! { |system| system.id == choice.id }.enabled?.should be_true
+  end
+
   it "renders the page with systems, the server's images and the custom form" do
     host = images_host
     host.image_files = [Hotdish::HostTypes::ImageFile.new("noble-server-cloudimg-amd64.img", 600_000_000_i64, 10_i64, "ab" * 32, nil, nil, "Tue, 02 Dec 2026 10:00:00 GMT", 20_i64)]

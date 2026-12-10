@@ -10,29 +10,14 @@ module Hotdish
         include Presenters::AuditEntries
 
         def self.routes : Nil
-          get "/audit" do |env|
-            AuditController.new(env).index
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/audit.csv" do |env|
-            AuditController.new(env).download
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          post "/audit/verify" do |env|
-            AuditController.new(env).verify_chain
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
-          end
-          get "/api/v1/audit" do |env|
-            AuditController.new(env).api_list
-          rescue error : Hotdish::Web::Halt
-            env.response.status_code = error.status
-            error.body
+          Amber::Server.router.draw :web do
+            route :get, "/audit", AuditController, :index
+            route :head, "/audit", AuditController, :index
+            route :get, "/audit.csv", AuditController, :download
+            route :head, "/audit.csv", AuditController, :download
+            route :post, "/audit/verify", AuditController, :verify_chain
+            route :get, "/api/v1/audit", AuditController, :api_list
+            route :head, "/api/v1/audit", AuditController, :api_list
           end
         end
 
@@ -46,8 +31,7 @@ module Hotdish
           pages = Math.max(1, ((total + PER_PAGE - 1) // PER_PAGE).to_i)
           current_page = Math.min(current_page, pages)
           rows = problems.empty? ? entries(filter, PER_PAGE, (current_page - 1) * PER_PAGE) : [] of Hotdish::Audit::Entry
-          env = context
-          render "src/views/audit/index.ecr", "src/views/layout.ecr"
+          render "audit/index.ecr"
         end
 
         def download : String?
