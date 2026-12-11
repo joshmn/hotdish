@@ -1,12 +1,12 @@
 <% vm = page.vm %>
 <% pending = page.pending %>
 <% scheduled = page.restart %>
-<% waiting = pending.try(&.changes) || [] of Hotdish::VMs::Pending::Change %>
+<% waiting = details.pending_changes %>
 <% if vm.ready? && (!waiting.empty? || scheduled) && page.tab != "overview" %>
 <div class="alert alert-warning py-2 mb-4" role="status" data-restart-line><%= h(waiting.empty? ? "A restart is scheduled #{time_ago(scheduled.not_nil!.run_at)}." : (waiting.size == 1 ? "1 change needs a restart." : "#{waiting.size} changes need a restart.")) %> <a class="alert-link" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>#pending-restart">Review</a></div>
 <% elsif vm.ready? && (!waiting.empty? || scheduled) %>
 <% path = Hotdish::Web::VMPresenter.path(vm.name) %>
-<% default_at = Hotdish::Web::VMPresenter.default_restart_at %>
+<% default_at = details.restart_at %>
 <section class="alert alert-warning mb-4" id="pending-restart" aria-labelledby="pending_restart_title">
   <% if waiting.empty? %>
   <h2 class="h6 mb-1" id="pending_restart_title">Restart scheduled</h2>
@@ -51,7 +51,7 @@
       <input type="hidden" name="tab" value="<%= h(page.tab) %>">
       <input type="hidden" name="section" value="<%= h(page.section) %>">
       <div>
-        <label class="form-label small mb-1" for="restart_at">Restart at (<%= h(Hotdish::Web::Upcoming.zone_label) %>)</label>
+        <label class="form-label small mb-1" for="restart_at">Restart at (<%= h(details.restart_zone) %>)</label>
         <input class="form-control form-control-sm" id="restart_at" name="at" type="datetime-local" required value="<%= h(Hotdish::Web::VMPresenter.datetime_value(scheduled.try(&.run_at) || default_at)) %>">
       </div>
       <button class="btn btn-sm btn-outline-secondary" type="submit"><%= scheduled ? "Change time" : "Schedule restart" %></button>
@@ -66,9 +66,9 @@
     <% end %>
   </div>
   <% if vm.protected? %>
-  <p class="small mb-0 mt-3">Protected VMs are shut down cleanly for a restart and never forced off. If <%= h(vm.name) %> hasn't shut down after <%= Hotdish::VMs::Service.shutdown_timeout.total_seconds.to_i %> seconds, the restart is abandoned and it keeps running.</p>
+  <p class="small mb-0 mt-3">Protected VMs are shut down cleanly for a restart and never forced off. If <%= h(vm.name) %> hasn't shut down after <%= details.shutdown_seconds %> seconds, the restart is abandoned and it keeps running.</p>
   <% else %>
-  <p class="small mb-0 mt-3">Hot Dish asks <%= h(vm.name) %> to shut down cleanly first. If it hasn't after <%= Hotdish::VMs::Service.shutdown_timeout.total_seconds.to_i %> seconds, Hot Dish forces it off.</p>
+  <p class="small mb-0 mt-3">Hot Dish asks <%= h(vm.name) %> to shut down cleanly first. If it hasn't after <%= details.shutdown_seconds %> seconds, Hot Dish forces it off.</p>
   <% end %>
 </section>
 <% end %>

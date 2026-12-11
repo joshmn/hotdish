@@ -1,7 +1,7 @@
 <% tab_path = Hotdish::Web::VMPresenter.path(vm.name, "/protect") %>
 <% schedule_path = Hotdish::Web::SnapshotsPresenter.schedule_path(vm.name) %>
-<% defaults = plan.defaults %>
-<% chosen = submitted || plan.override.values %>
+<% defaults = schedule_form.defaults %>
+<% chosen = schedule_form.chosen %>
 <nav aria-label="breadcrumb">
   <ol class="breadcrumb">
     <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
@@ -32,8 +32,8 @@
       <div class="col-md-6">
         <label class="form-label" for="snapshot_frequency">How often</label>
         <select class="form-select" id="snapshot_frequency" name="frequency">
-          <option value=""<%= selected(!chosen.has_key?("frequency")) %>>Default (<%= h(Hotdish::Snapshots::Policy::FREQUENCY_LABELS[defaults.frequency]) %>)</option>
-          <% Hotdish::Snapshots::Policy::FREQUENCY_LABELS.each do |value, label| %>
+          <option value=""<%= selected(!chosen.has_key?("frequency")) %>>Default (<%= h(schedule_form.frequencies[defaults.frequency]) %>)</option>
+          <% schedule_form.frequencies.each do |value, label| %>
           <option value="<%= h(value) %>"<%= selected(chosen["frequency"]? == value) %>><%= h(label) %></option>
           <% end %>
         </select>
@@ -50,8 +50,8 @@
       <div class="col-md-4">
         <label class="form-label" for="snapshot_weekday">Day</label>
         <select class="form-select" id="snapshot_weekday" name="weekday">
-          <option value=""<%= selected(!chosen.has_key?("weekday")) %>>Default (<%= h(Hotdish::Snapshots::Schedule::WEEKDAYS[defaults.weekday]) %>)</option>
-          <% Hotdish::Snapshots::Schedule::WEEKDAYS.each_with_index do |day, index| %>
+          <option value=""<%= selected(!chosen.has_key?("weekday")) %>>Default (<%= h(schedule_form.weekdays[defaults.weekday]) %>)</option>
+          <% schedule_form.weekdays.each_with_index do |day, index| %>
           <option value="<%= index %>"<%= selected(chosen["weekday"]? == index.to_s) %>><%= h(day) %></option>
           <% end %>
         </select>
@@ -79,17 +79,17 @@
       </div>
       <div class="col-md-4">
         <label class="form-label" for="snapshot_keep">Keep the last</label>
-        <input class="form-control" id="snapshot_keep" name="keep" type="number" min="1" max="<%= Hotdish::Snapshots::Policy::KEEP_MAX %>" step="1" placeholder="Default (<%= defaults.keep %>)" value="<%= h(chosen["keep"]? || "") %>">
-        <div class="form-text">Automatic snapshots, 1 to <%= Hotdish::Snapshots::Policy::KEEP_MAX %>. A VM can have <%= Hotdish::Snapshots::Policy::KEEP_MAX %> snapshots in all.</div>
+        <input class="form-control" id="snapshot_keep" name="keep" type="number" min="1" max="<%= schedule_form.keep_max %>" step="1" placeholder="Default (<%= defaults.keep %>)" value="<%= h(chosen["keep"]? || "") %>">
+        <div class="form-text">Automatic snapshots, 1 to <%= schedule_form.keep_max %>. A VM can have <%= schedule_form.keep_max %> snapshots in all.</div>
       </div>
       <div class="col-md-4">
         <label class="form-label" for="snapshot_max_age_days">Delete after (days)</label>
-        <input class="form-control" id="snapshot_max_age_days" name="max_age_days" type="number" min="0" max="<%= Hotdish::Snapshots::Policy::AGE_MAX %>" step="1" placeholder="Default (<%= defaults.max_age_days %>)" value="<%= h(chosen["max_age_days"]? || "") %>">
+        <input class="form-control" id="snapshot_max_age_days" name="max_age_days" type="number" min="0" max="<%= schedule_form.age_max %>" step="1" placeholder="Default (<%= defaults.max_age_days %>)" value="<%= h(chosen["max_age_days"]? || "") %>">
         <div class="form-text">0 keeps them until the count above is reached.</div>
       </div>
       <div class="col-md-4">
         <label class="form-label" for="snapshot_max_gb">Disk space limit (GB)</label>
-        <input class="form-control" id="snapshot_max_gb" name="max_gb" type="number" min="0" max="<%= Hotdish::Snapshots::Policy::GB_MAX %>" step="1" placeholder="Default (<%= defaults.max_gb %>)" value="<%= h(chosen["max_gb"]? || "") %>">
+        <input class="form-control" id="snapshot_max_gb" name="max_gb" type="number" min="0" max="<%= schedule_form.size_max %>" step="1" placeholder="Default (<%= defaults.max_gb %>)" value="<%= h(chosen["max_gb"]? || "") %>">
         <div class="form-text">Disk space all of this VM's snapshots may use on the host. 0 means no limit.</div>
       </div>
       <div class="col-12">

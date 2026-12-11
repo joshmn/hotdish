@@ -8,13 +8,13 @@
 
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <form class="d-flex" method="get" action="/vms" role="search">
-    <% list.to_h.reject("q").each do |key, value| %><input type="hidden" name="<%= h(key) %>" value="<%= h(value) %>"><% end %>
+    <% search_filters.each do |key, value| %><input type="hidden" name="<%= h(key) %>" value="<%= h(value) %>"><% end %>
     <label class="visually-hidden" for="filter_query">Search VMs</label>
     <input class="form-control" id="filter_query" name="q" type="search" size="32" placeholder="Name, address or note" value="<%= h(list.q) %>">
     <button class="visually-hidden" type="submit">Search</button>
   </form>
   <% if hosts.size > 1 %>
-  <% host_name = hosts.find { |entry| entry.id == list.host }.try(&.name) %>
+  <% host_name = host_filter_name %>
   <div class="dropdown">
     <button class="btn btn-outline-secondary" id="filter_host" type="button" data-bs-toggle="dropdown" aria-expanded="false">Host <span class="text-body-secondary"><%= h(host_name || "All") %></span></button>
     <ul class="dropdown-menu">
@@ -77,7 +77,7 @@
       </tr>
     </thead>
     <tbody>
-      <% extra_disks = Hotdish::VMs::Disks.totals %>
+
       <% rows.each do |row| %>
       <% path = Hotdish::Web::VMPresenter.path(row.vm.name) %>
       <% note = Hotdish::Web::VmList.state_note(row.state, since[row.vm.id]?, now) %>

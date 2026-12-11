@@ -1,6 +1,6 @@
 <% vm = page.vm %>
 <% job = page.active_job.not_nil! %>
-<% steps = Hotdish::Web::SetupSteps.for_page(page, job) %>
+<% steps = details.setup.not_nil! %>
 <% started = job.started_at || job.created_at %>
 <nav aria-label="breadcrumb">
   <ol class="breadcrumb">

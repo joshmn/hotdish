@@ -19,7 +19,7 @@
           <% elsif row.status.not_configured? %>
           <div class="form-text">Set its endpoint under <a href="<%= h(integration.settings_path) %>">Settings, Integrations, <%= h(integration.title) %></a> first.</div>
           <% elsif row.status.unavailable? %>
-          <div class="form-text"><%= h(Hotdish::Web::VMPresenter.sentence(row.reason)) %></div>
+          <div class="form-text"><%= h(details.integration_reasons[integration.id]) %></div>
           <% end %>
         </div>
         <%= status_dot(tone, label) %>

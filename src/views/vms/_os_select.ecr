@@ -1,5 +1,5 @@
 <select class="form-select" id="<%= os_select_id %>" name="os">
-  <% Hotdish::VMs::Systems.groups(os_choices).each do |(_group, group_label, members)| %>
+  <% os_groups.each do |(_group, group_label, members)| %>
   <optgroup label="<%= h(group_label) %>">
     <% members.each do |choice| %>
     <option value="<%= h(choice.id) %>"<%= selected(choice.id == os_selected) %>><%= h(choice.label) %><%= choice.enabled? ? "" : " (turned off)" %><%= choice.custom? && choice.arches.size == 1 ? " (#{h(choice.arches.first)} only)" : "" %></option>

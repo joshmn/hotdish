@@ -1,8 +1,7 @@
-<% if install = Hotdish::VMs::IsoInstalls.find?(vm.id) %>
+<% if install = details.iso_install %>
 <% vm_path = Hotdish::Web::VMPresenter.path(vm.name) %>
-<% iso_addresses = Hotdish::VMs::Repo.addresses(vm.id) %>
-<% iso_primary = iso_addresses.find { |entry| entry.is_primary && !entry.ipv6? } || iso_addresses.find { |entry| !entry.ipv6? } %>
-<% iso_v6 = iso_addresses.find(&.ipv6?) %>
+<% iso_primary = details.iso_primary %>
+<% iso_v6 = details.iso_v6 %>
 <section class="card mb-4" id="iso-install">
   <div class="card-body">
     <h2 class="h5 card-title">Installed from an ISO</h2>
@@ -12,7 +11,7 @@
     <p class="mb-3"><%= h(vm.name) %> boots from <span class="font-monospace"><%= h(install.iso_name) %></span><% if drivers = install.drivers_iso_name %>, with <span class="font-monospace"><%= h(drivers) %></span> in a second CD drive<% end %>. Run the installer from the <a href="<%= h(vm_path) %>/vnc">VNC console</a>. When it asks about the network, enter these settings. The VM can only send traffic from this address, so anything else won't connect.</p>
     <% if primary = iso_primary %>
     <div class="row g-2 mb-3">
-      <% [{"Address", primary.address, "iso_net_address"}, {"Netmask", Hotdish::VMs::IsoInstalls.netmask(primary.prefix), "iso_net_netmask"}, {"Prefix length", primary.prefix.to_s, "iso_net_prefix"}, {"Gateway", primary.gateway, "iso_net_gateway"}, {"DNS servers", primary.dns.join(", "), "iso_net_dns"}].each do |(label, value, field)| %>
+      <% details.iso_fields.each do |(label, value, field)| %>
       <div class="col-sm-6">
         <label class="form-label small text-body-secondary mb-1" for="<%= field %>"><%= label %></label>
         <div class="input-group input-group-sm">
@@ -27,7 +26,7 @@
     <% if v6 = iso_v6 %>
     <p class="mb-2">IPv6, if the installer asks. Some installers only take IPv4, and you add these afterward.</p>
     <div class="row g-2 mb-3">
-      <% [{"IPv6 address", v6.address, "iso_net6_address"}, {"Prefix length", v6.prefix.to_s, "iso_net6_prefix"}, {"IPv6 gateway", v6.gateway, "iso_net6_gateway"}, {"IPv6 DNS servers", v6.dns.join(", "), "iso_net6_dns"}].each do |(label, value, field)| %>
+      <% details.iso_v6_fields.each do |(label, value, field)| %>
       <div class="col-sm-6">
         <label class="form-label small text-body-secondary mb-1" for="<%= field %>"><%= label %></label>
         <div class="input-group input-group-sm">

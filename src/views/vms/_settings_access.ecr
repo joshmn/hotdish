@@ -1,6 +1,6 @@
 <% vm = page.vm %>
 <section class="mb-5" id="password">
-  <% password_state = Hotdish::VMs::Passwords.state(vm.id) %>
+  <% password_state = details.password_state.not_nil! %>
   <h2 class="h5 mb-1">Password</h2>
   <p class="text-body-secondary">A password is your way into the VNC console or the serial terminal when SSH is down. It's for <span class="font-monospace"><%= h(vm.username.presence || "the VM's user") %></span>, the user you SSH in as. sudo still doesn't ask for it. Hot Dish sets it through the guest agent, so the VM has to be running.</p>
   <% if password_state.set? %>
@@ -24,13 +24,13 @@
     <div class="row g-3 mb-3" data-password-own>
       <div class="col-sm-6">
         <label class="form-label" for="reset_password">New password</label>
-        <input class="form-control" id="reset_password" name="password" type="password" minlength="<%= Hotdish::VMs::Password::MIN_LENGTH %>" maxlength="<%= Hotdish::VMs::Password::MAX_LENGTH %>" autocomplete="new-password">
+        <input class="form-control" id="reset_password" name="password" type="password" minlength="<%= details.password_min %>" maxlength="<%= details.password_max %>" autocomplete="new-password">
       </div>
       <div class="col-sm-6">
         <label class="form-label" for="reset_password_confirm">Type it again</label>
-        <input class="form-control" id="reset_password_confirm" name="password_confirm" type="password" minlength="<%= Hotdish::VMs::Password::MIN_LENGTH %>" maxlength="<%= Hotdish::VMs::Password::MAX_LENGTH %>" autocomplete="new-password">
+        <input class="form-control" id="reset_password_confirm" name="password_confirm" type="password" minlength="<%= details.password_min %>" maxlength="<%= details.password_max %>" autocomplete="new-password">
       </div>
-      <div class="col-12 form-text mt-1">At least <%= Hotdish::VMs::Password::MIN_LENGTH %> characters. Hot Dish doesn't store it, and only a hash goes into the VM.</div>
+      <div class="col-12 form-text mt-1">At least <%= details.password_min %> characters. Hot Dish doesn't store it, and only a hash goes into the VM.</div>
     </div>
     <button class="btn btn-primary" type="submit">Set password</button>
   </form>

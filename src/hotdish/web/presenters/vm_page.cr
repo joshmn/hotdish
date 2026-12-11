@@ -146,14 +146,6 @@ module Hotdish
         vm.tailscale_ip.presence || vm.ip_address.presence || vm.ipv6_address.presence
       end
 
-      def key_note : String?
-        names = Hotdish::SSHKeys.names_for_vm(vm.id)
-        return if names.empty?
-        quoted = names.map { |name| %("#{name}") }
-        return "Your key #{quoted.first} is on the VM." if quoted.size == 1
-        "Your keys #{quoted[0...-1].join(", ")} and #{quoted.last} are on the VM."
-      end
-
       def connect_command : String?
         user = vm.username.presence || return
         host = connect_host || return

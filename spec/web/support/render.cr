@@ -53,6 +53,9 @@ module WebSpec
     os_labels = {} of Int64 => String
     systems = Hotdish::Web::VmList.systems(rows, os_labels)
     io = IO::Memory.new
+    extra_disks = Hotdish::VMs::Disks.totals
+    search_filters = list.to_h.reject("q")
+    host_filter_name = hosts.find { |entry| entry.id == list.host }.try(&.name)
     ECR.embed "src/views/vms/index.ecr", io
     io.to_s
   end
@@ -60,6 +63,7 @@ module WebSpec
   def render_vms_new(form : Hotdish::Web::CreateForm, errors : Array(String) = [] of String, hosts : Array(Hotdish::Web::HostRow) = [host], images : Array(Hotdish::VMs::Image) = Hotdish::VMs::Images.enabled, saved_scripts : Array(Hotdish::VMs::Script) = [] of Hotdish::VMs::Script, keys : Array(Hotdish::SSHKeys::Key) = [key], free_addresses : Array(Hotdish::Web::FreeAddress) = [Hotdish::Web::FreeAddress.new("10.0.0.20", 1_i64, "10.0.0.0/24")], ip_truncated : Bool = false, private_choices : Array(Hotdish::Web::PrivateChoice) = [] of Hotdish::Web::PrivateChoice, firewalls : Array(Hotdish::Firewalls::Firewall) = [] of Hotdish::Firewalls::Firewall, placement : Hotdish::Web::PlacementPresenter::Result? = nil) : String
     context = self.env
     io = IO::Memory.new
+    creation = Hotdish::Web::Presenters::VMCreation.new(form, errors, hosts, keys, free_addresses, private_choices, firewalls, saved_scripts, placement)
     ECR.embed "src/views/vms/new.ecr", io
     io.to_s
   end
@@ -67,6 +71,7 @@ module WebSpec
   def render_vm_show(page : Hotdish::Web::VmPage) : String
     context = self.env
     io = IO::Memory.new
+    details = Hotdish::Web::Presenters::VMDetails.new(page)
     chart_controls = Hotdish::Web::Presenters::ChartControls.build(page.range, page.charts, page.bandwidth)
     ECR.embed "src/views/vms/show.ecr", io
     io.to_s
