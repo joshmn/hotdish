@@ -500,7 +500,7 @@ module Hotdish
         def self.load_backup_facts(page : VmPage, vm : Hotdish::VMs::VM) : Nil
           page.last_backup = Hotdish::Backups::Store.latest(vm.id)
           page.last_success = Hotdish::Backups::Store.latest_success(vm.id)
-          page.backup_schedule = Hotdish::Backups::Service.schedule(vm.id)
+          page.backup_schedule = Hotdish::Backups::Schedules.for_vm(vm.id)
           page.next_backup_at = Hotdish::Backups::Service.last_and_next_all([vm.id])[vm.id]?.try(&.[1])
           page.host_neighbours = Hotdish::VMs::Repo.for_host(vm.host_id).count { |other| other.id != vm.id }
           page.last_drill = Hotdish::Backups::Store.last_drill(vm.id)

@@ -208,18 +208,18 @@ describe "backup chains on the panel" do
       host = ChainSupport.setup
       vm = ChainSupport.vm(BackupSpecSupport.add_vm("web01"))
       ChainSupport.record(vm.id, Time.utc.to_unix - ChainSupport::DAY)
-      Hotdish::Backups::Service.update_schedule(vm.id, "daily", 3, 0, 7, 4, 30, ChainSupport.actor, 0)
+      Hotdish::Backups::Schedules.update(vm.id, "daily", 3, 0, 7, 4, 30, ChainSupport.actor, 0)
       schedule = Hotdish::Backups::Store.schedule(vm.id)
       schedule.full_every_days.should eq(0)
       plan = Hotdish::Backups::Chain.plan(vm, host, schedule).not_nil!
       plan.checkpoints.should be_false
       plan.parent.should be_nil
-      Hotdish::Backups::Service.update_schedule(vm.id, "daily", 3, 0, 7, 4, 30, ChainSupport.actor)
+      Hotdish::Backups::Schedules.update(vm.id, "daily", 3, 0, 7, 4, 30, ChainSupport.actor)
       Hotdish::Backups::Store.schedule(vm.id).full_every_days.should eq(0)
-      Hotdish::Backups::Service.update_schedule(vm.id, "daily", 3, 0, 7, 4, 30, ChainSupport.actor, nil)
+      Hotdish::Backups::Schedules.update(vm.id, "daily", 3, 0, 7, 4, 30, ChainSupport.actor, nil)
       Hotdish::Backups::Store.schedule(vm.id).full_every.should eq(7)
       expect_raises(Hotdish::Backups::ValidationError, /has to be 0 to 90 days/) do
-        Hotdish::Backups::Service.update_schedule(vm.id, "daily", 3, 0, 7, 4, 30, ChainSupport.actor, 91)
+        Hotdish::Backups::Schedules.update(vm.id, "daily", 3, 0, 7, 4, 30, ChainSupport.actor, 91)
       end
     end
 

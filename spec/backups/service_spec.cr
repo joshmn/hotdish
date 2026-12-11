@@ -390,22 +390,22 @@ describe Hotdish::Backups::Service do
     it "reads defaults without writing and validates updates" do
       setup_env
       vm_id = BackupSpecSupport.add_vm("web01")
-      schedule = Hotdish::Backups::Service.schedule(vm_id)
+      schedule = Hotdish::Backups::Schedules.for_vm(vm_id)
       Hotdish.db.reader.query_one("SELECT COUNT(*) FROM backup_schedules", as: Int64).should eq(0)
       schedule.frequency.should eq("daily")
       schedule.hour.should eq(3)
       schedule.keep_daily.should eq(7)
       schedule.keep_weekly.should eq(4)
       schedule.drill_interval_days.should eq(30)
-      updated = Hotdish::Backups::Service.update_schedule(vm_id, "weekly", 5, 2, 10, 6, 14, actor)
+      updated = Hotdish::Backups::Schedules.update(vm_id, "weekly", 5, 2, 10, 6, 14, actor)
       updated.summary.should eq("Tuesdays at 05:00")
-      Hotdish::Backups::Service.schedule(vm_id).keep_daily.should eq(10)
-      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Service.update_schedule(vm_id, "hourly", 5, 2, 10, 6, 14, actor) }
-      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Service.update_schedule(vm_id, "daily", 24, 2, 10, 6, 14, actor) }
-      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Service.update_schedule(vm_id, "daily", 3, 7, 10, 6, 14, actor) }
-      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Service.update_schedule(vm_id, "daily", 3, 1, 0, 6, 14, actor) }
-      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Service.update_schedule(vm_id, "daily", 3, 1, 5, -1, 14, actor) }
-      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Service.update_schedule(vm_id, "daily", 3, 1, 5, 1, 400, actor) }
+      Hotdish::Backups::Schedules.for_vm(vm_id).keep_daily.should eq(10)
+      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Schedules.update(vm_id, "hourly", 5, 2, 10, 6, 14, actor) }
+      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Schedules.update(vm_id, "daily", 24, 2, 10, 6, 14, actor) }
+      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Schedules.update(vm_id, "daily", 3, 7, 10, 6, 14, actor) }
+      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Schedules.update(vm_id, "daily", 3, 1, 0, 6, 14, actor) }
+      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Schedules.update(vm_id, "daily", 3, 1, 5, -1, 14, actor) }
+      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Schedules.update(vm_id, "daily", 3, 1, 5, 1, 400, actor) }
     end
 
     it "reports last and next backup" do
@@ -414,7 +414,7 @@ describe Hotdish::Backups::Service do
       last, following = Hotdish::Backups::Service.last_and_next(vm_id)
       last.should be_nil
       following.should_not be_nil
-      Hotdish::Backups::Service.update_schedule(vm_id, "off", 3, 0, 7, 4, 30, actor)
+      Hotdish::Backups::Schedules.update(vm_id, "off", 3, 0, 7, 4, 30, actor)
       Hotdish::Backups::Service.last_and_next(vm_id)[1].should be_nil
       id = Hotdish::Backups::Store.insert_backup(1_i64, vm_id, "web01", "manual", "x/")
       Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', finished_at = 1700000000 WHERE id = ?", id)
@@ -544,7 +544,7 @@ describe Hotdish::Backups::Service do
       a = BackupSpecSupport.add_vm("web01")
       b = BackupSpecSupport.add_vm("web02")
       c = BackupSpecSupport.add_vm("web03")
-      Hotdish::Backups::Service.update_schedule(b, "off", 3, 0, 7, 4, 30, actor)
+      Hotdish::Backups::Schedules.update(b, "off", 3, 0, 7, 4, 30, actor)
       id = Hotdish::Backups::Store.insert_backup(1_i64, a, "web01", "manual", "hotdish/web01/20260101T000000Z-9/")
       Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', finished_at = 1700000000 WHERE id = ?", id)
       before = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM backup_schedules", as: Int64)

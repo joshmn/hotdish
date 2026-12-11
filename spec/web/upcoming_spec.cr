@@ -39,9 +39,9 @@ describe Hotdish::Web::Presenters::Upcoming do
     good_backup(web01, Time.local(2026, 12, 1, 3, 5, 0))
     web02 = old_vm("web02")
     good_backup(web02, Time.local(2026, 12, 1, 3, 5, 0))
-    Hotdish::Backups::Service.update_schedule(web02.id, "daily", 22, 0, 7, 4, 0, Hotdish::Audit::Actor.system)
+    Hotdish::Backups::Schedules.update(web02.id, "daily", 22, 0, 7, 4, 0, Hotdish::Audit::Actor.system)
     off = old_vm("off01")
-    Hotdish::Backups::Service.update_schedule(off.id, "off", 3, 0, 7, 4, 0, Hotdish::Audit::Actor.system)
+    Hotdish::Backups::Schedules.update(off.id, "off", 3, 0, 7, 4, 0, Hotdish::Audit::Actor.system)
     old_vm("new01").tap { |vm| Hotdish.db.writer.exec("UPDATE vms SET status = 'provisioning' WHERE id = ?", vm.id) }
     items = Hotdish::Web::Presenters::Upcoming.items(NOW).select { |item| item.kind == "backup" }
     summary(items).should eq([{"Dec 1 22:00", "backup", "web02"}, {"Dec 2 03:00", "backup", "web01"}])

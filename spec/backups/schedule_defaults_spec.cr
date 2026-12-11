@@ -111,7 +111,7 @@ describe "backup schedule defaults" do
     RouteSupport.setup
     vm_id = BackupSpecSupport.add_vm("web01")
     add_schedule_row(vm_id)
-    Hotdish::Backups::Service.update_schedule(vm_id, "weekly", 4, 1, 10, 2, 14, ChainSupport.actor)
+    Hotdish::Backups::Schedules.update(vm_id, "weekly", 4, 1, 10, 2, 14, ChainSupport.actor)
     Hotdish::Settings.set("backup.frequency", "off")
     Hotdish::Settings.set("backup.keep_daily", "2")
     Hotdish::Settings.set("backup.max_size_gb", "50")
@@ -127,9 +127,32 @@ describe "backup schedule defaults" do
     Hotdish::Backups::Store.schedule_changed_at(vm_id).should eq(1)
     Hotdish::Backups::Store.schedule_changed_at(other).not_nil!.should be > 1
     Hotdish::Backups::Store.vms_using_defaults.should eq(2)
-    back = Hotdish::Backups::Service.use_defaults(vm_id, ChainSupport.actor)
+    back = Hotdish::Backups::Schedules.use_defaults(vm_id, ChainSupport.actor)
     back.all_defaults?.should be_true
     {back.frequency, back.keep_daily, back.drill_interval_days}.should eq({"off", 2, 14})
+  end
+
+  it "resolves inherited values before persisting and auditing the saved schedule" do
+    RouteSupport.setup
+    vm_id = BackupSpecSupport.add_vm("web01")
+    Hotdish::Settings.set("backup.frequency", "weekly")
+    Hotdish::Settings.set("backup.hour", "5")
+    Hotdish::Settings.set("backup.weekday", "2")
+    current = Hotdish::Backups::Schedule.new(vm_id, "unused", 99, 99, -1, -1, 14, nil, -1, 0, 0, false, false, false)
+    current.validate!
+    saved = Hotdish::Backups::Schedules.save(current, ChainSupport.actor)
+    saved.frequency.should eq("weekly")
+    saved.summary.should eq("Tuesdays at 05:00")
+    saved.drill_interval_days.should eq(14)
+    saved.all_defaults?.should be_true
+    target, raw = Hotdish.db.reader.query_one("SELECT target, details FROM audit_log WHERE action = 'backup.schedule' ORDER BY id DESC LIMIT 1", as: {String, String})
+    target.should eq("vm:web01")
+    details = JSON.parse(raw)
+    details["summary"].as_s.should eq("Tuesdays at 05:00")
+    details["drill_interval_days"].as_s.should eq("14")
+    details["full_every_days"].as_s.should eq("default")
+    details["uses_defaults"].as_s.should eq("timing retention size_limit full_every")
+    current.frequency.should eq("unused")
   end
 
   it "checks a vm's own values" do
@@ -142,9 +165,11 @@ describe "backup schedule defaults" do
       current.copy_with(custom_size: true, max_size_gb: 0),
       current.copy_with(custom_timing: true, frequency: "hourly"),
     ].each do |bad|
-      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Service.save_schedule(bad, ChainSupport.actor) }
+      expect_raises(Hotdish::Backups::ValidationError) { Hotdish::Backups::Schedules.save(bad, ChainSupport.actor) }
     end
-    saved = Hotdish::Backups::Service.save_schedule(current.copy_with(custom_size: true, max_size_gb: nil), ChainSupport.actor)
+    Hotdish.db.reader.query_one("SELECT COUNT(*) FROM backup_schedules WHERE vm_id = ?", vm_id, as: Int64).should eq(0)
+    Hotdish.db.reader.query_one("SELECT COUNT(*) FROM audit_log WHERE action = 'backup.schedule'", as: Int64).should eq(0)
+    saved = Hotdish::Backups::Schedules.save(current.copy_with(custom_size: true, max_size_gb: nil), ChainSupport.actor)
     saved.uses_defaults?("size_limit").should be_false
     Hotdish::Settings.set("backup.max_size_gb", "10")
     Hotdish::Backups::Store.schedule(vm_id).max_size_gb.should be_nil
@@ -290,7 +315,7 @@ describe "config sync with schedule defaults" do
     own = BackupSpecSupport.add_vm("web02", rack)
     add_schedule_row(plain)
     add_schedule_row(own)
-    Hotdish::Backups::Service.update_schedule(own, "daily", 2, 0, 7, 4, 30, ChainSupport.actor, 3)
+    Hotdish::Backups::Schedules.update(own, "daily", 2, 0, 7, 4, 30, ChainSupport.actor, 3)
     Hotdish::Settings.set("backup.frequency", "weekly")
     Hotdish::Settings.set("backup.hour", "6")
     Hotdish::Settings.set("backup.weekday", "5")
