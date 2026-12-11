@@ -74,6 +74,11 @@ module Hotdish
         Controllers::VMMovesController.routes
         Controllers::VMManagementController.routes
         Controllers::VMsController.routes
+        Controllers::HostEnrollmentController.routes
+        Controllers::HostMovesController.routes
+        Controllers::HostNetworkingController.routes
+        Controllers::HostSettingsController.routes
+        Controllers::HostMaintenanceController.routes
         Controllers::HostsController.routes
         Sockets::Events.routes
         Sockets::Terminal.routes

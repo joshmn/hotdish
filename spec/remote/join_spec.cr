@@ -420,7 +420,7 @@ end
 describe "join command on the panel" do
   it "shows the paste a command tab with the address it will use" do
     JoinSpec.setup
-    html = Hotdish::Web::Controllers::HostsController.new(JoinSpec.context("/hosts/new?via=command")).new_server
+    html = Hotdish::Web::Controllers::HostEnrollmentController.new(JoinSpec.context("/hosts/new?via=command")).new_server
     html.should contain("Paste a command on the host")
     html.should contain(%(action="/hosts/join"))
     html.should contain("https://panel.tailnet.ts.net:8041")
@@ -430,7 +430,7 @@ describe "join command on the panel" do
   it "makes a command and shows it once with a copy button and the -k note" do
     JoinSpec.setup
     context = JoinSpec.context("/hosts/join", HTTP::Headers{"Host" => "panel.tailnet.ts.net:8040"}, "POST", "name=rack2&create_bridge=1&tailscale=yes")
-    html = Hotdish::Web::Controllers::HostsController.new(context).create_join
+    html = Hotdish::Web::Controllers::HostEnrollmentController.new(context).create_join
     row = Hotdish::Remote::Join.pending.first
     row.name.should eq("rack2")
     row.create_bridge.should be_true
@@ -443,14 +443,14 @@ describe "join command on the panel" do
   it "waits on the command page for the host and loads the script that moves to the log" do
     JoinSpec.setup
     context = JoinSpec.context("/hosts/join", HTTP::Headers{"Host" => "panel.tailnet.ts.net:8040"}, "POST", "name=rack2&tailscale=yes")
-    html = Hotdish::Web::Controllers::HostsController.new(context).create_join
+    html = Hotdish::Web::Controllers::HostEnrollmentController.new(context).create_join
     row = Hotdish::Remote::Join.pending.first
     html.should contain(%(data-join-watch="#{row.id}"))
     html.should contain("Waiting for the host to run the command")
     html.should contain("It expires in 60 minutes.")
     html.should contain(%(data-join-state="running" hidden))
     context.page.scripts.should eq("js/system.js js/join.js")
-    form = Hotdish::Web::Controllers::HostsController.new(JoinSpec.context("/hosts/new?via=command")).new_server
+    form = Hotdish::Web::Controllers::HostEnrollmentController.new(JoinSpec.context("/hosts/new?via=command")).new_server
     form.should_not contain("data-join-watch")
   end
 
@@ -472,7 +472,7 @@ describe "join command on the panel" do
       job_id.should eq(Hotdish::Remote::Join.find(created.row.id).not_nil!.job_id)
       context = JoinSpec.context("/hosts/joins/#{created.row.id}")
       context.request.matched_route.params["id"] = created.row.id.to_s
-      state = JSON.parse(Hotdish::Web::Controllers::HostsController.new(context).join_state)
+      state = JSON.parse(Hotdish::Web::Controllers::HostEnrollmentController.new(context).join_state)
       state["status"].as_s.should eq("running")
       state["job_id"].as_i64.should eq(job_id)
       context.response.headers["Content-Type"].should eq("application/json")
@@ -486,7 +486,7 @@ describe "join command on the panel" do
 
   it "routes the state lookup to the join, not to a host tab" do
     router = Amber::Server.router
-    Hotdish::Web::Controllers::HostsController.routes unless router.match("GET", "/hosts/joins/1").found?
+    Hotdish::Web::Controllers::HostEnrollmentController.routes unless router.match("GET", "/hosts/joins/1").found?
     found = router.match("GET", "/hosts/joins/5")
     found.found?.should be_true
     found.payload.not_nil!.resource.should eq("/hosts/joins/:id")
@@ -500,7 +500,7 @@ describe "join command on the panel" do
     request.remote_address = Socket::IPAddress.new("127.0.0.1", 40000)
     context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
     context.current_user = Hotdish::Auth::Identity.new(1_i64, "josh", nil, "csrf-token", true)
-    html = Hotdish::Web::Controllers::HostsController.new(context).create_join
+    html = Hotdish::Web::Controllers::HostEnrollmentController.new(context).create_join
     html.should match(/curl -fsSL https:\/\/panel\.example\.com\/join\/[A-Za-z0-9_-]{32} \| sudo bash/)
     html.should_not contain("fine over Tailscale")
   end
@@ -526,7 +526,7 @@ describe "join command on the panel" do
     JoinSpec.setup
     context = JoinSpec.context("/api/v1/hosts/join", method: "POST", body: "name=rack9&tailscale=false&bridge=true")
     Hotdish::Settings.set("agent.connect", "public")
-    json = JSON.parse(Hotdish::Web::Api.call(context) { Hotdish::Web::Controllers::HostsController.new(context).make_join("rack9", false, true).to_json_hash.to_json })
+    json = JSON.parse(Hotdish::Web::Api.call(context) { Hotdish::Web::Controllers::HostEnrollmentController.new(context).make_join("rack9", false, true).to_json_hash.to_json })
     json["command"].as_s.should contain("/join/")
     json["tailscale"].as_bool.should be_false
     json["bridge"].as_bool.should be_true

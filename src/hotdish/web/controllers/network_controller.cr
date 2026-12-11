@@ -132,7 +132,7 @@ module Hotdish
               Params.text(fields, "addresses") || "",
               Params.text(fields, "gateway") || "",
               Params.words(fields, "dns"),
-              Presenters::HostPresenter.provider_macs(fields),
+              Forms::HostIpForm.provider_macs(fields),
               actor(context),
               Hotdish::VMs::IpPool.parse_vlan(Params.text(fields, "vlan"))
             )

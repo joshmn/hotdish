@@ -534,18 +534,6 @@ module Hotdish
             )
           end
         end
-
-        def self.provider_macs(fields : Params::Fields) : Hash(String, String)
-          macs = {} of String => String
-          Forms::HostIpForm.lines(fields["macs"]?).each do |line|
-            parts = line.split(/[\s,=]+/).reject(&.empty?)
-            unless parts.size == 2
-              raise Hotdish::VMs::ValidationError.new("#{line.inspect} needs an IP address and a MAC address, like 203.0.113.10 52:54:00:12:34:56")
-            end
-            macs[parts[0]] = parts[1]
-          end
-          macs
-        end
       end
     end
   end
