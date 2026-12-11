@@ -186,8 +186,8 @@ module Hotdish
           recent_places = Hotdish::Jobs::Slots.places(recent_jobs.select(&.waiting?).map(&.id))
           action = firewall ? "#{PATH}/#{firewall.id}" : PATH
           context.page.scripts = "js/firewalls.js"
-          application_layout = Presenters::ApplicationLayout.load(context)
           recent_rows = Presenters::JobRow.build_all(recent_jobs, subject_paths, recent_places)
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "firewalls/edit.ecr"
         end
 
