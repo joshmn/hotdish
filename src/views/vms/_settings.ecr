@@ -1,5 +1,5 @@
 <% vm = page.vm %>
-<% settings_items = Hotdish::Web::VMPresenter::SETTINGS_SECTIONS.map { |(key, label)| {key, label, Hotdish::Web::VMPresenter.settings_path(vm.name, key)} } %>
+<% settings_items = details.settings_items %>
 <div class="row g-5">
   <div class="col-lg-3">
     <%= side_nav(settings_items, page.section, "VM settings sections") %>

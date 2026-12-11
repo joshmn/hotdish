@@ -10,10 +10,10 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <% reinstall_disks = Hotdish::VMs::Disks.list(vm.id) %>
+        <% reinstall_disks = page.data_disks %>
         <p>This wipes the main disk and deletes its snapshots, and it can't be undone. The name, IP addresses, private networks, protection and backups stay. The VM's password is cleared and its Tailscale device, if any, is removed.</p>
         <% unless reinstall_disks.empty? %>
-        <p>Extra disks are kept and attached again in the same spots: <%= h(reinstall_disks.map { |disk| "#{disk.name} (#{disk.size_gb} GB)" }.join(", ")) %>. Disks Hot Dish formatted are mounted at <span class="font-monospace">/mnt/&lt;name&gt;</span> again.</p>
+        <p>Extra disks are kept and attached again in the same spots: <%= h(details.reinstall_disks) %>. Disks Hot Dish formatted are mounted at <span class="font-monospace">/mnt/&lt;name&gt;</span> again.</p>
         <div class="form-check mb-3">
           <input class="form-check-input" type="checkbox" id="reinstall_delete_disks" name="delete_disks" value="true">
           <label class="form-check-label" for="reinstall_delete_disks">Also delete the extra disks</label>
@@ -23,9 +23,9 @@
         <div class="mb-3">
           <label class="form-label" for="reinstall_os">Operating system</label>
           <% os_select_id = "reinstall_os" %>
-          <% current_image = Hotdish::VMs::Images.find?(vm.image_id) %>
-          <% os_selected = current_image.try { |image| Hotdish::VMs::Images.os_id_for(image) } || Hotdish::VMs::Systems.default_id %>
-          <% os_choices = Hotdish::Web::VMPresenter.os_choices(current_image) %>
+
+          <% os_selected = details.reinstall_os %>
+          <% os_groups = details.os_groups %>
           <%= render partial: "vms/_os_select.ecr" %>
           <div class="form-text">Currently <%= h(page.image_name) %>.</div>
         </div>

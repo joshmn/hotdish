@@ -20,7 +20,6 @@
   <p class="text-body-secondary<%= listing.show == value && listing.visible.empty? ? "" : " d-none" %>" data-restore-none="<%= value %>"><%= h(text) %></p>
   <% end %>
 
-  <% noted_chains = Set(Int64).new %>
   <% listing.days.each do |day| %>
   <div data-restore-day<%= listing.day_visible?(day) ? "" : %( class="d-none") %>>
     <h3 class="h6 fw-medium text-body-secondary border-bottom px-2 pb-1 mt-3 mb-0"><%= h(day.label) %></h3>
@@ -30,7 +29,7 @@
       <% if item = point.backup %>
       <% stored = item.backup %>
       <% chosen = !stored.nil? && selected_id == stored.id %>
-      <% restore_target = (stored && item.restorable?) ? tab.target(item) : nil %>
+      <% restore_target = stored ? protection.targets[stored.id]? : nil %>
       <li class="px-2 py-2 border-bottom<%= chosen ? " bg-primary-subtle" : "" %><%= hidden %>" id="<%= h(point.dom_id) %>" data-restore-row data-restore-kind="backup"<% if stored %> data-restore-id="<%= stored.id %>"<% end %>>
         <div class="row g-2 align-items-center">
           <div class="col-3 col-sm-1 text-nowrap"><span class="font-monospace" title="<%= h(timestamp(point.at)) %>"><%= h(Hotdish::Web::BackupsPresenter.time_label(point.at)) %></span></div>
@@ -52,15 +51,7 @@
             <% elsif stored %>
             <% chain = item.chain %>
             <% retry_note = retry_notes[stored.id]? %>
-            <% notes = [] of String %>
-            <% notes << "taken by hand" if stored.kind == "manual" %>
-            <% if chain && !chain.full && !chain.broken && (base_at = chain.base_at) && !retry_note && !noted_chains.includes?(base_at) %>
-            <% noted_chains << base_at %>
-            <% notes << "on top of the #{chain.base_date} full copy" %>
-            <% elsif chain && !chain.full && (base_at = chain.base_at) %>
-            <% noted_chains << base_at %>
-            <% end %>
-            <% if keep = Hotdish::Web::BackupsPresenter.keep_note(item, buckets, tab.schedule) %><% notes << keep %><% end %>
+            <% notes = protection.notes[stored.id] %>
             <% if chain && chain.broken %>
             Changes only, <%= h(bytes(stored.total_bytes)) %>
             <div class="text-warning-emphasis">A backup it builds on is gone, so it can't be restored.</div>
@@ -102,7 +93,7 @@
       <% elsif row = point.snapshot %>
       <% snap = row.snapshot %>
       <% activity = row.busy %>
-      <% headline, detail = Hotdish::Web::BackupsPresenter.snapshot_text(row, takers[row.name]?, page.host_name) %>
+      <% headline, detail = protection.snapshots[row.name] %>
       <li class="px-2 py-2 border-bottom<%= hidden %>" id="<%= h(point.dom_id) %>" data-restore-row data-restore-kind="snapshot"<% if activity %> data-job-id="<%= activity.job_id %>"<% end %>>
         <div class="row g-2 align-items-center">
           <div class="col-3 col-sm-1 text-nowrap"><span class="font-monospace" title="<%= h(timestamp(point.at)) %>"><%= h(Hotdish::Web::BackupsPresenter.time_label(point.at)) %></span></div>

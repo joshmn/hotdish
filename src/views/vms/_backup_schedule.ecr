@@ -1,14 +1,14 @@
 <% backup_schedule = tab.schedule %>
-<% schedule_defaults = ::Hotdish::Backups::Schedule.default(vm.id) %>
+<% schedule_defaults = protection.schedule_defaults %>
 <% backup_schedule_path = Hotdish::Web::BackupsPresenter.schedule_path(vm.name) %>
-<% schedule_drills = ::Hotdish::Backups::Service.drills(vm.id).first(5) %>
+<% schedule_drills = protection.schedule_drills %>
 <section class="border-top mt-5 pt-3" id="schedule">
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
     <h2 class="h5 mb-0">Schedule</h2>
     <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#schedule-form" aria-expanded="false" aria-controls="schedule-form" data-schedule-toggle>Edit schedule</button>
   </div>
   <dl class="row mb-2">
-    <% Hotdish::Web::BackupsPresenter.schedule_groups(backup_schedule, tab.stored_bytes).each do |group| %>
+    <% protection.schedule_groups.each do |group| %>
     <dt class="col-sm-3 fw-normal text-body-secondary"><%= h(group.label) %></dt>
     <dd class="col-sm-9 mb-1"><%= h(group.text) %> <%= label_badge(group.uses_defaults ? "Uses defaults" : "Custom", group.uses_defaults ? "secondary" : "primary") %></dd>
     <% end %>
@@ -34,7 +34,7 @@
       <div class="col-md-3">
         <label class="form-label" for="schedule_frequency">Frequency</label>
         <select class="form-select" id="schedule_frequency" name="frequency">
-          <% ::Hotdish::Backups::Schedule::FREQUENCIES.each do |option| %>
+          <% protection.frequencies.each do |option| %>
           <option value="<%= h(option) %>"<%= selected(backup_schedule.frequency == option) %>><%= h(option.capitalize) %></option>
           <% end %>
         </select>
@@ -43,7 +43,7 @@
       <div class="col-md-3">
         <label class="form-label" for="schedule_weekday">Weekday</label>
         <select class="form-select" id="schedule_weekday" name="weekday">
-          <% ::Hotdish::Backups::Schedule::WEEKDAYS.each_with_index do |day, index| %>
+          <% protection.weekdays.each_with_index do |day, index| %>
           <option value="<%= h(index) %>"<%= selected(backup_schedule.weekday == index) %>><%= h(day) %></option>
           <% end %>
         </select>
@@ -67,22 +67,22 @@
     <div class="row g-3" data-schedule-fields>
       <div class="col-md-3">
         <label class="form-label" for="schedule_keep_daily">Keep daily</label>
-        <input class="form-control" id="schedule_keep_daily" name="keep_daily" type="number" min="1" max="<%= ::Hotdish::Backups::ScheduleDefaults::KEEP_DAILY_MAX %>" value="<%= h(backup_schedule.keep_daily) %>">
+        <input class="form-control" id="schedule_keep_daily" name="keep_daily" type="number" min="1" max="<%= protection.daily_max %>" value="<%= h(backup_schedule.keep_daily) %>">
         <div class="form-text">How many days to keep. Each keeps its newest backup.</div>
       </div>
       <div class="col-md-3">
         <label class="form-label" for="schedule_keep_weekly">Keep weekly</label>
-        <input class="form-control" id="schedule_keep_weekly" name="keep_weekly" type="number" min="0" max="<%= ::Hotdish::Backups::ScheduleDefaults::KEEP_WEEKLY_MAX %>" value="<%= h(backup_schedule.keep_weekly) %>">
+        <input class="form-control" id="schedule_keep_weekly" name="keep_weekly" type="number" min="0" max="<%= protection.weekly_max %>" value="<%= h(backup_schedule.keep_weekly) %>">
         <div class="form-text">How many weeks to keep. Each keeps its newest backup.</div>
       </div>
       <div class="col-md-3">
         <label class="form-label" for="schedule_keep_monthly">Keep monthly</label>
-        <input class="form-control" id="schedule_keep_monthly" name="keep_monthly" type="number" min="0" max="<%= ::Hotdish::Backups::ScheduleDefaults::KEEP_MONTHLY_MAX %>" value="<%= h(backup_schedule.keep_monthly) %>">
+        <input class="form-control" id="schedule_keep_monthly" name="keep_monthly" type="number" min="0" max="<%= protection.monthly_max %>" value="<%= h(backup_schedule.keep_monthly) %>">
         <div class="form-text">How many months to keep. Each keeps its newest backup.</div>
       </div>
       <div class="col-md-3">
         <label class="form-label" for="schedule_max_age">Delete backups older than (days)</label>
-        <input class="form-control" id="schedule_max_age" name="max_age_days" type="number" min="1" max="<%= ::Hotdish::Backups::ScheduleDefaults::MAX_AGE_MAX %>" value="<%= h(backup_schedule.max_age_days.try(&.to_s) || "") %>" placeholder="No limit">
+        <input class="form-control" id="schedule_max_age" name="max_age_days" type="number" min="1" max="<%= protection.age_max %>" value="<%= h(backup_schedule.max_age_days.try(&.to_s) || "") %>" placeholder="No limit">
         <div class="form-text">Backups past this age are deleted even if a keep setting would hold them. The newest backup is never deleted. Blank means no age limit.</div>
       </div>
     </div>
@@ -94,7 +94,7 @@
     <div class="row g-3" data-schedule-fields>
       <div class="col-md-3">
         <label class="form-label" for="schedule_max_size">Most backup space (GB)</label>
-        <input class="form-control" id="schedule_max_size" name="max_size_gb" type="number" min="1" max="<%= ::Hotdish::Backups::ScheduleDefaults::SIZE_GB_MAX %>" value="<%= h(backup_schedule.max_size_gb.try(&.to_s) || "") %>" placeholder="No limit">
+        <input class="form-control" id="schedule_max_size" name="max_size_gb" type="number" min="1" max="<%= protection.size_max %>" value="<%= h(backup_schedule.max_size_gb.try(&.to_s) || "") %>" placeholder="No limit">
         <div class="form-text">Blank means no limit.</div>
       </div>
       <div class="col-md-9">
@@ -109,7 +109,7 @@
     <div class="row g-3" data-schedule-fields>
       <div class="col-md-3">
         <label class="form-label" for="schedule_full_every">Full backup every (days)</label>
-        <input class="form-control" id="schedule_full_every" name="full_every_days" type="number" min="0" max="<%= ::Hotdish::Backups::Schedule::FULL_EVERY_MAX %>" value="<%= h(backup_schedule.full_every.to_s) %>">
+        <input class="form-control" id="schedule_full_every" name="full_every_days" type="number" min="0" max="<%= protection.full_every_max %>" value="<%= h(backup_schedule.full_every.to_s) %>">
         <div class="form-text">Backups in between hold only the changes. 0 makes every backup a full copy.</div>
       </div>
     </div>

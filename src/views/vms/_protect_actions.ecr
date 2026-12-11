@@ -1,6 +1,6 @@
 <% actions_vm = page.vm %>
 <% actions_base = Hotdish::Web::VMPresenter.path(actions_vm.name) %>
-<% actions_limit = Hotdish::Snapshots::Service::MAX_PER_VM %>
+<% actions_limit = details.snapshot_limit %>
 <% actions_full = page.snapshots.size >= actions_limit %>
 <% actions_busy = !page.active_job.nil? %>
 <% actions_backup_ok = page.backups_tab.try { |found| found.readiness.ready? && !found.busy? } || false %>

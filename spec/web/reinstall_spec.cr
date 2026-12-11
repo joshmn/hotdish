@@ -89,7 +89,9 @@ describe "vm reinstall view" do
     WebHttp.setup
     vm = WebHttp.vm("web01", locked: false)
     Hotdish.db.writer.exec("INSERT INTO vm_disks (vm_id, name, target, size_gb) VALUES (?, 'data', 'vdb', 50)", vm.id)
-    html = WebSpec.render_vm_show(settings_page(vm))
+    page = settings_page(vm)
+    page.data_disks = Hotdish::VMs::Disks.list(vm.id)
+    html = WebSpec.render_vm_show(page)
     html.should contain("Extra disks are kept and attached again in the same spots: data (50 GB).")
     html.should contain(%(<input class="form-check-input" type="checkbox" id="reinstall_delete_disks" name="delete_disks" value="true">))
     html.should contain("Also delete the extra disks")

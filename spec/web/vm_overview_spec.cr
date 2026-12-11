@@ -67,7 +67,7 @@ describe "vm overview" do
     overview(vm).should contain(%(The guest baseline is on, so SSH only answers over Tailscale. Your key &quot;laptop-2024&quot; is on the VM.))
     other = Hotdish::SSHKeys::Key.new(2_i64, "desktop", "ssh-ed25519 BBBB", "SHA256:two", 0_i64)
     Hotdish.db.transaction { |conn| Hotdish::SSHKeys.record_for_vm(conn, id, [other]) }
-    Hotdish::Web::VmPage.new(vm, "overview", "24h").key_note.should eq(%(Your keys "desktop" and "laptop-2024" are on the VM.))
+    Hotdish::Web::Presenters::VMDetails.new(Hotdish::Web::VmPage.new(vm, "overview", "24h")).key_note.should eq(%(Your keys "desktop" and "laptop-2024" are on the VM.))
   end
 
   it "falls back to the public address, then ipv6, and offers no command when baseline has no tailscale address" do

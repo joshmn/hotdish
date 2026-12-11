@@ -278,6 +278,7 @@ module Hotdish
             ram: Params.mb_label(Hotdish::Settings.int("vm.ram_mb").to_i64),
             disk: Params.gb_label(Hotdish::Settings.int("vm.disk_gb").to_i64)
           )
+          iso_counts = isos.group_by(&.host_id).transform_values(&.size)
           application_layout = Presenters::ApplicationLayout.load(context)
           render "vms/new_iso.ecr"
         end

@@ -20,7 +20,7 @@
         <input class="form-control" id="resize_disk" name="disk" type="text" autocomplete="off" value="<%= h(Hotdish::Web::Params.gb_label(vm.disk_gb)) %>" required>
       </div>
     </div>
-    <% if Hotdish::VMs::GuestOs.iso?(vm) %>
+    <% if details.iso %>
     <div class="form-text mb-3">A VM installed from an ISO doesn't grow its partition or filesystem on its own. After a disk change, grow them from inside the VM.</div>
     <% else %>
     <div class="form-text mb-3">If the VM is running, the disk grows right away and the filesystem follows once the guest agent answers. Otherwise it grows on the next start.</div>
@@ -32,16 +32,15 @@
 <section class="border-top pt-4 mb-5" id="speed-limits">
   <h2 class="h5 mb-1">Speed limits</h2>
   <p class="text-body-secondary">Caps on how much of the host's disk and network this VM can use, so it can't starve the other VMs. 0 means no limit. Changes apply immediately, no restart.</p>
-  <% current_limits = Hotdish::VMs::Limits.for(vm.id) %>
-  <% limits = Hotdish::VMs::Limits.to_hash(current_limits) %>
-  <% limit_lines = Hotdish::VMs::Limits.describe(current_limits) %>
+    <% limits = details.limits %>
+  <% limit_lines = details.limit_lines %>
   <p class="fw-medium"><%= limit_lines.empty? ? "No speed limits." : h(limit_lines.join(", ").sub(/\A./, &.upcase) + ".") %></p>
   <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/limits">
     <%= csrf_field(context) %>
     <input type="hidden" name="tab" value="settings">
     <input type="hidden" name="section" value="resources">
     <div class="row g-3 mb-3">
-      <% Hotdish::VMs::Limits::FIELDS.each do |field| %>
+      <% details.limit_fields.each do |field| %>
       <div class="col-sm-6">
         <label class="form-label" for="limit_<%= h(field.key) %>"><%= h(field.label) %></label>
         <div class="input-group">

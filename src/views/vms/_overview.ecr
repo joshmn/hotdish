@@ -21,7 +21,7 @@
           <% end %>
         </div>
         <% end %>
-        <% key_note = command ? page.key_note : nil %>
+        <% key_note = command ? details.key_note : nil %>
         <% if vm.baseline? || key_note %>
         <div class="<%= command ? "form-text" : "text-body-secondary" %>"><% if vm.baseline? %>The guest baseline is on, so SSH only answers over Tailscale.<% unless command %> This VM has no Tailscale address yet, so there's no way in over SSH until it joins your tailnet. The console tab works in the meantime.<% end %><% end %><% if key_note %><%= vm.baseline? ? " " : "" %><%= h(key_note) %><% end %></div>
         <% end %>

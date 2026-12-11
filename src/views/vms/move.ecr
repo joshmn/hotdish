@@ -28,7 +28,7 @@
                 <td><input class="form-check-input" type="radio" name="to" id="move_to_<%= destination.id %>" value="<%= destination.id %>" aria-label="<%= h(destination.name) %>"<%= checked(selected_id == destination.id) %><%= destination.usable ? "" : " disabled" %>></td>
                 <td class="fw-medium<%= destination.usable ? "" : " text-body-secondary" %>"><label class="d-block py-1" for="move_to_<%= destination.id %>"><%= h(destination.name) %></label></td>
                 <td class="text-end"><%= destination.free_addresses %></td>
-                <td><%= destination.usable ? status_dot("success", "Yes") : status_dot("danger", Hotdish::Web::VMPresenter.sentence(destination.reason)) %></td>
+                <td><%= destination.usable ? status_dot("success", "Yes") : status_dot("danger", move.destination_reasons[destination.id]) %></td>
               </tr>
               <% end %>
             </tbody>
@@ -50,8 +50,8 @@
       <div class="alert alert-warning" role="alert">
         <p class="mb-2"><%= h(vm.name) %> can't move to <%= h(current.target_name) %> yet:</p>
         <ul class="mb-0">
-          <% current.problems.each do |problem| %>
-          <li><%= h(Hotdish::Web::VMPresenter.sentence(problem)) %></li>
+          <% move.problems.each do |problem| %>
+          <li><%= h(problem) %></li>
           <% end %>
         </ul>
       </div>
@@ -194,13 +194,13 @@
             <div class="form-check mb-3">
               <input class="form-check-input" type="checkbox" id="move_force_off" disabled>
               <label class="form-check-label" for="move_force_off">Cut the power if it doesn't shut down</label>
-              <div class="form-text"><%= h(vm.name) %> is protected, so Hot Dish won't cut its power. If it doesn't shut down within <%= Hotdish::VMs::Service.shutdown_timeout.total_minutes.to_i %> minutes, the move stops and it keeps running on <%= h(current.source_name) %>.</div>
+              <div class="form-text"><%= h(vm.name) %> is protected, so Hot Dish won't cut its power. If it doesn't shut down within <%= move.shutdown_minutes %> minutes, the move stops and it keeps running on <%= h(current.source_name) %>.</div>
             </div>
             <% else %>
             <div class="form-check mb-3">
               <input class="form-check-input" type="checkbox" id="move_force_off" name="force_off" value="true">
               <label class="form-check-label" for="move_force_off">Cut the power if it doesn't shut down</label>
-              <div class="form-text">If <%= h(vm.name) %> doesn't shut down within <%= Hotdish::VMs::Service.shutdown_timeout.total_minutes.to_i %> minutes, Hot Dish switches it off. Anything it hadn't saved is lost. Leave this off and the move stops instead, leaving <%= h(vm.name) %> still running on <%= h(current.source_name) %>.</div>
+              <div class="form-text">If <%= h(vm.name) %> doesn't shut down within <%= move.shutdown_minutes %> minutes, Hot Dish switches it off. Anything it hadn't saved is lost. Leave this off and the move stops instead, leaving <%= h(vm.name) %> still running on <%= h(current.source_name) %>.</div>
             </div>
             <% end %>
             <% end %>

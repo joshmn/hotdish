@@ -7,6 +7,7 @@ module WebSpec
     context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/vms/web01/protect#{query.empty? ? "" : "?#{query}"}"), HTTP::Server::Response.new(IO::Memory.new))
     context.current_user = Hotdish::Auth::Identity.new(1_i64, "admin", 1_i64, "csrf-token-value", true)
     io = IO::Memory.new
+    details = Hotdish::Web::Presenters::VMDetails.new(page, context.request.query_params)
     chart_controls = Hotdish::Web::Presenters::ChartControls.build(page.range, page.charts, page.bandwidth)
     ECR.embed "src/views/vms/show.ecr", io
     io.to_s

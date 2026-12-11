@@ -8,21 +8,15 @@
 <% create_path = "/backups/vms/#{URI.encode_path_segment(vm.name)}/backup" %>
 <% can_create = ready && !tab.busy? %>
 <% busy = !page.active_job.nil? %>
-<% limit = Hotdish::Snapshots::Service::MAX_PER_VM %>
+<% limit = details.snapshot_limit %>
 <% full = page.snapshots.size >= limit %>
-<% query = context.request.query_params %>
-<% retry_notes, retried = Hotdish::Web::BackupsPresenter.retry_notes(tab.items) %>
-<% takers = Hotdish::Web::SnapshotsPresenter.takers(vm.id) %>
-<% listing = Hotdish::Web::BackupsPresenter.listing(tab.items.reject { |entry| entry.backup.try { |found| retried.includes?(found.id) } || false }, page.snapshot_rows, query["show"]?, query["older"]? == "1") %>
-<% selected_item = tab.item_for(query["restore"]?.try(&.to_i64?)) %>
-<% selected_item = nil if selected_item && !selected_item.restorable? %>
-<% selected_id = selected_item.try(&.backup).try(&.id) %>
-<% panel_item = selected_item || tab.default_restore_item %>
-<% panel = panel_item.try { |picked| tab.panel(picked, !selected_item.nil?) } %>
-<% buckets = tab.buckets %>
-<% drill_kind, drill_text = Hotdish::Web::BackupsPresenter.drill_summary(tab.last_drill) %>
-<% drill_text = "Off" if tab.last_drill.nil? && !tab.schedule.drills_enabled? %>
-<% context.page.scripts = [context.page.scripts, "js/backups.js"].join(" ") %>
+<% protection = details.protection.not_nil! %>
+<% retry_notes = protection.retry_notes %>
+<% listing = protection.listing %>
+<% selected_id = protection.selected_id %>
+<% panel = protection.panel %>
+<% drill_kind = protection.drill_kind %>
+<% drill_text = protection.drill_text %>
 
 <% if page.snapshot_error %>
 <div class="alert alert-warning" role="alert"><%= h(page.snapshot_error) %></div>
@@ -30,7 +24,7 @@
 
 <% if failure = page.snapshot_failure %>
 <div class="alert alert-danger alert-dismissible" role="alert">
-  <%= h(failure.headline) %><% unless failure.error.empty? %> <%= h(Hotdish::Web::VMPresenter.sentence(failure.error)) %><% end %> <a class="alert-link" href="/jobs/<%= failure.job_id %>">Open job</a>
+  <%= h(failure.headline) %><% unless failure.error.empty? %> <%= h(protection.failure_error) %><% end %> <a class="alert-link" href="/jobs/<%= failure.job_id %>">Open job</a>
   <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
 </div>
 <% end %>
@@ -79,9 +73,9 @@
     <% end %>
   </div>
   <% if panel %>
+  <% restore = protection.restore.not_nil! %>
   <div class="col-lg-4<%= panel.open ? "" : " d-none" %>" data-restore-side>
     <div class="sticky-lg-top">
-      <% restore = Hotdish::Web::Presenters::BackupRestore.build(panel) %>
       <%= render partial: "backups/_restore_panel.ecr" %>
     </div>
   </div>

@@ -6,6 +6,10 @@ require "../helpers"
 require "../presenters/params"
 require "../presenters/records"
 require "../presenters/vm_page"
+require "../presenters/chart_controls"
+require "../presenters/vm_details"
+require "../presenters/vm_creation"
+require "../presenters/vm_move"
 require "../presenters/job_text"
 require "../presenters/vm_presenter"
 require "../presenters/vm_events"
@@ -570,6 +574,9 @@ module Hotdish
           end
           host_names = hosts.to_h { |host| {host.id, host.name} }
           context.page.scripts = "js/vms.js js/vm_list.js"
+          extra_disks = Hotdish::VMs::Disks.totals
+          search_filters = list.to_h.reject("q")
+          host_filter_name = hosts.find { |entry| entry.id == list.host }.try(&.name)
           application_layout = Presenters::ApplicationLayout.load(context)
           render "vms/index.ecr"
         end
@@ -606,6 +613,7 @@ module Hotdish
           private_choices = VMPresenter.private_choices.select { |choice| open_ids.includes?(choice.host_id) }
           placement = PlacementPresenter.for_form(form, hosts)
           context.page.scripts = "js/vms.js js/new_vm.js"
+          creation = Presenters::VMCreation.new(form, errors, hosts, keys, free_addresses, private_choices, firewalls, saved_scripts, placement)
           application_layout = Presenters::ApplicationLayout.load(context)
           render "vms/new.ecr"
         end
@@ -654,7 +662,9 @@ module Hotdish
           context.page.scripts = "vendor/uplot/uPlot.iife.min.js js/charts.js js/vms.js js/system.js"
           context.page.scripts = "#{context.page.scripts} js/setup_steps.js" if vm.provisioning? && page.active_job
           context.page.styles = "vendor/uplot/uPlot.min.css"
+          details = Presenters::VMDetails.new(page, request.query_params)
           chart_controls = Presenters::ChartControls.build(page.range, page.charts, page.bandwidth)
+          context.page.scripts = "#{context.page.scripts} js/backups.js" if page.tab == "protect" && !vm.failed? && !(vm.provisioning? && page.active_job)
           application_layout = Presenters::ApplicationLayout.load(context)
           render "vms/show.ecr"
         end
@@ -850,6 +860,7 @@ module Hotdish
             end
           end
           context.page.scripts = "js/vms.js"
+          move = Presenters::VMMove.new(destinations, plan)
           application_layout = Presenters::ApplicationLayout.load(context)
           render "vms/move.ecr"
         end

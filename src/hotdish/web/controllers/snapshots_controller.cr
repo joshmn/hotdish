@@ -1,3 +1,4 @@
+require "../presenters/vm_snapshot_schedule"
 require "../controller"
 require "json"
 require "uri"
@@ -121,6 +122,7 @@ module Hotdish
           title = "#{vm.name} snapshot schedule"
           nav = "vms"
           plan = SnapshotsPresenter.schedule_view(vm.id)
+          schedule_form = Presenters::VMSnapshotSchedule.new(plan, submitted)
           application_layout = Presenters::ApplicationLayout.load(context)
           render "vms/snapshot_schedule.ecr"
         end
