@@ -78,7 +78,7 @@ jobs:
         include:
           - dirs: remote web
           - dirs: cli backups
-          - dirs: vms local_host auth
+          - dirs: vms local_host auth hosts guest_integrations
           - dirs: core system fake_host monitoring realtime private_networks snapshots
     name: specs (${{ matrix.dirs }})
     steps:
