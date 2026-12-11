@@ -9,7 +9,7 @@ module WebSpec
     io = IO::Memory.new
     details = Hotdish::Web::Presenters::VMDetails.new(page, context.request.query_params)
     chart_controls = Hotdish::Web::Presenters::ChartControls.build(page.range, page.charts, page.bandwidth)
-    ECR.embed "src/views/vms/show.ecr", io
+    WebSpec.without_queries { ECR.embed "src/views/vms/show.ecr", io }
     io.to_s
   end
 end

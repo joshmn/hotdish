@@ -289,7 +289,7 @@ module Hotdish
           min_version = Remote::MIN_AGENT_VERSION
           s3_global = !Settings.string("s3.bucket").empty?
           context.page.scripts = "js/system.js"
-          list = Presenters::HostList.new(hosts)
+          list = Presenters::HostList.new(hosts, joins)
           application_layout = Presenters::ApplicationLayout.load(context)
           render "hosts/index.ecr"
         end

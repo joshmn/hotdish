@@ -45,8 +45,8 @@
             <div class="small text-body-secondary"><%= h(join.error.to_s) %></div>
             <% elsif join.running? %>
             <%= status_dot("warning", "Installing") %>
-            <% if text = join.step_text %>
-            <div class="small text-body-secondary"><%= h(Hotdish::Web::Presenters::VMPresenter.sentence(text)) %></div>
+            <% if text = list.join_steps[join.id]? %>
+            <div class="small text-body-secondary"><%= h(text) %></div>
             <% end %>
             <% else %>
             <%= status_dot("secondary", "Waiting for you to run the command") %>

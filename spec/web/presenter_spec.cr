@@ -1,4 +1,5 @@
 require "./support/all"
+require "./support/query_tracking"
 require "../../src/hotdish/web/controllers/hosts_controller"
 
 private def insert_vm(name : String = "web01", status : String = "ready") : Hotdish::VMs::VM
@@ -186,6 +187,26 @@ describe Hotdish::Web::Presenters::VMPresenter do
     Hotdish::Web::Presenters::VMPresenter.sentence("couldn't reach local").should eq("Couldn't reach local.")
     Hotdish::Web::Presenters::VMPresenter.sentence("update local first").should eq("Update local first.")
     Hotdish::Web::Presenters::VMPresenter.sentence("dbs are fine").should eq("Dbs are fine.")
+  end
+
+  it "formats a batch with one name lookup and preserves individual sentence behavior" do
+    insert_vm("db")
+    messages = ["local isn't connected", "local's agent is old", "db is running", "web01 is busy", "couldn't reach local", "Already done.", "Ready?", "", "  ", nil]
+    expected = messages.to_h { |message| {message, Hotdish::Web::Presenters::VMPresenter.sentence(message)} }
+    queries = [] of String
+    previous = Fiber.current.web_render_queries
+    begin
+      Fiber.current.web_render_queries = queries
+      actual = Hotdish::Web::Presenters::VMPresenter.sentences(messages)
+      actual.should eq(expected)
+      queries.size.should eq(1)
+    ensure
+      Fiber.current.web_render_queries = previous
+    end
+    WebSpec.without_queries do
+      Hotdish::Web::Presenters::VMPresenter.sentence("db is running", Set{"db"}).should eq("db is running.")
+      Hotdish::Web::Presenters::VMPresenter.sentences([] of String).should be_empty
+    end
   end
 
   it "loads the page data for the requested tab only" do

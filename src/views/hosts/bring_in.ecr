@@ -86,10 +86,10 @@
               <%= label_badge("Ready", "success") %>
               <% else %>
               <%= label_badge("Not yet", "warning") %>
-              <div class="small text-body-secondary"><%= h(Hotdish::Web::Presenters::VMPresenter.sentence(candidate.blockers.first)) %></div>
+              <div class="small text-body-secondary"><%= h(candidate_reasons[name]) %></div>
               <% end %>
-              <% candidate.notes.each do |note| %>
-              <div class="small text-body-secondary"><%= h(Hotdish::Web::Presenters::VMPresenter.sentence(note)) %></div>
+              <% candidate_notes[name].each do |note| %>
+              <div class="small text-body-secondary"><%= h(note) %></div>
               <% end %>
             </td>
           </tr>

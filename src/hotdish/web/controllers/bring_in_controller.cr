@@ -76,6 +76,17 @@ module Hotdish
           rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
             problem = Presenters::VMPresenter.sentence(error.message)
           end
+          candidate_reasons = {} of String => String
+          candidate_notes = {} of String => Array(String)
+          survey.try do |found|
+            found.candidates.each do |candidate|
+              candidate_reasons[candidate.name] = candidate.blockers.first unless candidate.ready?
+              candidate_notes[candidate.name] = candidate.notes
+            end
+          end
+          sentences = Presenters::VMPresenter.sentences(candidate_reasons.values + candidate_notes.values.flatten)
+          candidate_reasons.transform_values! { |reason| sentences[reason] }
+          candidate_notes.transform_values! { |notes| notes.map { |note| sentences[note] } }
           title = "Bring in VMs"
           nav = "hosts"
           restart_zone = Presenters::Upcoming.zone_label

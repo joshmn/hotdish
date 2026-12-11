@@ -58,7 +58,7 @@
         <button class="btn btn-sm btn-outline-secondary" type="button" data-copy="#job_log">Copy</button>
         <a class="btn btn-sm btn-outline-secondary" href="/jobs/<%= job.id %>/log.txt" download>Download</a>
       </div>
-      <pre class="term term--fixed bg-black text-light rounded p-3 mb-2 overflow-auto" id="job_log" data-bs-theme="dark" data-job-log tabindex="0" aria-label="Setup log"><%= h(job.log) %></pre>
+      <pre class="term term--fixed bg-black text-light rounded p-3 mb-2 overflow-auto" id="job_log" data-bs-theme="dark" data-job-log tabindex="0" aria-label="Setup log"><%= h(details.setup_log) %></pre>
       <p class="form-text mb-0">When it's done this page turns into the VM's overview by itself. If a step fails, the step list says which one and the log stays here.</p>
     </section>
   </div>
