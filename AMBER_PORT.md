@@ -127,3 +127,10 @@ Deployment and workflow verification logs and reusable smoke harnesses are retai
 Native Linux arm64 verification also passed for source `502e65d`, using Crystal 1.22.3 on Alpine with the release CI flags `shards build hotdish --production -O3 --static --no-debug`. The static aarch64 executable ran in a separate source-free Alpine container. Eleven HTTP checks covered health GET/HEAD, first-account setup, embedded CSS GET/HEAD, anonymous API rejection, OPTIONS rejection, and the login state after account creation. This certifies build/startup behavior, not real hypervisor support or backup data integrity.
 
 The arm64 binary, SHA256SUMS, build/runtime logs and HTTP results are retained at `/Users/joshmn/code/crystal/hotdish-arm64-artifacts/502e65d/`. Binary SHA256: `d3b42c0303c1aef14218b83746bf159520ffadce2f8459b902f0278c441ed8c7`. No release was published. The user elected to perform real backup/restore testing personally.
+
+
+## New VM field order
+
+Source `08a9927`, build `08a9927-amber1209121639`, moved the existing Host selector between Name and System, ahead of Size. The template change has no net line increase. All 10 existing new-VM form examples passed. The image `sha256:fea584678228aa8ce7f8da41169290364054d53c227870fc45e73ba5914d6969` was deployed to sandbox and live, preserving their existing ports and controller data. The previous live container is `hotdish-before-cleanup-20261209-122053-261536`; its controller backup is `/mnt/user/appdata/hotdish-amber-trials/20261209-122053-261536-cleanup/controller`. The current `amber-cleanup-rollback.sh` helper now returns to that preceding cleanup build.
+
+Authenticated live verification confirmed Name, Host, System, then Size in the rendered form. Login, two-factor enrollment and logout passed; temporary verification accounts and sessions were removed.
