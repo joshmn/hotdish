@@ -30,12 +30,24 @@ private def sample(host : Hotdish::Host, at : Int64 = Time.utc.to_unix) : {Hotdi
   {host.capacity, at}
 end
 
-describe "Hotdish::VMs::Service.rank_hosts" do
+describe "Hotdish::VMs::Placement.select!" do
+  it "selects only from the supplied hosts even when another host is registered" do
+    hosts = three_hosts
+    available = [hosts[2]]
+    requirements = VMSpec.params("web01", ram_mb: 4096_i64).placement_requirements
+    Hotdish::VMs::Placement.select!(available, requirements).id.should eq(3_i64)
+    expect_raises(Hotdish::VMs::ValidationError, "host 2 isn't connected") do
+      Hotdish::VMs::Placement.select!(available, requirements.copy_with(host_id: 2_i64))
+    end
+  end
+end
+
+describe "Hotdish::VMs::Placement.rank" do
   it "picks the same host the old select_host loop did, ties going to the lower id" do
     hosts = three_hosts
     [{1, 1024_i64}, {2, 2048_i64}, {2, 4096_i64}, {4, 8192_i64}, {4, 60000_i64}, {16, 4096_i64}, {1, 70000_i64}].each do |(vcpus, ram)|
       params = VMSpec.params("web01", vcpus: vcpus, ram_mb: ram)
-      ranked = Hotdish::VMs::Service.rank_hosts(hosts, params)
+      ranked = Hotdish::VMs::Placement.rank(hosts, params.placement_requirements)
       ranked.size.should eq(3)
       chosen = ranked.first.fits? ? ranked.first.host : nil
       chosen.try(&.id).should eq(old_pick(hosts, params).try(&.id))
@@ -45,11 +57,11 @@ describe "Hotdish::VMs::Service.rank_hosts" do
   it "lists fitting hosts first by free RAM and keeps the rest in the order given" do
     hosts = three_hosts
     hosts[2].as(VMSpec::StubHost).capacity_value = stub(3_i64, "pv3", 65536_i64, 30000_i64).capacity_value
-    ranked = Hotdish::VMs::Service.rank_hosts(hosts, VMSpec.params("web01", ram_mb: 4096_i64))
+    ranked = Hotdish::VMs::Placement.rank(hosts, VMSpec.params("web01", ram_mb: 4096_i64).placement_requirements)
     ranked.map(&.host.id).should eq([2_i64, 3_i64, 1_i64])
     ranked.map(&.fits?).should eq([true, true, false])
     ranked.last.reasons.first.should contain("RAM")
-    full = Hotdish::VMs::Service.rank_hosts(hosts, VMSpec.params("web01", ram_mb: 200_000_i64))
+    full = Hotdish::VMs::Placement.rank(hosts, VMSpec.params("web01", ram_mb: 200_000_i64).placement_requirements)
     full.map(&.host.id).should eq([1_i64, 2_i64, 3_i64])
     full.none?(&.fits?).should be_true
   end
@@ -58,7 +70,7 @@ describe "Hotdish::VMs::Service.rank_hosts" do
     hosts = three_hosts
     roomy = stub(9_i64, "cache", 131072_i64).capacity_value
     source = ->(host : Hotdish::Host) { host.id == 1_i64 ? roomy : nil.as(Hotdish::HostTypes::Capacity?) }
-    ranked = Hotdish::VMs::Service.rank_hosts(hosts, VMSpec.params("web01", ram_mb: 4096_i64), source)
+    ranked = Hotdish::VMs::Placement.rank(hosts, VMSpec.params("web01", ram_mb: 4096_i64).placement_requirements, source)
     ranked.map(&.host.id).should eq([1_i64])
     ranked.first.fits?.should be_true
   end
@@ -72,11 +84,11 @@ describe "Hotdish::VMs::Service.rank_hosts" do
   end
 end
 
-describe "Hotdish::VMs::Service.placement" do
+describe "Hotdish::VMs::Placement.preview" do
   it "gives every host a state and names the pick" do
     hosts = three_hosts
     sampled = ->(id : Int64) { hosts.find { |host| host.id == id }.try { |host| sample(host).as({Hotdish::HostTypes::Capacity, Int64}?) } }
-    placements, pick = Hotdish::VMs::Service.placement(hosts, VMSpec.params("web01", ram_mb: 4096_i64), sampled)
+    placements, pick = Hotdish::VMs::Placement.preview(hosts, VMSpec.params("web01", ram_mb: 4096_i64).placement_requirements, sampled)
     placements.map(&.state).should eq(["ok", "ok", "ok"])
     placements.map(&.fits?).should eq([false, true, true])
     pick.should eq(2_i64)
@@ -86,23 +98,23 @@ describe "Hotdish::VMs::Service.placement" do
     hosts = three_hosts
     hosts[0].as(VMSpec::StubHost).is_online = false
     Hotdish::VMs::Intake.set(2_i64, false, VMSpec.actor)
-    placements, pick = Hotdish::VMs::Service.placement(hosts, VMSpec.params("web01"), ->(_id : Int64) { nil.as({Hotdish::HostTypes::Capacity, Int64}?) })
+    placements, pick = Hotdish::VMs::Placement.preview(hosts, VMSpec.params("web01").placement_requirements, ->(_id : Int64) { nil.as({Hotdish::HostTypes::Capacity, Int64}?) })
     placements.map(&.state).should eq(["offline", "closed", "no_sample"])
     pick.should be_nil
     Hotdish::VMs::Intake.set(2_i64, true, VMSpec.actor)
     hosts[0].as(VMSpec::StubHost).is_online = true
     sampled = ->(id : Int64) { hosts.find { |host| host.id == id }.try { |host| sample(host).as({Hotdish::HostTypes::Capacity, Int64}?) } }
-    pinned, pick = Hotdish::VMs::Service.placement(hosts, VMSpec.params("web01"), sampled, 3_i64)
+    pinned, pick = Hotdish::VMs::Placement.preview(hosts, VMSpec.params("web01").placement_requirements, sampled, 3_i64)
     pinned.map(&.state).should eq(["pinned", "pinned", "ok"])
     pick.should eq(3_i64)
-    wanted, _ = Hotdish::VMs::Service.placement(hosts, VMSpec.params("web01", address: "10.0.3.5"), sampled)
+    wanted, _ = Hotdish::VMs::Placement.preview(hosts, VMSpec.params("web01", address: "10.0.3.5").placement_requirements, sampled)
     wanted.map(&.state).should eq(["no_address", "no_address", "ok"])
   end
 
   it "does not pick a host that has no sample even when it would fit" do
     hosts = three_hosts
     sampled = ->(id : Int64) { id == 1_i64 ? sample(hosts.first).as({Hotdish::HostTypes::Capacity, Int64}?) : nil.as({Hotdish::HostTypes::Capacity, Int64}?) }
-    placements, pick = Hotdish::VMs::Service.placement(hosts, VMSpec.params("web01", ram_mb: 128_i64), sampled)
+    placements, pick = Hotdish::VMs::Placement.preview(hosts, VMSpec.params("web01", ram_mb: 128_i64).placement_requirements, sampled)
     placements.map(&.state).should eq(["ok", "no_sample", "no_sample"])
     pick.should eq(1_i64)
   end

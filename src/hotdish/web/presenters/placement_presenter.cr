@@ -77,7 +77,7 @@ module Hotdish
         def self.build(params : VMs::Service::CreateParams, rows : Array(HostRow), pin : Int64?, now : Int64 = Time.utc.to_unix) : Result
           live = rows.compact_map { |row| Hosts.get?(row.id) }
           sampled = ->(id : Int64) { Monitoring.store.capacity(id).try { |latest| {latest.capacity, latest.at} } }
-          placements, pick = VMs::Service.placement(live, params, sampled, pin)
+          placements, pick = VMs::Placement.preview(live, params.placement_requirements, sampled, pin)
           by_id = placements.to_h { |placement| {placement.host.id, placement} }
           pin_name = pin.try { |id| rows.find { |row| row.id == id }.try(&.name) }
           entries = rows.map do |row|
@@ -87,7 +87,7 @@ module Hotdish
           Result.new(entries, pick)
         end
 
-        private def self.entry(row : HostRow, placement : VMs::Service::HostPlacement, params : VMs::Service::CreateParams, pin_name : String?, now : Int64) : Entry
+        private def self.entry(row : HostRow, placement : VMs::Placement::Assessment, params : VMs::Service::CreateParams, pin_name : String?, now : Int64) : Entry
           case placement.state
           when "offline"
             blocked(row, "offline", offline_reason(row, now))
@@ -110,7 +110,7 @@ module Hotdish
           Entry.new(row.id, row.name, false, false, state, reason, nil, nil, nil, nil, nil, nil, nil, false)
         end
 
-        private def self.measured(row : HostRow, candidate : VMs::Service::HostCandidate, checked_at : Int64, params : VMs::Service::CreateParams, now : Int64) : Entry
+        private def self.measured(row : HostRow, candidate : VMs::Placement::Candidate, checked_at : Int64, params : VMs::Service::CreateParams, now : Int64) : Entry
           cap = candidate.capacity
           pending = VMs::Capacity.pending(row.id)
           given_vcpus = (cap.vcpus_allocated + pending.vcpus).to_i64
