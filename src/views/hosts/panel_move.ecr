@@ -11,7 +11,7 @@
   <% if error %>
   <div class="alert alert-danger" role="alert"><%= h(error) %></div>
   <% elsif refusal %>
-  <div class="alert alert-warning" role="alert"><%= h(refusal) %><% if refusal.includes?("too old") %> <a href="<%= h(Hotdish::Web::HostPresenter.path(target.id, "maintenance")) %>">Update the agent</a><% end %></div>
+  <div class="alert alert-warning" role="alert"><%= h(refusal) %><% if agent_update_needed %> <a href="<%= h(Hotdish::Web::HostPresenter.path(target.id, "maintenance")) %>">Update the agent</a><% end %></div>
   <% end %>
 
   <h2 class="h6">What happens</h2>

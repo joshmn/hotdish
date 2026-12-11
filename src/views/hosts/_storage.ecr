@@ -44,13 +44,14 @@
         <tr><th>VM</th><th class="col-4">Fullest inside</th><th class="text-end">On the host</th><th class="text-end d-none d-md-table-cell">Can grow to</th></tr>
       </thead>
       <tbody>
-        <% page.disk_uses.each do |use| %>
+        <% details.disks.each do |disk| %>
+        <% use = disk.use %>
         <tr>
           <td class="fw-medium"><a href="<%= h(Hotdish::Web::VMPresenter.path(use.name)) %>"><%= h(use.name) %></a></td>
           <td>
-            <% if fullest = use.fullest %>
+            <% if fullest = disk.fullest %>
             <div class="d-flex align-items-center gap-2">
-              <div class="progress flex-grow-1" role="progressbar" aria-label="Used on <%= h(fullest.mount) %> in <%= h(use.name) %>" aria-valuenow="<%= fullest.percent.round.to_i %>" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar<%= use.over?(fullest) ? " bg-danger" : "" %>" style="width: <%= fullest.percent.clamp(0.0, 100.0) %>%"></div></div>
+              <div class="progress flex-grow-1" role="progressbar" aria-label="Used on <%= h(fullest.mount) %> in <%= h(use.name) %>" aria-valuenow="<%= fullest.percent.round.to_i %>" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar<%= disk.over ? " bg-danger" : "" %>" style="width: <%= fullest.percent.clamp(0.0, 100.0) %>%"></div></div>
               <span><%= h(percent(fullest.percent)) %></span>
             </div>
             <div class="text-body-secondary"><span class="font-monospace"><%= h(fullest.mount) %></span>, <%= h(bytes(fullest.total_bytes - fullest.used_bytes)) %> free</div>
@@ -66,7 +67,7 @@
     </table>
   </div>
   <% if totals = page.disk_totals %>
-  <p class="text-body-secondary mt-2 mb-0">VMs take <%= h(bytes(totals.host_bytes)) %> on this host and their disks can grow to <%= h(bytes(totals.provisioned_bytes)) %> in total.<% if (free = totals.free_bytes) && (mount = totals.mount) %> <span class="font-monospace"><%= h(mount) %></span> has <%= h(bytes(free)) %> free<% if (growth = totals.provisioned_bytes - totals.host_bytes) > free %>, <span class="text-danger-emphasis">so if every VM filled its disks they'd need <%= h(bytes(growth - free)) %> more than there is</span><% end %>.<% end %></p>
+  <p class="text-body-secondary mt-2 mb-0">VMs take <%= h(bytes(totals.host_bytes)) %> on this host and their disks can grow to <%= h(bytes(totals.provisioned_bytes)) %> in total.<% if (free = totals.free_bytes) && (mount = totals.mount) %> <span class="font-monospace"><%= h(mount) %></span> has <%= h(bytes(free)) %> free<% if shortage = details.disk_shortfall %>, <span class="text-danger-emphasis">so if every VM filled its disks they'd need <%= h(bytes(shortage)) %> more than there is</span><% end %>.<% end %></p>
   <% end %>
   <% end %>
 </section>

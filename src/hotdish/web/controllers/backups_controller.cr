@@ -86,8 +86,8 @@ module Hotdish
           nav = "backups"
           panel = Presenter.panel_for(backup).copy_with(return_to: "/backups/#{backup.id}/restore")
           context.page.scripts = "js/vms.js js/backups.js"
-          application_layout = Presenters::ApplicationLayout.load(context)
           restore = Presenters::BackupRestore.build(panel)
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "backups/restore.ecr"
         end
 

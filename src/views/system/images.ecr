@@ -57,7 +57,7 @@
   <div class="alert alert-warning" role="alert">Can't list images on <%= h(server.name) %> because it isn't connected.</div>
   <% elsif listing %>
   <% if problem = listing.error %>
-  <div class="alert alert-warning" role="alert"><%= h(Hotdish::Web::VMPresenter.sentence(problem)) %></div>
+  <div class="alert alert-warning" role="alert"><%= h(library.listing_error) %></div>
   <% end %>
   <% if listing.rows.empty? %>
   <p class="text-body-secondary">No images for <%= h(listing.arch) %> hosts like <%= h(server.name) %> yet.</p>
@@ -68,8 +68,8 @@
         <tr><th>System</th><th class="text-end">Size</th><th>Downloaded</th><th>Source</th><th class="text-end">VMs</th><th><span class="visually-hidden">Actions</span></th></tr>
       </thead>
       <tbody>
-        <% listing.rows.each_with_index do |row, row_index| %>
-        <% published = row.published.try { |text| HTTP.parse_time(text) } %>
+        <% library.host_images.each_with_index do |host_image, row_index| %>
+        <% row, published = host_image.row, host_image.published %>
         <tr>
           <td>
             <span class="fw-medium"><%= h(row.label) %></span>
@@ -81,7 +81,7 @@
           <td class="text-end text-nowrap"><%= row.size_bytes ? h(bytes(row.size_bytes)) : "-" %></td>
           <td class="text-nowrap"><%= row.downloaded_at ? h(timestamp(row.downloaded_at)) : "-" %></td>
           <td class="small">
-            <% if published %>Published <%= h(published.to_s("%b %-d, %Y")) %><% elsif row.downloaded? %>Unknown<% else %>-<% end %>
+            <% if published %>Published <%= h(published) %><% elsif row.downloaded? %>Unknown<% else %>-<% end %>
             <% if sha = row.sha256 %>
             <% checksum_kind, checksum_value, checksum_id = "sha256", sha, "image_sha_#{server.id}_#{row_index}" %>
             <%= render partial: "./_checksum.ecr" %>
@@ -147,7 +147,7 @@
       <div class="row g-3 mb-3">
         <div class="col-sm-6">
           <label class="form-label" for="custom_name">Name</label>
-          <input class="form-control" id="custom_name" name="name" type="text" maxlength="<%= Hotdish::VMs::CustomImages::LABEL_LIMIT %>" value="<%= h(form.name) %>" placeholder="Ubuntu 24.04 with Docker" required>
+          <input class="form-control" id="custom_name" name="name" type="text" maxlength="<%= library.label_limit %>" value="<%= h(form.name) %>" placeholder="Ubuntu 24.04 with Docker" required>
           <div class="form-text">Shown on New VM. The API and CLI use an id built from it, starting with <span class="font-monospace">custom-</span>.</div>
         </div>
         <div class="col-sm-6">
@@ -192,16 +192,16 @@
         <tr><th>Name</th><th>Behaves like</th><th>Link</th><th class="text-end">VMs</th><th>Offered</th><th><span class="visually-hidden">Actions</span></th></tr>
       </thead>
       <tbody>
-        <% customs.each do |image| %>
-        <% choice = systems.find { |entry| entry.id == image.name } %>
-        <% users = custom_users.fetch(image.id, [] of String) %>
-        <% label = Hotdish::VMs::Images.label_for(image) %>
+        <% library.customs.each do |custom| %>
+        <% image = custom.image %>
+        <% users = custom.users %>
+        <% label = custom.label %>
         <tr>
-          <td><span class="fw-medium"><%= h(label) %></span><% if choice.try(&.default?) %> <%= label_badge("Default", "primary") %><% end %><div class="small text-body-secondary"><span class="font-monospace"><%= h(image.name) %></span>, <%= h(image.arch) %></div></td>
-          <td><%= h(Hotdish::VMs::Systems.like_label(image.behaves_like)) %><div class="small text-body-secondary">User <span class="font-monospace"><%= h(choice.try(&.username) || image.default_username) %></span></div></td>
+          <td><span class="fw-medium"><%= h(label) %></span><% if custom.default %> <%= label_badge("Default", "primary") %><% end %><div class="small text-body-secondary"><span class="font-monospace"><%= h(image.name) %></span>, <%= h(image.arch) %></div></td>
+          <td><%= h(custom.family) %><div class="small text-body-secondary">User <span class="font-monospace"><%= h(custom.username) %></span></div></td>
           <td class="small">
             <div class="font-monospace text-break"><%= h(image.source_url) %></div>
-            <% checksum_kind, checksum_value, checksum_id = image.checksum.partition(':')[0], image.checksum.partition(':')[2], "custom_image_sha_#{image.id}" %>
+            <% checksum_kind, checksum_value, checksum_id = custom.checksum_kind, custom.checksum_value, "custom_image_sha_#{image.id}" %>
             <%= render partial: "./_checksum.ecr" %>
           </td>
           <td class="text-end"><% if users.empty? %>0<% else %><span title="<%= h(users.join(", ")) %>"><%= users.size %></span><% end %></td>
@@ -209,14 +209,14 @@
             <form method="post" action="/system/images/systems/<%= h(URI.encode_path_segment(image.name)) %>/<%= image.enabled? ? "disable" : "enable" %>">
               <%= csrf_field(context) %>
               <div class="form-check form-switch mb-0">
-                <input class="form-check-input" type="checkbox" role="switch" id="system_<%= h(image.name) %>" data-images-switch<%= checked(image.enabled?) %><%= choice.try(&.default?) ? " disabled" : "" %>>
+                <input class="form-check-input" type="checkbox" role="switch" id="system_<%= h(image.name) %>" data-images-switch<%= checked(image.enabled?) %><%= custom.default ? " disabled" : "" %>>
                 <label class="form-check-label visually-hidden" for="system_<%= h(image.name) %>">Offer <%= h(label) %></label>
               </div>
             </form>
           </td>
           <td class="text-end">
             <div class="d-flex justify-content-end gap-2">
-              <% if image.enabled? && !choice.try(&.default?) %>
+              <% if image.enabled? && !custom.default %>
               <form method="post" action="/system/images/systems/<%= h(URI.encode_path_segment(image.name)) %>/default">
                 <%= csrf_field(context) %>
                 <button class="btn btn-sm btn-outline-secondary" type="submit">Make default</button>
@@ -234,19 +234,20 @@
       </tbody>
     </table>
   </div>
-  <% customs.each do |image| %>
+  <% library.customs.each do |custom| %>
+        <% image = custom.image %>
   <div class="modal fade" id="modal_image_<%= image.id %>" tabindex="-1" aria-labelledby="modal_image_<%= image.id %>_title" aria-hidden="true">
     <div class="modal-dialog">
       <form class="modal-content" method="post" action="/system/images/custom/<%= image.id %>" autocomplete="off">
         <%= csrf_field(context) %>
         <div class="modal-header">
-          <h2 class="modal-title h5" id="modal_image_<%= image.id %>_title">Edit <%= h(Hotdish::VMs::Images.label_for(image)) %></h2>
+          <h2 class="modal-title h5" id="modal_image_<%= image.id %>_title">Edit <%= h(custom.label) %></h2>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <div class="modal-body">
           <div class="mb-3">
             <label class="form-label" for="image_<%= image.id %>_name">Name</label>
-            <input class="form-control" id="image_<%= image.id %>_name" name="name" type="text" maxlength="<%= Hotdish::VMs::CustomImages::LABEL_LIMIT %>" value="<%= h(image.label) %>" required>
+            <input class="form-control" id="image_<%= image.id %>_name" name="name" type="text" maxlength="<%= library.label_limit %>" value="<%= h(image.label) %>" required>
             <div class="form-text">The id stays <span class="font-monospace"><%= h(image.name) %></span> even if you rename it.</div>
           </div>
           <div class="mb-3">
@@ -255,7 +256,7 @@
           </div>
           <div class="mb-3">
             <label class="form-label" for="image_<%= image.id %>_checksum">Checksum</label>
-            <input class="form-control font-monospace" id="image_<%= image.id %>_checksum" name="checksum" type="text" spellcheck="false" value="<%= h(image.checksum.partition(':')[2]) %>" required>
+            <input class="form-control font-monospace" id="image_<%= image.id %>_checksum" name="checksum" type="text" spellcheck="false" value="<%= h(custom.checksum_value) %>" required>
             <div class="form-text">Changing the link or the checksum makes each host download the image again the next time a VM uses it. The architecture and family can't change. To change those, add a new image.</div>
           </div>
         </div>

@@ -31,7 +31,7 @@
       </form>
     </div>
     <div class="d-flex flex-wrap align-items-center gap-3 text-body-secondary mb-2" data-bandwidth-legend>
-      <span data-bandwidth-label data-total-label="Month total" data-day-prefix="<%= h(bw.month_label.split(' ').first) %>">Month total</span>
+      <span data-bandwidth-label data-total-label="Month total" data-day-prefix="<%= h(details.bandwidth_day_prefix) %>">Month total</span>
       <span class="d-inline-flex align-items-center gap-2"><span class="chart__swatch" data-swatch="0"></span>In <span class="fw-medium text-body" data-bandwidth-value="1" data-total="<%= h(bytes(bw.month_total.rx)) %>"><%= h(bytes(bw.month_total.rx)) %></span></span>
       <span class="d-inline-flex align-items-center gap-2"><span class="chart__swatch" data-swatch="1"></span>Out <span class="fw-medium text-body" data-bandwidth-value="2" data-total="<%= h(bytes(bw.month_total.tx)) %>"><%= h(bytes(bw.month_total.tx)) %></span></span>
     </div>

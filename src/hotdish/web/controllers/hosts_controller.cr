@@ -199,6 +199,7 @@ module Hotdish
             return ""
           end
           page = HostPresenter.page(row, tab, "", fresh: true)
+          details = Presenters::HostDetails.new(page)
           render "hosts/fresh.ecr", layout: false
         end
 
@@ -225,6 +226,7 @@ module Hotdish
           when "isos"
             context.page.scripts = "js/isos.js"
           end
+          details = Presenters::HostDetails.new(page)
           chart_controls = Presenters::ChartControls.build(page.range, page.charts, page.bandwidth)
           recent_rows = Presenters::JobRow.build_all(page.jobs, page.job_paths, page.job_places)
           application_layout = Presenters::ApplicationLayout.load(context)
@@ -287,6 +289,7 @@ module Hotdish
           min_version = Remote::MIN_AGENT_VERSION
           s3_global = !Settings.string("s3.bucket").empty?
           context.page.scripts = "js/system.js"
+          list = Presenters::HostList.new(hosts)
           application_layout = Presenters::ApplicationLayout.load(context)
           render "hosts/index.ecr"
         end
@@ -308,6 +311,7 @@ module Hotdish
           harden_summary = Hotdish::HostHardening::Policy.panel_choices.summary
           join_agent = install_panel_url()
           join_web = Remote::Join.web_base(context.request.headers["Host"]?, Web.https?(context), public_mode)
+          join_note = created.try { |command| Remote::Join.note(command.row.trusted) }
           application_layout = Presenters::ApplicationLayout.load(context)
           render "hosts/new.ecr"
         end
@@ -320,6 +324,7 @@ module Hotdish
           targets = Hotdish.db.reader.query_all("SELECT id FROM hosts WHERE kind = 'remote' ORDER BY name", as: Int64).compact_map { |id| Remote::PanelMove.target(id) }
           online = targets.to_h { |target| {target.id, registry.remote?(target.id).try(&.online?) || false} }
           moving_job = Remote::PanelMove.moving_job
+          outcome_rows = outcomes.try { |items| Presenters::HostMove.rows(items, url) }
           application_layout = Presenters::ApplicationLayout.load(context)
           render "hosts/move.ecr"
         end
@@ -333,6 +338,7 @@ module Hotdish
           refusal = Remote::PanelMove.refusal(target.id)
           address ||= Remote::PanelMove.default_address(target)
           local_runs_vms = Remote.panel_role.all?
+          agent_update_needed = refusal.try(&.includes?("too old")) || false
           application_layout = Presenters::ApplicationLayout.load(context)
           render "hosts/panel_move.ecr"
         end

@@ -5,7 +5,7 @@
   <p class="text-body-secondary mb-0">This host reports no temperature sensors.</p>
   <% else %>
   <div class="accordion accordion-flush border-top" id="chips">
-    <% Hotdish::Web::HostPresenter.temperature_chips(stats.temperatures).each_with_index do |chip, index| %>
+    <% details.temperatures.each_with_index do |chip, index| %>
     <div class="accordion-item">
       <h3 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#chip<%= index %>" aria-expanded="false" aria-controls="chip<%= index %>"><span class="flex-grow-1"><%= h(chip.name) %></span><span class="me-4 text-body-secondary fw-normal"><%= chip.sensors.size %> <%= chip.sensors.size == 1 ? "sensor" : "sensors" %></span><span class="me-3"><%= h(chip.hottest.round(1)) %> C<%= chip.sensors.size == 1 ? "" : " hottest" %></span></button></h3>
       <div id="chip<%= index %>" class="accordion-collapse collapse" data-bs-parent="#chips">

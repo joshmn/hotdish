@@ -76,6 +76,8 @@ module Hotdish
           rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
             problem = VMPresenter.sentence(error.message)
           end
+          restart_zone = Upcoming.zone_label
+          restart_at = VMPresenter.datetime_value(VMPresenter.default_restart_at)
           title = "Bring in VMs"
           nav = "hosts"
           application_layout = Presenters::ApplicationLayout.load(context)
