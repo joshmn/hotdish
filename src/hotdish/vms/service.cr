@@ -4,6 +4,7 @@ require "./name_ideas"
 require "./vm"
 require "./ip_pool"
 require "./capacity"
+require "./placement"
 require "./images"
 require "./systems"
 require "./scripts"
@@ -54,6 +55,10 @@ module Hotdish
         extra_ipv4 : Int32 = 0,
         extra_ipv6 : Int32 = 0,
         extra_addresses : Array(String) = [] of String do
+        def placement_requirements : Placement::Requirements
+          Placement::Requirements.new(vcpus, ram_mb, disk_gb, host_id, address, address6, ip_version, count4, count6)
+        end
+
         def extras4 : Array(String)
           extra_addresses.compact_map { |text| IPv4.parse?(text).try { |value| IPv4.format(value) } }.uniq
         end
@@ -72,22 +77,6 @@ module Hotdish
       end
 
       IP_VERSIONS = {"both", "ipv4", "ipv6"}
-
-      record HostCandidate, host : Host, free_ram_mb : Int64, reasons : Array(String), capacity : HostTypes::Capacity do
-        def fits? : Bool
-          reasons.empty?
-        end
-      end
-
-      alias CapacitySource = Proc(Host, HostTypes::Capacity?)
-
-      record HostPlacement, host : Host, state : String, candidate : HostCandidate?, sampled_at : Int64? do
-        def fits? : Bool
-          candidate.try(&.fits?) || false
-        end
-      end
-
-      LIVE_CAPACITY = ->(host : Host) { host.capacity.as(HostTypes::Capacity?) }
 
       @@create_lock = Mutex.new
 
@@ -250,12 +239,13 @@ module Hotdish
         firewalls = Firewalls::Service.resolve(params.firewall_ids)
         password_hash = create_password_hash(params)
         check_ip_version!(params)
+        placement = params.placement_requirements
 
         host, image, vm_id, address, mac, skipped_v6 = @@create_lock.synchronize do
-          chosen = select_host(params)
+          chosen = Placement.select!(Hosts.all, placement)
           raise ValidationError.new("#{chosen.name} already has a VM named #{name} that Hot Dish doesn't manage. Adopt it from Settings, Drift instead") if chosen.domain(name)
           chosen_image = resolve_image(params.image_id, chosen, params.os)
-          v6_note = ipv6_gate(chosen, params)
+          v6_note = Placement.ipv6_note(chosen, placement)
           wanted = v6_note ? params.copy_with(ip_version: "ipv4", address6: nil) : params
           new_id, reserved, new_mac = insert_vm(name, wanted, chosen, chosen_image, scripts, firewalls, keys)
           {chosen, chosen_image, new_id, reserved, new_mac, v6_note}
@@ -435,96 +425,6 @@ module Hotdish
         raise ValidationError.new("update #{host.name} first, its agent is too old to make anything but Ubuntu VMs, so it can't use #{label}")
       end
 
-      private def self.select_host(params : CreateParams) : Host
-        if host_id = params.host_id
-          host = Hosts.get?(host_id) || raise ValidationError.new("host #{host_id} isn't connected")
-          Intake.check!(host.id, host.name)
-          reasons = Capacity.check(host, params.vcpus, params.ram_mb, params.disk_gb)
-          raise CapacityError.new(reasons) unless reasons.empty?
-          return host
-        end
-
-        online = Hosts.all.sort_by(&.id).select { |host| online?(host) }
-        raise ValidationError.new("no host is online to create the VM on") if online.empty?
-        closed = Intake.closed_ids
-        open = online.reject { |host| closed.includes?(host.id) }
-        if open.empty?
-          raise ValidationError.new(Intake.message(online.first.name)) if online.size == 1
-          raise ValidationError.new("none of the online hosts are taking new VMs. Turn on Accept new VMs on a host's Settings tab")
-        end
-        addressable = open.select { |host| address_available?(host, params) }
-        if addressable.empty?
-          if requested = params.address.presence
-            if owner = online.find { |host| closed.includes?(host.id) && address_available?(host, requested) }
-              raise ValidationError.new(Intake.message(owner.name))
-            end
-            raise ValidationError.new("#{requested} isn't in any online host's IP pool")
-          end
-          if params.ip_version == "ipv6" || params.count6 > 0
-            raise PoolEmptyError.new("none of the online hosts has an IPv6 block. Add the block your provider gave you on the Network page")
-          end
-          if params.count4 > 0
-            raise PoolEmptyError.new("no online host has #{params.count4 + 1} free addresses in its IP pool for the main address and #{params.count4} extra. Add a subnet or free some up on the Network page")
-          end
-          raise PoolEmptyError.new("no online host has a free address in its IP pool. Add a subnet or free one up on the Network page")
-        end
-
-        candidates = rank_hosts(addressable, params)
-        raise ValidationError.new("no host is online to create the VM on") if candidates.empty?
-        best = candidates.first
-        unless best.fits?
-          reasons = candidates.flat_map do |candidate|
-            candidates.size == 1 ? candidate.reasons : candidate.reasons.map { |reason| "#{candidate.host.name}: #{reason}" }
-          end
-          raise CapacityError.new(reasons)
-        end
-        best.host
-      end
-
-      def self.rank_hosts(hosts : Array(Host), params : CreateParams, capacity : CapacitySource = LIVE_CAPACITY) : Array(HostCandidate)
-        candidates = hosts.compact_map { |host| candidate_for(host, params, capacity) }
-        candidates.each_with_index.to_a.sort_by do |(candidate, index)|
-          candidate.fits? ? {0, -candidate.free_ram_mb, index} : {1, 0_i64, index}
-        end.map(&.first)
-      end
-
-      def self.placement(hosts : Array(Host), params : CreateParams, sampled : Proc(Int64, {HostTypes::Capacity, Int64}?), pin : Int64? = nil) : {Array(HostPlacement), Int64?}
-        closed = Intake.closed_ids
-        states = {} of Int64 => String
-        samples = {} of Int64 => {HostTypes::Capacity, Int64}
-        eligible = [] of Host
-        hosts.sort_by(&.id).each do |host|
-          states[host.id] = if !online?(host)
-                              "offline"
-                            elsif closed.includes?(host.id)
-                              "closed"
-                            elsif pin && host.id != pin
-                              "pinned"
-                            elsif !address_available?(host, params)
-                              "no_address"
-                            elsif sample = sampled.call(host.id)
-                              samples[host.id] = sample
-                              eligible << host
-                              "ok"
-                            else
-                              "no_sample"
-                            end
-        end
-        cached = ->(host : Host) { samples[host.id]?.try(&.[0]).as(HostTypes::Capacity?) }
-        ranked = rank_hosts(eligible, params, cached)
-        by_id = ranked.to_h { |candidate| {candidate.host.id, candidate} }
-        placements = hosts.sort_by(&.id).map do |host|
-          HostPlacement.new(host, states[host.id], by_id[host.id]?, samples[host.id]?.try(&.[1]))
-        end
-        {placements, ranked.first?.try { |candidate| candidate.fits? ? candidate.host.id : nil }}
-      end
-
-      private def self.online?(host : Host) : Bool
-        host.online?
-      rescue Host::Error
-        false
-      end
-
       private def self.check_ip_version!(params : CreateParams) : Nil
         unless IP_VERSIONS.includes?(params.ip_version)
           raise ValidationError.new("ip_version must be both, ipv4 or ipv6")
@@ -568,41 +468,6 @@ module Hotdish
         if total > Networking::MAX_ADDRESSES
           raise ValidationError.new("a VM can have at most #{Networking::MAX_ADDRESSES} addresses")
         end
-      end
-
-      private def self.ipv6_gate(host : Host, params : CreateParams) : String?
-        return nil if params.ip_version == "ipv4"
-        return nil unless IpPool.ipv6_block?(host.id)
-        return nil if host.ipv6?
-        raise ValidationError.new(host.ipv6_update_message) if params.ip_version == "ipv6" || params.address6.presence || params.count6 > 0
-        "#{host.name} has an IPv6 block but its agent is too old for IPv6, so this VM gets IPv4 only. Update the agent to give VMs IPv6"
-      end
-
-      private def self.address_available?(host : Host, params : CreateParams) : Bool
-        return false if params.count6 > 0 && !IpPool.ipv6_block?(host.id)
-        if params.ip_version == "ipv6"
-          return IpPool.ipv6_block?(host.id)
-        end
-        return false unless address_available?(host, params.address)
-        return true if params.count4 == 0
-        IpPool.free_count(host.id) >= params.count4 + 1
-      end
-
-      private def self.address_available?(host : Host, address : String?) : Bool
-        if requested = address.presence
-          found = IpPool.find_address?(host.id, requested)
-          !found.nil? && found.free?
-        else
-          IpPool.free_count(host.id) > 0
-        end
-      end
-
-      private def self.candidate_for(host : Host, params : CreateParams, source : CapacitySource) : HostCandidate?
-        cap = source.call(host) || return
-        free = Capacity.free_ram_mb(cap) - Capacity.pending(host.id).ram_mb
-        HostCandidate.new(host, free, Capacity.evaluate(cap, params.vcpus, params.ram_mb, params.disk_gb, 0_i64, host.id), cap)
-      rescue Host::Error
-        nil
       end
 
       def self.bridge_for(host : Host) : String
