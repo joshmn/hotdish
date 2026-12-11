@@ -294,7 +294,7 @@ module Hotdish
           addresses, truncated = free_addresses(available.map(&.id), address_limit)
           rates = available.to_h { |host| {host.id, host_rate(host.id)} }
           Tab.new(
-            vm, readiness(vm.host_id), items(vm.id), BK::Service.schedule(vm.id), next_at,
+            vm, readiness(vm.host_id), items(vm.id), BK::Schedules.for_vm(vm.id), next_at,
             BK::Store.last_drill(vm.id), hosts, vm.host_id, addresses, truncated, restore_name(vm.name), BK::Store.stored_bytes(vm.id), rates
           )
         end
@@ -664,7 +664,7 @@ module Hotdish
             _, next_at = times[machine.id]? || {nil, nil}
             job = ::Hotdish::Jobs.recent(20, machine.id).find { |candidate| candidate.kind == "backup" && !candidate.finished? }
             host_ready = ready.fetch(machine.host_id) { ready[machine.host_id] = readiness(machine.host_id).ready? }
-            IndexRow.new(machine, BK::Service.schedule(machine.id), BK::Store.latest(machine.id), next_at, BK::Store.last_drill(machine.id), job, host_ready)
+            IndexRow.new(machine, BK::Schedules.for_vm(machine.id), BK::Store.latest(machine.id), next_at, BK::Store.last_drill(machine.id), job, host_ready)
           end
         end
 

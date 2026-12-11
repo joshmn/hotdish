@@ -150,7 +150,7 @@ module Hotdish
           back = Presenter.schedule_anchor(vm.name)
           form = RequestData.form(context)
           begin
-            BK::Service.save_schedule(schedule_from_form(form, BK::Service.schedule(vm.id)), actor(context))
+            BK::Schedules.save(schedule_from_form(form, BK::Schedules.for_vm(vm.id)), actor(context))
             redirect_with(context, back, "success", "Schedule saved.")
           rescue ex : BK::Error
             redirect_with(context, back, "danger", Presenter.sentence(ex.message, "The schedule wasn't saved"))
@@ -162,7 +162,7 @@ module Hotdish
           return not_found unless vm
           back = safe_return(RequestData.form(context)["return"]?, Presenter.schedule_anchor(vm.name))
           begin
-            BK::Service.use_defaults(vm.id, actor(context))
+            BK::Schedules.use_defaults(vm.id, actor(context))
             redirect_with(context, back, "success", "#{vm.name} uses the backup defaults again.")
           rescue ex : BK::Error
             redirect_with(context, back, "danger", Presenter.sentence(ex.message, "The schedule wasn't saved"))
@@ -173,7 +173,7 @@ module Hotdish
           context.response.content_type = "application/json"
           vm = ::Hotdish::VMs::Repo.find_by_name?(request.matched_route.params["name"])
           return api_error(404, "no vm named #{request.matched_route.params["name"]}") unless vm
-          {schedule: schedule_json(BK::Service.schedule(vm.id))}.to_json
+          {schedule: schedule_json(BK::Schedules.for_vm(vm.id))}.to_json
         end
 
         def api_update_schedule : String?
@@ -186,8 +186,8 @@ module Hotdish
             return api_error(400, "body must be json")
           end
           begin
-            schedule = schedule_from_json(body, BK::Service.schedule(vm.id))
-            {schedule: schedule_json(BK::Service.save_schedule(schedule, actor(context)))}.to_json
+            schedule = schedule_from_json(body, BK::Schedules.for_vm(vm.id))
+            {schedule: schedule_json(BK::Schedules.save(schedule, actor(context)))}.to_json
           rescue ex : BK::Error
             api_error(status_for(ex), ex.message || "the schedule wasn't saved")
           end
@@ -320,7 +320,7 @@ module Hotdish
           context.response.content_type = "application/json"
           vm = ::Hotdish::VMs::Repo.find_by_name?(request.matched_route.params["name"])
           return api_error(404, "no vm named #{request.matched_route.params["name"]}") unless vm
-          schedule = BK::Service.schedule(vm.id)
+          schedule = BK::Schedules.for_vm(vm.id)
           last, next_at = BK::Service.last_and_next(vm.id)
           {
             backups:  BK::Service.list(vm.id).map { |backup| backup_json(backup) },

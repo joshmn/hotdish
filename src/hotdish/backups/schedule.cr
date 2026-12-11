@@ -62,7 +62,7 @@ module Hotdish
       end
 
       def max_bytes : Int64?
-        max_size_gb.try { |gb| gb.to_i64 * GIB }
+        max_size_gb.try { |gigabytes| gigabytes.to_i64 * GIB }
       end
 
       def uses_defaults?(group : String) : Bool
@@ -85,6 +85,57 @@ module Hotdish
 
       def drills_enabled? : Bool
         drill_interval_days > 0
+      end
+
+      def validate! : Nil
+        validate_timing!
+        validate_retention!
+        validate_size!
+        raise ValidationError.new("drill interval has to be 0 to 365 days, and 0 turns drills off") unless (0..365).includes?(drill_interval_days)
+        if days = full_every_days
+          unless (0..Schedule::FULL_EVERY_MAX).includes?(days)
+            raise ValidationError.new("full backup interval has to be 0 to #{Schedule::FULL_EVERY_MAX} days, and 0 makes every backup a full copy")
+          end
+        end
+      end
+
+      def audit_details : Hash(String, String)
+        {
+          "summary"             => summary,
+          "keep_daily"          => keep_daily.to_s,
+          "keep_weekly"         => keep_weekly.to_s,
+          "keep_monthly"        => keep_monthly.to_s,
+          "max_age_days"        => max_age_days.try(&.to_s) || "none",
+          "max_size_gb"         => max_size_gb.try(&.to_s) || "none",
+          "drill_interval_days" => drill_interval_days.to_s,
+          "full_every_days"     => full_every_days.try(&.to_s) || "default",
+          "uses_defaults"       => Schedule::GROUPS.select { |group| uses_defaults?(group) }.join(" ").presence || "none",
+        }
+      end
+
+      private def validate_timing! : Nil
+        return unless custom_timing
+        raise ValidationError.new("frequency has to be daily, weekly or off") unless FREQUENCIES.includes?(frequency)
+        raise ValidationError.new("hour has to be 0 to 23") unless (0..23).includes?(hour)
+        raise ValidationError.new("weekday has to be 0 (Sunday) to 6 (Saturday)") unless (0..6).includes?(weekday)
+      end
+
+      private def validate_retention! : Nil
+        return unless custom_retention
+        raise ValidationError.new("keep daily has to be at least 1") if keep_daily < 1
+        raise ValidationError.new("keep daily can't go above #{ScheduleDefaults::KEEP_DAILY_MAX}") if keep_daily > ScheduleDefaults::KEEP_DAILY_MAX
+        raise ValidationError.new("keep weekly has to be 0 to #{ScheduleDefaults::KEEP_WEEKLY_MAX}") unless (0..ScheduleDefaults::KEEP_WEEKLY_MAX).includes?(keep_weekly)
+        raise ValidationError.new("keep monthly has to be 0 to #{ScheduleDefaults::KEEP_MONTHLY_MAX}") unless (0..ScheduleDefaults::KEEP_MONTHLY_MAX).includes?(keep_monthly)
+        if days = max_age_days
+          raise ValidationError.new("maximum age has to be 1 to #{ScheduleDefaults::MAX_AGE_MAX} days, or blank for no limit") unless (1..ScheduleDefaults::MAX_AGE_MAX).includes?(days)
+        end
+      end
+
+      private def validate_size! : Nil
+        return unless custom_size
+        if gigabytes = max_size_gb
+          raise ValidationError.new("maximum size has to be 1 to #{ScheduleDefaults::SIZE_GB_MAX} GB, or blank for no limit") unless (1..ScheduleDefaults::SIZE_GB_MAX).includes?(gigabytes)
+        end
       end
 
       def summary : String

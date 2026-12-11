@@ -18,7 +18,7 @@ module Hotdish
 
         def full_every_field(form : HTTP::Params) : Int32?
           raw = form["full_every_days"]?
-          return BK::Service::KEEP_FULL_EVERY if raw.nil?
+          return BK::Schedules::KEEP_FULL_EVERY if raw.nil?
           text = raw.strip
           return if text.empty?
           text.to_i? || raise BK::ValidationError.new("full backup interval has to be a number of days, or blank to use the default")
@@ -67,7 +67,7 @@ module Hotdish
             custom_size: custom.call("size_limit"),
           )
           full_every = form["full_every"]? == "defaults" ? nil : full_every_field(form)
-          full_every = current.full_every_days if full_every == BK::Service::KEEP_FULL_EVERY
+          full_every = current.full_every_days if full_every == BK::Schedules::KEEP_FULL_EVERY
           if form["full_every"]? == "custom" && full_every.nil?
             raise BK::ValidationError.new("enter the number of days between full backups, or switch to Use defaults")
           end

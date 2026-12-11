@@ -31,7 +31,7 @@ describe Hotdish::Backups::Scheduler do
     BackupSpecSupport.add_vm("web01")
     BackupSpecSupport.add_vm("web02", status: "provisioning")
     off = BackupSpecSupport.add_vm("web03")
-    Hotdish::Backups::Service.update_schedule(off, "off", 3, 0, 7, 4, 30, Hotdish::Audit::Actor.system)
+    Hotdish::Backups::Schedules.update(off, "off", 3, 0, 7, 4, 30, Hotdish::Audit::Actor.system)
     Hotdish::Backups::Scheduler.run_schedules(NOW)
     BackupSpecSupport.wait_idle
     host.backups.map(&.vm_name).should eq(["web01"])
@@ -103,7 +103,7 @@ describe Hotdish::Backups::Scheduler do
     it "skips vms with drills off and vms with no backups" do
       host = setup
       vm_id = add_backed_up_vm
-      Hotdish::Backups::Service.update_schedule(vm_id, "daily", 3, 0, 7, 4, 0, Hotdish::Audit::Actor.system)
+      Hotdish::Backups::Schedules.update(vm_id, "daily", 3, 0, 7, 4, 0, Hotdish::Audit::Actor.system)
       BackupSpecSupport.add_vm("web02")
       Hotdish::Backups::Scheduler.run_drills(NOW)
       host.restores.should be_empty
@@ -115,7 +115,7 @@ describe Hotdish::Backups::Scheduler do
       Hotdish::Backups::Scheduler.check_overdue(NOW)
       BackupSpecSupport.fired("drill_overdue").size.should eq(1)
       BackupSpecSupport.mark_alerts
-      Hotdish::Backups::Service.update_schedule(vm_id, "daily", 3, 0, 7, 4, 0, Hotdish::Audit::Actor.system)
+      Hotdish::Backups::Schedules.update(vm_id, "daily", 3, 0, 7, 4, 0, Hotdish::Audit::Actor.system)
       Hotdish::Backups::Scheduler.check_overdue(NOW)
       BackupSpecSupport.fired("drill_overdue").should be_empty
       BackupSpecSupport.resolved?("drill_overdue").should be_true
