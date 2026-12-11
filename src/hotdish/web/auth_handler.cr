@@ -78,12 +78,16 @@ module Hotdish
         host_name = host_uri.host
         return false if origin_host.nil? || host_name.nil?
         return false unless origin_host.downcase == host_name.downcase
+        same_origin_port?(origin_uri, host_uri)
+      rescue URI::Error
+        false
+      end
+
+      private def self.same_origin_port?(origin_uri : URI, host_uri : URI) : Bool
         scheme_port = origin_uri.scheme == "https" ? 443 : 80
         origin_port = origin_uri.port || scheme_port
         host_port = host_uri.port
         host_port ? host_port == origin_port : origin_port == 80 || origin_port == 443
-      rescue URI::Error
-        false
       end
 
       def call(context : HTTP::Server::Context) : Nil
@@ -174,7 +178,7 @@ module Hotdish
 
       HEADER = "X-CSRF-Token"
       FIELD  = "_csrf"
-      EXEMPT = ["/login"]
+      EXEMPT = ["/login", "/login/tailscale", "/login/oidc"]
 
       def call(context : HTTP::Server::Context) : Nil
         user = context.current_user

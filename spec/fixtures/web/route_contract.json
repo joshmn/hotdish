@@ -856,6 +856,18 @@
     "path": "/login"
   },
   {
+    "method": "POST",
+    "path": "/login/tailscale"
+  },
+  {
+    "method": "POST",
+    "path": "/login/oidc"
+  },
+  {
+    "method": "GET",
+    "path": "/login/oidc/callback"
+  },
+  {
     "method": "GET",
     "path": "/login/setup"
   },

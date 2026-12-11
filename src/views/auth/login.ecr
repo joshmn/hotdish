@@ -2,6 +2,18 @@
 <% if error %>
 <div class="alert alert-danger" role="alert"><%= h(error) %></div>
 <% end %>
+<% if oidc_available %>
+<form method="post" action="/login/oidc" class="mb-3">
+  <input type="hidden" name="_csrf" value="<%= h(login_csrf) %>">
+  <button class="btn btn-outline-primary w-100" type="submit">Sign in with OpenID Connect</button>
+</form>
+<% end %>
+<% if tailscale_available %>
+<form method="post" action="/login/tailscale" class="mb-4">
+  <input type="hidden" name="_csrf" value="<%= h(login_csrf) %>">
+  <button class="btn btn-outline-primary w-100" type="submit">Sign in with Tailscale</button>
+</form>
+<% end %>
 <form method="post" action="/login">
   <input type="hidden" name="_csrf" value="<%= h(login_csrf) %>">
   <div class="mb-3">

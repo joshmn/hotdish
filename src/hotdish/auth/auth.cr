@@ -4,6 +4,8 @@ require "./totp"
 require "./qr"
 require "./sessions"
 require "./users"
+require "./tailscale_login"
+require "./oidc/oidc"
 require "./cookie_signer"
 require "./two_factor"
 require "./recovery_codes"
@@ -19,6 +21,7 @@ module Hotdish
       Runtime.every(1.hour, "auth-purge") do
         Sessions.purge_expired
         Lockout.purge
+        OIDC::Attempts.purge_expired
       end
     end
   end

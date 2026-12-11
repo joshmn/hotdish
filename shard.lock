@@ -24,6 +24,10 @@ shards:
     git: https://github.com/amberframework/beryl.git
     version: 0.2.9
 
+  bindata:
+    git: https://github.com/spider-gazelle/bindata.git
+    version: 3.2.1
+
   db:
     git: https://github.com/crystal-lang/crystal-db.git
     version: 0.15.0
@@ -32,9 +36,17 @@ shards:
     git: https://github.com/arcage/crystal-email.git
     version: 0.7.1
 
+  jwt:
+    git: https://github.com/crystal-community/jwt.git
+    version: 2.1.0
+
   mica:
     git: https://github.com/amberframework/mica.git
     version: 0.10.1
+
+  openssl_ext:
+    git: https://github.com/spider-gazelle/openssl_ext.git
+    version: 2.11.0
 
   sqlite3:
     git: https://github.com/crystal-lang/crystal-sqlite3.git
