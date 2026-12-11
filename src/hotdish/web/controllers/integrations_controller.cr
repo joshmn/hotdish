@@ -1,6 +1,7 @@
 require "../forms/integration_form"
 require "../presenters/s3_fields"
 require "../forms/settings_form"
+require "../forms/external_login_form"
 require "uri"
 require "../controller"
 require "../error_pages"
@@ -43,11 +44,17 @@ module Hotdish
           card = find_card(request.matched_route.params["card"]?)
           return not_found unless card
           params = Forms::SettingsForm.params_hash(RequestData.form(context))
+          problems = Forms::ExternalLoginForm.errors(card.id, params, RequestData.form(context).fetch_all("clear[]"))
+          unless problems.empty?
+            context.response.status_code = 422
+            return page(card, problems, Forms::SettingsForm.submitted_values(card.fields, params))
+          end
           result = Forms::SettingsForm.apply(card.fields, params, actor(context), "integrations.#{card.id}", clear: RequestData.form(context).fetch_all("clear[]"))
           unless result.ok?
             context.response.status_code = 422
             return page(card, result.errors, Forms::SettingsForm.submitted_values(card.fields, params))
           end
+          Hotdish::Auth::Sessions.revoke_disallowed_external if Forms::ExternalLoginForm.provider(card.id)
           message = result.changes.empty? ? "No changes to #{card.title}." : "Saved #{card.title}."
           redirect_with(context, path(card), "success", message)
         end

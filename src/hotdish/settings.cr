@@ -46,6 +46,21 @@ module Hotdish
       "tailscale.tailnet"                 => "-",
       "tailscale.tags"                    => "tag:hotdish",
       "tailscale.oauth_client_id"         => "",
+      "auth.tailscale.enabled"            => "false",
+      "auth.tailscale.username"           => "",
+      "auth.tailscale.allowed_logins"     => "",
+      "auth.tailscale.blocked_logins"     => "",
+      "auth.tailscale.policy"             => "allowlist",
+      "auth.oidc.enabled"                 => "false",
+      "auth.oidc.issuer"                  => "",
+      "auth.oidc.client_id"               => "",
+      "auth.oidc.callback_url"            => "",
+      "auth.oidc.identity_claim"          => "sub",
+      "auth.oidc.token_auth_method"       => "client_secret_basic",
+      "auth.oidc.username"                => "",
+      "auth.oidc.policy"                  => "allowlist",
+      "auth.oidc.allowed_logins"          => "",
+      "auth.oidc.blocked_logins"          => "",
       "deadman.url"                       => "",
       "deadman.interval_seconds"          => "60",
       "signoz.endpoint"                   => "",
@@ -104,6 +119,7 @@ module Hotdish
       "tailscale.api_token",
       "tailscale.oauth_client_secret",
       "auth.cookie_key",
+      "auth.oidc.client_secret",
       "signoz.ingestion_key",
     }
 
@@ -171,7 +187,7 @@ module Hotdish
         return value
       end
       stored = Hotdish.db.reader.query_one?("SELECT value FROM settings WHERE key = ? AND encrypted = 1", key, as: String)
-      stored.try { |value| Hotdish.secret_box.decrypt(value) }
+      stored.try { |encrypted| Hotdish.secret_box.decrypt(encrypted) }
     end
 
     def self.secret_set?(key : String) : Bool

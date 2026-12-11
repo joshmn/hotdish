@@ -14,6 +14,9 @@ targets:
 crystal: ">= 1.22.3, < 2.0"
 
 dependencies:
+  jwt:
+    github: crystal-community/jwt
+    version: ~> 2.1.0
   amber:
     github: amberframework/amber
     version: 2.0.0-beta.19
