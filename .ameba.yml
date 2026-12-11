@@ -2,3 +2,13 @@ Lint/SpecFilename:
   Excluded:
     - spec/**/support/**
     - spec/auth/route_support.cr
+Lint/UselessAssign:
+  Excluded:
+    - src/hotdish/web/controllers/**
+    - src/hotdish/web/error_pages.cr
+    - src/hotdish/web/panel_move_handler.cr
+    - src/hotdish/web/presenters/pages.cr
+    - spec/web/support/render.cr
+    - spec/web/support/monitoring.cr
+Naming/BlockParameterName:
+  AllowedNames: [a, b, e, i, j, k, v, x, y, k1, k2, v1, v2, db, ex, id, io, ip, op, tx, wg, ws, vm, rs]
