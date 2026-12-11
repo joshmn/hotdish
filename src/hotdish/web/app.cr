@@ -66,6 +66,13 @@ module Hotdish
         Controllers::SearchController.routes
         Controllers::TerminalController.routes
         Controllers::JoinController.routes
+        Controllers::VMPowerController.routes
+        Controllers::VMConfigurationController.routes
+        Controllers::VMNetworkingController.routes
+        Controllers::VMAccessController.routes
+        Controllers::VMGuestController.routes
+        Controllers::VMMovesController.routes
+        Controllers::VMManagementController.routes
         Controllers::VMsController.routes
         Controllers::HostsController.routes
         Sockets::Events.routes
