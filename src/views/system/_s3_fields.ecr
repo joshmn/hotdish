@@ -1,13 +1,9 @@
-<% s3_fields = card.fields.to_h { |item| {item.key, item} } %>
-<% provider = Hotdish::S3::Providers.find!(values["s3.provider"]? || "other") %>
-<% matched = Hotdish::S3::Providers.value_for(provider, values["s3.endpoint"]? || "", values["s3.region"]? || "") %>
-<% provider_value = matched || "" %>
-<% advanced_open = provider.id == "other" || matched.nil? %>
-<div data-s3-providers data-s3-catalog="<%= h(Hotdish::S3::Providers.catalog_json) %>">
+<% provider = s3.provider %>
+<div data-s3-providers data-s3-catalog="<%= h(s3.catalog) %>">
   <div class="mb-3">
     <label class="form-label" for="field_s3_provider">Provider</label>
     <select class="form-select" id="field_s3_provider" name="s3.provider" data-s3-provider>
-      <% Hotdish::S3::Providers::ALL.each do |option| %>
+      <% s3.options.each do |option| %>
       <option value="<%= h(option.id) %>"<%= selected(option.id == provider.id) %>><%= h(option.label) %></option>
       <% end %>
     </select>
@@ -15,36 +11,32 @@
     <div class="form-text<%= provider.note ? "" : " d-none" %>" data-s3-note><%= h(provider.note || "") %></div>
   </div>
   <div class="mb-3<%= provider.kind == "none" ? " d-none" : "" %>" data-s3-value-group>
-    <label class="form-label" for="s3_provider_value" data-s3-value-label><%= h(provider.value_label || "") %></label>
+    <label class="form-label" for="s3_s3.value" data-s3-value-label><%= h(provider.value_label || "") %></label>
     <% if provider.kind == "region" %>
-    <select class="form-select" id="s3_provider_value"<%= matched.nil? ? "" : " required" %> data-s3-value>
+    <select class="form-select" id="s3_s3.value"<%= !s3.matched ? "" : " required" %> data-s3-value>
       <option value="">Pick a region</option>
       <% provider.regions.each do |region| %>
-      <option value="<%= h(region.code) %>"<%= selected(region.code == provider_value) %>><%= h(region.label) %></option>
+      <option value="<%= h(region.code) %>"<%= selected(region.code == s3.value) %>><%= h(region.label) %></option>
       <% end %>
     </select>
     <% else %>
-    <input class="form-control" id="s3_provider_value" type="text" autocomplete="off" spellcheck="false" value="<%= h(provider_value) %>" placeholder="<%= h(provider.placeholder || "") %>"<%= provider.kind == "none" || matched.nil? ? "" : " required" %> data-s3-value>
+    <input class="form-control" id="s3_s3.value" type="text" autocomplete="off" spellcheck="false" value="<%= h(s3.value) %>" placeholder="<%= h(provider.placeholder || "") %>"<%= provider.kind == "none" || !s3.matched ? "" : " required" %> data-s3-value>
     <% end %>
     <div class="form-text" data-s3-value-help><%= h(provider.value_help || "") %></div>
   </div>
-  <% ["s3.bucket", "s3.prefix", "s3.access_key", "s3.secret_key"].each do |key| %>
-  <% if field = s3_fields[key]? %>
+  <% s3.fields.each do |field| %>
   <%= render partial: "system/_field.ecr" %>
-  <% end %>
   <% end %>
   <div class="accordion accordion-flush border-top border-bottom mb-4" id="s3_accordion">
     <div class="accordion-item">
       <h3 class="accordion-header">
-        <button class="accordion-button<%= advanced_open ? "" : " collapsed" %>" type="button" data-bs-toggle="collapse" data-bs-target="#s3_advanced" aria-expanded="<%= advanced_open %>" aria-controls="s3_advanced" data-s3-advanced-toggle>Endpoint, region and path style</button>
+        <button class="accordion-button<%= s3.advanced ? "" : " collapsed" %>" type="button" data-bs-toggle="collapse" data-bs-target="#s3_advanced" aria-expanded="<%= s3.advanced %>" aria-controls="s3_advanced" data-s3-advanced-toggle>Endpoint, region and path style</button>
       </h3>
-      <div class="accordion-collapse collapse<%= advanced_open ? " show" : "" %>" id="s3_advanced" data-s3-advanced>
+      <div class="accordion-collapse collapse<%= s3.advanced ? " show" : "" %>" id="s3_advanced" data-s3-advanced>
         <div class="accordion-body">
           <p class="form-text mt-0 mb-3" data-s3-advanced-intro><%= provider.id == "other" ? "Your provider's docs list these. Fill them in." : "Filled in for the provider you picked. Only change them if your provider says to." %></p>
-          <% ["s3.endpoint", "s3.region", "s3.path_style"].each do |key| %>
-          <% if field = s3_fields[key]? %>
+          <% s3.advanced_fields.each do |field| %>
           <%= render partial: "system/_field.ecr" %>
-          <% end %>
           <% end %>
         </div>
       </div>

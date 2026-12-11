@@ -31,6 +31,7 @@ module Hotdish
           pages = Math.max(1, ((total + PER_PAGE - 1) // PER_PAGE).to_i)
           current_page = Math.min(current_page, pages)
           rows = problems.empty? ? entries(filter, PER_PAGE, (current_page - 1) * PER_PAGE) : [] of Hotdish::Audit::Entry
+          page_numbers = ({current_page - 2, 1}.max..{current_page + 2, pages}.min).to_a
           application_layout = Presenters::ApplicationLayout.load(context)
           render "audit/index.ecr"
         end

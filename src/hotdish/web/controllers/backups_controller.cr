@@ -1,4 +1,6 @@
 require "../forms/backup_schedule"
+require "../presenters/backup_index_row"
+require "../presenters/backup_restore"
 require "json"
 require "uri"
 require "../controller"
@@ -57,7 +59,7 @@ module Hotdish
           title = "Backups"
           nav = "backups"
           readiness = Presenter.readiness
-          rows = Presenter.index_rows
+          rows = Presenter.index_rows.map { |row| Presenters::BackupIndexRow.build(row) }
           totals = Presenter.totals
           database = BK::Store.database_backups(1).first?
           deleted = Presenter.deleted_groups
@@ -85,8 +87,8 @@ module Hotdish
           title = "Restore #{backup.vm_name}"
           nav = "backups"
           panel = Presenter.panel_for(backup).copy_with(return_to: "/backups/#{backup.id}/restore")
-          context.page.scripts = "js/vms.js js/backups.js"
           restore = Presenters::BackupRestore.build(panel)
+          context.page.scripts = "js/vms.js js/backups.js"
           application_layout = Presenters::ApplicationLayout.load(context)
           render "backups/restore.ecr"
         end
@@ -256,7 +258,7 @@ module Hotdish
           rescue ::Hotdish::Keys::Error
             nil
           end
-          confirmed = Web.age_key_confirmed?
+          confirmed = Settings.bool("backup.age_key_confirmed")
           context.page.scripts = "js/backups.js"
           application_layout = Presenters::ApplicationLayout.load(context)
           render "backups/key.ecr"
@@ -264,7 +266,7 @@ module Hotdish
 
         def identity : String?
           return refuse_token if context.current_user.try(&.api_token?)
-          if Web.age_key_confirmed?
+          if Settings.bool("backup.age_key_confirmed")
             return redirect_with(context, "/backups/key", "warning", "You already marked the key as stored, so it can't be downloaded again. Use the recovery kit if you need a copy.")
           end
           ::Hotdish::Audit.record("backup.key_download", actor(context), target: "backup-key")

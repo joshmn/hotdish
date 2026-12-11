@@ -195,6 +195,7 @@ module Hotdish
 
         private def setup_page(error : String? = nil, username : String = "") : String
           title = "Create your account"
+          minimum_password_length = Hotdish::Auth::MIN_PASSWORD_LENGTH
           login_csrf = login_token
           public_layout = Presenters::PublicLayout.load(context)
           render "auth/setup.ecr", layout: "bare.ecr"

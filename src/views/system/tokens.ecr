@@ -25,12 +25,12 @@
           <% end %>
           <% tokens.each do |token| %>
           <tr>
-            <td class="fw-medium"><%= h(token.name) %><% if token.revoked? %> <%= label_badge("Revoked") %><% end %></td>
+            <td class="fw-medium"><%= h(token.name) %><% if !token.revoked_at.nil? %> <%= label_badge("Revoked") %><% end %></td>
             <td><%= h(token.scope == "full" ? "Full" : "Read-only") %></td>
             <td class="d-none d-md-table-cell text-body-secondary text-nowrap"><%= h(timestamp(token.created_at)) %></td>
             <td class="d-none d-md-table-cell text-nowrap"><% if used = token.last_used_at %><span class="text-body-secondary"><%= h(timestamp(used)) %></span><% if from = token.last_used_ip %><span class="d-block small text-body-secondary">from <%= h(from) %></span><% end %><% else %><span class="text-body-secondary">Never</span><% end %></td>
             <td class="text-end">
-              <% unless token.revoked? %>
+              <% unless !token.revoked_at.nil? %>
               <form method="post" action="/system/tokens/<%= token.id %>/revoke">
                 <%= csrf_field(context) %>
                 <button class="btn btn-sm btn-outline-secondary" type="submit">Revoke</button>

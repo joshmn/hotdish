@@ -1,27 +1,25 @@
 <%= page_head("Activity") %>
 <%= section_tabs("activity", "upcoming") %>
-<p class="text-body-secondary">Everything scheduled for the next 24 hours across all VMs: backups, restore drills, automatic snapshots and scheduled restarts. Times are the panel's local time, <%= h(Hotdish::Web::Upcoming.zone_label(now)) %>. A host runs only <%= Hotdish::Jobs::Slots.limit %> heavy <%= Hotdish::Jobs::Slots.limit == 1 ? "job" : "jobs" %> at once, so a backup or drill can wait its turn and start later than listed.</p>
-<% if upcoming.empty? %>
+<p class="text-body-secondary">Everything scheduled for the next 24 hours across all VMs: backups, restore drills, automatic snapshots and scheduled restarts. Times are the panel's local time, <%= h(upcoming_page.zone) %>. A host runs only <%= upcoming_page.limit %> heavy <%= upcoming_page.limit == 1 ? "job" : "jobs" %> at once, so a backup or drill can wait its turn and start later than listed.</p>
+<% if upcoming_page.rows.empty? %>
 <div class="border-top border-bottom py-5 text-center">
   <h2 class="h5">Nothing coming up</h2>
   <p class="text-body-secondary mb-0">No backups, drills, snapshots or restarts are scheduled in the next 24 hours.</p>
 </div>
 <% else %>
-<% grouped = Hotdish::Web::Upcoming.grouped?(upcoming) %>
-<% hour = nil %>
 <div class="table-responsive">
   <table class="table table-hover align-middle">
     <thead>
       <tr><th>When</th><th>What</th><th>VM</th><th class="d-none d-md-table-cell">Host</th><th class="d-none d-lg-table-cell">Note</th></tr>
     </thead>
     <tbody>
-      <% upcoming.each do |item| %>
-      <% if grouped && (label = Hotdish::Web::Upcoming.hour_label(item.at, now)) != hour %>
-      <% hour = label %>
+      <% upcoming_page.rows.each do |row| %>
+      <% item = row.item %>
+      <% if label = row.group %>
       <tr><th class="pt-4 small text-body-secondary" colspan="5" scope="rowgroup"><%= h(label) %></th></tr>
       <% end %>
       <tr>
-        <td class="fw-medium text-nowrap"><%= h(Hotdish::Web::Upcoming.time_label(item.at, now)) %></td>
+        <td class="fw-medium text-nowrap"><%= h(row.time) %></td>
         <td><%= h(item.label) %></td>
         <td><a href="/vms/<%= h(item.vm_name) %>"><%= h(item.vm_name) %></a></td>
         <td class="d-none d-md-table-cell"><%= h(item.host_name) %></td>

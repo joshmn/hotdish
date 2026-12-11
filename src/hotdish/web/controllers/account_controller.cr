@@ -101,6 +101,8 @@ module Hotdish
           nav = "account"
           user = Hotdish::Auth.find_user(context.current_user.as(Hotdish::Auth::Identity).user_id).as(Hotdish::Auth::User)
           recovery_left = Hotdish::Auth::RecoveryCodes.remaining(user.id)
+          minimum_password_length = Hotdish::Auth::MIN_PASSWORD_LENGTH
+          recovery_code_count = Hotdish::Auth::RecoveryCodes::COUNT
           application_layout = Presenters::ApplicationLayout.load(context)
           render "account/show.ecr"
         end

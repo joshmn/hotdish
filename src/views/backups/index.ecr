@@ -21,20 +21,20 @@
       </tr>
     </thead>
     <tbody>
-      <% rows.each do |row| %>
-      <% vm_tab = Hotdish::Web::BackupsPresenter.vm_tab_path(row.vm.name) %>
+      <% rows.each do |backup_row| %>
+      <% row = backup_row.source %>
       <tr>
-        <td class="fw-medium"><a href="<%= h(vm_tab) %>"><%= h(row.vm.name) %></a></td>
+        <td class="fw-medium"><a href="<%= h(backup_row.path) %>"><%= h(row.vm.name) %></a></td>
         <td class="w-25">
           <% if job = row.job %>
           <div data-backups-job="<%= h(job.id) %>">
             <div class="small text-body-secondary mb-1"><span class="text-capitalize" data-backups-phase><%= h(job.phase || "starting") %></span> <span data-backups-detail><%= h(job.percent ? percent(job.percent) : "") %></span></div>
-            <div class="progress" role="progressbar" aria-label="Backup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= (job.percent || 0.0).round.to_i %>">
-              <div class="progress-bar" style="width: <%= (job.percent || 0.0).clamp(0.0, 100.0).round(1) %>%" data-backups-bar></div>
+            <div class="progress" role="progressbar" aria-label="Backup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= backup_row.percent.round.to_i %>">
+              <div class="progress-bar" style="width: <%= backup_row.progress.round(1) %>%" data-backups-bar></div>
             </div>
           </div>
           <% elsif last = row.last %>
-          <% if last.succeeded? %>
+          <% if backup_row.succeeded %>
           <span title="<%= h(timestamp(last.finished_at || last.started_at)) %>"><%= h(time_ago(last.finished_at || last.started_at)) %></span>
           <% else %>
           <%= state_dot(last.status) %> <span class="text-body-secondary" title="<%= h(timestamp(last.finished_at || last.started_at)) %>"><%= h(time_ago(last.finished_at || last.started_at)) %></span>
@@ -50,7 +50,7 @@
           <span class="text-body-secondary">Not scheduled</span>
           <% end %>
         </td>
-        <td class="d-none d-lg-table-cell"><%= h(row.schedule.off? ? "Off" : row.schedule.summary.capitalize) %> <a class="ms-2 small" href="<%= h(Hotdish::Web::BackupsPresenter.schedule_anchor(row.vm.name)) %>">Edit</a></td>
+        <td class="d-none d-lg-table-cell"><%= h(backup_row.schedule) %> <a class="ms-2 small" href="<%= h(backup_row.schedule_path) %>">Edit</a></td>
         <td class="d-none d-md-table-cell text-nowrap">
           <% if drill = row.drill %>
           <%= state_dot(drill.status) %> <span class="text-body-secondary" title="<%= h(timestamp(drill.started_at)) %>"><%= h(time_ago(drill.started_at)) %></span>
@@ -62,7 +62,7 @@
           <form method="post" action="/backups/vms/<%= h(URI.encode_path_segment(row.vm.name)) %>/backup">
             <%= csrf_field(context) %>
             <input type="hidden" name="return" value="/backups">
-            <button class="btn btn-sm btn-outline-secondary text-nowrap" type="submit"<%= row.ready && row.job.nil? ? "" : " disabled" %>><%= (last = row.last) && !last.succeeded? ? "Try again" : "Back up now" %></button>
+            <button class="btn btn-sm btn-outline-secondary text-nowrap" type="submit"<%= backup_row.backup_enabled ? "" : " disabled" %>><%= backup_row.backup_label %></button>
           </form>
         </td>
       </tr>
@@ -112,7 +112,7 @@
               <% stored = entry.backup.not_nil! %>
               <li class="d-flex flex-wrap align-items-center gap-3 py-1">
                 <span class="text-nowrap"><%= h(timestamp(stored.started_at)) %></span>
-                <span class="text-body-secondary"><%= stored.full? ? "Full copy" : "Changes only" %>, <%= h(bytes(stored.total_bytes)) %></span>
+                <span class="text-body-secondary"><%= entry.full ? "Full copy" : "Changes only" %>, <%= h(bytes(entry.bytes)) %></span>
                 <% if chain = entry.chain %>
                 <% if chain.broken %>
                 <span class="text-warning-emphasis">A backup it builds on is gone.</span>
