@@ -7,6 +7,7 @@ module Hotdish
         record Machine, item : HostVm, note : String?
         record Addresses, block : SubnetBlock, free : Int32, available : Int32, used : Int32
 
+        getter iso_error : String?
         getter connected : Bool
         getter can_run : Bool
         getter can_harden : Bool
@@ -44,6 +45,7 @@ module Hotdish
         getter bandwidth_day_prefix : String
 
         def initialize(page : HostPage, @now : Int64 = Time.utc.to_unix)
+          @iso_error = page.iso_connected ? page.isos.try(&.error).try { |error| VMPresenter.sentence(error) } : nil
           row = page.row
           stats = page.stats
           @connected = !Hotdish::Hosts.get?(row.id).nil?

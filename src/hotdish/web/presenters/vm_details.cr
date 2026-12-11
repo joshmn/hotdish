@@ -38,6 +38,7 @@ module Hotdish
         getter rescue_error : String = ""
         getter reinstall_os : String = ""
         getter os_groups : Array({String, String, Array(Hotdish::VMs::Systems::Choice)}) = [] of {String, String, Array(Hotdish::VMs::Systems::Choice)}
+        getter setup_log : String = ""
         getter setup : SetupSteps::View? = nil
         getter failed_error : String = ""
         getter integration_reasons : Hash(String, String) = {} of String => String
@@ -62,11 +63,13 @@ module Hotdish
           @reinstall_disks = page.data_disks.map { |disk| "#{disk.name} (#{disk.size_gb} GB)" }.join(", ")
           if vm.provisioning? && (job = page.active_job)
             @setup = SetupSteps.for_page(page, job)
+            @setup_log = job.log
             return
           end
           if vm.failed?
             if job = page.failed_job
               @setup = SetupSteps.for_page(page, job)
+              @setup_log = job.log
               @failed_error = VMPresenter.sentence(job.error)
             end
             load_reinstall(vm)
@@ -102,7 +105,8 @@ module Hotdish
                 @cpu_known = Hotdish::HostTypes::CPU_MODES.includes?(config.saved.cpu_mode)
                 @cpu_label = Hotdish::VMs::Pending.cpu_label(config.saved)
               end
-              page.integrations.each { |row| @integration_reasons[row.integration.id] = VMPresenter.sentence(row.reason) }
+              sentences = VMPresenter.sentences(page.integrations.map(&.reason))
+              page.integrations.each { |row| @integration_reasons[row.integration.id] = sentences[row.reason] }
             when "manage"
               load_reinstall(vm)
             else

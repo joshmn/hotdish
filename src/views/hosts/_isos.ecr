@@ -8,8 +8,8 @@
 
   <% if !page.iso_connected %>
   <div class="alert alert-warning" role="alert"><%= h(row.name) %> isn't connected, so there's no ISO list right now.</div>
-  <% elsif listing && (problem = listing.error) %>
-  <div class="alert alert-warning" role="alert"><%= h(Hotdish::Web::Presenters::VMPresenter.sentence(problem)) %></div>
+  <% elsif problem = details.iso_error %>
+  <div class="alert alert-warning" role="alert"><%= h(problem) %></div>
   <% end %>
 
   <% if listing %>

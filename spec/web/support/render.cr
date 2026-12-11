@@ -56,7 +56,7 @@ module WebSpec
     extra_disks = Hotdish::VMs::Disks.totals
     search_filters = list.to_h.reject("q")
     host_filter_name = hosts.find { |entry| entry.id == list.host }.try(&.name)
-    ECR.embed "src/views/vms/index.ecr", io
+    WebSpec.without_queries { ECR.embed "src/views/vms/index.ecr", io }
     io.to_s
   end
 
@@ -64,16 +64,15 @@ module WebSpec
     context = self.env
     io = IO::Memory.new
     creation = Hotdish::Web::Presenters::VMCreation.new(form, errors, hosts, keys, free_addresses, private_choices, firewalls, saved_scripts, placement)
-    ECR.embed "src/views/vms/new.ecr", io
+    WebSpec.without_queries { ECR.embed "src/views/vms/new.ecr", io }
     io.to_s
   end
 
-  def render_vm_show(page : Hotdish::Web::Presenters::VmPage) : String
+  def render_vm_show(page : Hotdish::Web::Presenters::VmPage, details : Hotdish::Web::Presenters::VMDetails = Hotdish::Web::Presenters::VMDetails.new(page)) : String
     context = self.env
     io = IO::Memory.new
-    details = Hotdish::Web::Presenters::VMDetails.new(page)
     chart_controls = Hotdish::Web::Presenters::ChartControls.build(page.range, page.charts, page.bandwidth)
-    ECR.embed "src/views/vms/show.ecr", io
+    WebSpec.without_queries { ECR.embed "src/views/vms/show.ecr", io }
     io.to_s
   end
 
@@ -83,7 +82,7 @@ module WebSpec
     recent = entries || recent.map { |job| Hotdish::Web::Presenters::DashboardPresenter::ActivityEntry.new(job.created_at, job) }
     dashboard = Hotdish::Web::Presenters::DashboardPage.build(hosts, rows, attention, recent, rooms, medium)
     io = IO::Memory.new
-    ECR.embed "src/views/dashboard/index.ecr", io
+    WebSpec.without_queries { ECR.embed "src/views/dashboard/index.ecr", io }
     io.to_s
   end
 
@@ -97,7 +96,7 @@ module WebSpec
     kind_choices = Hotdish::Jobs::Filter.kind_choices
     jobs_tab = "recent"
     io = IO::Memory.new
-    ECR.embed "src/views/jobs/index.ecr", io
+    WebSpec.without_queries { ECR.embed "src/views/jobs/index.ecr", io }
     io.to_s
   end
 
@@ -108,21 +107,21 @@ module WebSpec
     job_row = Hotdish::Web::Presenters::JobRow.build(job, subject_paths, place)
     job_log = job.log
     io = IO::Memory.new
-    ECR.embed "src/views/jobs/show.ecr", io
+    WebSpec.without_queries { ECR.embed "src/views/jobs/show.ecr", io }
     io.to_s
   end
 
   def render_scripts_index(scripts : Array(Hotdish::VMs::Script)) : String
     context = self.env
     io = IO::Memory.new
-    ECR.embed "src/views/scripts/index.ecr", io
+    WebSpec.without_queries { ECR.embed "src/views/scripts/index.ecr", io }
     io.to_s
   end
 
   def render_script_form(script : Hotdish::VMs::Script?, name : String, body : String, error : String? = nil) : String
     context = self.env
     io = IO::Memory.new
-    ECR.embed "src/views/scripts/form.ecr", io
+    WebSpec.without_queries { ECR.embed "src/views/scripts/form.ecr", io }
     io.to_s
   end
 
@@ -138,14 +137,14 @@ module WebSpec
     v6_back = "/system/network#ipv6"
     v6_vm_names = vm_names
     io = IO::Memory.new
-    ECR.embed "src/views/network/index.ecr", io
+    WebSpec.without_queries { ECR.embed "src/views/network/index.ecr", io }
     io.to_s
   end
 
   def render_drift(drifts : Array(Hotdish::Web::Presenters::HostDrift)) : String
     context = self.env
     io = IO::Memory.new
-    ECR.embed "src/views/drift/index.ecr", io
+    WebSpec.without_queries { ECR.embed "src/views/drift/index.ecr", io }
     io.to_s
   end
 end

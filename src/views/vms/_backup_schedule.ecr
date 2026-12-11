@@ -104,12 +104,12 @@
   </fieldset>
 
   <fieldset class="border-top pt-3 mb-4" data-schedule-group>
-    <% group_key = "full_every"; group_label = "Full copies"; group_uses_defaults = backup_schedule.uses_defaults?("full_every"); group_default_text = Hotdish::Web::Presenters::BackupsPresenter.full_every_text(schedule_defaults) %>
+    <% group_key = "full_every"; group_label = "Full copies"; group_uses_defaults = backup_schedule.uses_defaults?("full_every"); group_default_text = protection.default_full_every %>
     <%= render partial: "backups/_schedule_mode.ecr" %>
     <div class="row g-3" data-schedule-fields>
       <div class="col-md-3">
         <label class="form-label" for="schedule_full_every">Full backup every (days)</label>
-        <input class="form-control" id="schedule_full_every" name="full_every_days" type="number" min="0" max="<%= protection.full_every_max %>" value="<%= h(backup_schedule.full_every.to_s) %>">
+        <input class="form-control" id="schedule_full_every" name="full_every_days" type="number" min="0" max="<%= protection.full_every_max %>" value="<%= h(protection.full_every.to_s) %>">
         <div class="form-text">Backups in between hold only the changes. 0 makes every backup a full copy.</div>
       </div>
     </div>

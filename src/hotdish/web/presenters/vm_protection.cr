@@ -24,6 +24,8 @@ module Hotdish
         getter drill_kind : String
         getter drill_text : String
         getter failure_error : String
+        getter full_every : Int32
+        getter default_full_every : String
         getter schedule_defaults : Hotdish::Backups::Schedule
         getter schedule_drills : Array(Hotdish::Backups::Drill)
         getter schedule_groups : Array(BackupsPresenter::Group)
@@ -48,6 +50,8 @@ module Hotdish
           @drill_text = "Off" if tab.last_drill.nil? && !tab.schedule.drills_enabled?
           @failure_error = page.snapshot_failure.try { |failure| VMPresenter.sentence(failure.error) } || ""
           @schedule_defaults = Hotdish::Backups::Schedule.default(page.vm.id)
+          @full_every = tab.schedule.full_every
+          @default_full_every = BackupsPresenter.full_every_text(@schedule_defaults)
           @schedule_drills = Hotdish::Backups::Service.drills(page.vm.id).first(5)
           @schedule_groups = BackupsPresenter.schedule_groups(tab.schedule, tab.stored_bytes)
           takers = SnapshotsPresenter.takers(page.vm.id)
