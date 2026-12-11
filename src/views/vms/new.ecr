@@ -54,6 +54,32 @@
         <div class="form-text">Lowercase letters, numbers and hyphens. It's also the hostname.</div>
       </section>
 
+      <% if hosts.size > 1 %>
+      <% auto_checked = creation.auto_checked %>
+      <fieldset class="mb-4" data-host-select>
+        <legend class="form-label fs-6">Host</legend>
+        <div class="list-group" data-host-list>
+          <label class="list-group-item d-flex flex-wrap align-items-center gap-2<%= auto_checked ? " bg-primary-subtle" : "" %>" for="vm_host_auto" data-host-row>
+            <input class="form-check-input mt-0" type="radio" name="host_id" id="vm_host_auto" value="" autocomplete="off" data-host-name=""<%= checked(auto_checked) %>>
+            <span class="flex-grow-1"><span class="fw-medium">Pick for me</span> <span class="text-body-secondary" data-host-pick><% if pick_entry %>goes to <%= h(pick_entry.name) %>, the one with the most room<% elsif placement %>no host has room for this size<% else %>goes to the host with the most room<% end %></span></span>
+          </label>
+          <% creation.host_options.each do |option| %>
+          <% host = option.host %>
+          <% entry = option.entry %>
+          <% blocked = option.blocked %>
+          <% is_chosen = option.chosen %>
+          <% info = option.info %>
+          <label class="list-group-item d-flex flex-wrap align-items-center gap-2<%= blocked ? " disabled" : "" %><%= is_chosen ? " bg-primary-subtle" : "" %>" for="vm_host_<%= host.id %>" data-host-row data-host-id="<%= host.id %>"<%= blocked ? %( aria-disabled="true") : "" %>>
+            <input class="form-check-input mt-0" type="radio" name="host_id" id="vm_host_<%= host.id %>" value="<%= host.id %>" autocomplete="off" data-host-name="<%= h(host.name) %>"<%= checked(is_chosen) %><%= blocked ? " disabled" : "" %>>
+            <span class="flex-grow-1"><%= h(host.name) %></span>
+            <span class="small <%= entry && entry.reason && entry.selectable ? "text-warning-emphasis" : "text-body-secondary" %>" data-host-info><%= h(info) %></span>
+          </label>
+          <% end %>
+        </div>
+        <div class="form-text">Pick for me puts the VM on the host with the most free memory that has room and a free address. The numbers come from each host's last check, so creating still checks the host again.</div>
+      </fieldset>
+      <% end %>
+
       <fieldset class="mb-4" data-os-tiles>
         <legend class="form-label fs-6">System</legend>
         <% if os_tiles %>
@@ -108,32 +134,6 @@
           </div>
         </div>
       </fieldset>
-
-      <% if hosts.size > 1 %>
-      <% auto_checked = creation.auto_checked %>
-      <fieldset class="mb-4" data-host-select>
-        <legend class="form-label fs-6">Host</legend>
-        <div class="list-group" data-host-list>
-          <label class="list-group-item d-flex flex-wrap align-items-center gap-2<%= auto_checked ? " bg-primary-subtle" : "" %>" for="vm_host_auto" data-host-row>
-            <input class="form-check-input mt-0" type="radio" name="host_id" id="vm_host_auto" value="" autocomplete="off" data-host-name=""<%= checked(auto_checked) %>>
-            <span class="flex-grow-1"><span class="fw-medium">Pick for me</span> <span class="text-body-secondary" data-host-pick><% if pick_entry %>goes to <%= h(pick_entry.name) %>, the one with the most room<% elsif placement %>no host has room for this size<% else %>goes to the host with the most room<% end %></span></span>
-          </label>
-          <% creation.host_options.each do |option| %>
-          <% host = option.host %>
-          <% entry = option.entry %>
-          <% blocked = option.blocked %>
-          <% is_chosen = option.chosen %>
-          <% info = option.info %>
-          <label class="list-group-item d-flex flex-wrap align-items-center gap-2<%= blocked ? " disabled" : "" %><%= is_chosen ? " bg-primary-subtle" : "" %>" for="vm_host_<%= host.id %>" data-host-row data-host-id="<%= host.id %>"<%= blocked ? %( aria-disabled="true") : "" %>>
-            <input class="form-check-input mt-0" type="radio" name="host_id" id="vm_host_<%= host.id %>" value="<%= host.id %>" autocomplete="off" data-host-name="<%= h(host.name) %>"<%= checked(is_chosen) %><%= blocked ? " disabled" : "" %>>
-            <span class="flex-grow-1"><%= h(host.name) %></span>
-            <span class="small <%= entry && entry.reason && entry.selectable ? "text-warning-emphasis" : "text-body-secondary" %>" data-host-info><%= h(info) %></span>
-          </label>
-          <% end %>
-        </div>
-        <div class="form-text">Pick for me puts the VM on the host with the most free memory that has room and a free address. The numbers come from each host's last check, so creating still checks the host again.</div>
-      </fieldset>
-      <% end %>
 
       <h2 class="h6">Everything else</h2>
       <p class="form-text mt-0">These use your defaults. Open one to change it for this VM.</p>
