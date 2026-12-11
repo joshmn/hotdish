@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo=${HOTDISH_REPO:-$(cd "$(dirname "$0")/.." && pwd)}
+host=${TOWER:-root@tower.local}
+image=hotdish:amber-dev
+container=hotdish-amber
+src=/mnt/user/appdata/hotdish-amber-src
+data=/mnt/user/appdata/hotdish-amber
+backups=/mnt/user/appdata/hotdish-amber-backups
+bind=100.84.181.55
+panel_port=8140
+agent_port=8141
+owner=hotdish.amber-sandbox
+
+usage() {
+  cat <<'USAGE'
+usage: dev-deploy-amber [--release] [--no-build] [--dry-run] [--stop]
+  builds the amber-port worktree on tower and runs its isolated controller
+  --release   optimized build
+  --no-build  use the existing hotdish:amber-dev image
+  --dry-run   show the target without connecting or changing anything
+  --stop      stop only the sandbox, keeping its data
+USAGE
+}
+
+opt=
+build=1
+dry=0
+stop=0
+for arg in "$@"; do
+  case "$arg" in
+    --fast) opt= ;;
+    --release) opt=--release ;;
+    --no-build) build=0 ;;
+    --dry-run) dry=1 ;;
+    --stop) stop=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 1 ;;
+  esac
+done
+
+cd "$repo"
+branch=$(git branch --show-current)
+if [ "$branch" != amber-port ]; then
+  echo "deploy from amber-port; this checkout is on $branch" >&2
+  exit 1
+fi
+
+remote() {
+  local command
+  printf -v command '%q ' bash -s -- "$@"
+  ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$host" "$command"
+}
+
+printf 'branch: %s\ncheckout: %s\nhost: %s\ncontainer: %s\nimage: %s\ndata: %s\npanel: http://%s:%s\nagent: https://%s:%s\nbuild: %s\noptimization: %s\nstop: %s\n' \
+  "$branch" "$repo" "$host" "$container" "$image" "$data" "$bind" "$panel_port" "$bind" "$agent_port" "$build" "${opt:-development}" "$stop"
+[ "$dry" = 1 ] && exit 0
+
+if [ "$stop" = 1 ]; then
+  remote "$container" "$owner" <<'REMOTE'
+set -euo pipefail
+container=$1
+owner=$2
+if ! docker container inspect "$container" >/dev/null 2>&1; then
+  echo "sandbox is not created"
+  exit 0
+fi
+test "$(docker inspect --format "{{index .Config.Labels \"$owner\"}}" "$container")" = true
+docker stop -t 30 "$container"
+REMOTE
+  exit 0
+fi
+
+if [ "$build" = 1 ]; then
+  build_id="$(git rev-parse --short HEAD)-amber$(date '+%m%d%H%M%S')"
+  remote "$src" <<'REMOTE'
+set -euo pipefail
+src=$1
+test "$src" = /mnt/user/appdata/hotdish-amber-src
+test ! -L "$src"
+if [ -d "$src" ] && [ ! -f "$src/.amber-source" ]; then
+  echo "refusing an existing unmarked source directory: $src" >&2
+  exit 1
+fi
+mkdir -p "$src"
+touch "$src/.amber-source"
+REMOTE
+  rsync -az --delete -e 'ssh -o BatchMode=yes -o ConnectTimeout=10' \
+    --exclude .amber-source --exclude .git --exclude .claude --exclude lib --exclude bin \
+    --exclude tmp --exclude .shards --exclude '*.dwarf' ./ "$host:$src/"
+  remote "$src" "$image" "$opt" "$build_id" <<'REMOTE'
+set -euo pipefail
+cd "$1"
+docker buildx build --target runtime --build-arg "CRYSTAL_OPT=$3" \
+  --build-arg "HOTDISH_BUILD=$4" --label "hotdish.amber-build=$4" -t "$2" --load .
+REMOTE
+fi
+
+remote "$container" "$image" "$data" "$backups" "$bind" "$panel_port" "$agent_port" "$owner" <<'REMOTE'
+set -euo pipefail
+container=$1
+image=$2
+data=$3
+backups=$4
+bind=$5
+panel_port=$6
+agent_port=$7
+owner=$8
+test "$container" = hotdish-amber
+test "$data" = /mnt/user/appdata/hotdish-amber
+test "$backups" = /mnt/user/appdata/hotdish-amber-backups
+test ! -L "$data"
+test ! -L "$backups"
+docker image inspect "$image" >/dev/null
+if [ -d "$data" ] && [ ! -f "$data/.amber-sandbox" ]; then
+  echo "refusing an existing unmarked data directory: $data" >&2
+  exit 1
+fi
+if docker container inspect "$container" >/dev/null 2>&1; then
+  test "$(docker inspect --format "{{index .Config.Labels \"$owner\"}}" "$container")" = true
+  docker stop -t 30 "$container" >/dev/null
+fi
+if [ -d "$data" ]; then
+  mkdir -p "$backups"
+  backup=$(mktemp -d "$backups/$(date +%Y%m%d-%H%M%S)-XXXXXX")
+  docker inspect --format '{{.Image}}' "$container" > "$backup/image-id" 2>/dev/null || true
+  cp -a "$data" "$backup/controller"
+  echo "sandbox data and keys copied to $backup"
+else
+  mkdir -p "$data"
+  chown 99:100 "$data"
+  chmod 750 "$data"
+  touch "$data/.amber-sandbox"
+fi
+if docker container inspect "$container" >/dev/null 2>&1; then
+  docker rm "$container" >/dev/null
+fi
+docker run -d --name "$container" --restart unless-stopped \
+  -l "$owner=true" -l net.unraid.docker.managed=dockerman \
+  -l "net.unraid.docker.webui=http://[IP]:[PORT:$panel_port]/" \
+  -e TZ="$(cat /etc/timezone 2>/dev/null || echo America/Chicago)" \
+  -e HOTDISH_LISTEN=0.0.0.0 -e HOTDISH_PORT="$panel_port" \
+  -e "HOTDISH_AGENT_LISTEN=0.0.0.0:$agent_port" -e HOTDISH_LOG_LEVEL=info \
+  -v "$data:/var/lib/hotdish/controller:rw" --user 99:100 --init \
+  -p "$bind:$panel_port:$panel_port" -p "$bind:$agent_port:$agent_port" \
+  "$image" serve --role controller >/dev/null
+ready=0
+for _ in $(seq 60); do
+  if [ "$(docker inspect --format '{{.State.Running}}' "$container")" != true ]; then
+    break
+  fi
+  if curl -fsS --max-time 2 "http://$bind:$panel_port/healthz" >/dev/null 2>&1 && \
+     curl -fsS --max-time 2 "http://$bind:$panel_port/login" >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 1
+done
+if [ "$ready" != 1 ]; then
+  echo "sandbox failed its HTTP checks; inspect docker logs $container" >&2
+  exit 1
+fi
+docker exec "$container" hotdish version
+echo "sandbox ready at http://$bind:$panel_port"
+REMOTE
+
+echo "live hotdish was not changed; use --stop to stop the sandbox"

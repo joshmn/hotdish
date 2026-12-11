@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+import argparse
+import copy
+import datetime
+import json
+import pathlib
+import shlex
+import subprocess
+import sys
+import time
+
+
+def remote(command, stdin=None):
+    result = subprocess.run(
+        ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
+         '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4',
+         'root@tower.local', command],
+        input=stdin, text=True, capture_output=True, timeout=1800)
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or result.stdout.strip() or 'remote command failed')
+    return result.stdout.strip()
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def inspect(name):
+    return json.loads(remote('docker inspect ' + shlex.quote(name)))[0]
+
+
+def active():
+    return int(remote('sqlite3 -readonly /mnt/user/appdata/hotdish/hotdish.db "SELECT COUNT(*) FROM jobs WHERE status IN (\'queued\',\'waiting\',\'running\');"'))
+
+
+def health(container_id, image, port=8040):
+    running = inspect(container_id)
+    require(running['State']['Running'] and running['Image'] == image,
+            'expected container/image is not running')
+    require(port != 8040 or inspect('hotdish')['Id'] == container_id,
+            'live name does not identify the expected container')
+    body = json.loads(remote(f'curl -fsS --max-time 2 http://100.84.181.55:{port}/healthz'))
+    require(isinstance(body, dict) and body.get('db') is True and body.get('hosts') is True
+            and isinstance(body.get('version'), str) and bool(body['version'].strip()),
+            'health payload does not report healthy database and hosts: ' + repr(body))
+    remote(f'curl -fsS --max-time 2 http://100.84.181.55:{port}/login > /dev/null')
+    return body
+
+
+def wait_healthy(container_id, image):
+    last_error = None
+    for attempt in range(60):
+        try:
+            return health(container_id, image)
+        except Exception as error:
+            last_error = error
+            time.sleep(1)
+    raise RuntimeError('health checks failed: ' + str(last_error))
+
+
+def set_restart(container_id, policy):
+    value = policy['Name']
+    if value == 'on-failure' and policy.get('MaximumRetryCount', 0):
+        value += ':' + str(policy['MaximumRetryCount'])
+    remote('docker update --restart=' + shlex.quote(value) + ' ' + shlex.quote(container_id))
+
+
+def recover(record):
+    old_id = record['previous_id']
+    new_id = record['candidate_id']
+    old = inspect(old_id)
+    new = inspect(new_id)
+    require(old['Image'] == record['previous_image'], 'previous container image changed')
+    require(new['Image'] == record['candidate_image'], 'candidate container image changed')
+    try:
+        live = inspect('hotdish')
+    except RuntimeError as error:
+        if 'No such object' not in str(error) and 'No such container' not in str(error):
+            raise
+    else:
+        require(live['Id'] in (old_id, new_id), 'an unrelated container owns the live name')
+    new_running = new['State']['Running']
+    if new_running:
+        require(active() == 0, 'candidate has active jobs; recovery refused until they finish')
+    set_restart(new_id, {'Name': 'no', 'MaximumRetryCount': 0})
+    if new_running:
+        remote('docker stop -t 60 ' + shlex.quote(new_id))
+        if active() != 0:
+            set_restart(new_id, record['restart_policy'])
+            remote('docker start ' + shlex.quote(new_id))
+            raise RuntimeError('jobs appeared during candidate stop; candidate restarted, recovery refused')
+    if new['Name'] == '/hotdish':
+        remote('docker rename ' + shlex.quote(new_id) + ' ' + shlex.quote(record['ended_name']))
+    if old['Name'] != '/hotdish':
+        remote('docker rename ' + shlex.quote(old_id) + ' hotdish')
+    set_restart(old_id, record['restart_policy'])
+    remote('docker start ' + shlex.quote(old_id))
+    body = wait_healthy(old_id, record['previous_image'])
+    print(json.dumps({'recovered_container': old_id, 'health': body,
+                      'data': 'current data retained'}, indent=2), flush=True)
+
+
+def prepare_helper(record):
+    directory = pathlib.Path.home() / '.config/hotdish-release'
+    directory.mkdir(parents=True, exist_ok=True)
+    runner = directory / ('amber-cleanup-recovery-' + record['stamp'] + '.py')
+    runner.write_text(pathlib.Path(__file__).read_text())
+    runner.chmod(0o700)
+    record_path = directory / ('amber-cleanup-recovery-' + record['stamp'] + '.json')
+    record_path.write_text(json.dumps(record, indent=2))
+    record_path.chmod(0o600)
+    helper = directory / 'amber-cleanup-rollback.sh'
+    helper.write_text('#!/usr/bin/env bash\nset -euo pipefail\nexec ' +
+                      shlex.quote(sys.executable) + ' ' + shlex.quote(str(runner)) +
+                      ' --rollback-record ' + shlex.quote(str(record_path)) + '\n')
+    helper.chmod(0o700)
+    return str(helper)
+
+
+def promote(apply):
+    old = inspect('hotdish')
+    sandbox = inspect('hotdish-amber')
+    candidate = sandbox['Image']
+    require(old['State']['Running'] and sandbox['State']['Running'], 'both containers must be running')
+    require(old['Image'] != candidate, 'live already runs the sandbox image')
+    require((sandbox['Config']['Labels'] or {}).get('hotdish.amber-sandbox') == 'true', 'sandbox label missing')
+    require(old['HostConfig']['NetworkMode'] == 'bridge', 'unexpected live network mode')
+    require(old['HostConfig']['Binds'] == ['/mnt/user/appdata/hotdish:/var/lib/hotdish/controller:rw'], 'unexpected live data mount')
+    require(old['HostConfig']['PortBindings'] == {f'{p}/tcp': [{'HostIp': '100.84.181.55', 'HostPort': str(p)}] for p in (8040, 8041)}, 'unexpected live ports')
+    require(old['Config']['Cmd'] == ['serve', '--role', 'controller'], 'unexpected live command')
+    require(old['Config']['User'] == '99:100', 'unexpected live user')
+    require(old['HostConfig']['RestartPolicy']['Name'] == 'unless-stopped', 'unexpected restart policy')
+    require(not old['HostConfig']['AutoRemove'], 'live container must be retained')
+    require(active() == 0, 'live has active jobs')
+    health(sandbox['Id'], candidate, 8140)
+    stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+    previous = 'hotdish-before-cleanup-' + stamp
+    staged = 'hotdish-cleanup-staged-' + stamp
+    backup = '/mnt/user/appdata/hotdish-amber-trials/' + stamp + '-cleanup'
+    record = {'stamp': stamp, 'previous_id': old['Id'], 'previous_image': old['Image'],
+              'candidate_image': candidate, 'previous_container': previous,
+              'staged_container': staged, 'ended_name': 'hotdish-cleanup-ended-' + stamp,
+              'restart_policy': old['HostConfig']['RestartPolicy'],
+              'backup': backup, 'ports': [8040, 8041]}
+    print(json.dumps(dict(record, apply=apply), indent=2), flush=True)
+    if not apply:
+        return
+    config = copy.deepcopy(old['Config'])
+    config['Image'] = candidate
+    config['HostConfig'] = copy.deepcopy(old['HostConfig'])
+    config['HostConfig']['RestartPolicy'] = {'Name': 'no', 'MaximumRetryCount': 0}
+    result = json.loads(remote('curl --fail-with-body -sS --unix-socket /var/run/docker.sock -H "Content-Type: application/json" --data-binary @- "http://localhost/containers/create?name=' + staged + '"', json.dumps(config)))
+    require('Id' in result, 'container creation returned no ID: ' + repr(result))
+    new = inspect(result['Id'])
+    record['candidate_id'] = new['Id']
+    require(not new['State']['Running'] and new['Image'] == candidate, 'candidate is not inert or image differs')
+    for key, value in old['Config'].items():
+        if key != 'Image':
+            require(new['Config'].get(key) == value, 'candidate Config differs: ' + key)
+    for key, value in old['HostConfig'].items():
+        if key == 'OomKillDisable' and value is None:
+            require(new['HostConfig'].get(key) in (None, False), 'candidate OOM policy differs')
+        elif key != 'RestartPolicy':
+            require(new['HostConfig'].get(key) == value, 'candidate HostConfig differs: ' + key)
+    require(new['HostConfig']['RestartPolicy']['Name'] == 'no', 'candidate restart policy differs')
+    rollback_path = prepare_helper(record)
+    print('Rollback helper prepared: ' + rollback_path, flush=True)
+    require(inspect('hotdish')['Id'] == old['Id'], 'live container changed before stop')
+    require(active() == 0, 'live jobs started; staged container has not been started')
+    try:
+        remote('docker stop -t 60 ' + shlex.quote(old['Id']))
+        require(not inspect(old['Id'])['State']['Running'], 'previous container did not stop')
+        require(active() == 0, 'jobs remain after graceful stop')
+        backup_script = '\n'.join([
+            'set -euo pipefail',
+            'umask 077',
+            'mkdir -p ' + shlex.quote(backup),
+            'docker inspect ' + shlex.quote(old['Id']) + ' > ' + shlex.quote(backup + '/previous-container.json'),
+            'docker inspect ' + shlex.quote(new['Id']) + ' > ' + shlex.quote(backup + '/candidate-container.json'),
+            'cp -a /mnt/user/appdata/hotdish ' + shlex.quote(backup + '/controller'),
+            'test -f ' + shlex.quote(backup + '/controller/hotdish.db'),
+            'sqlite3 -readonly ' + shlex.quote(backup + '/controller/hotdish.db') + ' "PRAGMA quick_check;"',
+            'sync',
+        ])
+        check = remote('bash -s', backup_script)
+        require(check == 'ok', 'backup database check failed: ' + check)
+        set_restart(old['Id'], {'Name': 'no', 'MaximumRetryCount': 0})
+        remote('docker rename ' + shlex.quote(old['Id']) + ' ' + shlex.quote(previous))
+        remote('docker rename ' + shlex.quote(new['Id']) + ' hotdish')
+        remote('docker start ' + shlex.quote(new['Id']))
+        body = wait_healthy(new['Id'], candidate)
+        set_restart(new['Id'], old['HostConfig']['RestartPolicy'])
+        record.update({'rollback': rollback_path, 'health': body})
+        pathlib.Path('/tmp/hotdish-cleanup-promotion.json').write_text(json.dumps(record, indent=2))
+        print(json.dumps(record, indent=2), flush=True)
+    except BaseException as error:
+        try:
+            recover(record)
+        except BaseException as recovery_error:
+            raise RuntimeError('promotion failed: ' + str(error) + '; recovery failed: ' +
+                               str(recovery_error) + '; prepared helper: ' + rollback_path) from recovery_error
+        raise RuntimeError('promotion failed; previous container restored: ' + str(error)) from error
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Promote the Amber sandbox image with a retained live container and complete data backup.')
+    parser.add_argument('--apply', action='store_true')
+    parser.add_argument('--rollback-record', type=pathlib.Path)
+    args = parser.parse_args()
+    require(not (args.apply and args.rollback_record), 'apply and rollback are mutually exclusive')
+    if args.rollback_record:
+        recover(json.loads(args.rollback_record.read_text()))
+    else:
+        promote(args.apply)
+
+
+if __name__ == '__main__':
+    main()
