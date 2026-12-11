@@ -71,14 +71,14 @@
 </section>
 <% end %>
 
-<% allocated = Hotdish::Web::DashboardPresenter.allocated %>
+
 <div class="table-responsive">
   <table class="table table-hover align-middle">
     <thead><tr><th>Name</th><th>Status</th><th>Address</th><th class="text-end">VMs</th><th>Capacity</th><th>Agent</th><th></th></tr></thead>
     <tbody>
       <% hosts.each do |host| %>
-      <% stats = Hotdish::Monitoring.latest_host(host.id) %>
-      <% used = allocated[host.id]? %>
+      <% stats = list.stats[host.id]? %>
+      <% used = list.allocated[host.id]? %>
       <tr>
         <td class="fw-medium">
           <a href="/hosts/<%= host.id %>"><%= h(host.name) %></a>
@@ -174,7 +174,7 @@
   </form>
 </section>
 
-<% hosts.reject(&.local?).each do |host| %>
+<% list.remote_hosts.each do |host| %>
 <div class="modal fade" id="s3-<%= host.id %>" tabindex="-1" aria-labelledby="s3-title-<%= host.id %>" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/hosts/<%= host.id %>/s3" autocomplete="off">

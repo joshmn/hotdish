@@ -1,8 +1,7 @@
 <% stats = page.stats %>
-<% receive = stats ? stats.network.reject { |entry| entry.interface == "lo" }.sum(&.rx_bps) : nil %>
-<% send = stats ? stats.network.reject { |entry| entry.interface == "lo" }.sum(&.tx_bps) : nil %>
-<% outside_count = Hotdish::VMs::Drift.last_report(row.id).try { |cached| cached[0].unknown_domains.size } || 0 %>
-<% attention = Hotdish::Web::HostPresenter.attention(row, outside_count, stats.try { |current| !current.libvirtd_up } || false) %>
+<% receive = details.receive %>
+<% send = details.send %>
+<% attention = details.attention %>
 <% charts_path = Hotdish::Web::HostPresenter.path(row.id, "charts") %>
 <% unless attention.empty? %>
 <section class="mb-5">
@@ -53,8 +52,7 @@
     <h2 class="h5 mb-0">VMs on this host <span class="text-body-secondary fw-normal"><%= page.vms.size %></span></h2>
     <a class="btn btn-sm btn-outline-secondary ms-auto" href="/vms/new?host=<%= row.id %>">New VM here</a>
   </div>
-  <% health = page.health.to_h { |entry| {entry.name, entry} } %>
-  <div class="table-responsive">
+    <div class="table-responsive">
     <table class="table table-hover align-middle mb-0">
       <thead class="small">
         <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary">State</th><th class="d-none d-md-table-cell text-body-secondary">Size</th><th class="text-end text-body-secondary">CPU</th><th class="text-end text-body-secondary">Memory used</th><th class="text-end d-none d-lg-table-cell text-body-secondary">Disk used</th><th class="text-end d-none d-md-table-cell pe-0 text-body-secondary">Network out</th></tr>
@@ -63,11 +61,12 @@
         <% if page.vms.empty? %>
         <tr><td class="ps-0 text-body-secondary" colspan="7">No VMs on this host yet.</td></tr>
         <% end %>
-        <% page.vms.first(Hotdish::Web::HostPresenter::VMS_SHOWN).each do |item| %>
+        <% details.machines.each do |machine_row| %>
+        <% item = machine_row.item %>
         <% machine = item.vm %>
         <% vm_stats = item.stats %>
         <% vm_live = item.state == "running" %>
-        <% note = Hotdish::Web::HostPresenter.health_note(health[machine.name]?) %>
+        <% note = machine_row.note %>
         <tr data-vm-row="<%= h(machine.name) %>" data-status="<%= h(item.state == "moving" ? "moving" : machine.status) %>" data-desired="<%= h(machine.desired_state) %>" data-ram-total-kb="<%= machine.ram_mb * 1024 %>">
           <td class="ps-0"><a class="fw-medium" href="<%= h(Hotdish::Web::VMPresenter.path(machine.name)) %>"><%= h(machine.name) %></a></td>
           <td class="text-nowrap"><span data-vm-field="state"><%= state_badge(item.state == "shut_off" ? "stopped" : item.state) %></span><% if note %><div class="small text-warning-emphasis"><%= h(note) %></div><% end %></td>
@@ -81,8 +80,8 @@
       </tbody>
     </table>
   </div>
-  <% if page.vms.size > Hotdish::Web::HostPresenter::VMS_SHOWN %>
-  <a class="d-inline-block mt-2" href="/vms?host=<%= row.id %>"><%= page.vms.size - Hotdish::Web::HostPresenter::VMS_SHOWN %> more</a>
+  <% if details.remaining_machines > 0 %>
+  <a class="d-inline-block mt-2" href="/vms?host=<%= row.id %>"><%= details.remaining_machines %> more</a>
   <% end %>
 </section>
 

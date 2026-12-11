@@ -2,7 +2,7 @@
 <div data-host-live<% if page.checking? %> data-host-live-url="<%= Hotdish::Web::HostPresenter.fresh_path(row.id, live_key) %>"<% end %>>
   <div class="d-flex flex-wrap align-items-center gap-2 small text-body-secondary mb-3" role="status" data-host-live-status>
     <% if live_checked %>
-    <span>Checked <%= h(Time.utc.to_unix - live_checked < 60 ? "just now" : time_ago(live_checked)) %>.</span>
+    <span>Checked <%= h(details.now - live_checked < 60 ? "just now" : time_ago(live_checked)) %>.</span>
     <% end %>
     <% if page.checking? %>
     <span class="d-inline-flex align-items-center gap-2" data-host-live-checking><span class="spinner-border spinner-border-sm" aria-hidden="true"></span><%= live_checked ? "Checking again" : "Checking" %></span>

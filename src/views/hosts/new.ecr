@@ -109,7 +109,7 @@
     <input class="form-control font-monospace" id="join_command" type="text" value="<%= h(created.command) %>" readonly spellcheck="false" aria-label="Join command">
     <button class="btn btn-outline-secondary" type="button" data-copy="#join_command">Copy</button>
   </div>
-  <% if note = Hotdish::Remote::Join.note(created.row.trusted) %>
+  <% if note = join_note %>
   <p class="small text-body-secondary mb-3"><%= h(note) %></p>
   <% end %>
   <div class="mb-4" data-join-watch="<%= created.row.id %>" role="status" aria-live="polite">

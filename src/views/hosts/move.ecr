@@ -37,33 +37,25 @@
 <div class="alert alert-danger" role="alert"><%= h(error) %></div>
 <% end %>
 
-<% if outcomes && url %>
+<% if outcome_rows && url %>
 <div class="alert alert-success" role="alert">Hosts now look for the panel at <span class="font-monospace"><%= h(url) %></span>. New hosts you add get this address too.</div>
-<% if outcomes.empty? %>
+<% if outcome_rows.empty? %>
 <p class="text-body-secondary">No other hosts to tell.</p>
 <% else %>
 <div class="table-responsive mb-5">
   <table class="table align-middle mb-0">
     <thead><tr><th>Host</th><th>Result</th></tr></thead>
     <tbody>
-      <% outcomes.each do |outcome| %>
+      <% outcome_rows.each do |outcome| %>
       <tr>
         <td class="fw-medium"><a href="/hosts/<%= outcome.host_id %>"><%= h(outcome.name) %></a></td>
         <td>
-          <% if outcome.state == Hotdish::Remote::Move::MOVED %>
-          <%= status_dot("success", "Told") %>
-          <% elsif outcome.state == Hotdish::Remote::Move::UPDATE %>
-          <%= status_dot("warning", "Needs an update") %>
-          <% elsif outcome.state == Hotdish::Remote::Move::OFFLINE %>
-          <%= status_dot("secondary", "Not connected") %>
-          <% else %>
-          <%= status_dot("danger", "Didn't accept it") %>
-          <% end %>
+          <%= status_dot(outcome.tone, outcome.label) %>
           <div class="small text-body-secondary mt-1"><%= h(outcome.message) %></div>
-          <% if outcome.state == Hotdish::Remote::Move::UPDATE %>
+          <% if outcome.update %>
           <a class="d-inline-block py-1 small" href="<%= Hotdish::Web::HostPresenter.path(outcome.host_id, "agent") %>">Update the agent on <%= h(outcome.name) %></a>
-          <% elsif outcome.state != Hotdish::Remote::Move::MOVED %>
-          <code class="d-block user-select-all text-break mt-1"><%= h(Hotdish::Remote::Move.command(url)) %></code>
+          <% elsif command = outcome.command %>
+          <code class="d-block user-select-all text-break mt-1"><%= h(command) %></code>
           <% end %>
         </td>
       </tr>

@@ -1,5 +1,5 @@
-<% v4_blocks = page.blocks.reject(&.subnet.ipv6?) %>
-<% v6_blocks = page.blocks.select(&.subnet.ipv6?) %>
+<% v4_blocks = details.ipv4_blocks %>
+<% v6_blocks = details.ipv6_blocks %>
 <section class="mb-5" id="addresses">
   <div class="d-flex align-items-baseline gap-3 mb-3">
     <h2 class="h5 mb-0">IP addresses</h2>
@@ -8,7 +8,8 @@
   <% if v4_blocks.empty? && v6_blocks.empty? %>
   <p class="text-body-secondary border-top border-bottom py-4 mb-0">No addresses on <%= h(row.name) %> yet. A VM needs one, so add some before you create a VM here.</p>
   <% end %>
-  <% v4_blocks.each do |block| %>
+  <% v4_blocks.each do |addresses| %>
+  <% block = addresses.block %>
   <% panel = "pool_#{block.subnet.id}" %>
   <div class="border-top py-3">
     <div class="d-flex flex-wrap align-items-center gap-2">
@@ -16,7 +17,7 @@
       <% if vlan = block.subnet.vlan %>
       <%= label_badge("VLAN #{vlan}") %>
       <% end %>
-      <span class="text-body-secondary">gateway <span class="font-monospace"><%= h(block.subnet.gateway) %></span>, <%= block.count("free") %> free of <%= block.addresses.size - block.count("excluded") %></span>
+      <span class="text-body-secondary">gateway <span class="font-monospace"><%= h(block.subnet.gateway) %></span>, <%= addresses.free %> free of <%= addresses.available %></span>
       <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#<%= panel %>" aria-expanded="false" aria-controls="<%= panel %>">Show addresses</button>
     </div>
     <div class="collapse" id="<%= panel %>">
@@ -41,13 +42,14 @@
     </div>
   </div>
   <% end %>
-  <% v6_blocks.each do |block| %>
+  <% v6_blocks.each do |addresses| %>
+  <% block = addresses.block %>
   <div class="border-top py-3 d-flex flex-wrap align-items-center gap-2">
     <span class="fw-medium font-monospace"><%= h(block.subnet.cidr) %></span>
     <% if vlan = block.subnet.vlan %>
     <%= label_badge("VLAN #{vlan}") %>
     <% end %>
-    <span class="text-body-secondary">IPv6, <%= block.subnet.routed ? "routed to the host" : "on the host's network" %>, <%= block.count("used") + block.count("reserved") %> in use</span>
+    <span class="text-body-secondary">IPv6, <%= block.subnet.routed ? "routed to the host" : "on the host's network" %>, <%= addresses.used %> in use</span>
   </div>
   <% end %>
 </section>

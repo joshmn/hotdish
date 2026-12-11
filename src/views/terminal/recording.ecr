@@ -15,7 +15,7 @@
   <div class="col"><dt>Mode</dt><dd><%= row.host? ? "Root shell" : (row.mode == "ssh" ? "SSH" : "Serial") %></dd></div>
   <div class="col"><dt>Started</dt><dd><%= h(timestamp(row.started_at)) %></dd></div>
   <div class="col"><dt>Length</dt><dd><%= h(length) %></dd></div>
-  <div class="col"><dt>Kept until</dt><dd><%= h(timestamp(row.started_at + Hotdish::Settings.int("terminal.recording_retention_days").to_i64 * 86400)) %></dd></div>
+  <div class="col"><dt>Kept until</dt><dd><%= h(timestamp(kept_until)) %></dd></div>
 </dl>
 <div data-player data-cast-url="/recordings/<%= h(row.id) %>.cast" data-max-bytes="<%= h(limit) %>">
   <div class="term bg-black rounded p-3 overflow-auto mb-3" data-bs-theme="dark">

@@ -35,8 +35,9 @@ module Hotdish
           return unavailable(target) unless target.offered?
           online = target.host.try(&.online?) || false
           sessions = Realtime::Recordings.for_host(target.id, 10)
-          idle_minutes = Settings.int("terminal.idle_minutes")
-          retention_days = Settings.int("terminal.recording_retention_days")
+          terminal = Presenters::TerminalPage.load
+          idle_minutes = terminal.idle_minutes
+          retention_days = terminal.retention_days
           title = "Terminal on #{target.name}"
           nav = "hosts"
           application_layout = Presenters::ApplicationLayout.load(context)
@@ -61,7 +62,8 @@ module Hotdish
           session_id = context.current_user.try(&.session_id) || return refuse_token
           ticket = Realtime::HostShell::Tickets.issue(session_id, target.id)
           socket = Presenters::HostTerminal.socket_path(target.id, ticket)
-          idle_minutes = Settings.int("terminal.idle_minutes")
+          terminal = Presenters::TerminalPage.load
+          idle_minutes = terminal.idle_minutes
           title = "Terminal on #{target.name}"
           nav = "hosts"
           context.page.styles = "vendor/xterm/xterm.css"

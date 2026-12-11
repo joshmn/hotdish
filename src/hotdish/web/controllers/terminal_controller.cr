@@ -33,6 +33,8 @@ module Hotdish
           nav = "vms"
           context.page.styles = "vendor/xterm/xterm.css"
           context.page.scripts = "vendor/xterm/xterm.js vendor/xterm/addon-fit.js js/terminal.js"
+          terminal = Presenters::TerminalPage.load
+          popout_href = "#{VMPresenter.path(name)}/terminal?mode=#{mode}"
           application_layout = Presenters::ApplicationLayout.load(context)
           render "terminal/show.ecr"
         end
@@ -69,6 +71,7 @@ module Hotdish
             nav = row.host? ? "hosts" : "vms"
             context.page.styles = "vendor/xterm/xterm.css"
             context.page.scripts = "vendor/xterm/xterm.js js/terminal.js"
+            kept_until = Presenters::TerminalPage.load.kept_until(row.started_at)
             application_layout = Presenters::ApplicationLayout.load(context)
             render "terminal/recording.ecr"
           end

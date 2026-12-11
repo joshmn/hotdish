@@ -111,8 +111,8 @@
       <label class="form-check-label" for="restart_schedule">Restart them all at a set time</label>
     </div>
     <div class="ms-4">
-      <label class="form-label small mb-1" for="restart_at">Restart at (<%= h(Hotdish::Web::Upcoming.zone_label) %>)</label>
-      <input class="form-control form-control-sm w-auto" id="restart_at" name="at" type="datetime-local" value="<%= h(Hotdish::Web::VMPresenter.datetime_value(Hotdish::Web::VMPresenter.default_restart_at)) %>">
+      <label class="form-label small mb-1" for="restart_at">Restart at (<%= h(restart_zone) %>)</label>
+      <input class="form-control form-control-sm w-auto" id="restart_at" name="at" type="datetime-local" value="<%= h(restart_at) %>">
     </div>
   </fieldset>
   <% if found.ready.empty? %>

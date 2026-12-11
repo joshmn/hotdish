@@ -1,4 +1,4 @@
-<% if !Hotdish::Hosts.get?(row.id).nil? %>
+<% if details.connected %>
 <div class="modal fade" id="modal_undo_hardening" tabindex="-1" aria-labelledby="modal_undo_hardening_title" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="post" action="/hosts/<%= row.id %>/harden/undo" data-confirm-name="<%= h(row.name) %>">

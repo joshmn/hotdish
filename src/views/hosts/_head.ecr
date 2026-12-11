@@ -39,7 +39,6 @@
     </div>
   </div>
 </div>
-<% head_tailnet = head_from && head_from.starts_with?("100.") ? head_from : nil %>
 <dl class="row row-cols-2 row-cols-md-3 row-cols-xl-6 g-3 mb-4">
   <div class="col">
     <dt class="small fw-normal text-body-secondary">Agent</dt>
@@ -55,15 +54,15 @@
       <% end %>
     </dd>
   </div>
-  <div class="col"><dt class="small fw-normal text-body-secondary">Up for</dt><dd class="mb-0"><%= head_stats ? h(since_words(Time.utc.to_unix - head_stats.uptime_seconds)) : "-" %></dd></div>
-  <div class="col"><dt class="small fw-normal text-body-secondary">Address</dt><% if row.local? %><dd class="mb-0">Runs inside the panel</dd><% else %><dd class="mb-0 font-monospace user-select-all text-break"><%= h(head_tailnet || row.address || "-") %></dd><% end %></div>
-  <div class="col"><dt class="small fw-normal text-body-secondary">Hardware</dt><dd class="mb-0"><% head_hw = Hotdish::Web::HardwarePresenter.load(row.id).try(&.hardware) %><%= h(Hotdish::Web::HostPresenter.hardware_text(row.cpu_model || head_hw.try(&.cpu_model), head_stats.try(&.cpu_count) || head_hw.try(&.threads), head_hw.try(&.memory_total_bytes) || head_stats.try { |stats| stats.memory_total_kb * 1024 }, head_hw.try(&.sockets)) || "-") %><% if row.behind_panel? && (row.cpu_model || head_hw.try(&.cpu_model)).nil? %><a class="d-block small" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "agent")) %>">Upgrade the agent to see the model</a><% end %></dd></div>
-  <div class="col"><dt class="small fw-normal text-body-secondary">System</dt><dd class="mb-0"><%= h(Hotdish::Web::HostPresenter.system_text(row.os_name, row.kernel_running, row.arch)) %></dd></div>
+  <div class="col"><dt class="small fw-normal text-body-secondary">Up for</dt><dd class="mb-0"><%= head_stats ? h(since_words(details.uptime_since)) : "-" %></dd></div>
+  <div class="col"><dt class="small fw-normal text-body-secondary">Address</dt><% if row.local? %><dd class="mb-0">Runs inside the panel</dd><% else %><dd class="mb-0 font-monospace user-select-all text-break"><%= h(details.address) %></dd><% end %></div>
+  <div class="col"><dt class="small fw-normal text-body-secondary">Hardware</dt><dd class="mb-0"><%= h(details.hardware_text || "-") %><% if details.hardware_upgrade %><a class="d-block small" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "agent")) %>">Upgrade the agent to see the model</a><% end %></dd></div>
+  <div class="col"><dt class="small fw-normal text-body-secondary">System</dt><dd class="mb-0"><%= h(details.system_text) %></dd></div>
   <div class="col"><dt class="small fw-normal text-body-secondary">Hot Dish</dt><dd class="mb-0"><%= h(row.version_text) %><% if row.too_old? %> <span class="text-warning-emphasis">too old to connect</span><% elsif row.behind_panel? %> <span class="text-warning-emphasis">behind the panel</span><% elsif row.different_build? %> <span class="text-warning-emphasis">not the panel's build</span><% end %></dd></div>
 </dl>
 <ul class="nav nav-underline border-bottom mb-4 flex-nowrap overflow-x-auto text-nowrap tabs-scroll" data-tabs-scroll aria-label="Host sections">
   <% Hotdish::Web::HostPresenter::TABS.each do |(key, label)| %>
-  <% if key == "maintenance" && (page.reboot_required? || Hotdish::Web::HostPresenter.kernel_waiting(row.kernel_installed, row.kernel_running)) %>
+  <% if key == "maintenance" && details.reboot_due %>
   <li class="nav-item"><a class="nav-link<%= page.group == key ? " active" : "" %>" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, key)) %>"<%= page.group == key ? %( aria-current="page") : "" %>><%= h(label) %> <span class="small text-warning-emphasis">reboot due</span></a></li>
   <% else %>
   <%= tab_link(label, Hotdish::Web::HostPresenter.path(row.id, key), page.group == key) %>
