@@ -10,7 +10,7 @@
 <div class="alert alert-danger" role="alert">
   <%= h(page.error) %>
   <% if page.agent_dead %>
-  <a class="alert-link" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/vnc">Open the VNC console</a>
+  <a class="alert-link" href="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/vnc">Open the VNC console</a>
   <% end %>
 </div>
 <% end %>

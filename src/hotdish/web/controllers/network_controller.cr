@@ -1,11 +1,11 @@
 require "../controller"
 require "json"
 require "../helpers"
-require "../presenters/params"
+require "../params"
 require "../presenters/vm_presenter"
 require "../presenters/network_presenter"
 require "../presenters/host_presenter"
-require "../presenters/api"
+require "../api"
 require "../../vms/ip_pool"
 
 module Hotdish
@@ -84,18 +84,18 @@ module Hotdish
           back.matches?(/\A\/hosts\/\d+\/ips(#ipv6)?\z/) ? back : "/system/network#ipv6"
         end
 
-        def page(form : SubnetForm = SubnetForm.defaults, error : String? = nil, v6_form : Ipv6Form = Ipv6Form.defaults, v6_error : String? = nil, addr_form : HostIpForm = HostIpForm.defaults, addr_error : String? = nil, addr_host : Int64? = nil) : String
+        def page(form : Forms::SubnetForm = Forms::SubnetForm.defaults, error : String? = nil, v6_form : Forms::Ipv6Form = Forms::Ipv6Form.defaults, v6_error : String? = nil, addr_form : Forms::HostIpForm = Forms::HostIpForm.defaults, addr_error : String? = nil, addr_host : Int64? = nil) : String
           title = "Network"
           nav = "network"
-          networks = NetworkPresenter.networks
-          vm_names = NetworkPresenter.vm_names
+          networks = Presenters::NetworkPresenter.networks
+          vm_names = Presenters::NetworkPresenter.vm_names
           hosts = networks.map(&.host)
           picked_host = addr_host || request.query_params["host"]?.try(&.to_i64?)
           picked_host = nil unless picked_host && hosts.any? { |host| host.id == picked_host }
-          blocks = NetworkPresenter.ipv4_rows(networks)
+          blocks = Presenters::NetworkPresenter.ipv4_rows(networks)
           open_form = !error.nil?
           open_addresses = !addr_error.nil? || !picked_host.nil? || (blocks.empty? && error.nil?)
-          v6_blocks = NetworkPresenter.ipv6_rows(networks)
+          v6_blocks = Presenters::NetworkPresenter.ipv6_rows(networks)
           v6_show_host = true
           v6_hosts = hosts
           v6_back = "/system/network#ipv6"
@@ -113,17 +113,17 @@ module Hotdish
           rescue error : Hotdish::VMs::Error
             Log.warn { "couldn't add an ipv6 block: #{error.message}" }
             if back.starts_with?("/hosts/")
-              return redirect_with(context, back, "error", VMPresenter.sentence(error.message))
+              return redirect_with(context, back, "error", Presenters::VMPresenter.sentence(error.message))
             end
             response.status_code = 422
-            page(v6_form: Ipv6Form.from_fields(fields), v6_error: VMPresenter.sentence(error.message))
+            page(v6_form: Forms::Ipv6Form.from_fields(fields), v6_error: Presenters::VMPresenter.sentence(error.message))
           end
         end
 
         def add_addresses : String
           fields = Params.from_form(RequestData.form(context))
           host_id = Params.text(fields, "host_id").try(&.to_i64?)
-          host = host_id ? VMPresenter.host_rows.find { |candidate| candidate.id == host_id } : nil
+          host = host_id ? Presenters::VMPresenter.host_rows.find { |candidate| candidate.id == host_id } : nil
           begin
             raise Hotdish::VMs::ValidationError.new("pick a host for these addresses") unless host
             before = Hotdish::VMs::IpPool.free_count(host.id)
@@ -132,7 +132,7 @@ module Hotdish
               Params.text(fields, "addresses") || "",
               Params.text(fields, "gateway") || "",
               Params.words(fields, "dns"),
-              HostPresenter.provider_macs(fields),
+              Presenters::HostPresenter.provider_macs(fields),
               actor(context),
               Hotdish::VMs::IpPool.parse_vlan(Params.text(fields, "vlan"))
             )
@@ -141,7 +141,7 @@ module Hotdish
           rescue error : Hotdish::VMs::Error
             Log.warn { "couldn't add addresses: #{error.message}" }
             response.status_code = 422
-            page(addr_form: HostIpForm.from_fields(fields), addr_error: VMPresenter.sentence(error.message), addr_host: host_id)
+            page(addr_form: Forms::HostIpForm.from_fields(fields), addr_error: Presenters::VMPresenter.sentence(error.message), addr_host: host_id)
           end
         end
 
@@ -153,7 +153,7 @@ module Hotdish
           rescue error : Hotdish::VMs::Error
             Log.warn { "couldn't add a subnet: #{error.message}" }
             response.status_code = 422
-            page(SubnetForm.from_fields(fields), VMPresenter.sentence(error.message))
+            page(Forms::SubnetForm.from_fields(fields), Presenters::VMPresenter.sentence(error.message))
           end
         end
 
@@ -166,7 +166,7 @@ module Hotdish
             Hotdish::VMs::IpPool.remove_subnet(id, actor(context))
             redirect_with(context, back, "success", "Removed the subnet #{subnet.cidr}.")
           rescue error : Hotdish::VMs::Error
-            redirect_with(context, back, "error", VMPresenter.sentence(error.message))
+            redirect_with(context, back, "error", Presenters::VMPresenter.sentence(error.message))
           end
         end
 
@@ -174,7 +174,7 @@ module Hotdish
           raw = request.query_params["host_id"]?
           host_id = raw.try(&.to_i64?)
           raise Hotdish::VMs::ValidationError.new("host_id must be a number") if raw && !raw.empty? && host_id.nil?
-          rows, free = NetworkPresenter.ips(host_id)
+          rows, free = Presenters::NetworkPresenter.ips(host_id)
           {ips: rows, free_count: free}.to_json
         end
       end

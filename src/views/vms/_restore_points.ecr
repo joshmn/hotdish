@@ -1,11 +1,11 @@
-<% points_base = Hotdish::Web::BackupsPresenter.vm_tab_path(vm.name) %>
+<% points_base = Hotdish::Web::Presenters::BackupsPresenter.vm_tab_path(vm.name) %>
 <% points_blocked = vm.protected? || !page.active_job.nil? %>
 <% points_empty_text = {
      "all"       => "Nothing to restore from yet. Take a snapshot for a quick way back, or back up now to save a copy to S3.",
      "backups"   => "No backups yet. Back up now to save a copy of this VM as it is at this moment.",
      "snapshots" => "No snapshots yet.",
    } %>
-<section id="backups" data-restore-list data-restore-limit="<%= Hotdish::Web::BackupsPresenter::RECENT_LIMIT %>" data-restore-base="<%= h(points_base) %>">
+<section id="backups" data-restore-list data-restore-limit="<%= Hotdish::Web::Presenters::BackupsPresenter::RECENT_LIMIT %>" data-restore-base="<%= h(points_base) %>">
   <div class="d-flex flex-wrap align-items-center gap-3 mb-2" id="restore-points">
     <h2 class="h5 mb-0">Restore points</h2>
     <div class="btn-group btn-group-sm ms-auto" role="group" aria-label="Show">
@@ -32,7 +32,7 @@
       <% restore_target = stored ? protection.targets[stored.id]? : nil %>
       <li class="px-2 py-2 border-bottom<%= chosen ? " bg-primary-subtle" : "" %><%= hidden %>" id="<%= h(point.dom_id) %>" data-restore-row data-restore-kind="backup"<% if stored %> data-restore-id="<%= stored.id %>"<% end %>>
         <div class="row g-2 align-items-center">
-          <div class="col-3 col-sm-1 text-nowrap"><span class="font-monospace" title="<%= h(timestamp(point.at)) %>"><%= h(Hotdish::Web::BackupsPresenter.time_label(point.at)) %></span></div>
+          <div class="col-3 col-sm-1 text-nowrap"><span class="font-monospace" title="<%= h(timestamp(point.at)) %>"><%= h(Hotdish::Web::Presenters::BackupsPresenter.time_label(point.at)) %></span></div>
           <div class="col-9 col-sm-1">Backup</div>
           <div class="col-12 col-sm">
             <% if item.running? %>
@@ -96,7 +96,7 @@
       <% headline, detail = protection.snapshots[row.name] %>
       <li class="px-2 py-2 border-bottom<%= hidden %>" id="<%= h(point.dom_id) %>" data-restore-row data-restore-kind="snapshot"<% if activity %> data-job-id="<%= activity.job_id %>"<% end %>>
         <div class="row g-2 align-items-center">
-          <div class="col-3 col-sm-1 text-nowrap"><span class="font-monospace" title="<%= h(timestamp(point.at)) %>"><%= h(Hotdish::Web::BackupsPresenter.time_label(point.at)) %></span></div>
+          <div class="col-3 col-sm-1 text-nowrap"><span class="font-monospace" title="<%= h(timestamp(point.at)) %>"><%= h(Hotdish::Web::Presenters::BackupsPresenter.time_label(point.at)) %></span></div>
           <div class="col-9 col-sm-1">Snapshot</div>
           <div class="col-12 col-sm">
             <% if activity %>

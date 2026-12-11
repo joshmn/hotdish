@@ -2,7 +2,7 @@
 <% receive = details.receive %>
 <% send = details.send %>
 <% attention = details.attention %>
-<% charts_path = Hotdish::Web::HostPresenter.path(row.id, "charts") %>
+<% charts_path = Hotdish::Web::Presenters::HostPresenter.path(row.id, "charts") %>
 <% unless attention.empty? %>
 <section class="mb-5">
   <h2 class="h5 mb-3">Needs attention <span class="text-body-secondary fw-normal"><%= attention.size %></span></h2>
@@ -68,7 +68,7 @@
         <% vm_live = item.state == "running" %>
         <% note = machine_row.note %>
         <tr data-vm-row="<%= h(machine.name) %>" data-status="<%= h(item.state == "moving" ? "moving" : machine.status) %>" data-desired="<%= h(machine.desired_state) %>" data-ram-total-kb="<%= machine.ram_mb * 1024 %>">
-          <td class="ps-0"><a class="fw-medium" href="<%= h(Hotdish::Web::VMPresenter.path(machine.name)) %>"><%= h(machine.name) %></a></td>
+          <td class="ps-0"><a class="fw-medium" href="<%= h(Hotdish::Web::Presenters::VMPresenter.path(machine.name)) %>"><%= h(machine.name) %></a></td>
           <td class="text-nowrap"><span data-vm-field="state"><%= state_badge(item.state == "shut_off" ? "stopped" : item.state) %></span><% if note %><div class="small text-warning-emphasis"><%= h(note) %></div><% end %></td>
           <td class="d-none d-md-table-cell text-nowrap"><%= machine.vcpus %> vCPU, <%= h(bytes(machine.ram_mb * 1024 * 1024)) %></td>
           <td class="text-end<%= vm_stats ? "" : " text-body-secondary" %>" data-live="vm:<%= h(machine.name) %>|cpu_percent|percent"><%= h(vm_stats && vm_live ? percent(vm_stats.cpu_percent) : "-") %></td>
@@ -90,14 +90,14 @@
   <div class="col-md-6">
     <div class="small text-body-secondary">Lockdown</div>
     <% if !lockdown.checked %>
-    <div>Not checked yet <a class="ms-2" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "security")) %>">Review</a></div>
+    <div>Not checked yet <a class="ms-2" href="<%= h(Hotdish::Web::Presenters::HostPresenter.path(row.id, "security")) %>">Review</a></div>
     <% else %>
-    <div><%= lockdown.passed %> of <%= lockdown.total %> checks pass <a class="ms-2" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "security")) %>">Review</a></div>
+    <div><%= lockdown.passed %> of <%= lockdown.total %> checks pass <a class="ms-2" href="<%= h(Hotdish::Web::Presenters::HostPresenter.path(row.id, "security")) %>">Review</a></div>
     <% end %>
     <% if kernel = lockdown.kernel %>
-    <div class="text-warning-emphasis">Kernel update waiting on a reboot <span class="text-body-secondary"><%= h(kernel) %></span> <a class="ms-2" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "updates")) %>#reboot">Plan a reboot</a></div>
+    <div class="text-warning-emphasis">Kernel update waiting on a reboot <span class="text-body-secondary"><%= h(kernel) %></span> <a class="ms-2" href="<%= h(Hotdish::Web::Presenters::HostPresenter.path(row.id, "updates")) %>#reboot">Plan a reboot</a></div>
     <% elsif lockdown.reboot %>
-    <div class="text-warning-emphasis">Updates waiting on a reboot <a class="ms-2" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "updates")) %>#reboot">Plan a reboot</a></div>
+    <div class="text-warning-emphasis">Updates waiting on a reboot <a class="ms-2" href="<%= h(Hotdish::Web::Presenters::HostPresenter.path(row.id, "updates")) %>#reboot">Plan a reboot</a></div>
     <% end %>
   </div>
   <% end %>

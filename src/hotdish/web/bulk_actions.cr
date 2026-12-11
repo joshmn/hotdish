@@ -1,10 +1,10 @@
 require "json"
-require "../../audit"
-require "../../keys"
-require "../../vms/service"
-require "../../backups/service"
-require "../../snapshots/service"
-require "./backups_presenter"
+require "../audit"
+require "../keys"
+require "../vms/service"
+require "../backups/service"
+require "../snapshots/service"
+require "./presenters/backups_presenter"
 
 module Hotdish
   module Web
@@ -123,7 +123,7 @@ module Hotdish
           "snapshot queued"
         when "backup"
           Hotdish::VMs::Service.ensure_ready!(vm)
-          readiness = BackupsPresenter.readiness(vm.host_id)
+          readiness = Presenters::BackupsPresenter.readiness(vm.host_id)
           raise Hotdish::Backups::Error.new(not_ready(readiness)) unless readiness.ready?
           Hotdish::Backups::Service.backup_now(vm, actor)
           "backup queued"
@@ -133,7 +133,7 @@ module Hotdish
         end
       end
 
-      def self.not_ready(readiness : BackupsPresenter::Readiness) : String
+      def self.not_ready(readiness : Presenters::BackupsPresenter::Readiness) : String
         missing = [] of String
         missing << "S3 isn't set up" unless readiness.s3
         missing << "the backup key is missing" unless readiness.key

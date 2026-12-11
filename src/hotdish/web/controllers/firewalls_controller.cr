@@ -1,11 +1,12 @@
 require "../forms/firewall_rule"
 require "../presenters/firewall_listing"
 require "../controller"
+require "../presenters/job_row"
 require "json"
 require "uri"
 require "../helpers"
-require "../presenters/api"
-require "../presenters/pages"
+require "../api"
+require "../pages"
 require "../presenters/job_text"
 require "../presenters/job_subjects"
 require "../../firewalls"
@@ -182,11 +183,11 @@ module Hotdish
           nav = "firewalls"
           users = firewall ? Hotdish::Firewalls::Repo.vms(firewall.id) : [] of Hotdish::VMs::VM
           recent_jobs = firewall ? Hotdish::Jobs.for_subject(Hotdish::Jobs::Subject::FIREWALL, firewall.id, 20) : [] of Hotdish::Jobs::Job
-          subject_paths = JobSubjects.paths_for(recent_jobs)
+          subject_paths = Presenters::JobSubjects.paths_for(recent_jobs)
           recent_places = Hotdish::Jobs::Slots.places(recent_jobs.select(&.waiting?).map(&.id))
+          recent_rows = Presenters::JobRow.build_all(recent_jobs, subject_paths, recent_places)
           action = firewall ? "#{PATH}/#{firewall.id}" : PATH
           context.page.scripts = "js/firewalls.js"
-          recent_rows = Presenters::JobRow.build_all(recent_jobs, subject_paths, recent_places)
           application_layout = Presenters::ApplicationLayout.load(context)
           render "firewalls/edit.ecr"
         end

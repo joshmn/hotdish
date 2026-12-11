@@ -1,6 +1,6 @@
 require "./routes_spec"
 
-private alias Presenter = Hotdish::Web::BackupsPresenter
+private alias Presenter = Hotdish::Web::Presenters::BackupsPresenter
 
 private UTC_ZONE = Time::Location::UTC
 private NOW      = Time.utc(2026, 12, 8, 12, 0, 0)
@@ -18,9 +18,9 @@ private def item(backup : Hotdish::Backups::Backup, chain : Presenter::ChainInfo
   Presenter::Item.new(backup, nil, chain)
 end
 
-private def row(name : String, created : Int64, automatic : Bool = false, description : String = "") : Hotdish::Web::SnapshotsPresenter::Row
+private def row(name : String, created : Int64, automatic : Bool = false, description : String = "") : Hotdish::Web::Presenters::SnapshotsPresenter::Row
   info = Hotdish::HostTypes::SnapshotInfo.new(name, description, created, "running", 3_000_000_000_i64)
-  Hotdish::Web::SnapshotsPresenter::Row.new(name, info, nil, false, automatic)
+  Hotdish::Web::Presenters::SnapshotsPresenter::Row.new(name, info, nil, false, automatic)
 end
 
 private def restore_job(host_id : Int64, kind : String, status : String, bytes : Int64, seconds : Int64, finished : Int64 = 1_800_000_000_i64) : Nil
@@ -50,7 +50,7 @@ describe "restore points" do
 
   it "lists a running backup that has no row yet at the time its job started" do
     job = Hotdish::Jobs::Job.new(7_i64, 1_i64, 1_i64, "web01", "backup", "running", "upload", 40.0, nil, nil, nil, nil, "{}", nil, "", "admin", at("2026-12-08 11:00"), at("2026-12-08 11:00"), nil)
-    listing = Presenter.listing([Presenter::Item.new(nil, job), item(stored(1_i64, at("2026-12-08 01:00")))], [] of Hotdish::Web::SnapshotsPresenter::Row, nil, false, NOW, UTC_ZONE)
+    listing = Presenter.listing([Presenter::Item.new(nil, job), item(stored(1_i64, at("2026-12-08 01:00")))], [] of Hotdish::Web::Presenters::SnapshotsPresenter::Row, nil, false, NOW, UTC_ZONE)
     listing.days.size.should eq(1)
     listing.days.first.points.map { |point| point.backup.try(&.running?) }.should eq([true, false])
     listing.days.first.points.first.backup_id.should be_nil
@@ -99,7 +99,7 @@ describe "restore points" do
   end
 
   it "builds paths that keep the filter, the selected backup and the older switch" do
-    listing = Presenter.listing([item(stored(1_i64, at("2026-12-08 01:00")))], [] of Hotdish::Web::SnapshotsPresenter::Row, "backups", true, NOW, UTC_ZONE)
+    listing = Presenter.listing([item(stored(1_i64, at("2026-12-08 01:00")))], [] of Hotdish::Web::Presenters::SnapshotsPresenter::Row, "backups", true, NOW, UTC_ZONE)
     listing.path("/vms/web01/protect").should eq("/vms/web01/protect?show=backups&older=1")
     listing.path("/vms/web01/protect", show: "all", expanded: false).should eq("/vms/web01/protect")
     listing.path("/vms/web01/protect", restore: 4_i64, expanded: false).should eq("/vms/web01/protect?show=backups&restore=4")

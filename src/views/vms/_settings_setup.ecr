@@ -21,7 +21,7 @@
   <p class="text-body-secondary">A new CPU model, watchdog or memory setting takes effect on the next restart. Start with the host applies immediately.</p>
   <% if config = page.config %>
   <% iso = details.manual_network %>
-  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/config">
+  <form method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/config">
     <%= csrf_field(context) %>
     <input type="hidden" name="tab" value="settings">
     <input type="hidden" name="section" value="setup">
@@ -94,7 +94,7 @@
     <% end %>
   </ul>
   <% unless features.complete? %>
-  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/features">
+  <form method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/features">
     <%= csrf_field(context) %>
     <input type="hidden" name="tab" value="settings">
     <input type="hidden" name="section" value="setup">

@@ -2,7 +2,7 @@ require "../presenters/search_results"
 require "json"
 require "uri"
 require "../controller"
-require "../presenters/api"
+require "../api"
 require "../presenters/job_text"
 require "../presenters/vm_presenter"
 

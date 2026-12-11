@@ -3,7 +3,7 @@
 <%= render partial: "vms/_rescue_offer.ecr" %>
 <% else %>
 <% session = page.rescue_session %>
-<% path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<% path = Hotdish::Web::Presenters::VMPresenter.path(vm.name) %>
 <section class="border-top pt-4" id="rescue">
   <h2 class="h5 mb-3">Rescue mode</h2>
   <% if session.nil? %>

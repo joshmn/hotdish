@@ -266,7 +266,7 @@ describe "backup storage page" do
     Hotdish.db.writer.exec("UPDATE backups SET size_bytes = 1000000000, manifest = NULL, incremental = 1 WHERE id = ?", second)
     Hotdish.db.writer.exec("UPDATE backups SET size_bytes = 4000000000, manifest = NULL, vm_id = NULL, vm_name = 'old-db', started_at = unixepoch() - 40 * 86400 WHERE id = ?", gone)
     Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_name, kind, object_prefix, status, size_bytes) VALUES (1, 'panel', 'database', 'db/1', 'succeeded', 5000000)")
-    usage = Hotdish::Web::BackupUsage.build
+    usage = Hotdish::Web::Presenters::BackupUsage.build
     usage.rows.map(&.name).should eq(["old-db", "web01"])
     usage.rows.first.deleted.should be_true
     usage.rows.last.full.should eq(1)

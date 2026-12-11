@@ -14,7 +14,7 @@
     <%= status_dot("warning", "Setting up") %>
     <div class="ms-auto d-flex flex-wrap gap-2">
       <a class="btn btn-outline-secondary" href="/jobs/<%= job.id %>">Job #<%= job.id %></a>
-      <% if Hotdish::Web::JobText.cancellable?(job) %>
+      <% if Hotdish::Web::Presenters::JobText.cancellable?(job) %>
       <form method="post" action="/jobs/<%= job.id %>/cancel">
         <%= csrf_field(context) %>
         <button class="btn btn-outline-secondary" type="submit">Cancel</button>

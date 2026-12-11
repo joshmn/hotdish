@@ -36,7 +36,7 @@
           <% if row.deleted %>
           <span class="fw-medium"><%= h(row.name) %></span> <span class="small text-body-secondary">deleted</span>
           <% else %>
-          <a class="fw-medium" href="<%= h(Hotdish::Web::BackupsPresenter.vm_tab_path(row.name)) %>"><%= h(row.name) %></a>
+          <a class="fw-medium" href="<%= h(Hotdish::Web::Presenters::BackupsPresenter.vm_tab_path(row.name)) %>"><%= h(row.name) %></a>
           <% end %>
         </td>
         <td class="text-end"><%= row.count %></td>

@@ -1,9 +1,9 @@
 require "../controller"
 require "json"
 require "../helpers"
-require "../presenters/params"
+require "../params"
 require "../presenters/vm_presenter"
-require "../presenters/api"
+require "../api"
 require "../../vms/rescue"
 require "./vm_resource_controller"
 
@@ -76,7 +76,7 @@ module Hotdish
         end
 
         def overview(vm : Hotdish::VMs::VM) : String
-          VMPresenter.path(vm.name, "/protect#rescue")
+          Presenters::VMPresenter.path(vm.name, "/protect#rescue")
         end
 
         def json(vm : Hotdish::VMs::VM) : NamedTuple(active: Bool, phase: String?, error: String?, started_at: Int64?, started_by: String?, username: String, password: String?, disk: String, partition: String?, filesystem: String?, mount: String?)

@@ -1,6 +1,6 @@
 <% backup_schedule = tab.schedule %>
 <% schedule_defaults = protection.schedule_defaults %>
-<% backup_schedule_path = Hotdish::Web::BackupsPresenter.schedule_path(vm.name) %>
+<% backup_schedule_path = Hotdish::Web::Presenters::BackupsPresenter.schedule_path(vm.name) %>
 <% schedule_drills = protection.schedule_drills %>
 <section class="border-top mt-5 pt-3" id="schedule">
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
@@ -28,7 +28,7 @@
 <form method="post" action="<%= h(backup_schedule_path) %>/schedule" data-schedule-form>
   <%= csrf_field(context) %>
   <fieldset class="mb-4" data-schedule-group>
-    <% group_key = "timing"; group_label = "When"; group_uses_defaults = backup_schedule.uses_defaults?("timing"); group_default_text = Hotdish::Web::BackupsPresenter.timing_text(schedule_defaults) %>
+    <% group_key = "timing"; group_label = "When"; group_uses_defaults = backup_schedule.uses_defaults?("timing"); group_default_text = Hotdish::Web::Presenters::BackupsPresenter.timing_text(schedule_defaults) %>
     <%= render partial: "backups/_schedule_mode.ecr" %>
     <div class="row g-3" data-schedule-fields>
       <div class="col-md-3">
@@ -62,7 +62,7 @@
   </fieldset>
 
   <fieldset class="border-top pt-3 mb-4" data-schedule-group>
-    <% group_key = "retention"; group_label = "What to keep"; group_uses_defaults = backup_schedule.uses_defaults?("retention"); group_default_text = Hotdish::Web::BackupsPresenter.retention_text(schedule_defaults) %>
+    <% group_key = "retention"; group_label = "What to keep"; group_uses_defaults = backup_schedule.uses_defaults?("retention"); group_default_text = Hotdish::Web::Presenters::BackupsPresenter.retention_text(schedule_defaults) %>
     <%= render partial: "backups/_schedule_mode.ecr" %>
     <div class="row g-3" data-schedule-fields>
       <div class="col-md-3">
@@ -89,7 +89,7 @@
   </fieldset>
 
   <fieldset class="border-top pt-3 mb-4" data-schedule-group>
-    <% group_key = "size_limit"; group_label = "Space limit"; group_uses_defaults = backup_schedule.uses_defaults?("size_limit"); group_default_text = Hotdish::Web::BackupsPresenter.size_text(schedule_defaults) %>
+    <% group_key = "size_limit"; group_label = "Space limit"; group_uses_defaults = backup_schedule.uses_defaults?("size_limit"); group_default_text = Hotdish::Web::Presenters::BackupsPresenter.size_text(schedule_defaults) %>
     <%= render partial: "backups/_schedule_mode.ecr" %>
     <div class="row g-3" data-schedule-fields>
       <div class="col-md-3">
@@ -104,7 +104,7 @@
   </fieldset>
 
   <fieldset class="border-top pt-3 mb-4" data-schedule-group>
-    <% group_key = "full_every"; group_label = "Full copies"; group_uses_defaults = backup_schedule.uses_defaults?("full_every"); group_default_text = Hotdish::Web::BackupsPresenter.full_every_text(schedule_defaults) %>
+    <% group_key = "full_every"; group_label = "Full copies"; group_uses_defaults = backup_schedule.uses_defaults?("full_every"); group_default_text = Hotdish::Web::Presenters::BackupsPresenter.full_every_text(schedule_defaults) %>
     <%= render partial: "backups/_schedule_mode.ecr" %>
     <div class="row g-3" data-schedule-fields>
       <div class="col-md-3">

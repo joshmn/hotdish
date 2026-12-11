@@ -49,10 +49,10 @@ describe "private networks from the vm page" do
     PrivateNetworkSpec.wait_idle
     address = Hotdish::PrivateNetworks::Repo.member?(network.id, db.id).not_nil!.address
     web01 = Hotdish::VMs::Repo.find_by_name!("web01")
-    page = Hotdish::Web::VmPage.new(web01, "network")
-    Hotdish::Web::VMPresenter.load_network(page, web01)
+    page = Hotdish::Web::Presenters::VmPage.new(web01, "network")
+    Hotdish::Web::Presenters::VMPresenter.load_network(page, web01)
     page.private_networks.size.should eq(1)
-    page.private_networks.first.peers.should eq([Hotdish::Web::PrivatePeer.new("db01", address)])
+    page.private_networks.first.peers.should eq([Hotdish::Web::Presenters::PrivatePeer.new("db01", address)])
   end
 
   it "explains why a stopped vm can't join" do

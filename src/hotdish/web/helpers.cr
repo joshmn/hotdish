@@ -297,20 +297,3 @@ module Hotdish
     end
   end
 end
-
-module Hotdish
-  module Web
-    def self.firing_alerts_badge : String?
-      count = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM alerts WHERE status = 'firing'", as: Int64)
-      count > 0 ? count.to_s : nil
-    end
-
-    def self.running_jobs_count : Int64
-      Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE status IN ('queued', 'waiting', 'running')", as: Int64)
-    end
-
-    def self.age_key_confirmed? : Bool
-      Settings.bool("backup.age_key_confirmed")
-    end
-  end
-end

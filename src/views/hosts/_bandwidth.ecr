@@ -14,7 +14,7 @@
   <section class="mb-5">
     <div class="d-flex flex-wrap align-items-baseline gap-3 border-bottom pb-2 mb-3">
       <h3 class="h6 mb-0">Traffic per day, <%= h(bw.month_label) %></h3>
-      <form class="ms-auto d-flex align-items-center gap-2" method="get" action="<%= Hotdish::Web::HostPresenter.path(row.id, "charts") %>#bandwidth">
+      <form class="ms-auto d-flex align-items-center gap-2" method="get" action="<%= Hotdish::Web::Presenters::HostPresenter.path(row.id, "charts") %>#bandwidth">
         <% if (custom_from = page.range_from) && (custom_to = page.range_to) %>
         <input type="hidden" name="from" value="<%= custom_from %>">
         <input type="hidden" name="to" value="<%= custom_to %>">
@@ -54,7 +54,7 @@
           <tr>
             <td class="ps-0 fw-medium">
               <% unless usage.deleted %>
-              <a href="<%= h(Hotdish::Web::VMPresenter.path(usage.name, "/monitoring?month=#{bw.month}#bandwidth")) %>"><%= h(usage.name) %></a>
+              <a href="<%= h(Hotdish::Web::Presenters::VMPresenter.path(usage.name, "/monitoring?month=#{bw.month}#bandwidth")) %>"><%= h(usage.name) %></a>
               <% else %>
               <%= h(usage.name) %> <span class="text-body-secondary fw-normal">(deleted)</span>
               <% end %>

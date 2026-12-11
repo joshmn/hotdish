@@ -1,7 +1,7 @@
 require "uri"
 require "../helpers"
 require "../auth_handler"
-require "../presenters/pages"
+require "../pages"
 require "../../hosts"
 require "../../settings"
 require "../../realtime/socket"

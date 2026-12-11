@@ -184,24 +184,24 @@ describe "backups presenter" do
   it "suggests a restore name that isn't taken" do
     RouteSupport.setup
     BackupSpecSupport.add_vm("web01")
-    Hotdish::Web::BackupsPresenter.restore_name("web01").should eq("web01-restored")
+    Hotdish::Web::Presenters::BackupsPresenter.restore_name("web01").should eq("web01-restored")
     BackupSpecSupport.add_vm("web01-restored")
-    Hotdish::Web::BackupsPresenter.restore_name("web01").should eq("web01-restored-2")
-    long = Hotdish::Web::BackupsPresenter.restore_name("a" * 63)
-    (long.size <= Hotdish::Web::BackupsPresenter::NAME_LIMIT).should be_true
+    Hotdish::Web::Presenters::BackupsPresenter.restore_name("web01").should eq("web01-restored-2")
+    long = Hotdish::Web::Presenters::BackupsPresenter.restore_name("a" * 63)
+    (long.size <= Hotdish::Web::Presenters::BackupsPresenter::NAME_LIMIT).should be_true
     Hotdish::Backups::Service.valid_name?(long).should be_true
   end
 
   it "keeps every suggestion within 63 characters, up to -restored-99" do
     RouteSupport.setup
     source = "w" + "x" * 62
-    first = Hotdish::Web::BackupsPresenter.restore_name(source)
+    first = Hotdish::Web::Presenters::BackupsPresenter.restore_name(source)
     first.should eq("w" + "x" * 50 + "-restored")
     taken = [first] + (2..98).map { |number| "#{first}-#{number}" }
     taken.each_with_index do |name, index|
       Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, mac, image_id, vcpus, ram_mb, disk_gb) VALUES (1, ?, ?, 1, 1, 512, 5)", name, "52:54:00:7e:00:#{index.to_s(16).rjust(2, '0')}")
     end
-    last = Hotdish::Web::BackupsPresenter.restore_name(source)
+    last = Hotdish::Web::Presenters::BackupsPresenter.restore_name(source)
     last.should eq("#{first}-99")
     last.size.should eq(63)
     Hotdish::VMs::Names.valid?(last).should be_true
@@ -209,13 +209,13 @@ describe "backups presenter" do
 
   it "suggests a name that starts with a letter even for an old vm whose name doesn't" do
     RouteSupport.setup
-    suggestion = Hotdish::Web::BackupsPresenter.restore_name("9lives")
+    suggestion = Hotdish::Web::Presenters::BackupsPresenter.restore_name("9lives")
     suggestion.should eq("vm-9lives-restored")
     Hotdish::VMs::Names.valid?(suggestion).should be_true
   end
 
   it "restricts the restore name field the same way as the new vm form" do
-    Hotdish::Web::BackupsPresenter::NAME_LIMIT.should eq(63)
+    Hotdish::Web::Presenters::BackupsPresenter::NAME_LIMIT.should eq(63)
     form = File.read("src/views/backups/_restore_panel.ecr")
     form.should contain(%(pattern="[a-z][a-z0-9\\-]*"))
     File.read("src/views/vms/new.ecr").should contain(%(pattern="[a-z][a-z0-9\\-]*"))
@@ -226,7 +226,7 @@ describe "backups presenter" do
     vm_id = BackupSpecSupport.add_vm("web01")
     RouteSupport.good_backup(vm_id)
     Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, phase, percent, params, actor) VALUES (1, ?, 'web01', 'backup', 'running', 'upload', 42.5, '{}', 'agent:local')", vm_id)
-    items = Hotdish::Web::BackupsPresenter.items(vm_id)
+    items = Hotdish::Web::Presenters::BackupsPresenter.items(vm_id)
     items.size.should eq(2)
     items.first.running?.should be_true
     items.first.percent.should eq(42.5)
@@ -242,7 +242,7 @@ describe "backups presenter" do
     backup_id = RouteSupport.good_backup(vm_id)
     job_id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, phase, params, actor) VALUES (1, ?, 'web01', 'backup', 'running', 'prune', '{}', 'josh')", vm_id).last_insert_id
     Hotdish::Backups::Store.attach_job(backup_id, job_id)
-    items = Hotdish::Web::BackupsPresenter.items(vm_id)
+    items = Hotdish::Web::Presenters::BackupsPresenter.items(vm_id)
     items.size.should eq(1)
     items.first.running?.should be_false
     items.first.status.should eq("succeeded")
@@ -250,18 +250,18 @@ describe "backups presenter" do
 
   it "reports what is missing" do
     RouteSupport.setup
-    Hotdish::Web::BackupsPresenter.readiness(1_i64).ready?.should be_true
+    Hotdish::Web::Presenters::BackupsPresenter.readiness(1_i64).ready?.should be_true
     File.delete(Hotdish::Keys.age_identity_path)
     Hotdish::Settings.set("s3.bucket", "")
-    missing = Hotdish::Web::BackupsPresenter.readiness(1_i64)
+    missing = Hotdish::Web::Presenters::BackupsPresenter.readiness(1_i64)
     missing.s3.should be_false
     missing.key.should be_false
   end
 
   it "writes the schedule in plain words" do
     schedule = Hotdish::Backups::Schedule.new(1_i64, "weekly", 3, 1, 7, 4, 30)
-    Hotdish::Web::BackupsPresenter.retention_text(Hotdish::Backups::Schedule.new(1_i64, "daily", 3, 1, 1, 0, 0, nil, 1, 30)).should eq("Keeps the newest backup, plus the newest from each of the last 1 day and 1 month that have one. Anything older than 30 days is deleted, except the newest.")
-    Hotdish::Web::BackupsPresenter.size_text(Hotdish::Backups::Schedule.new(1_i64, "daily", 3, 1, 7, 4, 0, nil, 0, nil, 100), 5_i64 * Hotdish::Backups::GIB).should eq("Capped at 100 GB in S3. Using 5 GB now.")
-    Hotdish::Web::BackupsPresenter.drill_text(Hotdish::Backups::Schedule.default(1_i64)).should eq("Restore drills run every 30 days.")
+    Hotdish::Web::Presenters::BackupsPresenter.retention_text(Hotdish::Backups::Schedule.new(1_i64, "daily", 3, 1, 1, 0, 0, nil, 1, 30)).should eq("Keeps the newest backup, plus the newest from each of the last 1 day and 1 month that have one. Anything older than 30 days is deleted, except the newest.")
+    Hotdish::Web::Presenters::BackupsPresenter.size_text(Hotdish::Backups::Schedule.new(1_i64, "daily", 3, 1, 7, 4, 0, nil, 0, nil, 100), 5_i64 * Hotdish::Backups::GIB).should eq("Capped at 100 GB in S3. Using 5 GB now.")
+    Hotdish::Web::Presenters::BackupsPresenter.drill_text(Hotdish::Backups::Schedule.default(1_i64)).should eq("Restore drills run every 30 days.")
   end
 end

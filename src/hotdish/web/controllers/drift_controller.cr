@@ -1,10 +1,10 @@
 require "../controller"
 require "json"
 require "../helpers"
-require "../presenters/params"
+require "../params"
 require "../presenters/vm_presenter"
 require "../presenters/drift_presenter"
-require "../presenters/api"
+require "../api"
 require "../../vms/drift"
 
 module Hotdish
@@ -27,7 +27,7 @@ module Hotdish
         end
 
         def api_index : String
-          Api.call(context) { {hosts: DriftPresenter.reports.map { |entry| DriftPresenter.json(entry) }}.to_json }
+          Api.call(context) { {hosts: Presenters::DriftPresenter.reports.map { |entry| Presenters::DriftPresenter.json(entry) }}.to_json }
         end
 
         def api_adopt : String
@@ -58,17 +58,17 @@ module Hotdish
         def page : String
           title = "Drift"
           nav = "drift"
-          drifts = DriftPresenter.reports
+          drifts = Presenters::DriftPresenter.reports
           application_layout = Presenters::ApplicationLayout.load(context)
           render "drift/index.ecr"
         end
 
         def adopt : String
           vm = adopt_vm(Params.from_form(RequestData.form(context)), actor(context))
-          redirect_with(context, VMPresenter.path(vm.name), "success", "Adopted #{vm.name}. It's in your VM list now.")
+          redirect_with(context, Presenters::VMPresenter.path(vm.name), "success", "Adopted #{vm.name}. It's in your VM list now.")
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
           Log.warn { "couldn't adopt a domain: #{error.message}" }
-          redirect_with(context, "/system/drift", "error", VMPresenter.sentence(error.message))
+          redirect_with(context, "/system/drift", "error", Presenters::VMPresenter.sentence(error.message))
         end
 
         def refresh : String
@@ -76,7 +76,7 @@ module Hotdish
           redirect_with(context, "/jobs/#{job_id}", "success", "Checking the host for drift.")
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
           Log.warn { "couldn't start a drift check: #{error.message}" }
-          redirect_with(context, "/system/drift", "error", VMPresenter.sentence(error.message))
+          redirect_with(context, "/system/drift", "error", Presenters::VMPresenter.sentence(error.message))
         end
       end
     end

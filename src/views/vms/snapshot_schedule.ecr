@@ -1,5 +1,5 @@
-<% tab_path = Hotdish::Web::VMPresenter.path(vm.name, "/protect") %>
-<% schedule_path = Hotdish::Web::SnapshotsPresenter.schedule_path(vm.name) %>
+<% tab_path = Hotdish::Web::Presenters::VMPresenter.path(vm.name, "/protect") %>
+<% schedule_path = Hotdish::Web::Presenters::SnapshotsPresenter.schedule_path(vm.name) %>
 <% defaults = schedule_form.defaults %>
 <% chosen = schedule_form.chosen %>
 <nav aria-label="breadcrumb">
@@ -71,7 +71,7 @@
         <label class="form-label" for="snapshot_minute">Minute</label>
         <select class="form-select" id="snapshot_minute" name="minute">
           <option value=""<%= selected(!chosen.has_key?("minute")) %>>Default (<%= h(defaults.minute.to_s.rjust(2, '0')) %>)</option>
-          <% Hotdish::Web::SnapshotsPresenter.minutes(chosen["minute"]?).each do |minute| %>
+          <% Hotdish::Web::Presenters::SnapshotsPresenter.minutes(chosen["minute"]?).each do |minute| %>
           <option value="<%= minute %>"<%= selected(chosen["minute"]? == minute.to_s) %>><%= h(minute.to_s.rjust(2, '0')) %></option>
           <% end %>
         </select>

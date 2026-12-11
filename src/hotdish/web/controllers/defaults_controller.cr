@@ -9,8 +9,8 @@ require "../../remote/remote"
 require "../../backups/schedule"
 require "../../vms/limits"
 require "../../snapshots/policy"
-require "../presenters/api"
-require "../presenters/params"
+require "../api"
+require "../params"
 require "../../backups/store"
 
 module Hotdish

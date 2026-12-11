@@ -28,12 +28,12 @@
     <div class="dropdown">
       <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">More</button>
       <ul class="dropdown-menu dropdown-menu-end">
-        <li><a class="dropdown-item" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "maintenance")) %>">Maintenance</a></li>
-        <li><a class="dropdown-item" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "settings")) %>">Settings</a></li>
+        <li><a class="dropdown-item" href="<%= h(Hotdish::Web::Presenters::HostPresenter.path(row.id, "maintenance")) %>">Maintenance</a></li>
+        <li><a class="dropdown-item" href="<%= h(Hotdish::Web::Presenters::HostPresenter.path(row.id, "settings")) %>">Settings</a></li>
         <% unless row.local? %>
         <li><a class="dropdown-item" href="/hosts/<%= row.id %>/panel-move">Move the panel here</a></li>
         <li><hr class="dropdown-divider"></li>
-        <li><a class="dropdown-item text-danger-emphasis" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "settings")) %>#remove">Remove host</a></li>
+        <li><a class="dropdown-item text-danger-emphasis" href="<%= h(Hotdish::Web::Presenters::HostPresenter.path(row.id, "settings")) %>#remove">Remove host</a></li>
         <% end %>
       </ul>
     </div>
@@ -56,16 +56,16 @@
   </div>
   <div class="col"><dt class="small fw-normal text-body-secondary">Up for</dt><dd class="mb-0"><%= head_stats ? h(since_words(details.uptime_since)) : "-" %></dd></div>
   <div class="col"><dt class="small fw-normal text-body-secondary">Address</dt><% if row.local? %><dd class="mb-0">Runs inside the panel</dd><% else %><dd class="mb-0 font-monospace user-select-all text-break"><%= h(details.address) %></dd><% end %></div>
-  <div class="col"><dt class="small fw-normal text-body-secondary">Hardware</dt><dd class="mb-0"><%= h(details.hardware_text || "-") %><% if details.hardware_upgrade %><a class="d-block small" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "agent")) %>">Upgrade the agent to see the model</a><% end %></dd></div>
+  <div class="col"><dt class="small fw-normal text-body-secondary">Hardware</dt><dd class="mb-0"><%= h(details.hardware_text || "-") %><% if details.hardware_upgrade %><a class="d-block small" href="<%= h(Hotdish::Web::Presenters::HostPresenter.path(row.id, "agent")) %>">Upgrade the agent to see the model</a><% end %></dd></div>
   <div class="col"><dt class="small fw-normal text-body-secondary">System</dt><dd class="mb-0"><%= h(details.system_text) %></dd></div>
   <div class="col"><dt class="small fw-normal text-body-secondary">Hot Dish</dt><dd class="mb-0"><%= h(row.version_text) %><% if row.too_old? %> <span class="text-warning-emphasis">too old to connect</span><% elsif row.behind_panel? %> <span class="text-warning-emphasis">behind the panel</span><% elsif row.different_build? %> <span class="text-warning-emphasis">not the panel's build</span><% end %></dd></div>
 </dl>
 <ul class="nav nav-underline border-bottom mb-4 flex-nowrap overflow-x-auto text-nowrap tabs-scroll" data-tabs-scroll aria-label="Host sections">
-  <% Hotdish::Web::HostPresenter::TABS.each do |(key, label)| %>
+  <% Hotdish::Web::Presenters::HostPresenter::TABS.each do |(key, label)| %>
   <% if key == "maintenance" && details.reboot_due %>
-  <li class="nav-item"><a class="nav-link<%= page.group == key ? " active" : "" %>" href="<%= h(Hotdish::Web::HostPresenter.path(row.id, key)) %>"<%= page.group == key ? %( aria-current="page") : "" %>><%= h(label) %> <span class="small text-warning-emphasis">reboot due</span></a></li>
+  <li class="nav-item"><a class="nav-link<%= page.group == key ? " active" : "" %>" href="<%= h(Hotdish::Web::Presenters::HostPresenter.path(row.id, key)) %>"<%= page.group == key ? %( aria-current="page") : "" %>><%= h(label) %> <span class="small text-warning-emphasis">reboot due</span></a></li>
   <% else %>
-  <%= tab_link(label, Hotdish::Web::HostPresenter.path(row.id, key), page.group == key) %>
+  <%= tab_link(label, Hotdish::Web::Presenters::HostPresenter.path(row.id, key), page.group == key) %>
   <% end %>
   <% end %>
 </ul>

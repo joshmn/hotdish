@@ -1,6 +1,6 @@
-require "./application_layout"
-require "../framework"
-require "../helpers"
+require "./presenters/application_layout"
+require "./framework"
+require "./helpers"
 
 module Hotdish
   module Web

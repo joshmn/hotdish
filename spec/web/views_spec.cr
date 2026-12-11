@@ -9,8 +9,8 @@ private def clean(html : String) : Nil
   html.should contain(ESCAPED)
 end
 
-private def page(vm : Hotdish::VMs::VM, tab : String, state : String = "running") : Hotdish::Web::VmPage
-  page = Hotdish::Web::VmPage.new(vm, tab)
+private def page(vm : Hotdish::VMs::VM, tab : String, state : String = "running") : Hotdish::Web::Presenters::VmPage
+  page = Hotdish::Web::Presenters::VmPage.new(vm, tab)
   page.host_name = "local"
   page.image_name = "ubuntu-24.04"
   page.state = state
@@ -18,7 +18,7 @@ private def page(vm : Hotdish::VMs::VM, tab : String, state : String = "running"
   page
 end
 
-private def setup_page(vm : Hotdish::VMs::VM) : Hotdish::Web::VmPage
+private def setup_page(vm : Hotdish::VMs::VM) : Hotdish::Web::Presenters::VmPage
   pg = page(vm, "settings")
   pg.section = "setup"
   pg
@@ -28,11 +28,11 @@ private def backup(id : Int64 = 1_i64, kind : String = "manual", status : String
   Hotdish::Backups::Backup.new(id, 1_i64, 1_i64, "web01", kind, "hotdish/web01/20261101T030000Z-#{id}/", status, 1_048_576_i64, "0" * 64, 65_000_i64, manifest, error, nil, 1_700_000_000_i64, 1_700_000_065_i64)
 end
 
-private def backups_tab(vm : Hotdish::VMs::VM, items = [] of Hotdish::Web::BackupsPresenter::Item, s3 : Bool = true, key : Bool = true, address : String? = "10.0.0.21", hosts : Array(Hotdish::Web::BackupsPresenter::HostChoice)? = nil) : Hotdish::Web::BackupsPresenter::Tab
-  readiness = Hotdish::Web::BackupsPresenter::Readiness.new(s3, false, key, 1_i64)
-  choices = hosts || [Hotdish::Web::BackupsPresenter::HostChoice.new(1_i64, "local"), Hotdish::Web::BackupsPresenter::HostChoice.new(2_i64, "rack")]
-  free = address ? [Hotdish::Web::BackupsPresenter::FreeIp.new(address, 1_i64, "10.0.0.0/24"), Hotdish::Web::BackupsPresenter::FreeIp.new("10.2.0.5", 2_i64, "10.2.0.0/24", 30)] : [] of Hotdish::Web::BackupsPresenter::FreeIp
-  Hotdish::Web::BackupsPresenter::Tab.new(vm, readiness, items, Hotdish::Backups::Schedule.default(vm.id), 1_700_100_000_i64, nil, choices, 1_i64, free, false, "web01-restored")
+private def backups_tab(vm : Hotdish::VMs::VM, items = [] of Hotdish::Web::Presenters::BackupsPresenter::Item, s3 : Bool = true, key : Bool = true, address : String? = "10.0.0.21", hosts : Array(Hotdish::Web::Presenters::BackupsPresenter::HostChoice)? = nil) : Hotdish::Web::Presenters::BackupsPresenter::Tab
+  readiness = Hotdish::Web::Presenters::BackupsPresenter::Readiness.new(s3, false, key, 1_i64)
+  choices = hosts || [Hotdish::Web::Presenters::BackupsPresenter::HostChoice.new(1_i64, "local"), Hotdish::Web::Presenters::BackupsPresenter::HostChoice.new(2_i64, "rack")]
+  free = address ? [Hotdish::Web::Presenters::BackupsPresenter::FreeIp.new(address, 1_i64, "10.0.0.0/24"), Hotdish::Web::Presenters::BackupsPresenter::FreeIp.new("10.2.0.5", 2_i64, "10.2.0.0/24", 30)] : [] of Hotdish::Web::Presenters::BackupsPresenter::FreeIp
+  Hotdish::Web::Presenters::BackupsPresenter::Tab.new(vm, readiness, items, Hotdish::Backups::Schedule.default(vm.id), 1_700_100_000_i64, nil, choices, 1_i64, free, false, "web01-restored")
 end
 
 describe "vm list" do
@@ -51,7 +51,7 @@ describe "vm list" do
   it "shows the view tabs with counts and marks the current one" do
     running = WebSpec.row(WebSpec.vm)
     stopped = WebSpec.row(WebSpec.vm(name: "db01", id: 2_i64), "shut_off")
-    failed_backup = Hotdish::Web::VmRow.new(WebSpec.vm(name: "mail", id: 3_i64), "local", "ubuntu-24.04", "running", nil, 1_699_990_000_i64, nil, true)
+    failed_backup = Hotdish::Web::Presenters::VmRow.new(WebSpec.vm(name: "mail", id: 3_i64), "local", "ubuntu-24.04", "running", nil, 1_699_990_000_i64, nil, true)
     html = WebSpec.render_vms_index([running, stopped, failed_backup], view: "attention", filtered: true)
     html.should contain(%(<a class="nav-link active" href="/vms?view=attention" aria-current="page">Needs attention <span class="text-body-secondary fw-normal">1</span></a>))
     html.should contain(%(href="/vms?view=running">Running <span class="text-body-secondary fw-normal">2</span>))
@@ -90,13 +90,13 @@ describe "vm list" do
   end
 
   it "says so when there are no VMs" do
-    WebSpec.render_vms_index([] of Hotdish::Web::VmRow).should contain("No VMs yet")
+    WebSpec.render_vms_index([] of Hotdish::Web::Presenters::VmRow).should contain("No VMs yet")
   end
 end
 
 describe "new vm form" do
   it "renders the fields, csrf and every system as a tile" do
-    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults)
+    html = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults)
     html.should contain(%(name="_csrf" value="csrf-token-value"))
     html.should contain(%(action="/vms"))
     html.should_not contain(%(<select class="form-select" id="vm_os"))
@@ -117,7 +117,7 @@ describe "new vm form" do
   end
 
   it "offers size cards, the review card and an advanced section" do
-    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults.copy_with(vcpus: "4", ram: "8G", disk: "80G"))
+    html = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults.copy_with(vcpus: "4", ram: "8G", disk: "80G"))
     html.should contain(%(<option value="large" data-vcpus="4" data-ram="8G" data-disk="80G" selected>Large: 4 vCPU, 8 GB, 80 GB</option>))
     html.should contain(%(<div class="row g-3 mt-1 d-none" data-size-custom>))
     html.should contain(%(<button class="btn btn-primary w-100" type="submit" form="new_vm_form">Create VM</button>))
@@ -129,27 +129,27 @@ describe "new vm form" do
     html.should_not contain(%(href="/vms">Cancel</a>))
     html.should contain(%(<div class="form-text text-center mt-2">Usually ready in about a minute</div>))
     html.should contain(%(<details class="mt-3 border-top pt-3 d-none" open data-terminal>))
-    custom = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults.copy_with(vcpus: "3"))
+    custom = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults.copy_with(vcpus: "3"))
     custom.should contain(%(<option value="custom" selected>Custom, pick your own</option>))
     custom.should contain(%(<div class="row g-3 mt-1" data-size-custom>))
   end
 
   it "opens only the section an error is about" do
-    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, ["Not enough RAM."])
+    html = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults, ["Not enough RAM."])
     html.scan(/class="collapse show"/).size.should eq(0)
     html.scan(/ collapsed" type="button" data-bs-toggle="collapse"/).size.should eq(7)
-    password = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, ["type a password"])
+    password = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults, ["type a password"])
     password.should contain(%(<div id="setting_password" class="collapse show">))
     password.should contain(%(<div id="setting_addresses" class="collapse">))
     password.scan(/class="collapse show"/).size.should eq(1)
-    both = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, ["no firewall named web", "10.0.0.9 isn't in any online host's IP pool"])
+    both = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults, ["no firewall named web", "10.0.0.9 isn't in any online host's IP pool"])
     both.should contain(%(<div id="setting_firewall" class="collapse show">))
     both.should contain(%(<div id="setting_addresses" class="collapse show">))
     both.scan(/class="collapse show"/).size.should eq(2)
   end
 
   it "has one collapse row per setting with its current value as a summary" do
-    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults.copy_with(password_mode: "generate"))
+    html = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults.copy_with(password_mode: "generate"))
     ["ssh_keys", "addresses", "private_networks", "firewall", "startup", "password", "protection"].each do |key|
       html.should contain(%(data-bs-target="#setting_#{key}"))
       html.should contain(%(data-setting-summary="#{key}"))
@@ -159,29 +159,29 @@ describe "new vm form" do
     html.should contain(%(data-setting-summary="firewall">None, all incoming traffic</span>))
     html.should contain(%(data-setting-summary="protection">On</span>))
     html.should contain(%(data-next-address="10.0.0.20"><span class="font-monospace" data-summary-address>10.0.0.20</span><span data-summary-rest> and an IPv6 from the host&#39;s block</span></span>))
-    v4 = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults.copy_with(ip_version: "ipv4", extra_ipv4: "2"))
+    v4 = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults.copy_with(ip_version: "ipv4", extra_ipv4: "2"))
     v4.should contain(%(data-summary-address>10.0.0.20</span><span data-summary-rest> only, no IPv6, plus 2 extra</span>))
-    v6 = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults.copy_with(ip_version: "ipv6"))
+    v6 = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults.copy_with(ip_version: "ipv6"))
     v6.should contain(%(data-summary-address></span><span data-summary-rest>An IPv6 from the host&#39;s block, no IPv4</span>))
     html.should_not contain("Advanced:")
   end
 
   it "shows the systems as tiles with a radio, the family and the version" do
-    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults)
+    html = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults)
     html.should contain(%(data-os-tiles))
     html.should match(/<input class="form-check-input me-2" type="radio" name="os" id="vm_os_0" value="ubuntu-24.04" autocomplete="off" data-os-choice data-label="Ubuntu 24.04 LTS" checked>Ubuntu\n/)
     html.should contain(%(<span class="d-block small text-body-secondary ps-4">24.04 LTS</span>))
     html.should contain(%(<label class="choice-tile d-block h-100 rounded px-3 py-2" for="vm_os_0">))
     html.scan(/name="os"/).size.should eq(9)
-    picked = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults.copy_with(os: "debian-13"))
+    picked = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults.copy_with(os: "debian-13"))
     picked.should match(/value="debian-13"[^>]* data-os-choice[^>]* checked/)
     picked.should_not match(/value="ubuntu-24.04"[^>]* checked/)
   end
 
   it "keeps the host picker out of the page with one host and shows radios with more" do
-    WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults).should_not contain(%(name="host_id"))
+    WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults).should_not contain(%(name="host_id"))
     hosts = [WebSpec.host, WebSpec.host("pv1", "remote", id: 2_i64), WebSpec.host("pv2", "remote", "offline", id: 3_i64)]
-    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults.copy_with(host_id: 2_i64), hosts: hosts)
+    html = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults.copy_with(host_id: 2_i64), hosts: hosts)
     html.should contain(%(<fieldset class="mb-4" data-host-select>))
     html.should contain(%(type="radio" name="host_id" id="vm_host_auto" value=""))
     html.should match(/type="radio" name="host_id" id="vm_host_2" value="2"[^>]* checked/)
@@ -193,32 +193,32 @@ describe "new vm form" do
   it "explains each host from the placement and names the pick" do
     hosts = [WebSpec.host, WebSpec.host("pv1", "remote", id: 2_i64)]
     entries = [
-      Hotdish::Web::PlacementPresenter::Entry.new(1_i64, "local", false, true, "full", "41 GB disk free, not enough for 40 GB", "2 vCPU, 4 GB memory, 41 GB disk free", nil, nil, nil, nil, nil, nil, false),
-      Hotdish::Web::PlacementPresenter::Entry.new(2_i64, "pv1", true, true, "ok", nil, "22 vCPU, 34 GB memory, 700 GB disk free", "Last checked 12 min ago", nil, nil, nil, nil, nil, true),
+      Hotdish::Web::Presenters::PlacementPresenter::Entry.new(1_i64, "local", false, true, "full", "41 GB disk free, not enough for 40 GB", "2 vCPU, 4 GB memory, 41 GB disk free", nil, nil, nil, nil, nil, nil, false),
+      Hotdish::Web::Presenters::PlacementPresenter::Entry.new(2_i64, "pv1", true, true, "ok", nil, "22 vCPU, 34 GB memory, 700 GB disk free", "Last checked 12 min ago", nil, nil, nil, nil, nil, true),
     ]
-    placement = Hotdish::Web::PlacementPresenter::Result.new(entries, 2_i64)
-    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, hosts: hosts, placement: placement)
+    placement = Hotdish::Web::Presenters::PlacementPresenter::Result.new(entries, 2_i64)
+    html = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults, hosts: hosts, placement: placement)
     html.should contain("goes to pv1, the one with the most room")
     html.should contain(%(data-host-info>41 GB disk free, not enough for 40 GB</span>))
     html.should contain(%(data-host-info>22 vCPU, 34 GB memory, 700 GB disk free. Last checked 12 min ago</span>))
     html.should contain(%(data-review="host">pv1, best fit</dd>))
-    none = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, hosts: hosts, placement: Hotdish::Web::PlacementPresenter::Result.new(entries, nil))
+    none = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults, hosts: hosts, placement: Hotdish::Web::Presenters::PlacementPresenter::Result.new(entries, nil))
     none.should contain("no host has room for this size")
   end
 
   it "draws the after bars from the placement and keeps a terminal block" do
-    shares_now = Hotdish::Web::PlacementPresenter::Shares.new(50.0, 40.0, 30.0)
-    shares_after = Hotdish::Web::PlacementPresenter::Shares.new(55.0, 50.0, 40.0)
-    left = Hotdish::Web::PlacementPresenter::Free.new(8_i64, 30_i64 * 1024, 300_i64)
-    entry = Hotdish::Web::PlacementPresenter::Entry.new(1_i64, "local", true, true, "ok", nil, "summary", nil, left, left, shares_now, shares_after, 1_700_000_000_i64, false)
-    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, placement: Hotdish::Web::PlacementPresenter::Result.new([entry], 1_i64))
+    shares_now = Hotdish::Web::Presenters::PlacementPresenter::Shares.new(50.0, 40.0, 30.0)
+    shares_after = Hotdish::Web::Presenters::PlacementPresenter::Shares.new(55.0, 50.0, 40.0)
+    left = Hotdish::Web::Presenters::PlacementPresenter::Free.new(8_i64, 30_i64 * 1024, 300_i64)
+    entry = Hotdish::Web::Presenters::PlacementPresenter::Entry.new(1_i64, "local", true, true, "ok", nil, "summary", nil, left, left, shares_now, shares_after, 1_700_000_000_i64, false)
+    html = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults, placement: Hotdish::Web::Presenters::PlacementPresenter::Result.new([entry], 1_i64))
     html.should contain(%(<span data-after-host>local</span> after this VM))
     html.should_not contain("progress-stacked")
     html.should contain(%(<dt class="col-6 fw-normal text-body-secondary">Memory free</dt><dd class="col-6 text-end mb-1" data-after-left="ram">30 GB</dd>))
     html.should contain(%(data-terminal))
     html.should contain(%(data-terminal-copy))
     html.should contain(%(data-review="name"))
-    WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults).should contain(%(class="border-top pt-3 mb-3 d-none" data-after))
+    WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults).should contain(%(class="border-top pt-3 mb-3 d-none" data-after))
   end
 
   it "offers startup scripts as checkboxes and keeps the picked ones" do
@@ -226,46 +226,46 @@ describe "new vm form" do
       Hotdish::VMs::Script.new(3_i64, "10-rails", "echo", false, 0_i64, 0_i64),
       Hotdish::VMs::Script.new(4_i64, "20-redis", "echo", false, 0_i64, 0_i64),
     ]
-    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, saved_scripts: scripts)
+    html = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults, saved_scripts: scripts)
     html.should contain(%(name="script_ids[]" value="3"))
     html.should contain("in name order. Prefix names with 10-, 20- and so on to control the order.")
     html.should_not match(/name="script_ids\[\]" value="\d"[^>]* checked/)
-    picked = Hotdish::Web::CreateForm.from_fields(Hotdish::Web::Params.from_form(HTTP::Params.parse("name=a&script_ids%5B%5D=4")))
+    picked = Hotdish::Web::Forms::CreateForm.from_fields(Hotdish::Web::Params.from_form(HTTP::Params.parse("name=a&script_ids%5B%5D=4")))
     picked_html = WebSpec.render_vms_new(picked, saved_scripts: scripts)
     picked_html.should match(/name="script_ids\[\]" value="4"[^>]* checked/)
     picked_html.should_not match(/name="script_ids\[\]" value="3"[^>]* checked/)
   end
 
   it "checks every SSH key by default and honors a narrowed list" do
-    WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults).should match(/name="ssh_key_ids\[\]" value="1"[^>]* checked/)
-    narrowed = Hotdish::Web::CreateForm.from_fields(Hotdish::Web::Params.from_form(HTTP::Params.parse("name=a&ssh_keys_sent=1")))
+    WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults).should match(/name="ssh_key_ids\[\]" value="1"[^>]* checked/)
+    narrowed = Hotdish::Web::Forms::CreateForm.from_fields(Hotdish::Web::Params.from_form(HTTP::Params.parse("name=a&ssh_keys_sent=1")))
     WebSpec.render_vms_new(narrowed).should_not match(/name="ssh_key_ids\[\]" value="1"[^>]* checked/)
   end
 
   it "shows the host select with more than one host" do
-    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, hosts: [WebSpec.host, WebSpec.host("pv1", "remote", id: 2_i64)])
+    html = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults, hosts: [WebSpec.host, WebSpec.host("pv1", "remote", id: 2_i64)])
     html.should contain(%(name="host_id"))
     html.should contain("pv1")
   end
 
   it "lists capacity reasons as a list and a single error as text" do
-    many = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, ["Not enough RAM.", "Not enough disk."])
+    many = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults, ["Not enough RAM.", "Not enough disk."])
     many.should contain("<li>Not enough RAM.</li>")
     many.should contain("<li>Not enough disk.</li>")
-    one = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, ["The IP pool has no free addresses left."])
+    one = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults, ["The IP pool has no free addresses left."])
     one.should contain("The IP pool has no free addresses left.")
     one.should_not contain("<li>")
   end
 
   it "keeps typed values and escapes them" do
-    form = Hotdish::Web::CreateForm.from_fields(Hotdish::Web::Params.from_form(HTTP::Params.parse("name=#{URI.encode_www_form(XSS)}")))
+    form = Hotdish::Web::Forms::CreateForm.from_fields(Hotdish::Web::Params.from_form(HTTP::Params.parse("name=#{URI.encode_www_form(XSS)}")))
     clean(WebSpec.render_vms_new(form))
   end
 
   it "offers private networks with the host they live on" do
-    choices = [Hotdish::Web::PrivateChoice.new(3_i64, "backend", 2_i64, "10.200.3.0/24")]
+    choices = [Hotdish::Web::Presenters::PrivateChoice.new(3_i64, "backend", 2_i64, "10.200.3.0/24")]
     hosts = [WebSpec.host, WebSpec.host("pv1", "remote", id: 2_i64)]
-    form = Hotdish::Web::CreateForm.defaults.copy_with(private_network_ids: [3_i64])
+    form = Hotdish::Web::Forms::CreateForm.defaults.copy_with(private_network_ids: [3_i64])
     html = WebSpec.render_vms_new(form, hosts: hosts, private_choices: choices)
     html.should match(/name="private_network_ids\[\]" value="3"[^>]* checked/)
     html.should contain(%(data-private-network data-host-id="2"))
@@ -274,11 +274,11 @@ describe "new vm form" do
   end
 
   it "says there are no private networks yet" do
-    WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults).should contain("No private networks yet")
+    WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults).should contain("No private networks yet")
   end
 
   it "disables picking when no addresses are free" do
-    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults, free_addresses: [] of Hotdish::Web::FreeAddress)
+    html = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults, free_addresses: [] of Hotdish::Web::Presenters::FreeAddress)
     html.should contain("There are no free IPv4 addresses")
     html.should match(/id="vm_ip_pick"[^>]* disabled/)
   end
@@ -288,7 +288,7 @@ describe "vm page" do
   it "renders the overview with power buttons, protection and charts" do
     vm = WebSpec.vm(notes: XSS)
     pg = page(vm, "overview")
-    pg.charts = Hotdish::Web::VMPresenter.overview_charts(vm, "24h")
+    pg.charts = Hotdish::Web::Presenters::VMPresenter.overview_charts(vm, "24h")
     html = WebSpec.render_vm_show(pg)
     html.should contain(">web01</h1>")
     html.should contain(%(action="/vms/web01/stop"))
@@ -321,13 +321,13 @@ describe "vm page" do
     html.should_not contain(">Run command</a>")
     html.should contain(%(href="/vms/web01/protect"))
     {"charts" => "monitoring", "backups" => "protect", "snapshots" => "protect", "history" => "overview", "run" => "settings"}.each do |old, current|
-      Hotdish::Web::VmPage.new(WebSpec.vm, old).tab.should eq(current)
+      Hotdish::Web::Presenters::VmPage.new(WebSpec.vm, old).tab.should eq(current)
     end
-    Hotdish::Web::VmPage.new(WebSpec.vm, "run").section.should eq("setup")
-    Hotdish::Web::VMPresenter.tab_path("web01", "snapshots").should eq("/vms/web01/protect")
-    Hotdish::Web::VMPresenter.tab_path("web01", "run").should eq("/vms/web01/settings/setup")
-    Hotdish::Web::VMPresenter.tab_path("web01", "history").should eq("/vms/web01")
-    Hotdish::Web::VMPresenter.tab_path("web01", "bogus").should eq("/vms/web01")
+    Hotdish::Web::Presenters::VmPage.new(WebSpec.vm, "run").section.should eq("setup")
+    Hotdish::Web::Presenters::VMPresenter.tab_path("web01", "snapshots").should eq("/vms/web01/protect")
+    Hotdish::Web::Presenters::VMPresenter.tab_path("web01", "run").should eq("/vms/web01/settings/setup")
+    Hotdish::Web::Presenters::VMPresenter.tab_path("web01", "history").should eq("/vms/web01")
+    Hotdish::Web::Presenters::VMPresenter.tab_path("web01", "bogus").should eq("/vms/web01")
   end
 
   it "shows a failed latest backup in the strip and the backups summary" do
@@ -340,10 +340,10 @@ describe "vm page" do
   it "lists the latest activity as events with job links, who did it and failures in red" do
     pg = page(WebSpec.vm, "history")
     pg.activity = [
-      Hotdish::Web::ActivityRow.new(1_700_000_300_i64, "Backup", "", "/jobs/9", "succeeded", "schedule", nil),
-      Hotdish::Web::ActivityRow.new(1_700_000_200_i64, XSS, "", nil, "ok", "admin", "203.0.113.9"),
-      Hotdish::Web::ActivityRow.new(1_700_000_100_i64, "Run command failed", "", nil, "failed", "admin", nil),
-    ] + (1..4).map { |index| Hotdish::Web::ActivityRow.new(1_600_000_000_i64 - index, "Old #{index}", "", nil, "ok", "admin", nil) }
+      Hotdish::Web::Presenters::ActivityRow.new(1_700_000_300_i64, "Backup", "", "/jobs/9", "succeeded", "schedule", nil),
+      Hotdish::Web::Presenters::ActivityRow.new(1_700_000_200_i64, XSS, "", nil, "ok", "admin", "203.0.113.9"),
+      Hotdish::Web::Presenters::ActivityRow.new(1_700_000_100_i64, "Run command failed", "", nil, "failed", "admin", nil),
+    ] + (1..4).map { |index| Hotdish::Web::Presenters::ActivityRow.new(1_600_000_000_i64 - index, "Old #{index}", "", nil, "ok", "admin", nil) }
     html = WebSpec.render_vm_show(pg)
     html.should contain(%(<h2 class="h5 mb-0">Events</h2>))
     html.should contain(%(href="/audit?target=web01">Audit log</a>))
@@ -359,14 +359,14 @@ describe "vm page" do
 
   it "says when things happened in short local times" do
     now = Time.local(2026, 12, 8, 14, 0, 0)
-    Hotdish::Web::VmPage.event_when(Time.local(2026, 12, 8, 9, 12, 0).to_unix, now).should eq("Today 09:12")
-    Hotdish::Web::VmPage.event_when(Time.local(2026, 12, 7, 16, 15, 0).to_unix, now).should eq("Yest. 16:15")
-    Hotdish::Web::VmPage.event_when(Time.local(2026, 12, 6, 1, 0, 0).to_unix, now).should eq("Dec 6 01:00")
-    Hotdish::Web::VmPage.next_when(Time.local(2026, 12, 9, 1, 0, 0).to_unix, now).should eq("Tonight at 01:00")
-    Hotdish::Web::VmPage.next_when(Time.local(2026, 12, 8, 20, 0, 0).to_unix, now).should eq("Tonight at 20:00")
-    Hotdish::Web::VmPage.next_when(Time.local(2026, 12, 8, 15, 0, 0).to_unix, now).should eq("Today at 15:00")
-    Hotdish::Web::VmPage.next_when(Time.local(2026, 12, 9, 9, 0, 0).to_unix, now).should eq("Tomorrow at 09:00")
-    Hotdish::Web::VmPage.next_when(Time.local(2026, 12, 11, 1, 0, 0).to_unix, now).should eq("Dec 11 at 01:00")
+    Hotdish::Web::Presenters::VmPage.event_when(Time.local(2026, 12, 8, 9, 12, 0).to_unix, now).should eq("Today 09:12")
+    Hotdish::Web::Presenters::VmPage.event_when(Time.local(2026, 12, 7, 16, 15, 0).to_unix, now).should eq("Yest. 16:15")
+    Hotdish::Web::Presenters::VmPage.event_when(Time.local(2026, 12, 6, 1, 0, 0).to_unix, now).should eq("Dec 6 01:00")
+    Hotdish::Web::Presenters::VmPage.next_when(Time.local(2026, 12, 9, 1, 0, 0).to_unix, now).should eq("Tonight at 01:00")
+    Hotdish::Web::Presenters::VmPage.next_when(Time.local(2026, 12, 8, 20, 0, 0).to_unix, now).should eq("Tonight at 20:00")
+    Hotdish::Web::Presenters::VmPage.next_when(Time.local(2026, 12, 8, 15, 0, 0).to_unix, now).should eq("Today at 15:00")
+    Hotdish::Web::Presenters::VmPage.next_when(Time.local(2026, 12, 9, 9, 0, 0).to_unix, now).should eq("Tomorrow at 09:00")
+    Hotdish::Web::Presenters::VmPage.next_when(Time.local(2026, 12, 11, 1, 0, 0).to_unix, now).should eq("Dec 11 at 01:00")
   end
 
   it "points rescue mode at the protect tab and puts the steps there" do
@@ -417,7 +417,7 @@ describe "vm page" do
   it "renders the charts tab with ranges and series" do
     pg = page(WebSpec.vm, "charts")
     pg.range = "24h"
-    pg.charts = [Hotdish::Web::ChartSpec.new("CPU", "percent", %([{"url":"/api/v1/metrics?x=1","label":"CPU","metric":"cpu"}]))]
+    pg.charts = [Hotdish::Web::Presenters::ChartSpec.new("CPU", "percent", %([{"url":"/api/v1/metrics?x=1","label":"CPU","metric":"cpu"}]))]
     html = WebSpec.render_vm_show(pg)
     html.should contain("data-vm-charts")
     html.should contain(%(data-range="24h"))
@@ -442,7 +442,7 @@ describe "vm page" do
 
   it "hands the chart its size so the totals can show real amounts" do
     pg = page(WebSpec.vm, "charts")
-    pg.charts = [Hotdish::Web::ChartSpec.new("CPU usage", "percent", "[]", capacity: 2.0, capacity_unit: "vCPU"), Hotdish::Web::ChartSpec.new("Disk", "bytes_per_second", "[]")]
+    pg.charts = [Hotdish::Web::Presenters::ChartSpec.new("CPU usage", "percent", "[]", capacity: 2.0, capacity_unit: "vCPU"), Hotdish::Web::Presenters::ChartSpec.new("Disk", "bytes_per_second", "[]")]
     html = WebSpec.render_vm_show(pg)
     html.should contain(%(data-capacity="2.0" data-capacity-unit="vCPU"))
     html.scan("data-capacity=").size.should eq(1)
@@ -470,7 +470,7 @@ describe "vm page" do
     pg = page(WebSpec.vm, "charts")
     pg.range = "6h"
     totals = Hotdish::Monitoring::Bandwidth::Totals
-    pg.bandwidth = Hotdish::Web::BandwidthView.new(
+    pg.bandwidth = Hotdish::Web::Presenters::BandwidthView.new(
       today: totals.new(1024.0 * 1024 * 1024, 0.0),
       this_month: totals.new(5.0 * 1024 * 1024 * 1024, 2.0 * 1024 * 1024 * 1024),
       last_month: totals.zero,
@@ -479,7 +479,7 @@ describe "vm page" do
       month_total: totals.new(5.0 * 1024 * 1024 * 1024, 2.0 * 1024 * 1024 * 1024),
       months: [{"2026-12", "December 2026"}, {"2026-11", "November 2026"}],
       days_json: "[[1,10.0,5.0]]",
-      usage: [] of Hotdish::Web::BandwidthUsage
+      usage: [] of Hotdish::Web::Presenters::BandwidthUsage
     )
     html = WebSpec.render_vm_show(pg)
     html.should contain("This month")
@@ -538,10 +538,10 @@ describe "vm page" do
 
   it "renders the protect tab as restore points with row actions" do
     pg = page(WebSpec.vm, "protect")
-    running = Hotdish::Web::BackupsPresenter::Item.new(nil, WebSpec.job(kind: "backup", percent: 40.0))
-    failed = Hotdish::Web::BackupsPresenter::Item.new(backup(2_i64, "scheduled", "failed", nil, XSS), nil)
-    full = Hotdish::Web::BackupsPresenter::ChainInfo.new(true, 0, 1_048_576_i64, 0, false, nil)
-    pg.backups_tab = backups_tab(pg.vm, [running, Hotdish::Web::BackupsPresenter::Item.new(backup, nil, full), failed])
+    running = Hotdish::Web::Presenters::BackupsPresenter::Item.new(nil, WebSpec.job(kind: "backup", percent: 40.0))
+    failed = Hotdish::Web::Presenters::BackupsPresenter::Item.new(backup(2_i64, "scheduled", "failed", nil, XSS), nil)
+    full = Hotdish::Web::Presenters::BackupsPresenter::ChainInfo.new(true, 0, 1_048_576_i64, 0, false, nil)
+    pg.backups_tab = backups_tab(pg.vm, [running, Hotdish::Web::Presenters::BackupsPresenter::Item.new(backup, nil, full), failed])
     html = WebSpec.render_vm_show(pg)
     html.should contain(%(<h2 class="h5 mb-0">Restore points</h2>))
     html.should contain("Snapshots live on local and roll back in seconds.")
@@ -618,7 +618,7 @@ describe "vm page" do
 
   it "says what is missing for backups instead of offering a button that fails" do
     pg = page(WebSpec.vm, "protect")
-    pg.backups_tab = backups_tab(pg.vm, [Hotdish::Web::BackupsPresenter::Item.new(backup, nil)], s3: false, key: false)
+    pg.backups_tab = backups_tab(pg.vm, [Hotdish::Web::Presenters::BackupsPresenter::Item.new(backup, nil)], s3: false, key: false)
     html = WebSpec.render_vm_show(pg)
     html.should contain(%(href="/system/integrations/s3"))
     html.should contain("S3 isn't set up")
@@ -632,7 +632,7 @@ describe "vm page" do
 
   it "explains restoring over the vm and asks for its name when unprotected" do
     pg = page(WebSpec.vm(locked: false), "protect")
-    pg.backups_tab = backups_tab(pg.vm, [Hotdish::Web::BackupsPresenter::Item.new(backup, nil)], address: nil)
+    pg.backups_tab = backups_tab(pg.vm, [Hotdish::Web::Presenters::BackupsPresenter::Item.new(backup, nil)], address: nil)
     html = WebSpec.render_vm_show(pg)
     html.should contain(%(id="restore_mode_in_place" value="in_place" autocomplete="off" data-restore-mode>))
     html.should contain(%(data-confirm-name="web01"))
@@ -647,7 +647,7 @@ describe "vm page" do
 
   it "says when no host is online and taking new VMs to restore to" do
     pg = page(WebSpec.vm, "protect")
-    pg.backups_tab = backups_tab(pg.vm, [Hotdish::Web::BackupsPresenter::Item.new(backup, nil)], hosts: [] of Hotdish::Web::BackupsPresenter::HostChoice)
+    pg.backups_tab = backups_tab(pg.vm, [Hotdish::Web::Presenters::BackupsPresenter::Item.new(backup, nil)], hosts: [] of Hotdish::Web::Presenters::BackupsPresenter::HostChoice)
     html = WebSpec.render_vm_show(pg)
     html.should contain("No host is online and taking new VMs, so there's nowhere to restore to.")
     html.should_not contain(%(name="host_id"))
@@ -703,7 +703,7 @@ describe "vm page" do
 
   it "puts one export menu on the page with an entry for every chart" do
     pg = page(WebSpec.vm, "charts")
-    pg.charts = [Hotdish::Web::ChartSpec.new("CPU usage", "percent", "[]"), Hotdish::Web::ChartSpec.new("Memory usage", "percent", "[]")]
+    pg.charts = [Hotdish::Web::Presenters::ChartSpec.new("CPU usage", "percent", "[]"), Hotdish::Web::Presenters::ChartSpec.new("Memory usage", "percent", "[]")]
     html = WebSpec.render_vm_show(pg)
     html.scan("data-chart-export-all>").size.should eq(1)
     html.should contain(%(data-chart-export="CPU usage">CPU usage as CSV</button>))
@@ -720,8 +720,8 @@ describe "vm page" do
     main = Hotdish::VMs::IpPool::Address.new(1_i64, 1_i64, "10.0.0.5", "used", 1_i64, 24, "10.0.0.1", ["1.1.1.1"], false, nil, true)
     extra = Hotdish::VMs::IpPool::Address.new(2_i64, 1_i64, "10.0.0.6", "used", 1_i64, 24, "10.0.0.1", ["1.1.1.1"], false, nil, false)
     pg.addresses = [main, extra]
-    pg.free_addresses = [Hotdish::Web::FreeAddress.new("10.0.0.20", 1_i64, "10.0.0.0/24")]
-    pg.private_networks = [Hotdish::Web::PrivateMembership.new(3_i64, "backend", "10.99.0.2", "hdpriv3", [Hotdish::Web::PrivatePeer.new("db01", "10.99.0.3")])]
+    pg.free_addresses = [Hotdish::Web::Presenters::FreeAddress.new("10.0.0.20", 1_i64, "10.0.0.0/24")]
+    pg.private_networks = [Hotdish::Web::Presenters::PrivateMembership.new(3_i64, "backend", "10.99.0.2", "hdpriv3", [Hotdish::Web::Presenters::PrivatePeer.new("db01", "10.99.0.3")])]
     html = WebSpec.render_vm_show(pg)
     html.should contain("10.0.0.6")
     html.should contain(%(action="/vms/web01/ips/remove"))
@@ -743,7 +743,7 @@ describe "vm page" do
     pg = page(WebSpec.vm, "network")
     pg.host_name = "pv1"
     WebSpec.render_vm_show(pg).should contain("Not on any private network yet.")
-    pg.private_networks = [Hotdish::Web::PrivateMembership.new(3_i64, "backend", "10.99.0.2", "hdpriv3")]
+    pg.private_networks = [Hotdish::Web::Presenters::PrivateMembership.new(3_i64, "backend", "10.99.0.2", "hdpriv3")]
     WebSpec.render_vm_show(pg).should contain("No other VMs yet")
   end
 
@@ -751,7 +751,7 @@ describe "vm page" do
     pg = page(WebSpec.vm, "network")
     pg.state = "running"
     pg.host_name = "pv1"
-    pg.private_choices = [Hotdish::Web::PrivateChoice.new(4_i64, "data", 1_i64, "10.200.4.0/24")]
+    pg.private_choices = [Hotdish::Web::Presenters::PrivateChoice.new(4_i64, "data", 1_i64, "10.200.4.0/24")]
     html = WebSpec.render_vm_show(pg)
     html.should contain(%(action="/vms/web01/private-networks"))
     html.should contain(%(<option value="4">data</option>))
@@ -761,7 +761,7 @@ describe "vm page" do
   it "asks to start a stopped VM before it joins a private network" do
     pg = page(WebSpec.vm, "network")
     pg.state = "shut_off"
-    pg.private_choices = [Hotdish::Web::PrivateChoice.new(4_i64, "data", 1_i64, "10.200.4.0/24")]
+    pg.private_choices = [Hotdish::Web::Presenters::PrivateChoice.new(4_i64, "data", 1_i64, "10.200.4.0/24")]
     html = WebSpec.render_vm_show(pg)
     html.should_not contain(%(action="/vms/web01/private-networks"))
     html.should contain("Start web01 first")
@@ -773,7 +773,7 @@ describe "vm page" do
     main = Hotdish::VMs::IpPool::Address.new(1_i64, 1_i64, "10.0.0.5", "used", 1_i64, 24, "10.0.0.1", ["1.1.1.1"], false, nil, true, 120)
     pg.addresses = [main]
     pg.vlan = 120
-    pg.free_addresses = [Hotdish::Web::FreeAddress.new("10.0.0.20", 1_i64, "10.0.0.0/24", 120)]
+    pg.free_addresses = [Hotdish::Web::Presenters::FreeAddress.new("10.0.0.20", 1_i64, "10.0.0.0/24", 120)]
     html = WebSpec.render_vm_show(pg)
     html.should contain("on VLAN 120")
     html.should contain("10.0.0.20 (10.0.0.0/24, VLAN 120)")
@@ -814,7 +814,7 @@ describe "dashboard" do
     stats = WebSpec.domain_stats
     gib = 1024_i64 * 1024 * 1024
     cap = Hotdish::HostTypes::Capacity.new("/var/lib/hotdish/host", 1000_i64 * gib, 800_i64 * gib, 300_i64 * gib, 16384_i64, 8192_i64, 8, 6, 100_i64 * gib)
-    room = Hotdish::Web::CapacityPresenter.build(1_i64, cap, 1_700_000_000_i64, WebSpec.host_stats, Hotdish::VMs::Capacity::Pending.new(0, 0_i64, 0_i64), 9, true, Hotdish::Web::CapacityPresenter.preset)
+    room = Hotdish::Web::Presenters::CapacityPresenter.build(1_i64, cap, 1_700_000_000_i64, WebSpec.host_stats, Hotdish::VMs::Capacity::Pending.new(0, 0_i64, 0_i64), 9, true, Hotdish::Web::Presenters::CapacityPresenter.preset)
     html = WebSpec.render_dashboard([WebSpec.host(stats: WebSpec.host_stats)], [WebSpec.row(vm, stats: stats)], recent: [WebSpec.job(7_i64, "failed")], rooms: {1_i64 => room})
     html.should contain(%(<tr data-host="1">))
     html.should contain(%(<th class="text-body-secondary">vCPUs free</th>))
@@ -838,26 +838,26 @@ describe "dashboard" do
     gib = 1024_i64 * 1024 * 1024
     full = Hotdish::HostTypes::Capacity.new("/var/lib/hotdish/host", 1000_i64 * gib, 800_i64 * gib, 0_i64, 16384_i64, 14336_i64, 8, 0, 100_i64 * gib)
     none = Hotdish::VMs::Capacity::Pending.new(0, 0_i64, 0_i64)
-    medium = Hotdish::Web::CapacityPresenter.preset
-    rooms = {1_i64 => Hotdish::Web::CapacityPresenter.build(1_i64, full, 0_i64, nil, none, 9, true, medium)}
-    html = WebSpec.render_dashboard([WebSpec.host, WebSpec.host("pv2", id: 2_i64)], [] of Hotdish::Web::VmRow, rooms: rooms)
+    medium = Hotdish::Web::Presenters::CapacityPresenter.preset
+    rooms = {1_i64 => Hotdish::Web::Presenters::CapacityPresenter.build(1_i64, full, 0_i64, nil, none, 9, true, medium)}
+    html = WebSpec.render_dashboard([WebSpec.host, WebSpec.host("pv2", id: 2_i64)], [] of Hotdish::Web::Presenters::VmRow, rooms: rooms)
     html.should contain("None")
     html.should contain("Out of memory")
     html.should contain("Not read yet")
-    closed = {1_i64 => Hotdish::Web::CapacityPresenter.build(1_i64, full, 0_i64, nil, none, 9, false, medium)}
-    WebSpec.render_dashboard([WebSpec.host.copy_with(accepts_new_vms: false)], [] of Hotdish::Web::VmRow, rooms: closed).should contain(%(<td class="text-end pe-0 text-body-secondary">Paused</td>))
+    closed = {1_i64 => Hotdish::Web::Presenters::CapacityPresenter.build(1_i64, full, 0_i64, nil, none, 9, false, medium)}
+    WebSpec.render_dashboard([WebSpec.host.copy_with(accepts_new_vms: false)], [] of Hotdish::Web::Presenters::VmRow, rooms: closed).should contain(%(<td class="text-end pe-0 text-body-secondary">Paused</td>))
   end
 
   it "falls back to a smaller size when a Medium won't fit, and warns when storage is nearly full" do
     gib = 1024_i64 * 1024 * 1024
     none = Hotdish::VMs::Capacity::Pending.new(0, 0_i64, 0_i64)
     tight = Hotdish::HostTypes::Capacity.new("/var/lib/hotdish/host", 1000_i64 * gib, 100_i64 * gib, 0_i64, 16384_i64, 12288_i64, 8, 0, 100_i64 * gib)
-    room = Hotdish::Web::CapacityPresenter.build(1_i64, tight, 0_i64, nil, none, 9, true, Hotdish::Web::CapacityPresenter.preset)
+    room = Hotdish::Web::Presenters::CapacityPresenter.build(1_i64, tight, 0_i64, nil, none, 9, true, Hotdish::Web::Presenters::CapacityPresenter.preset)
     room.fits.should eq(0)
-    fit = Hotdish::Web::CapacityPresenter.fit(room, Hotdish::Web::CapacityPresenter.preset).not_nil!
+    fit = Hotdish::Web::Presenters::CapacityPresenter.fit(room, Hotdish::Web::Presenters::CapacityPresenter.preset).not_nil!
     fit.preset.label.should eq("Small")
     fit.count.should eq(1)
-    html = WebSpec.render_dashboard([WebSpec.host], [] of Hotdish::Web::VmRow, rooms: {1_i64 => room})
+    html = WebSpec.render_dashboard([WebSpec.host], [] of Hotdish::Web::Presenters::VmRow, rooms: {1_i64 => room})
     html.should contain("1 Small")
     html.should contain(%(<div class="small text-warning-emphasis">Disk is 90% full</div>))
   end
@@ -866,22 +866,22 @@ describe "dashboard" do
     quiet = WebSpec.row(WebSpec.vm(name: "quiet"), stats: WebSpec.domain_stats("quiet").copy_with(cpu_percent: 1.0))
     busy = WebSpec.row(WebSpec.vm(name: "busy"), stats: WebSpec.domain_stats("busy").copy_with(cpu_percent: 80.0))
     idle = WebSpec.row(WebSpec.vm(name: "idle"))
-    Hotdish::Web::DashboardPresenter.busiest([quiet, idle, busy]).map(&.vm.name).should eq(["busy", "quiet", "idle"])
+    Hotdish::Web::Presenters::DashboardPresenter.busiest([quiet, idle, busy]).map(&.vm.name).should eq(["busy", "quiet", "idle"])
   end
 
   it "labels activity days" do
     today = Time.local(2026, 12, 8, 10, 0, 0)
-    Hotdish::Web::DashboardPresenter.day_label("2026-12-08", today).should eq("Today")
-    Hotdish::Web::DashboardPresenter.day_label("2026-12-07", today).should eq("Yesterday")
-    Hotdish::Web::DashboardPresenter.day_label("2026-12-01", today).should eq("Dec 1")
+    Hotdish::Web::Presenters::DashboardPresenter.day_label("2026-12-08", today).should eq("Today")
+    Hotdish::Web::Presenters::DashboardPresenter.day_label("2026-12-07", today).should eq("Yesterday")
+    Hotdish::Web::Presenters::DashboardPresenter.day_label("2026-12-01", today).should eq("Dec 1")
   end
 
   it "lists what needs attention with one action each" do
     items = [
-      Hotdish::Web::DashboardPresenter::Attention.new("danger", "Backup of db01 failed", "It failed 6h ago.", "/jobs/4", "See the log"),
-      Hotdish::Web::DashboardPresenter::Attention.new("warning", "pv1 isn't hardened", "Review it.", "/hosts/2/security", "Review"),
+      Hotdish::Web::Presenters::DashboardPresenter::Attention.new("danger", "Backup of db01 failed", "It failed 6h ago.", "/jobs/4", "See the log"),
+      Hotdish::Web::Presenters::DashboardPresenter::Attention.new("warning", "pv1 isn't hardened", "Review it.", "/hosts/2/security", "Review"),
     ]
-    html = WebSpec.render_dashboard([WebSpec.host], [] of Hotdish::Web::VmRow, items)
+    html = WebSpec.render_dashboard([WebSpec.host], [] of Hotdish::Web::Presenters::VmRow, items)
     html.should contain("Needs attention")
     html.should contain(%(<span class="dot bg-danger flex-shrink-0"></span>))
     html.should contain(%(<span class="dot bg-warning flex-shrink-0"></span>))
@@ -891,7 +891,7 @@ describe "dashboard" do
   end
 
   it "renders without samples and escapes names and attention text" do
-    items = [Hotdish::Web::DashboardPresenter::Attention.new("danger", XSS, XSS, "/monitoring", "Open alerts")]
+    items = [Hotdish::Web::Presenters::DashboardPresenter::Attention.new("danger", XSS, XSS, "/monitoring", "Open alerts")]
     html = WebSpec.render_dashboard([WebSpec.host(XSS)], [WebSpec.row(WebSpec.vm(name: XSS))], items)
     clean(html)
     html.should contain("No stats yet")
@@ -956,7 +956,7 @@ describe "network" do
     actor = Hotdish::Audit::Actor.system
     Hotdish::VMs::IpPool.add_subnet(1_i64, "10.0.0.0/29", "10.0.0.1", ["1.1.1.1"], [] of String, actor)
     Hotdish::VMs::IpPool.reserve(1_i64, 1_i64) rescue nil
-    networks = Hotdish::Web::NetworkPresenter.networks
+    networks = Hotdish::Web::Presenters::NetworkPresenter.networks
     html = WebSpec.render_network(networks, {1_i64 => XSS})
     html.should contain("10.0.0.0/29")
     html.should contain("free")
@@ -966,15 +966,15 @@ describe "network" do
   end
 
   it "escapes form values and errors" do
-    html = WebSpec.render_network([] of Hotdish::Web::HostNetwork, {} of Int64 => String, Hotdish::Web::SubnetForm.new(nil, XSS, "", "", "", XSS), XSS)
+    html = WebSpec.render_network([] of Hotdish::Web::Presenters::HostNetwork, {} of Int64 => String, Hotdish::Web::Forms::SubnetForm.new(nil, XSS, "", "", "", XSS), XSS)
     clean(html)
-    html = WebSpec.render_network([] of Hotdish::Web::HostNetwork, {} of Int64 => String, addr_form: Hotdish::Web::HostIpForm.new(XSS, XSS, XSS, true, XSS, XSS), addr_error: XSS)
+    html = WebSpec.render_network([] of Hotdish::Web::Presenters::HostNetwork, {} of Int64 => String, addr_form: Hotdish::Web::Forms::HostIpForm.new(XSS, XSS, XSS, true, XSS, XSS), addr_error: XSS)
     clean(html)
   end
 
   it "adds IP addresses for any host from the Network page, with the host picked from the link" do
     Hotdish::VMs::IpPool.add_addresses(1_i64, "203.0.113.10-11", "203.0.113.1", ["1.1.1.1"], {} of String => String, Hotdish::Audit::Actor.system)
-    networks = Hotdish::Web::NetworkPresenter.networks
+    networks = Hotdish::Web::Presenters::NetworkPresenter.networks
     html = WebSpec.render_network(networks, {} of Int64 => String, picked_host: 1_i64)
     html.should contain(%(action="/system/network/addresses"))
     html.should contain(%(id="addresses_host" name="host_id"))
@@ -990,7 +990,7 @@ describe "network" do
 
   it "shows the VLAN of a subnet and offers the field" do
     Hotdish::VMs::IpPool.add_subnet(1_i64, "10.0.0.0/29", "10.0.0.1", ["1.1.1.1"], [] of String, Hotdish::Audit::Actor.system, 120)
-    html = WebSpec.render_network(Hotdish::Web::NetworkPresenter.networks, {} of Int64 => String)
+    html = WebSpec.render_network(Hotdish::Web::Presenters::NetworkPresenter.networks, {} of Int64 => String)
     html.should contain("VLAN 120")
     html.should contain(%(name="vlan"))
     html.should contain("Leave this empty unless your provider gave you a VLAN ID.")
@@ -1001,7 +1001,7 @@ describe "drift" do
   it "points unknown domains at the bring in page and renders orphans, mismatches and missing domains" do
     domain = Hotdish::HostTypes::DomainInfo.new(XSS, "u", Hotdish::HostTypes::DomainState::Running, 2, 2_097_152_i64, 2_097_152_i64, true, true)
     report = Hotdish::VMs::Drift::Report.new(1_i64, [domain], [Hotdish::VMs::Drift::OrphanIp.new("10.0.0.7", "used", "10.0.0.0/24")], [Hotdish::VMs::Drift::IpMismatch.new("web01", "10.0.0.5", ["10.0.0.6"])], ["gone01"])
-    html = WebSpec.render_drift([Hotdish::Web::HostDrift.new(WebSpec.host, report, 1_699_999_900_i64, nil)])
+    html = WebSpec.render_drift([Hotdish::Web::Presenters::HostDrift.new(WebSpec.host, report, 1_699_999_900_i64, nil)])
     html.should contain(%(href="/hosts/1/bring-in"))
     html.should_not contain("/system/drift/adopt")
     html.should contain("10.0.0.7")
@@ -1012,7 +1012,7 @@ describe "drift" do
 
   it "says nothing drifted and shows host problems" do
     empty = Hotdish::VMs::Drift::Report.new(1_i64, [] of Hotdish::HostTypes::DomainInfo, [] of Hotdish::VMs::Drift::OrphanIp, [] of Hotdish::VMs::Drift::IpMismatch, [] of String)
-    html = WebSpec.render_drift([Hotdish::Web::HostDrift.new(WebSpec.host, empty, 1_699_999_900_i64, nil), Hotdish::Web::HostDrift.new(WebSpec.host("pv1", "remote", id: 2_i64), nil, nil, "pv1 isn't connected right now.")])
+    html = WebSpec.render_drift([Hotdish::Web::Presenters::HostDrift.new(WebSpec.host, empty, 1_699_999_900_i64, nil), Hotdish::Web::Presenters::HostDrift.new(WebSpec.host("pv1", "remote", id: 2_i64), nil, nil, "pv1 isn't connected right now.")])
     html.should contain("Nothing has drifted")
     html.should contain(%(action="/system/drift/refresh"))
     html.should contain("pv1 isn&#39;t connected right now.")

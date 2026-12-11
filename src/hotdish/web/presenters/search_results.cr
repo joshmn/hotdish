@@ -1,6 +1,6 @@
 require "json"
 require "uri"
-require "../presenters/api"
+require "../api"
 require "../presenters/job_text"
 require "../presenters/vm_presenter"
 

@@ -5,9 +5,9 @@ private def guest(filesystems : Array(Hotdish::HostTypes::GuestFilesystem)?) : H
   Hotdish::Monitoring::Store::GuestDisks.new(filesystems, 0_i64)
 end
 
-describe Hotdish::Web::DiskUsePresenter do
+describe Hotdish::Web::Presenters::DiskUsePresenter do
   it "says why there's nothing to show" do
-    presenter = Hotdish::Web::DiskUsePresenter
+    presenter = Hotdish::Web::Presenters::DiskUsePresenter
     presenter.note(nil, false, nil).should eq("Hot Dish reads this from inside the VM while it's running.")
     presenter.note(nil, true, nil).should eq("Not read yet. Hot Dish asks the guest agent once a minute.")
     presenter.note(nil, true, Hotdish::Monitoring::Store::AgentState.new(false, 0_i64)).should eq("The guest agent isn't answering, so Hot Dish can't see inside the VM.")
@@ -22,7 +22,7 @@ describe Hotdish::Web::DiskUsePresenter do
       Hotdish::HostTypes::DiskUsage.new("/var/lib", "/dev/sdb1", 100_i64, 10_i64),
       Hotdish::HostTypes::DiskUsage.new("/var/lib/other", "/dev/sdc1", 100_i64, 10_i64),
     ]
-    Hotdish::Web::DiskUsePresenter.holding(disks, "/var/lib/hotdish/host/disks").not_nil!.mount.should eq("/var/lib")
-    Hotdish::Web::DiskUsePresenter.holding(disks[0, 1], "/srv/disks").not_nil!.mount.should eq("/")
+    Hotdish::Web::Presenters::DiskUsePresenter.holding(disks, "/var/lib/hotdish/host/disks").not_nil!.mount.should eq("/var/lib")
+    Hotdish::Web::Presenters::DiskUsePresenter.holding(disks[0, 1], "/srv/disks").not_nil!.mount.should eq("/")
   end
 end

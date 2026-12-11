@@ -2,7 +2,7 @@
 <% percent_done = (job.percent || 0.0).clamp(0.0, 100.0) %>
 <div class="border rounded p-3 mb-3" data-job-id="<%= job.id %>" data-reload-on-finish>
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-    <span class="fw-medium"><%= h(Hotdish::Web::JobText.label(job.kind)) %></span>
+    <span class="fw-medium"><%= h(Hotdish::Web::Presenters::JobText.label(job.kind)) %></span>
     <span class="text-body-secondary" data-job-phase><%= h(job.phase) %></span>
     <a class="btn btn-sm btn-outline-secondary ms-auto" href="/jobs/<%= job.id %>">Open job</a>
   </div>

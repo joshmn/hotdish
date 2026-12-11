@@ -1,8 +1,8 @@
 require "json"
 require "uri"
 require "../helpers"
-require "../presenters/params"
-require "../presenters/api"
+require "../params"
+require "../api"
 require "../presenters/vm_presenter"
 require "../../vms/systems"
 require "../../vms/custom_images"
@@ -166,14 +166,14 @@ module Hotdish
           choice = Hotdish::VMs::Systems.set_enabled(request.matched_route.params["id"], on, actor(context))
           redirect_with(context, "#{PATH}#systems", "success", on ? "#{choice.label} is back on the New VM form." : "#{choice.label} is off the New VM form. VMs already running it keep working.")
         rescue error : Hotdish::VMs::Error
-          redirect_with(context, "#{PATH}#systems", "error", VMPresenter.sentence(error.message))
+          redirect_with(context, "#{PATH}#systems", "error", Presenters::VMPresenter.sentence(error.message))
         end
 
         def make_default : String
           choice = Hotdish::VMs::Systems.set_default(request.matched_route.params["id"], actor(context))
           redirect_with(context, "#{PATH}#systems", "success", "New VM now starts on #{choice.label}.")
         rescue error : Hotdish::VMs::Error
-          redirect_with(context, "#{PATH}#systems", "error", VMPresenter.sentence(error.message))
+          redirect_with(context, "#{PATH}#systems", "error", Presenters::VMPresenter.sentence(error.message))
         end
 
         def form_host : {Int64, Host?}
@@ -191,7 +191,7 @@ module Hotdish
           label = Hotdish::VMs::Images.label_for(image)
           redirect_with(context, back, "success", "#{refresh ? "Refreshing" : "Downloading"} #{label} on #{host.name} as job #{job_id}. It shows up here once the download is finished and checked.")
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
-          redirect_with(context, found_back(), "error", VMPresenter.sentence(error.message))
+          redirect_with(context, found_back(), "error", Presenters::VMPresenter.sentence(error.message))
         end
 
         def delete_file : String
@@ -202,7 +202,7 @@ module Hotdish
           Hotdish::VMs::HostImages.delete(host, file, actor(context))
           redirect_with(context, back, "success", "Deleted #{file} from #{host.name}.")
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
-          redirect_with(context, found_back(), "error", VMPresenter.sentence(error.message))
+          redirect_with(context, found_back(), "error", Presenters::VMPresenter.sentence(error.message))
         end
 
         def found_back : String
@@ -217,7 +217,7 @@ module Hotdish
           body = RequestData.form(context)
           context.response.status_code = 422
           form = Forms::CustomImage.new(body["name"]? || "", body["url"]? || "", body["checksum"]? || "", body["arch"]? || "amd64", body["behaves_like"]? || "ubuntu")
-          index(form, [VMPresenter.sentence(error.message)])
+          index(form, [Presenters::VMPresenter.sentence(error.message)])
         end
 
         def edit_custom : String
@@ -228,7 +228,7 @@ module Hotdish
           note = updated.local_path == image.local_path ? "" : " Hosts will download it again when a VM next uses it."
           redirect_with(context, "#{PATH}#custom", "success", "Saved #{Hotdish::VMs::Images.label_for(updated)}.#{note}")
         rescue error : Hotdish::VMs::Error
-          redirect_with(context, "#{PATH}#custom", "error", VMPresenter.sentence(error.message))
+          redirect_with(context, "#{PATH}#custom", "error", Presenters::VMPresenter.sentence(error.message))
         end
 
         def delete_custom : String
@@ -237,7 +237,7 @@ module Hotdish
           Hotdish::VMs::CustomImages.delete(image, actor(context))
           redirect_with(context, "#{PATH}#custom", "success", "Deleted #{label}. Hot Dish is removing its copies from your hosts.")
         rescue error : Hotdish::VMs::Error
-          redirect_with(context, "#{PATH}#custom", "error", VMPresenter.sentence(error.message))
+          redirect_with(context, "#{PATH}#custom", "error", Presenters::VMPresenter.sentence(error.message))
         end
       end
     end

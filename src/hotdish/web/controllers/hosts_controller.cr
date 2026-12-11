@@ -9,10 +9,10 @@ require "../../remote/installer"
 require "../../remote/move"
 require "../../remote/panel_move"
 require "../../remote/join"
-require "../presenters/params"
+require "../params"
 require "../presenters/vm_presenter"
-require "../presenters/api"
-require "../presenters/pages"
+require "../api"
+require "../pages"
 require "../presenters/host_presenter"
 require "../presenters/dashboard_presenter"
 require "../../vms/ip_pool"
@@ -173,19 +173,19 @@ module Hotdish
         end
 
         def back_path(row : Row, tab : String = "settings") : String
-          RequestData.form(context)["back"]? == "host" ? HostPresenter.path(row.id, tab) : "/hosts"
+          RequestData.form(context)["back"]? == "host" ? Presenters::HostPresenter.path(row.id, tab) : "/hosts"
         end
 
         def show(error : String? = nil) : String
           row = find()
           return Pages.not_found(context, "hosts", "Host not found", "That host doesn't exist.", "/hosts", "Back to hosts") unless row
           tab = request.matched_route.params["tab"]?
-          if target = HostPresenter.redirect_for(row.id, tab, context.request.query_params)
+          if target = Presenters::HostPresenter.redirect_for(row.id, tab, context.request.query_params)
             Web.redirect(context, target, 301)
             return ""
           end
-          if tab && !HostPresenter.page_keys.includes?(tab)
-            return Pages.not_found(context, "hosts", "Page not found", "#{row.name} doesn't have that page.", HostPresenter.path(row.id), "Back to #{row.name}")
+          if tab && !Presenters::HostPresenter.page_keys.includes?(tab)
+            return Pages.not_found(context, "hosts", "Page not found", "#{row.name} doesn't have that page.", Presenters::HostPresenter.path(row.id), "Back to #{row.name}")
           end
           host_page(row, error)
         end
@@ -194,17 +194,17 @@ module Hotdish
           row = find()
           tab = request.matched_route.params["tab"]? || ""
           context.response.headers["Cache-Control"] = "no-store"
-          unless row && HostPresenter::LIVE_TABS.includes?(tab)
+          unless row && Presenters::HostPresenter::LIVE_TABS.includes?(tab)
             context.response.status_code = 404
             return ""
           end
-          page = HostPresenter.page(row, tab, "", fresh: true)
+          page = Presenters::HostPresenter.page(row, tab, "", fresh: true)
           details = Presenters::HostDetails.new(page)
           render "hosts/fresh.ecr", layout: false
         end
 
         def host_page(row : Row, error : String? = nil) : String
-          page = HostPresenter.page(row, request.matched_route.params["tab"]? || "overview", request.query_params["range"]? || "", request.query_params["month"]?, request.query_params["from"]?, request.query_params["to"]?)
+          page = Presenters::HostPresenter.page(row, request.matched_route.params["tab"]? || "overview", request.query_params["range"]? || "", request.query_params["month"]?, request.query_params["from"]?, request.query_params["to"]?)
           page.error = error
           title = row.name
           nav = "hosts"
@@ -239,7 +239,7 @@ module Hotdish
             Params.text(fields, "addresses") || "",
             Params.text(fields, "gateway") || "",
             Params.words(fields, "dns"),
-            HostPresenter.provider_macs(fields),
+            Presenters::HostPresenter.provider_macs(fields),
             actor,
             Hotdish::VMs::IpPool.parse_vlan(Params.text(fields, "vlan"))
           )
@@ -253,9 +253,9 @@ module Hotdish
             before = Hotdish::VMs::IpPool.free_count(row.id)
             self.class.create_pool(row.id, fields, actor(context))
             added = Hotdish::VMs::IpPool.free_count(row.id) - before
-            redirect_with(context, HostPresenter.path(row.id, "ips"), "success", "Added #{added} #{added == 1 ? "address" : "addresses"} to #{row.name}'s IP pool.")
+            redirect_with(context, Presenters::HostPresenter.path(row.id, "ips"), "success", "Added #{added} #{added == 1 ? "address" : "addresses"} to #{row.name}'s IP pool.")
           rescue error : Hotdish::VMs::Error
-            redirect_with(context, "/system/network?host=#{row.id}", "error", VMPresenter.sentence(error.message))
+            redirect_with(context, "/system/network?host=#{row.id}", "error", Presenters::VMPresenter.sentence(error.message))
           end
         end
 
@@ -270,12 +270,12 @@ module Hotdish
           row = find()
           return redirect_with(context, "/hosts", "error", "That host doesn't exist.") unless row
           back = Params.text(Params.from_form(RequestData.form(context)), "back")
-          back = HostPresenter.path(row.id, "ips") unless back && back.starts_with?("/system/network")
+          back = Presenters::HostPresenter.path(row.id, "ips") unless back && back.starts_with?("/system/network")
           begin
             self.class.remove_address(row, request.matched_route.params["address_id"]?.try(&.to_i64?), actor(context))
             redirect_with(context, back, "success", "Removed the address from #{row.name}'s IP pool.")
           rescue error : Hotdish::VMs::Error
-            redirect_with(context, back, "error", VMPresenter.sentence(error.message))
+            redirect_with(context, back, "error", Presenters::VMPresenter.sentence(error.message))
           end
         end
 
@@ -351,7 +351,7 @@ module Hotdish
           ""
         rescue error : Remote::Error
           context.response.status_code = 422
-          panel_move_page(VMPresenter.sentence(error.message), address)
+          panel_move_page(Presenters::VMPresenter.sentence(error.message), address)
         end
 
         def move : String
@@ -360,7 +360,7 @@ module Hotdish
           move_page(nil, address, url, outcomes)
         rescue error : Remote::Error
           context.response.status_code = 422
-          move_page(VMPresenter.sentence(error.message), address || "")
+          move_page(Presenters::VMPresenter.sentence(error.message), address || "")
         end
 
         def install_panel_url : String?
@@ -396,7 +396,7 @@ module Hotdish
           new_server(nil, fields, "command", created)
         rescue error : Remote::Join::Error
           context.response.status_code = 422
-          new_server(VMPresenter.sentence(error.message), fields || Params::Fields.new, "command")
+          new_server(Presenters::VMPresenter.sentence(error.message), fields || Params::Fields.new, "command")
         end
 
         def install_server : String?
@@ -457,7 +457,7 @@ module Hotdish
           on = RequestData.form(context)["on"]? == "1"
           Hotdish::VMs::Intake.set(row.id, on, actor(context))
           message = on ? "#{row.name} accepts new VMs again." : "#{row.name} won't accept new VMs. The ones already on it keep running."
-          redirect_with(context, HostPresenter.path(row.id, "settings"), "success", message)
+          redirect_with(context, Presenters::HostPresenter.path(row.id, "settings"), "success", message)
         end
 
         def save_vm_defaults : String?
@@ -469,9 +469,9 @@ module Hotdish
             Hotdish::VMs::HostDefaults.set_cpu_mode(row.id, mode, actor(context)) unless mode == row.cpu_mode
             Hotdish::VMs::HostDefaults.set_return_memory(row.id, memory, actor(context)) unless memory == row.return_memory
           rescue error : Hotdish::VMs::ValidationError
-            return redirect_with(context, HostPresenter.path(row.id, "settings"), "error", VMPresenter.sentence(error.message))
+            return redirect_with(context, Presenters::HostPresenter.path(row.id, "settings"), "error", Presenters::VMPresenter.sentence(error.message))
           end
-          redirect_with(context, HostPresenter.path(row.id, "settings"), "success", "Saved. New VMs on #{row.name} get these, and VMs already on it keep what they have.")
+          redirect_with(context, Presenters::HostPresenter.path(row.id, "settings"), "success", "Saved. New VMs on #{row.name} get these, and VMs already on it keep what they have.")
         end
 
         def remove : String?
@@ -517,7 +517,7 @@ module Hotdish
         def harden(undo : Bool) : String?
           row = find()
           return redirect_with(context, "/hosts", "error", "That host doesn't exist.") unless row
-          path = HostPresenter.path(row.id, "security")
+          path = Presenters::HostPresenter.path(row.id, "security")
           if undo
             typed = (RequestData.form(context)["confirm_name"]? || "").strip
             return redirect_with(context, path, "error", "Type #{row.name} to confirm undoing the hardening.") unless typed == row.name
@@ -527,10 +527,10 @@ module Hotdish
             return redirect_with(context, "/jobs/#{running}", "info", "#{row.name} already has a hardening job running. Follow along below.")
           end
           if !undo && (checks = Hotdish::HostHardening.cached(row.id)) && !Hotdish::HostHardening::Checklist.current?(checks)
-            return redirect_with(context, path, "error", VMPresenter.sentence(Hotdish::HostHardening.outdated_message(row.name)))
+            return redirect_with(context, path, "error", Presenters::VMPresenter.sentence(Hotdish::HostHardening.outdated_message(row.name)))
           end
           if !undo && !Hotdish::HostHardening::Policy.effective(row.id).factory? && !Hotdish::HostHardening.choices_supported?(row.id)
-            return redirect_with(context, path, "error", VMPresenter.sentence(Hotdish::HostHardening::Choices.update_message(row.name)))
+            return redirect_with(context, path, "error", Presenters::VMPresenter.sentence(Hotdish::HostHardening::Choices.update_message(row.name)))
           end
           job_id = undo ? Hotdish::HostHardening.undo(row.id, row.name, actor(context)) : Hotdish::HostHardening.harden(row.id, row.name, actor(context))
           redirect_with(context, "/jobs/#{job_id}", "success", undo ? "Undoing the hardening on #{row.name}." : "Hardening #{row.name}. Follow along below.")
@@ -539,17 +539,17 @@ module Hotdish
         def save_choices : String?
           row = find()
           return redirect_with(context, "/hosts", "error", "That host doesn't exist.") unless row
-          path = HostPresenter.path(row.id, "security")
+          path = Presenters::HostPresenter.path(row.id, "security")
           policy = Hotdish::HostHardening::Policy
           begin
             overrides = Forms::HardeningChoices.parse(RequestData.form(context))
             choices = policy.resolve(policy.defaults, overrides, row.tailscale, row.local? ? policy.agent_port_for_local : 0)
             choices.validate!(row.tailscale)
           rescue error : Hotdish::HostHardening::ChoiceError
-            return redirect_with(context, path, "error", VMPresenter.sentence(error.message || "Those choices conflict with each other."))
+            return redirect_with(context, path, "error", Presenters::VMPresenter.sentence(error.message || "Those choices conflict with each other."))
           end
           unless choices.factory? || Hotdish::HostHardening.choices_supported?(row.id)
-            return redirect_with(context, path, "error", VMPresenter.sentence(Hotdish::HostHardening::Choices.update_message(row.name)))
+            return redirect_with(context, path, "error", Presenters::VMPresenter.sentence(Hotdish::HostHardening::Choices.update_message(row.name)))
           end
           job_id = Hotdish::HostHardening.save_choices(row.id, row.name, overrides, actor(context))
           if job_id
@@ -562,7 +562,7 @@ module Hotdish
         def tailscale_ssh : String?
           row = find()
           return redirect_with(context, "/hosts", "error", "That host doesn't exist.") unless row
-          path = HostPresenter.path(row.id, "security")
+          path = Presenters::HostPresenter.path(row.id, "security")
           live = Hotdish::Hosts.get?(row.id)
           return redirect_with(context, path, "error", "#{row.name} isn't connected right now.") unless live
           turn_on = RequestData.form(context)["on"]? == "1"
@@ -572,13 +572,13 @@ module Hotdish
           message = state == "on" ? "Tailscale SSH is on for #{row.name}. From your tailnet: ssh root@#{row.connected_from || row.name}" : "Tailscale SSH is off for #{row.name}."
           redirect_with(context, path, "success", message)
         rescue error : Host::Error | Remote::Error
-          redirect_with(context, row ? HostPresenter.path(row.id, "security") : "/hosts", "error", VMPresenter.sentence(error.message || "couldn't change Tailscale SSH"))
+          redirect_with(context, row ? Presenters::HostPresenter.path(row.id, "security") : "/hosts", "error", Presenters::VMPresenter.sentence(error.message || "couldn't change Tailscale SSH"))
         end
 
         def vm_firewalls : String?
           row = find()
           return redirect_with(context, "/hosts", "error", "That host doesn't exist.") unless row
-          path = HostPresenter.path(row.id, "security")
+          path = Presenters::HostPresenter.path(row.id, "security")
           live = Hotdish::Hosts.get?(row.id)
           return redirect_with(context, path, "error", "#{row.name} isn't connected right now.") unless live
           turn_on = RequestData.form(context)["on"]? == "1"
@@ -587,7 +587,7 @@ module Hotdish
           message = state == "on" ? "VM firewalls are on for #{row.name}. Every VM's traffic on #{row.name} now goes through its firewall. Watch your VMs for a few minutes, and turn this off if any of them stop answering." : "VM firewalls are off for #{row.name}. VM traffic no longer goes through its firewall."
           redirect_with(context, path, "success", message)
         rescue error : Host::Error | Remote::Error
-          redirect_with(context, row ? HostPresenter.path(row.id, "security") : "/hosts", "error", VMPresenter.sentence(error.message || "couldn't change VM firewalls"))
+          redirect_with(context, row ? Presenters::HostPresenter.path(row.id, "security") : "/hosts", "error", Presenters::VMPresenter.sentence(error.message || "couldn't change VM firewalls"))
         end
 
         def upgrade : String?

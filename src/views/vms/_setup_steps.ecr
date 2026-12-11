@@ -1,6 +1,6 @@
 <ol class="list-group list-group-flush border-top mb-0" aria-label="Setup steps" data-setup-steps="<%= h(steps.config) %>" data-high="<%= steps.high %>">
   <% steps.rows.each do |row| %>
-  <li class="<%= Hotdish::Web::SetupSteps::BASE_ROW %> <%= row.status.row_class %><%= row.shown ? "" : " d-none" %>" data-step="<%= h(row.step.key) %>" data-status="<%= row.status.key %>" data-seconds="<%= row.seconds || 0 %>" data-seen="<%= row.seen ? 1 : 0 %>" data-idle="<%= h(row.idle) %>"<%= row.status.running? ? %( aria-current="step") : "" %>>
+  <li class="<%= Hotdish::Web::Presenters::SetupSteps::BASE_ROW %> <%= row.status.row_class %><%= row.shown ? "" : " d-none" %>" data-step="<%= h(row.step.key) %>" data-status="<%= row.status.key %>" data-seconds="<%= row.seconds || 0 %>" data-seen="<%= row.seen ? 1 : 0 %>" data-idle="<%= h(row.idle) %>"<%= row.status.running? ? %( aria-current="step") : "" %>>
     <span class="d-inline-flex flex-shrink-0 align-self-center <%= row.status.icon_class %>" data-step-icon><%= row.status.svg %><span class="visually-hidden" data-step-status-text><%= row.status.to_s %></span></span>
     <span class="flex-fill">
       <span data-step-label><%= h(row.step.label) %></span>

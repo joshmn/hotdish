@@ -1,5 +1,5 @@
 <% vm = page.vm %>
-<% period_action = Hotdish::Web::VMPresenter.tab_path(vm.name, "monitoring") %>
+<% period_action = Hotdish::Web::Presenters::VMPresenter.tab_path(vm.name, "monitoring") %>
 <%= render partial: "monitoring/_period.ecr" %>
 <div data-vm-charts data-vm="<%= h(vm.name) %>" data-range="<%= h(page.range) %>"<% if (chart_from = page.range_from) && (chart_to = page.range_to) %> data-from="<%= chart_from %>" data-to="<%= chart_to %>"<% end %>>
   <div class="row row-cols-1 row-cols-xl-2 g-5 mb-5">

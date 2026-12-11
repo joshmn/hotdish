@@ -2,7 +2,7 @@
 <section class="mb-5">
   <h2 class="h5 mb-1">Size</h2>
   <p class="text-body-secondary">CPU and memory changes take effect on the next restart. Restart now, or schedule one, from the list at the top of the page. Disks can only grow.</p>
-  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/resize">
+  <form method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/resize">
     <%= csrf_field(context) %>
     <input type="hidden" name="tab" value="settings">
     <input type="hidden" name="section" value="resources">
@@ -35,7 +35,7 @@
     <% limits = details.limits %>
   <% limit_lines = details.limit_lines %>
   <p class="fw-medium"><%= limit_lines.empty? ? "No speed limits." : h(limit_lines.join(", ").sub(/\A./, &.upcase) + ".") %></p>
-  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/limits">
+  <form method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/limits">
     <%= csrf_field(context) %>
     <input type="hidden" name="tab" value="settings">
     <input type="hidden" name="section" value="resources">

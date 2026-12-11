@@ -34,7 +34,7 @@
         <% unless block.addresses.empty? %>
         <tr>
           <td class="small text-body-secondary" colspan="<%= v6_show_host ? 7 : 6 %>">
-            <% block.addresses.each_with_index do |address, index| %><%= index > 0 ? ", " : "" %><span class="font-monospace"><%= h(address.address) %></span><% if (vm_id = address.vm_id) && (name = v6_vm_names[vm_id]?) %> (<a href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a>)<% end %><% end %>
+            <% block.addresses.each_with_index do |address, index| %><%= index > 0 ? ", " : "" %><span class="font-monospace"><%= h(address.address) %></span><% if (vm_id = address.vm_id) && (name = v6_vm_names[vm_id]?) %> (<a href="<%= h(Hotdish::Web::Presenters::VMPresenter.path(name)) %>"><%= h(name) %></a>)<% end %><% end %>
           </td>
         </tr>
         <% end %>

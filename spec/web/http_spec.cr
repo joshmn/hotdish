@@ -291,7 +291,7 @@ describe "vm web over HTTP" do
   end
 
   it "encodes VM names in links" do
-    Hotdish::Web::VMPresenter.path("a b/c").should eq("/vms/a%20b%2Fc")
-    Hotdish::Web::VMPresenter.path("web01", "/run").should eq("/vms/web01/run")
+    Hotdish::Web::Presenters::VMPresenter.path("a b/c").should eq("/vms/a%20b%2Fc")
+    Hotdish::Web::Presenters::VMPresenter.path("web01", "/run").should eq("/vms/web01/run")
   end
 end

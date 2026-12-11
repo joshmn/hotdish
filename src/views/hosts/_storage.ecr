@@ -47,7 +47,7 @@
         <% details.disks.each do |disk| %>
         <% use = disk.use %>
         <tr>
-          <td class="fw-medium"><a href="<%= h(Hotdish::Web::VMPresenter.path(use.name)) %>"><%= h(use.name) %></a></td>
+          <td class="fw-medium"><a href="<%= h(Hotdish::Web::Presenters::VMPresenter.path(use.name)) %>"><%= h(use.name) %></a></td>
           <td>
             <% if fullest = disk.fullest %>
             <div class="d-flex align-items-center gap-2">

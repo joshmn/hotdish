@@ -35,9 +35,9 @@
     </ul>
   </div>
   <div class="dropdown">
-    <button class="btn btn-outline-secondary" id="filter_backups" type="button" data-bs-toggle="dropdown" aria-expanded="false">Backups <span class="text-body-secondary"><%= h(Hotdish::Web::VmList.backup_label(list.backups)) %></span></button>
+    <button class="btn btn-outline-secondary" id="filter_backups" type="button" data-bs-toggle="dropdown" aria-expanded="false">Backups <span class="text-body-secondary"><%= h(Hotdish::Web::Presenters::VmList.backup_label(list.backups)) %></span></button>
     <ul class="dropdown-menu">
-      <% Hotdish::Web::VmList::BACKUP_LABELS.each do |value, text| %>
+      <% Hotdish::Web::Presenters::VmList::BACKUP_LABELS.each do |value, text| %>
       <li><a class="dropdown-item<%= list.backups == value ? " active" : "" %>" href="<%= h(list.copy_with(backups: value).path) %>"><%= h(text) %></a></li>
       <% end %>
     </ul>
@@ -66,26 +66,26 @@
     <thead>
       <tr>
         <th class="ps-1 pe-3"><input class="form-check-input" type="checkbox" aria-label="Select all VMs" data-bulk-all></th>
-        <th<%= list.aria_sort("name") %>><%= Hotdish::Web::VmList.sort_link(list, "name", "Name") %></th>
-        <th<%= list.aria_sort("state") %>><%= Hotdish::Web::VmList.sort_link(list, "state", "State") %></th>
-        <% if hosts.size > 1 %><th class="d-none d-md-table-cell"<%= list.aria_sort("host") %>><%= Hotdish::Web::VmList.sort_link(list, "host", "Host") %></th><% end %>
+        <th<%= list.aria_sort("name") %>><%= Hotdish::Web::Presenters::VmList.sort_link(list, "name", "Name") %></th>
+        <th<%= list.aria_sort("state") %>><%= Hotdish::Web::Presenters::VmList.sort_link(list, "state", "State") %></th>
+        <% if hosts.size > 1 %><th class="d-none d-md-table-cell"<%= list.aria_sort("host") %>><%= Hotdish::Web::Presenters::VmList.sort_link(list, "host", "Host") %></th><% end %>
         <th>Address</th>
-        <th class="d-none d-lg-table-cell"<%= list.aria_sort("size") %>><%= Hotdish::Web::VmList.sort_link(list, "size", "Size") %></th>
-        <th class="d-none d-lg-table-cell text-end"<%= list.aria_sort("cpu") %>><%= Hotdish::Web::VmList.sort_link(list, "cpu", "CPU") %></th>
-        <th class="d-none d-xl-table-cell"<%= list.aria_sort("last_backup") %>><%= Hotdish::Web::VmList.sort_link(list, "last_backup", "Last backup") %></th>
+        <th class="d-none d-lg-table-cell"<%= list.aria_sort("size") %>><%= Hotdish::Web::Presenters::VmList.sort_link(list, "size", "Size") %></th>
+        <th class="d-none d-lg-table-cell text-end"<%= list.aria_sort("cpu") %>><%= Hotdish::Web::Presenters::VmList.sort_link(list, "cpu", "CPU") %></th>
+        <th class="d-none d-xl-table-cell"<%= list.aria_sort("last_backup") %>><%= Hotdish::Web::Presenters::VmList.sort_link(list, "last_backup", "Last backup") %></th>
         <th class="pe-0"><span class="visually-hidden">Actions</span></th>
       </tr>
     </thead>
     <tbody>
 
       <% rows.each do |row| %>
-      <% path = Hotdish::Web::VMPresenter.path(row.vm.name) %>
-      <% note = Hotdish::Web::VmList.state_note(row.state, since[row.vm.id]?, now) %>
-      <% usage = Hotdish::Web::VmList.cpu(row) %>
+      <% path = Hotdish::Web::Presenters::VMPresenter.path(row.vm.name) %>
+      <% note = Hotdish::Web::Presenters::VmList.state_note(row.state, since[row.vm.id]?, now) %>
+      <% usage = Hotdish::Web::Presenters::VmList.cpu(row) %>
       <% setting_up = row.state == "provisioning" %>
       <tr data-vm-row="<%= h(row.vm.name) %>" data-status="<%= h(row.vm.status) %>" data-desired="<%= h(row.vm.desired_state) %>">
         <td class="ps-1 pe-3"><input class="form-check-input" type="checkbox" form="bulk_form" name="vm_names[]" value="<%= h(row.vm.name) %>" aria-label="Select <%= h(row.vm.name) %>" data-bulk-row></td>
-        <td class="fw-medium"><a href="<%= h(path) %>"><%= h(row.vm.name) %></a><% if row.vm.protected? %> <%= label_badge("Protected") %><% end %><div class="small fw-normal text-body-secondary"><%= h(Hotdish::Web::VmList.os_label(row, os_labels)) %></div></td>
+        <td class="fw-medium"><a href="<%= h(path) %>"><%= h(row.vm.name) %></a><% if row.vm.protected? %> <%= label_badge("Protected") %><% end %><div class="small fw-normal text-body-secondary"><%= h(Hotdish::Web::Presenters::VmList.os_label(row, os_labels)) %></div></td>
         <td>
           <div data-vm-field="state"><%= setting_up ? status_dot("warning", "Setting up") : state_dot(row.state == "shut_off" ? "stopped" : row.state) %></div>
           <% if setting_up %>

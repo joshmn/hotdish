@@ -1,8 +1,8 @@
 require "json"
 require "../helpers"
-require "../presenters/params"
-require "../presenters/api"
-require "../presenters/pages"
+require "../params"
+require "../api"
+require "../pages"
 require "../presenters/vm_presenter"
 require "../../isos"
 require "../../vms/iso_installs"
@@ -137,14 +137,14 @@ module Hotdish
             params = iso_params(Params.from_request(context))
             vm, job_id = Hotdish::VMs::IsoInstalls.create(params, actor(context))
             context.response.status_code = 201
-            {job_id: job_id, vm: VMPresenter.current_json(vm)}.to_json
+            {job_id: job_id, vm: Presenters::VMPresenter.current_json(vm)}.to_json
           end
         end
 
         def api_eject : String
           Api.vm(context) do |vm|
             ejected = Hotdish::VMs::IsoInstalls.eject(vm, actor(context))
-            {ejected: ejected, vm: VMPresenter.current_json(vm)}.to_json
+            {ejected: ejected, vm: Presenters::VMPresenter.current_json(vm)}.to_json
           end
         end
 
@@ -221,7 +221,7 @@ module Hotdish
           iso, _job = Hotdish::Isos.add_url(host, body["url"]? || "", body["name"]?, body["checksum"]?, actor(context))
           redirect_with(context, isos_path(id), "success", "Downloading #{iso.name}. It's ready to use once the download finishes and checks out.")
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
-          redirect_with(context, isos_path(found.try(&.[0]) || 0_i64), "error", VMPresenter.sentence(error.message))
+          redirect_with(context, isos_path(found.try(&.[0]) || 0_i64), "error", Presenters::VMPresenter.sentence(error.message))
         end
 
         def add_virtio : String
@@ -232,7 +232,7 @@ module Hotdish
           iso, _job = Hotdish::Isos.add_virtio(host, actor(context))
           redirect_with(context, isos_path(id), "success", "Downloading #{iso.name} from the Fedora project.")
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
-          redirect_with(context, isos_path(found.try(&.[0]) || 0_i64), "error", VMPresenter.sentence(error.message))
+          redirect_with(context, isos_path(found.try(&.[0]) || 0_i64), "error", Presenters::VMPresenter.sentence(error.message))
         end
 
         def delete : String
@@ -244,7 +244,7 @@ module Hotdish
           Hotdish::Isos.delete(iso, actor(context))
           redirect_with(context, isos_path(id), "success", "Deleted #{iso.name}.")
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
-          redirect_with(context, isos_path(found.try(&.[0]) || 0_i64), "error", VMPresenter.sentence(error.message))
+          redirect_with(context, isos_path(found.try(&.[0]) || 0_i64), "error", Presenters::VMPresenter.sentence(error.message))
         end
 
         def save_folder : String
@@ -256,20 +256,20 @@ module Hotdish
           Hotdish::Isos.set_folder(host, RequestData.form(context)["folder"]? || "", actor(context))
           redirect_with(context, settings, "success", "#{host.name} keeps new ISOs in #{Hotdish::Isos.folder_for(id)} from now on.")
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
-          redirect_with(context, host_path(found.try(&.[0]) || 0_i64, "settings"), "error", VMPresenter.sentence(error.message))
+          redirect_with(context, host_path(found.try(&.[0]) || 0_i64, "settings"), "error", Presenters::VMPresenter.sentence(error.message))
         end
 
         def new(form : Forms::IsoInstall? = nil, errors : Array(String) = [] of String) : String
           title = "New VM from an ISO"
           nav = "vms"
-          hosts = VMPresenter.host_rows
+          hosts = Presenters::VMPresenter.host_rows
           isos = Hotdish::Isos::Repo.all_ready
           host_id = request.query_params["host"]?.try(&.to_i64?) || form.try(&.iso_id).try { |id| Hotdish::Isos::Repo.find?(id).try(&.host_id) }
           with_isos = hosts.select { |host| isos.any? { |iso| iso.host_id == host.id } }
           host_id ||= with_isos.first.try(&.id) if with_isos.size == 1
           chosen = hosts.find { |host| host.id == host_id }
           host_isos = chosen ? isos.select { |iso| iso.host_id == chosen.id } : [] of Hotdish::Isos::Iso
-          free_addresses, ip_truncated = chosen ? VMPresenter.free_addresses(chosen.id) : {[] of FreeAddress, false}
+          free_addresses, ip_truncated = chosen ? Presenters::VMPresenter.free_addresses(chosen.id) : {[] of Presenters::FreeAddress, false}
           firewalls = Hotdish::Firewalls::Repo.all
           systems = Hotdish::VMs::IsoInstalls::SYSTEMS
           form ||= Forms::IsoInstall.new(
@@ -288,14 +288,14 @@ module Hotdish
           begin
             params = iso_params(fields)
             vm, _job_id = Hotdish::VMs::IsoInstalls.create(params, actor(context))
-            redirect_with(context, VMPresenter.path(vm.name), "success", "Creating #{vm.name}. Once it's running, open the Console to install the system.")
+            redirect_with(context, Presenters::VMPresenter.path(vm.name), "success", "Creating #{vm.name}. Once it's running, open the Console to install the system.")
           rescue error : Hotdish::VMs::CapacityError
             context.response.status_code = 409
-            new(form_from(fields), error.reasons.map { |reason| VMPresenter.sentence(reason) })
+            new(form_from(fields), error.reasons.map { |reason| Presenters::VMPresenter.sentence(reason) })
           rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
             Log.warn { "couldn't create a VM from an ISO: #{error.message}" }
             context.response.status_code = Api.status_for(error)
-            new(form_from(fields), [VMPresenter.sentence(error.message)])
+            new(form_from(fields), [Presenters::VMPresenter.sentence(error.message)])
           end
         end
 
@@ -322,9 +322,9 @@ module Hotdish
           return redirect_with(context, "/vms", "error", "No VM is called #{name}.") unless vm
           ejected = Hotdish::VMs::IsoInstalls.eject(vm, actor(context))
           message = ejected.empty? ? "The CD drive was already empty. #{vm.name} boots from its disk now." : "Ejected #{ejected.map { |path| File.basename(path) }.join(" and ")}. #{vm.name} boots from its disk now."
-          redirect_with(context, VMPresenter.path(vm.name), "success", message)
+          redirect_with(context, Presenters::VMPresenter.path(vm.name), "success", message)
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
-          redirect_with(context, VMPresenter.path(request.matched_route.params["name"]), "error", VMPresenter.sentence(error.message))
+          redirect_with(context, Presenters::VMPresenter.path(request.matched_route.params["name"]), "error", Presenters::VMPresenter.sentence(error.message))
         end
       end
     end
