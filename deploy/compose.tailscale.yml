@@ -1,0 +1,46 @@
+name: hotdish-tailnet
+
+services:
+  tailscale:
+    image: ${TAILSCALE_IMAGE:-tailscale/tailscale:stable}
+    hostname: ${TAILSCALE_HOSTNAME:-hotdish}
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_AUTH_ONCE: "true"
+      TS_ACCEPT_DNS: "true"
+      TS_BOOT_TIMEOUT: 10m
+      TS_HOSTNAME: ${TAILSCALE_HOSTNAME:-hotdish}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "false"
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./tailscale:/config:ro
+
+  hotdish:
+    image: ${HOTDISH_IMAGE:-ghcr.io/joshmn/hotdish:latest}
+    build:
+      context: ..
+      target: runtime
+    restart: unless-stopped
+    init: true
+    network_mode: service:tailscale
+    depends_on:
+      tailscale:
+        condition: service_started
+        restart: true
+    environment:
+      HOTDISH_LISTEN: 127.0.0.1
+      HOTDISH_AGENT_LISTEN: 0.0.0.0:8041
+      TZ: ${TZ:-UTC}
+    volumes:
+      - hotdish-data:/var/lib/hotdish/controller
+
+volumes:
+  tailscale-state:
+  hotdish-data:
