@@ -65,6 +65,14 @@ module Hotdish
       end
 
       record Item, backup : BK::Backup?, job : ::Hotdish::Jobs::Job?, chain : ChainInfo? = nil do
+        def full : Bool
+          backup.try(&.full?) || false
+        end
+
+        def bytes : Int64
+          backup.try(&.total_bytes) || 0_i64
+        end
+
         def running? : Bool
           if stored = backup
             return stored.running?

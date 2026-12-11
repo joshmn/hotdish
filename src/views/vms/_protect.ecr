@@ -81,6 +81,7 @@
   <% if panel %>
   <div class="col-lg-4<%= panel.open ? "" : " d-none" %>" data-restore-side>
     <div class="sticky-lg-top">
+      <% restore = Hotdish::Web::Presenters::BackupRestore.build(panel) %>
       <%= render partial: "backups/_restore_panel.ecr" %>
     </div>
   </div>

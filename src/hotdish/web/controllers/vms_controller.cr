@@ -654,8 +654,8 @@ module Hotdish
           context.page.scripts = "vendor/uplot/uPlot.iife.min.js js/charts.js js/vms.js js/system.js"
           context.page.scripts = "#{context.page.scripts} js/setup_steps.js" if vm.provisioning? && page.active_job
           context.page.styles = "vendor/uplot/uPlot.min.css"
-          application_layout = Presenters::ApplicationLayout.load(context)
           chart_controls = Presenters::ChartControls.build(page.range, page.charts, page.bandwidth)
+          application_layout = Presenters::ApplicationLayout.load(context)
           render "vms/show.ecr"
         end
 
