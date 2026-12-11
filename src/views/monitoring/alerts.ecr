@@ -16,9 +16,9 @@
         <div class="flex-grow-1">
           <div class="fw-medium"><%= h(rule_names[alert.rule_key]? || alert.rule_key) %></div>
           <div class="text-body-secondary"><%= h(alert.message) %></div>
-          <div class="small text-body-secondary"><span class="font-monospace"><%= h(alert.subject) %></span>, since <%= h(timestamp(alert.started_at)) %><% if alert.acknowledged? %>. Acknowledged by <%= h(alert.acknowledged_by) %>.<% end %></div>
+          <div class="small text-body-secondary"><span class="font-monospace"><%= h(alert.subject) %></span>, since <%= h(timestamp(alert.started_at)) %><% if !alert.acknowledged_at.nil? %>. Acknowledged by <%= h(alert.acknowledged_by) %>.<% end %></div>
         </div>
-        <% unless alert.acknowledged? %>
+        <% unless !alert.acknowledged_at.nil? %>
         <form method="post" action="/monitoring/alerts/<%= alert.id %>/ack">
           <%= csrf_field(context) %>
           <button class="btn btn-sm btn-outline-secondary" type="submit">Acknowledge</button>

@@ -1,6 +1,7 @@
 require "../controller"
 require "../presenters/vm_presenter"
 require "../presenters/dashboard_presenter"
+require "../presenters/dashboard_page"
 require "../presenters/job_subjects"
 require "../presenters/capacity_presenter"
 
@@ -27,9 +28,8 @@ module Hotdish
             CapacityPresenter.for_host(host.id, host.accepts_new_vms, medium).try { |room| found[host.id] = room }
           end
           attention = DashboardPresenter.attention(Presenters::HostInventory.rows, alerts, rows, rooms)
-          busiest = DashboardPresenter.busiest(rows)
           recent = DashboardPresenter.activity_entries(::Hotdish::Jobs.recent(DashboardPresenter::ACTIVITY_SCAN))
-          subject_paths = JobSubjects.paths_for(recent.map(&.job))
+          dashboard = Presenters::DashboardPage.build(hosts, rows, attention, recent, rooms, medium)
           context.page.scripts = "js/dashboard.js"
           application_layout = Presenters::ApplicationLayout.load(context)
           render "dashboard/index.ecr"

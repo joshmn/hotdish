@@ -4,19 +4,19 @@
     <li class="breadcrumb-item active" aria-current="page">Job <%= job.id %></li>
   </ol>
 </nav>
-<% cancel_form = Hotdish::Web::JobText.cancellable?(job) ? %(<form class="ms-auto" method="post" action="/jobs/#{job.id}/cancel">#{csrf_field(context)}<button class="btn btn-outline-danger" type="submit">Cancel</button></form>) : "" %>
-<div data-job-id="<%= job.id %>"<%= job.finished? ? "" : " data-reload-on-finish" %>>
-  <%= page_head(Hotdish::Web::JobText.label(job.kind) + (job.vm_name ? " #{job.vm_name}" : ""), cancel_form) %>
+<% cancel_form = job_row.cancellable ? %(<form class="ms-auto" method="post" action="/jobs/#{job.id}/cancel">#{csrf_field(context)}<button class="btn btn-outline-danger" type="submit">Cancel</button></form>) : "" %>
+<div data-job-id="<%= job.id %>"<%= job_row.finished ? "" : " data-reload-on-finish" %>>
+  <%= page_head(job_row.heading, cancel_form) %>
 
   <% if error = job.error %>
   <div class="alert alert-danger" role="alert"><%= h(error) %></div>
   <% end %>
 
-  <% about = job.subject %>
+
   <dl class="row row-cols-2 row-cols-md-4 g-3 mb-4">
     <div class="col">
       <dt>Status</dt>
-      <dd><span data-job-status><%= job.status == "running" ? status_dot("warning", "Running") : state_dot(job.status) %></span><% if line = Hotdish::Web::JobText.line(place) %><span class="d-block small text-body-secondary"><%= h(line) %></span><% end %></dd>
+      <dd><span data-job-status><%= job.status == "running" ? status_dot("warning", "Running") : state_dot(job.status) %></span><% if line = job_row.place_line %><span class="d-block small text-body-secondary"><%= h(line) %></span><% end %></dd>
     </div>
     <div class="col">
       <dt>Target</dt>
@@ -24,7 +24,7 @@
     </div>
     <div class="col">
       <dt>Started</dt>
-      <dd><%= h(timestamp(job.started_at || job.created_at)) %></dd>
+      <dd><%= h(timestamp(job_row.began)) %></dd>
     </div>
     <div class="col">
       <dt>Started by</dt>
@@ -43,10 +43,10 @@
     </div>
     <div class="col">
       <dt>Duration</dt>
-      <dd><%= h(duration(finished - (job.started_at || job.created_at))) %></dd>
+      <dd><%= h(duration(job_row.elapsed)) %></dd>
     </div>
     <% end %>
-    <% if job.finished? && (total = job.bytes_total) %>
+    <% if job_row.finished && (total = job.bytes_total) %>
     <div class="col">
       <dt>Transferred</dt>
       <dd><%= h(bytes(job.bytes_done)) %> of <%= h(bytes(total)) %></dd>
@@ -54,17 +54,17 @@
     <% end %>
   </dl>
 
-  <% unless job.finished? %>
-  <% percent_done = (job.percent || 0.0).clamp(0.0, 100.0) %>
+  <% unless job_row.finished %>
+  <% percent_done = job_row.percent %>
   <div class="progress mb-1" role="progressbar" aria-label="Job progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= percent_done.round.to_i %>" data-job-progress>
     <div class="progress-bar" style="width: <%= percent_done.round(1) %>%"></div>
   </div>
-  <p class="text-body-secondary mb-4"><span data-job-phase><%= h(job.phase) %></span><span data-job-detail><% if total = job.bytes_total %>. <%= h(bytes(job.bytes_done)) %> of <%= h(bytes(total)) %><% if rate = job.rate %> at <%= h(bytes(rate)) %>/s<% end %><% if eta = job.eta_seconds %>. About <%= h(duration(eta)) %> left<% end %>.<% end %></span></p>
+  <p class="text-body-secondary mb-4"><span data-job-phase><%= h(job.phase) %></span><span data-job-detail><% if total = job.bytes_total %>. <%= h(bytes(job.bytes_done)) %> of <%= h(bytes(total)) %><% if rate = job_row.rate %> at <%= h(bytes(rate)) %>/s<% end %><% if eta = job_row.eta_seconds %>. About <%= h(duration(eta)) %> left<% end %>.<% end %></span></p>
   <% end %>
 
   <h2 class="h5 mb-3">Parameters</h2>
   <p class="font-monospace small text-break mb-4"><%= h(job.params) %></p>
 
   <h2 class="h5 mb-3">Output</h2>
-  <div class="term bg-black text-light rounded p-3 overflow-auto" data-bs-theme="dark"><pre class="mb-0 text-reset" data-job-log tabindex="0" aria-label="Job output"><%= h(job.log) %></pre></div>
+  <div class="term bg-black text-light rounded p-3 overflow-auto" data-bs-theme="dark"><pre class="mb-0 text-reset" data-job-log tabindex="0" aria-label="Job output"><%= h(job_log) %></pre></div>
 </div>

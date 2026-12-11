@@ -1,4 +1,5 @@
 require "json"
+require "../presenters/monitoring_forms"
 require "../controller"
 require "../../monitoring/monitoring"
 
@@ -285,7 +286,7 @@ module Hotdish
         private def page_rules(error : String? = nil, form : Hash(String, String) = {} of String => String) : String
           title = "Monitoring"
           nav = "monitoring"
-          rules = Hotdish::Monitoring::Rules.all
+          rules = Hotdish::Monitoring::Rules.all.map { |rule| Presenters::MonitoringRule.build(rule, form) }
           context.page.scripts = PAGE_SCRIPTS
           application_layout = Presenters::ApplicationLayout.load(context)
           render "monitoring/rules.ecr"
@@ -294,7 +295,8 @@ module Hotdish
         private def page_channels(error : String? = nil, form : Hash(String, String) = {} of String => String) : String
           title = "Monitoring"
           nav = "monitoring"
-          channels = Hotdish::Monitoring::AlertChannels.all
+          channels = Hotdish::Monitoring::AlertChannels.all.map { |channel| Presenters::MonitoringChannel.build(channel) }
+          renotify = Settings.int("alerts.renotify_hours")
           smtp_ready = Hotdish::Mailer.configured?
           context.page.scripts = PAGE_SCRIPTS
           application_layout = Presenters::ApplicationLayout.load(context)
@@ -310,7 +312,7 @@ module Hotdish
           nav = "monitoring"
           checks = Hotdish::Monitoring::Checks.all
           vms = vm_options
-          check = nil.as(Hotdish::Monitoring::Check?)
+          check_form = Presenters::MonitoringCheckForm.build(form)
           context.page.scripts = PAGE_SCRIPTS
           application_layout = Presenters::ApplicationLayout.load(context)
           render "monitoring/checks.ecr"
@@ -320,21 +322,10 @@ module Hotdish
           title = "Monitoring"
           nav = "monitoring"
           vms = vm_options
+          check_form = Presenters::MonitoringCheckForm.build(form, check)
           context.page.scripts = PAGE_SCRIPTS
           application_layout = Presenters::ApplicationLayout.load(context)
           render "monitoring/check_edit.ecr"
-        end
-
-        private def rule_unit(rule : Hotdish::Monitoring::Rule) : String
-          Hotdish::Monitoring::Rules::UNITS[rule.key]? || ""
-        end
-
-        private def channel_target(channel : Hotdish::Monitoring::AlertChannel) : String
-          if channel.email?
-            channel.recipients.empty? ? "SMTP recipients from Integrations" : channel.recipients.join(", ")
-          else
-            URI.parse(channel.target).host || "webhook"
-          end
         end
       end
     end

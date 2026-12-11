@@ -1,4 +1,5 @@
 require "../forms/integration_form"
+require "../presenters/s3_fields"
 require "../forms/settings_form"
 require "uri"
 require "../controller"
@@ -28,7 +29,7 @@ module Hotdish
         def list : String
           title = "Integrations"
           nav = "integrations"
-          cards = CARDS.map { |card| {card, set_up?(card)} }
+          cards = CARDS.map { |card| {card, set_up?(card), path(card)} }
           application_layout = Presenters::ApplicationLayout.load(context)
           render "system/integrations.ecr"
         end
@@ -71,6 +72,7 @@ module Hotdish
         end
 
         private def page(card : Forms::SettingsForm::Card, errors : Array(String) = [] of String, submitted : Hash(String, String) = {} of String => String, test_result : {Bool, String}? = nil) : String
+          card_path = path(card)
           title = card.title
           nav = "integrations"
           values = Forms::SettingsForm.current_values(card.fields)
@@ -78,6 +80,7 @@ module Hotdish
           secret_state = {} of String => Bool
           card.fields.each { |field| secret_state[field.key] = Settings.secret_set?(field.key) if field.secret? }
           context.page.scripts = card.id == "s3" ? "js/system.js js/s3.js" : "js/system.js"
+          s3 = card.id == "s3" ? Presenters::S3Fields.build(card, values) : nil
           tabs = CARDS.map { |item| {item.title, path(item), item.id == card.id} }
           application_layout = Presenters::ApplicationLayout.load(context)
           render "system/integration.ecr"

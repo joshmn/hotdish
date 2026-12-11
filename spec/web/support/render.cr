@@ -75,9 +75,8 @@ module WebSpec
   def render_dashboard(hosts : Array(Hotdish::Web::HostRow), rows : Array(Hotdish::Web::VmRow), attention : Array(Hotdish::Web::DashboardPresenter::Attention) = [] of Hotdish::Web::DashboardPresenter::Attention, recent : Array(Hotdish::Jobs::Job) = [] of Hotdish::Jobs::Job, rooms : Hash(Int64, Hotdish::Web::CapacityPresenter::HostRoom) = {} of Int64 => Hotdish::Web::CapacityPresenter::HostRoom, entries : Array(Hotdish::Web::DashboardPresenter::ActivityEntry)? = nil) : String
     context = self.env
     medium = Hotdish::Web::CapacityPresenter.preset
-    busiest = Hotdish::Web::DashboardPresenter.busiest(rows)
-    subject_paths = Hotdish::Web::JobSubjects.paths_for(recent)
     recent = entries || recent.map { |job| Hotdish::Web::DashboardPresenter::ActivityEntry.new(job.created_at, job) }
+    dashboard = Hotdish::Web::Presenters::DashboardPage.build(hosts, rows, attention, recent, rooms, medium)
     io = IO::Memory.new
     ECR.embed "src/views/dashboard/index.ecr", io
     io.to_s
@@ -88,9 +87,11 @@ module WebSpec
     subject_paths = Hotdish::Web::JobSubjects.paths_for(jobs)
     places = Hotdish::Web::Presenters::JobListing.places_for(jobs)
     filters = Hotdish::Web::Presenters::JobListing::Filters.new("all", "all", "", [] of {Int64, String})
+    job_rows = Hotdish::Web::Presenters::JobRow.build_all(jobs, subject_paths, places)
+    status_choices = Hotdish::Jobs::Filter::STATUS_CHOICES
+    kind_choices = Hotdish::Jobs::Filter.kind_choices
     jobs_tab = "recent"
     io = IO::Memory.new
-    job_rows = Hotdish::Web::Presenters::JobRow.build_all(jobs, subject_paths, places)
     ECR.embed "src/views/jobs/index.ecr", io
     io.to_s
   end
@@ -99,8 +100,9 @@ module WebSpec
     context = self.env
     subject_paths = Hotdish::Web::JobSubjects.paths_for([job])
     place = job.waiting? ? Hotdish::Jobs::Slots.place(job.id) : nil
-    io = IO::Memory.new
     job_row = Hotdish::Web::Presenters::JobRow.build(job, subject_paths, place)
+    job_log = job.log
+    io = IO::Memory.new
     ECR.embed "src/views/jobs/show.ecr", io
     io.to_s
   end

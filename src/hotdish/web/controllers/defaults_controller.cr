@@ -85,12 +85,13 @@ module Hotdish
         private def index(errors : Array(String) = [] of String) : String
           title = "Defaults"
           nav = "defaults"
-          sections = sections(groups).map { |(id, label, cards)| {id, label, cards.map { |card| {card, status(card)} }} }
+          sections = sections(groups).map { |(id, label, cards)| {id, label, cards.map { |card| {card, status(card), path(card)} }} }
           application_layout = Presenters::ApplicationLayout.load(context)
           render "system/defaults.ecr"
         end
 
         private def page(card : Forms::SettingsForm::Card, errors : Array(String) = [] of String, submitted : Hash(String, String) = {} of String => String) : String
+          card_path = path(card)
           title = card.title
           nav = "defaults"
           values = Forms::SettingsForm.current_values(card.fields)

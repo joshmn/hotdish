@@ -1,4 +1,6 @@
 require "../presenters/job_listing"
+require "../presenters/job_row"
+require "../presenters/upcoming_page"
 require "json"
 require "../controller"
 require "../presenters/vm_presenter"
@@ -41,8 +43,10 @@ module Hotdish
           jobs = Hotdish::Jobs.list(MAX_LIST, filter: filter_for(filters))
           subject_paths = JobSubjects.paths_for(jobs)
           places = places_for(jobs)
-          jobs_tab = "recent"
           job_rows = Presenters::JobRow.build_all(jobs, subject_paths, places)
+          status_choices = Hotdish::Jobs::Filter::STATUS_CHOICES
+          kind_choices = Hotdish::Jobs::Filter.kind_choices
+          jobs_tab = "recent"
           application_layout = Presenters::ApplicationLayout.load(context)
           render "jobs/index.ecr"
         end
@@ -51,7 +55,7 @@ module Hotdish
           title = "Upcoming jobs"
           nav = "jobs"
           now = Time.local
-          upcoming = Upcoming.items(now)
+          upcoming_page = Presenters::UpcomingPage.build(Upcoming.items(now), now)
           jobs_tab = "upcoming"
           application_layout = Presenters::ApplicationLayout.load(context)
           render "jobs/upcoming.ecr"
@@ -64,8 +68,9 @@ module Hotdish
           nav = "jobs"
           subject_paths = JobSubjects.paths_for([job])
           place = job.waiting? ? Hotdish::Jobs::Slots.place(job.id) : nil
-          context.page.scripts = "js/vms.js"
           job_row = Presenters::JobRow.build(job, subject_paths, place)
+          job_log = job.log
+          context.page.scripts = "js/vms.js"
           application_layout = Presenters::ApplicationLayout.load(context)
           render "jobs/show.ecr"
         end

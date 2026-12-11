@@ -12,31 +12,29 @@
         <tr><th>Rule</th><th class="col-3">Threshold</th><th class="col-3 d-none d-md-table-cell">Duration</th><th class="text-end">On</th></tr>
       </thead>
       <tbody>
-        <% rules.each do |rule| %>
-        <% threshold_value = form["threshold_#{rule.key}"]? || rule.threshold.try { |value| Hotdish::Monitoring.number_text(value) } || "" %>
-        <% duration_value = form["duration_#{rule.key}"]? || rule.duration_seconds.to_s %>
-        <% enabled_value = form.empty? ? rule.enabled : form.has_key?("enabled_#{rule.key}") %>
+        <% rules.each do |row| %>
+        <% rule = row.rule %>
         <tr>
           <td class="fw-medium"><%= h(rule.name) %></td>
           <td>
-            <% if Hotdish::Monitoring::Rules.has_threshold?(rule) %>
+            <% if row.has_threshold %>
             <label class="visually-hidden" for="threshold_<%= h(rule.key) %>">Threshold for <%= h(rule.name) %></label>
             <div class="input-group input-group-sm">
-              <input class="form-control" id="threshold_<%= h(rule.key) %>" type="number" step="any" min="0" name="threshold_<%= h(rule.key) %>" value="<%= h(threshold_value) %>">
-              <span class="input-group-text"><%= h(rule_unit(rule)) %></span>
+              <input class="form-control" id="threshold_<%= h(rule.key) %>" type="number" step="any" min="0" name="threshold_<%= h(rule.key) %>" value="<%= h(row.threshold) %>">
+              <span class="input-group-text"><%= h(row.unit) %></span>
             </div>
-            <% if rule.key == "host_offline" %>
-            <div class="form-text">The lowest you can set is <%= h(Hotdish::Checkins.least_offline_seconds.to_s) %>, 3 times how often hosts check in.</div>
+            <% if minimum = row.minimum %>
+            <div class="form-text">The lowest you can set is <%= h(minimum.to_s) %>, 3 times how often hosts check in.</div>
             <% end %>
             <% else %>
             <span class="text-body-secondary">None</span>
             <% end %>
           </td>
           <td class="d-none d-md-table-cell">
-            <% if Hotdish::Monitoring::Rules.has_duration?(rule) %>
+            <% if row.has_duration %>
             <label class="visually-hidden" for="duration_<%= h(rule.key) %>">Duration for <%= h(rule.name) %></label>
             <div class="input-group input-group-sm">
-              <input class="form-control" id="duration_<%= h(rule.key) %>" type="number" step="1" min="0" name="duration_<%= h(rule.key) %>" value="<%= h(duration_value) %>">
+              <input class="form-control" id="duration_<%= h(rule.key) %>" type="number" step="1" min="0" name="duration_<%= h(rule.key) %>" value="<%= h(row.duration) %>">
               <span class="input-group-text">seconds</span>
             </div>
             <% else %>
@@ -45,7 +43,7 @@
           </td>
           <td class="text-end">
             <div class="form-check form-switch d-inline-block mb-0">
-              <input class="form-check-input" type="checkbox" role="switch" id="enabled_<%= h(rule.key) %>" name="enabled_<%= h(rule.key) %>" value="1"<%= checked(enabled_value) %>>
+              <input class="form-check-input" type="checkbox" role="switch" id="enabled_<%= h(rule.key) %>" name="enabled_<%= h(rule.key) %>" value="1"<%= checked(row.enabled) %>>
               <label class="visually-hidden" for="enabled_<%= h(rule.key) %>">Enabled</label>
             </div>
           </td>

@@ -1,5 +1,4 @@
 <% show_form = !error.nil? || !form.empty? %>
-<% renotify = Hotdish::Settings.int("alerts.renotify_hours") %>
 <%= page_head("Monitoring", %(<button class="btn btn-primary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#add_channel" aria-expanded="#{show_form}" aria-controls="add_channel">Add a channel</button>)) %>
 <%= section_tabs("monitoring", "channels") %>
 <% if error %>
@@ -47,11 +46,12 @@
       <tr><th>Name</th><th>Type</th><th class="d-none d-md-table-cell">Sends to</th><th>Status</th><th><span class="visually-hidden">Actions</span></th></tr>
     </thead>
     <tbody>
-      <% channels.each do |channel| %>
+      <% channels.each do |row| %>
+      <% channel = row.channel %>
       <tr>
         <td class="fw-medium"><%= h(channel.name) %></td>
         <td><%= h(channel.type_label) %></td>
-        <td class="d-none d-md-table-cell"><%= h(channel_target(channel)) %></td>
+        <td class="d-none d-md-table-cell"><%= h(row.target) %></td>
         <td><%= channel.enabled ? status_dot("success", "On") : status_dot("secondary", "Off") %></td>
         <td class="text-end">
           <div class="d-inline-flex gap-1">
