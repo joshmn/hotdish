@@ -4,8 +4,8 @@ require "../presenters/upcoming_page"
 require "json"
 require "../controller"
 require "../presenters/vm_presenter"
-require "../presenters/api"
-require "../presenters/pages"
+require "../api"
+require "../pages"
 require "../presenters/job_subjects"
 require "../presenters/upcoming"
 
@@ -41,7 +41,7 @@ module Hotdish
           nav = "jobs"
           filters = filters_for(request.query_params)
           jobs = Hotdish::Jobs.list(MAX_LIST, filter: filter_for(filters))
-          subject_paths = JobSubjects.paths_for(jobs)
+          subject_paths = Presenters::JobSubjects.paths_for(jobs)
           places = places_for(jobs)
           job_rows = Presenters::JobRow.build_all(jobs, subject_paths, places)
           status_choices = Hotdish::Jobs::Filter::STATUS_CHOICES
@@ -55,7 +55,7 @@ module Hotdish
           title = "Upcoming jobs"
           nav = "jobs"
           now = Time.local
-          upcoming_page = Presenters::UpcomingPage.build(Upcoming.items(now), now)
+          upcoming_page = Presenters::UpcomingPage.build(Presenters::Upcoming.items(now), now)
           jobs_tab = "upcoming"
           application_layout = Presenters::ApplicationLayout.load(context)
           render "jobs/upcoming.ecr"
@@ -66,7 +66,7 @@ module Hotdish
           return not_found unless job
           title = "Job #{job.id}"
           nav = "jobs"
-          subject_paths = JobSubjects.paths_for([job])
+          subject_paths = Presenters::JobSubjects.paths_for([job])
           place = job.waiting? ? Hotdish::Jobs::Slots.place(job.id) : nil
           job_row = Presenters::JobRow.build(job, subject_paths, place)
           job_log = job.log
@@ -157,7 +157,7 @@ module Hotdish
         end
 
         private def request_cancel(job : Hotdish::Jobs::Job) : Bool
-          accepted = JobText.cancellable?(job) && Hotdish::Jobs.cancel(job.id)
+          accepted = Presenters::JobText.cancellable?(job) && Hotdish::Jobs.cancel(job.id)
           Hotdish::Audit.record("job.cancel", actor(context), "job:#{job.id}", {"kind" => job.kind, "accepted" => accepted.to_s}, accepted ? Hotdish::Audit::Result::Ok : Hotdish::Audit::Result::Failed)
           accepted
         end

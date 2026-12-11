@@ -5,7 +5,7 @@
   <p class="text-body-secondary mb-0">No saved scripts. Add one on the <a class="d-inline-block py-1" href="/scripts">Startup scripts</a> page.</p>
   <% else %>
   <p class="text-body-secondary">Scripts run in the order listed here, as root, and stop at the first one that fails. Each gets <%= details.script_minutes %> minutes at most. The VM has to be running.</p>
-  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/run-scripts">
+  <form method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/run-scripts">
     <%= csrf_field(context) %>
     <input type="hidden" name="tab" value="settings">
     <input type="hidden" name="section" value="setup">
@@ -26,7 +26,7 @@
 <section class="border-top pt-4 mb-5" id="run-command" data-run-page>
   <h2 class="h5 mb-1">Run a command</h2>
   <p class="text-body-secondary">Runs a command as root through the guest agent and shows what it printed. It's cut off after 60 seconds. The audit log keeps the command, the exit code and the start of the output. Commands max out at 16 KB.</p>
-  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/run" data-run-form data-vm="<%= h(vm.name) %>">
+  <form method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/run" data-run-form data-vm="<%= h(vm.name) %>">
     <%= csrf_field(context) %>
     <input type="hidden" name="tab" value="settings">
     <input type="hidden" name="section" value="setup">

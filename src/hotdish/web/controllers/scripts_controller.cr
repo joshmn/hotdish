@@ -1,10 +1,10 @@
 require "../controller"
 require "json"
 require "../helpers"
-require "../presenters/params"
+require "../params"
 require "../presenters/vm_presenter"
-require "../presenters/api"
-require "../presenters/pages"
+require "../api"
+require "../pages"
 require "../../vms/scripts"
 
 module Hotdish
@@ -111,7 +111,7 @@ module Hotdish
             redirect_with(context, "/scripts", "success", "Saved #{script.name}.")
           rescue error : Hotdish::VMs::Error
             response.status_code = 422
-            form_page(nil, name, body, VMPresenter.sentence(error.message))
+            form_page(nil, name, body, Presenters::VMPresenter.sentence(error.message))
           end
         end
 
@@ -131,7 +131,7 @@ module Hotdish
             redirect_with(context, "/scripts", "success", "Saved #{saved.name}.")
           rescue error : Hotdish::VMs::Error
             response.status_code = 422
-            form_page(script, name, body, VMPresenter.sentence(error.message))
+            form_page(script, name, body, Presenters::VMPresenter.sentence(error.message))
           end
         end
 
@@ -142,7 +142,7 @@ module Hotdish
             Hotdish::VMs::Scripts.delete(script.id, actor(context))
             redirect_with(context, "/scripts", "success", "Deleted #{script.name}.")
           rescue error : Hotdish::VMs::Error
-            redirect_with(context, "/scripts", "error", VMPresenter.sentence(error.message))
+            redirect_with(context, "/scripts", "error", Presenters::VMPresenter.sentence(error.message))
           end
         end
       end

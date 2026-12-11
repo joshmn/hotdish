@@ -1,5 +1,5 @@
 <% vm = page.vm %>
-<% path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<% path = Hotdish::Web::Presenters::VMPresenter.path(vm.name) %>
 <%= render partial: "vms/_iso_install.ecr" %>
 <% if vm.rescue? %>
 <div class="alert alert-info" role="alert"><%= h(vm.name) %> is in rescue mode. The steps, the rescue password and Leave rescue are on the <a class="alert-link" href="<%= h(path) %>/protect#rescue">Protect tab</a>.</div>
@@ -40,7 +40,7 @@
           <% if index == 0 %>
           <form class="ms-auto" method="get" action="<%= h(path) %>" data-chart-period-form>
             <div class="btn-group btn-group-sm" role="group" aria-label="Time range">
-              <% Hotdish::Web::VMPresenter::OVERVIEW_RANGES.each do |key, label| %>
+              <% Hotdish::Web::Presenters::VMPresenter::OVERVIEW_RANGES.each do |key, label| %>
               <button class="btn btn-outline-secondary<%= key == page.range ? " active" : "" %>" type="submit" name="range" value="<%= h(key) %>" aria-pressed="<%= key == page.range %>" data-chart-range="<%= h(key) %>"><%= h(label) %></button>
               <% end %>
             </div>
@@ -52,7 +52,7 @@
         <div class="chart" role="img" aria-label="<%= h(chart.title) %> over the selected time range, with dashed lines for events like reboots and backups" data-chart data-chart-title="<%= h(chart.title) %>" data-unit="<%= h(chart.unit) %>" data-series="<%= h(chart.series_json) %>" data-markers-url="<%= h(events_url) %>"<%= network ? %( data-series-offset="1") : %( data-series-offset="1" data-stats-average) %>></div>
       </div>
       <% end %>
-      <p class="form-text mb-0">Hover a dashed line to see what happened. Memory, disk and per-disk IO charts are on the <a href="<%= h(Hotdish::Web::VMPresenter.tab_path(vm.name, "monitoring")) %>">Monitoring tab</a>.</p>
+      <p class="form-text mb-0">Hover a dashed line to see what happened. Memory, disk and per-disk IO charts are on the <a href="<%= h(Hotdish::Web::Presenters::VMPresenter.tab_path(vm.name, "monitoring")) %>">Monitoring tab</a>.</p>
     </section>
 
   </div>
@@ -77,18 +77,18 @@
         <% end %>
         <dt class="col-5">Next</dt>
         <% if (next_at = page.next_backup_at) && schedule && !schedule.off? %>
-        <dd class="col-7"><%= h(Hotdish::Web::VmPage.next_when(next_at)) %></dd>
+        <dd class="col-7"><%= h(Hotdish::Web::Presenters::VmPage.next_when(next_at)) %></dd>
         <% else %>
         <dd class="col-7 text-body-secondary">Not scheduled</dd>
         <% end %>
         <dt class="col-5">Keeping</dt>
         <% if schedule && !schedule.off? %>
-        <dd class="col-7"><%= h(Hotdish::Web::BackupsPresenter.keeping_text(schedule)) %></dd>
+        <dd class="col-7"><%= h(Hotdish::Web::Presenters::BackupsPresenter.keeping_text(schedule)) %></dd>
         <% else %>
         <dd class="col-7 text-body-secondary">Nothing, backups are off</dd>
         <% end %>
         <dt class="col-5">Last drill</dt>
-        <% drill_tone, drill_text = Hotdish::Web::BackupsPresenter.drill_summary(page.last_drill) %>
+        <% drill_tone, drill_text = Hotdish::Web::Presenters::BackupsPresenter.drill_summary(page.last_drill) %>
         <dd class="col-7 mb-0<%= drill_tone == "danger" ? " text-danger-emphasis" : drill_tone == "secondary" ? " text-body-secondary" : "" %>"><%= h(drill_text) %></dd>
       </dl>
     </section>
@@ -102,11 +102,11 @@
       <p class="text-body-secondary mb-0">Nothing yet.</p>
       <% else %>
       <ol class="list-unstyled mb-0">
-        <% page.activity.first(Hotdish::Web::VMPresenter::EVENTS_SHOWN).each do |entry| %>
+        <% page.activity.first(Hotdish::Web::Presenters::VMPresenter::EVENTS_SHOWN).each do |entry| %>
         <% bad = entry.result == "failed" %>
         <li class="d-flex gap-3 mb-2">
-          <span class="font-monospace small text-body-secondary text-nowrap pt-1"><%= h(Hotdish::Web::VmPage.event_when(entry.ts)) %></span>
-          <span<%= bad ? %( class="text-danger-emphasis") : "" %>><% if href = entry.href %><a class="<%= bad ? "link-danger" : "link-body-emphasis" %>" href="<%= h(href) %>"><%= h(entry.what) %></a><% else %><%= h(entry.what) %><% end %><% if who = Hotdish::Web::VmPage.event_actor(entry.actor) %> <span class="text-body-secondary">by <%= h(who) %><% if source = entry.source_ip %> from <%= h(source) %><% end %></span><% end %></span>
+          <span class="font-monospace small text-body-secondary text-nowrap pt-1"><%= h(Hotdish::Web::Presenters::VmPage.event_when(entry.ts)) %></span>
+          <span<%= bad ? %( class="text-danger-emphasis") : "" %>><% if href = entry.href %><a class="<%= bad ? "link-danger" : "link-body-emphasis" %>" href="<%= h(href) %>"><%= h(entry.what) %></a><% else %><%= h(entry.what) %><% end %><% if who = Hotdish::Web::Presenters::VmPage.event_actor(entry.actor) %> <span class="text-body-secondary">by <%= h(who) %><% if source = entry.source_ip %> from <%= h(source) %><% end %></span><% end %></span>
         </li>
         <% end %>
       </ol>

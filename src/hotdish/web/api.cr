@@ -1,8 +1,8 @@
-require "../framework"
+require "./framework"
 require "json"
-require "../../vms/errors"
-require "../../vms/vm"
-require "../../host"
+require "../vms/errors"
+require "../vms/vm"
+require "../host"
 
 module Hotdish
   module Web

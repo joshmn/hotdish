@@ -1,5 +1,5 @@
 <% vm = page.vm %>
-<% path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<% path = Hotdish::Web::Presenters::VMPresenter.path(vm.name) %>
 <% usable = vm.ready? %>
 <% running = page.state == "running" %>
 <% locked = !usable || vm.protected? %>
@@ -59,10 +59,10 @@
     <div class="dropdown">
       <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">More</button>
       <ul class="dropdown-menu dropdown-menu-end">
-        <li><a class="dropdown-item" href="<%= h(Hotdish::Web::VMPresenter.settings_path(vm.name, "manage", "move")) %>">Move to another host</a></li>
-        <li><a class="dropdown-item" href="<%= h(Hotdish::Web::VMPresenter.settings_path(vm.name, "manage", "reinstall")) %>">Reinstall</a></li>
+        <li><a class="dropdown-item" href="<%= h(Hotdish::Web::Presenters::VMPresenter.settings_path(vm.name, "manage", "move")) %>">Move to another host</a></li>
+        <li><a class="dropdown-item" href="<%= h(Hotdish::Web::Presenters::VMPresenter.settings_path(vm.name, "manage", "reinstall")) %>">Reinstall</a></li>
         <li><hr class="dropdown-divider"></li>
-        <li><a class="dropdown-item text-danger-emphasis" href="<%= h(Hotdish::Web::VMPresenter.settings_path(vm.name, "manage", "delete")) %>">Delete</a></li>
+        <li><a class="dropdown-item text-danger-emphasis" href="<%= h(Hotdish::Web::Presenters::VMPresenter.settings_path(vm.name, "manage", "delete")) %>">Delete</a></li>
       </ul>
     </div>
     <% end %>
@@ -99,7 +99,7 @@
   </div>
 </dl>
 <ul class="nav nav-underline border-bottom mb-4 flex-nowrap overflow-x-auto text-nowrap tabs-scroll" data-tabs-scroll aria-label="VM sections">
-  <% Hotdish::Web::VMPresenter::TABS.each do |(key, label)| %>
-  <%= tab_link(label, Hotdish::Web::VMPresenter.tab_path(vm.name, key), page.tab == key) %>
+  <% Hotdish::Web::Presenters::VMPresenter::TABS.each do |(key, label)| %>
+  <%= tab_link(label, Hotdish::Web::Presenters::VMPresenter.tab_path(vm.name, key), page.tab == key) %>
   <% end %>
 </ul>

@@ -1,6 +1,6 @@
 <div class="row g-5">
   <div class="col-lg-3">
-    <%= side_nav(Hotdish::Web::HostPresenter.maintenance_items(row.id), page.tab, "Host maintenance sections") %>
+    <%= side_nav(Hotdish::Web::Presenters::HostPresenter.maintenance_items(row.id), page.tab, "Host maintenance sections") %>
   </div>
   <div class="col-lg-9">
     <% if page.tab == "updates" %>

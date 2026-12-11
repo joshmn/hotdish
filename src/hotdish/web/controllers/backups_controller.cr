@@ -71,7 +71,7 @@ module Hotdish
         def usage : String?
           title = "Backup storage"
           nav = "backups"
-          usage = ::Hotdish::Web::BackupUsage.build
+          usage = ::Hotdish::Web::Presenters::BackupUsage.build
           destination = Presenter.destination
           application_layout = Presenters::ApplicationLayout.load(context)
           render "backups/usage.ecr"
@@ -355,7 +355,7 @@ module Hotdish
         end
 
         alias BK = ::Hotdish::Backups
-        alias Presenter = ::Hotdish::Web::BackupsPresenter
+        alias Presenter = ::Hotdish::Web::Presenters::BackupsPresenter
 
         private def delete_backup(backup : BK::Backup, actor : ::Hotdish::Audit::Actor) : Int64
           raise BK::Error.new("only successful backups can be deleted") unless backup.restorable?

@@ -3,7 +3,7 @@ require "./support/http"
 require "../../src/hotdish/fake_host/fake_host"
 require "../local_host/support/builders"
 
-private alias Steps = Hotdish::Web::SetupSteps
+private alias Steps = Hotdish::Web::Presenters::SetupSteps
 
 private def facts(ip : String? = "203.0.113.26", scripts : Array(String) = [] of String, baseline : Bool = false, firewalls : Array(String) = [] of String, tailscale : Bool = false) : Steps::Facts
   Steps::Facts.new(ip, 80_i64, "Ubuntu 24.04", scripts, baseline, firewalls, tailscale)
@@ -31,7 +31,7 @@ private def emitted(host : Hotdish::FakeHost, spec : Hotdish::HostTypes::Provisi
   reporter.updates.map(&.phase)
 end
 
-describe Hotdish::Web::SetupSteps do
+describe Hotdish::Web::Presenters::SetupSteps do
   describe "phase coverage" do
     it "names a step for every phase a FakeHost create emits" do
       host = Hotdish::FakeHost.new(1_i64, "fake", 0.0, 7)
@@ -267,7 +267,7 @@ describe Hotdish::Web::SetupSteps do
   describe "the provisioning page" do
     it "renders the step list, the log tools and keeps the job hooks" do
       vm = WebSpec.vm(status: "provisioning")
-      page = Hotdish::Web::VmPage.new(vm, "overview")
+      page = Hotdish::Web::Presenters::VmPage.new(vm, "overview")
       page.host_name = "local"
       page.image_name = "ubuntu-24.04"
       page.script_names = ["20-node"]
@@ -298,7 +298,7 @@ describe Hotdish::Web::SetupSteps do
       vm = WebSpec.vm(status: "provisioning")
       Hotdish.db.writer.exec("INSERT INTO jobs (id, host_id, kind, status, actor) VALUES (31, 1, 'vm.create', 'running', 'josh')")
       Hotdish.db.writer.exec("INSERT INTO job_phases (job_id, phase, at) VALUES (31, 'preparing disk', 100), (31, 'writing the cloud-init settings', 102)")
-      page = Hotdish::Web::VmPage.new(vm, "overview")
+      page = Hotdish::Web::Presenters::VmPage.new(vm, "overview")
       page.host_name = "local"
       page.image_name = "ubuntu-24.04"
       page.active_job = WebSpec.job(id: 31_i64)
@@ -306,7 +306,7 @@ describe Hotdish::Web::SetupSteps do
       html.should contain(%(data-step="cloud_init" data-status="running"))
       html.should contain("bg-warning-subtle")
       html.should contain(%(aria-current="step"))
-      failed = Hotdish::Web::VmPage.new(WebSpec.vm(status: "failed"), "overview")
+      failed = Hotdish::Web::Presenters::VmPage.new(WebSpec.vm(status: "failed"), "overview")
       failed.host_name = "local"
       failed.image_name = "ubuntu-24.04"
       failed.failed_job = WebSpec.job(id: 31_i64, status: "failed", error: "disk full")

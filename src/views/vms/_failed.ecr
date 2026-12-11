@@ -48,7 +48,7 @@
 
 <div class="modal fade" id="modal_cleanup" tabindex="-1" aria-labelledby="modal_cleanup_title" aria-hidden="true">
   <div class="modal-dialog">
-    <form class="modal-content" method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/cleanup" data-confirm-name="<%= h(vm.name) %>">
+    <form class="modal-content" method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/cleanup" data-confirm-name="<%= h(vm.name) %>">
       <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_cleanup_title">Clean up <%= h(vm.name) %></h2>

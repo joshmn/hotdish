@@ -3,7 +3,7 @@ require "../controller"
 require "json"
 require "uri"
 require "../helpers"
-require "../presenters/params"
+require "../params"
 require "../presenters/records"
 require "../presenters/vm_page"
 require "../presenters/chart_controls"
@@ -13,12 +13,12 @@ require "../presenters/vm_move"
 require "../presenters/job_text"
 require "../presenters/vm_presenter"
 require "../presenters/vm_events"
-require "../presenters/api"
-require "../presenters/pages"
+require "../api"
+require "../pages"
 require "../presenters/delete_preview"
 require "../presenters/setup_steps"
 require "../presenters/vm_list"
-require "../presenters/bulk_actions"
+require "../bulk_actions"
 require "../presenters/placement_presenter"
 require "../presenters/new_vm_sections"
 require "../../vms/service"
@@ -158,8 +158,8 @@ module Hotdish
 
         def new_vm : String
           wanted = request.query_params["host"]?.try(&.strip).presence
-          host_id = wanted.try { |value| VMPresenter.host_rows.find { |row| row.id.to_s == value || row.name == value }.try(&.id) }
-          new_page(CreateForm.defaults.copy_with(name: Hotdish::VMs::NameIdeas.suggest, host_id: host_id))
+          host_id = wanted.try { |value| Presenters::VMPresenter.host_rows.find { |row| row.id.to_s == value || row.name == value }.try(&.id) }
+          new_page(Forms::CreateForm.defaults.copy_with(name: Hotdish::VMs::NameIdeas.suggest, host_id: host_id))
         end
 
         def suggest_name : String
@@ -229,9 +229,9 @@ module Hotdish
 
         def api_events : String
           Api.vm(context) do |vm|
-            from, to = VmEvents.window(request.query_params["from"]?, request.query_params["to"]?)
-            {events: VmEvents.for(vm, from, to)}.to_json
-          rescue error : VmEvents::SpanError
+            from, to = Presenters::VmEvents.window(request.query_params["from"]?, request.query_params["to"]?)
+            {events: Presenters::VmEvents.for(vm, from, to)}.to_json
+          rescue error : Presenters::VmEvents::SpanError
             Api.fail(context, 400, error.message.to_s)
           end
         end
@@ -275,23 +275,23 @@ module Hotdish
         end
 
         def api_index : String
-          Api.call(context) { {vms: VMPresenter.rows(Hotdish::VMs::Repo.all).map { |row| VMPresenter.json(row) }}.to_json }
+          Api.call(context) { {vms: Presenters::VMPresenter.rows(Hotdish::VMs::Repo.all).map { |row| Presenters::VMPresenter.json(row) }}.to_json }
         end
 
         def api_os : String
-          Api.call(context) { {os: VMPresenter.os_json}.to_json }
+          Api.call(context) { {os: Presenters::VMPresenter.os_json}.to_json }
         end
 
         def api_placement : String
           Api.call(context) do
             response.headers["Cache-Control"] = "no-store"
             fields = Params.from_form(request.query_params)
-            PlacementPresenter.from_fields(fields, VMPresenter.host_rows).to_json
+            Presenters::PlacementPresenter.from_fields(fields, Presenters::VMPresenter.host_rows).to_json
           end
         end
 
         def api_show : String
-          Api.vm(context) { |vm| {vm: VMPresenter.current_json(vm)}.to_json }
+          Api.vm(context) { |vm| {vm: Presenters::VMPresenter.current_json(vm)}.to_json }
         end
 
         def api_create : String
@@ -302,9 +302,9 @@ module Hotdish
             response.status_code = 201
             if generated = choice.generated
               response.headers["Cache-Control"] = "no-store"
-              {job_id: job_id, vm: VMPresenter.current_json(vm), password: generated}.to_json
+              {job_id: job_id, vm: Presenters::VMPresenter.current_json(vm), password: generated}.to_json
             else
-              {job_id: job_id, vm: VMPresenter.current_json(vm)}.to_json
+              {job_id: job_id, vm: Presenters::VMPresenter.current_json(vm)}.to_json
             end
           end
         end
@@ -329,7 +329,7 @@ module Hotdish
           Api.vm(context) do |vm|
             change = Params.resize(Params.from_request(context))
             job_id = Hotdish::VMs::Service.resize(vm, change.vcpus, change.ram_mb, change.disk_gb, change.restart, actor(context))
-            {ok: true, job_id: job_id, vm: VMPresenter.current_json(vm)}.to_json
+            {ok: true, job_id: job_id, vm: Presenters::VMPresenter.current_json(vm)}.to_json
           end
         end
 
@@ -369,7 +369,7 @@ module Hotdish
 
         def api_integrations : String
           Api.vm(context) do |vm|
-            {integrations: Hotdish::GuestIntegrations.rows(vm).map { |row| VMPresenter.integration_json(row) }}.to_json
+            {integrations: Hotdish::GuestIntegrations.rows(vm).map { |row| Presenters::VMPresenter.integration_json(row) }}.to_json
           end
         end
 
@@ -400,7 +400,7 @@ module Hotdish
         def api_delete_preview : String
           Api.vm(context) do |vm|
             host_name = Hotdish::Hosts.get?(vm.host_id).try(&.name) || "its host"
-            Hotdish::Web::DeletePreview.build(vm, host_name).to_json
+            Hotdish::Web::Presenters::DeletePreview.build(vm, host_name).to_json
           end
         end
 
@@ -454,7 +454,7 @@ module Hotdish
             fields = Params.from_request(context)
             on = Params.bool(Params.text(fields, "protected"), true)
             Hotdish::VMs::Service.set_protected(vm, on, Params.text(fields, "confirm_name", "typed_name"), actor(context))
-            {ok: true, vm: VMPresenter.current_json(vm)}.to_json
+            {ok: true, vm: Presenters::VMPresenter.current_json(vm)}.to_json
           end
         end
 
@@ -462,7 +462,7 @@ module Hotdish
           Api.vm(context) do |vm|
             value = Params.from_request(context)["notes"]?
             Hotdish::VMs::Service.update_notes(vm, value.is_a?(String) ? value : "", actor(context))
-            {ok: true, vm: VMPresenter.current_json(vm)}.to_json
+            {ok: true, vm: Presenters::VMPresenter.current_json(vm)}.to_json
           end
         end
 
@@ -519,7 +519,7 @@ module Hotdish
         def api_power(action : String) : String
           Api.vm(context) do |vm|
             run_power(vm, action)
-            {ok: true, vm: VMPresenter.current_json(vm)}.to_json
+            {ok: true, vm: Presenters::VMPresenter.current_json(vm)}.to_json
           end
         end
 
@@ -547,12 +547,12 @@ module Hotdish
         def index : String
           title = "VMs"
           nav = "vms"
-          hosts = VMPresenter.host_rows
-          list = VmList::Params.from(request.query_params)
-          os_labels = VMPresenter.os_labels
+          hosts = Presenters::VMPresenter.host_rows
+          list = Presenters::VmList::Params.from(request.query_params)
+          os_labels = Presenters::VMPresenter.os_labels
           now = Time.utc.to_unix
-          all_rows = VMPresenter.rows(Hotdish::VMs::Repo.all)
-          systems = VmList.systems(all_rows, os_labels)
+          all_rows = Presenters::VMPresenter.rows(Hotdish::VMs::Repo.all)
+          systems = Presenters::VmList.systems(all_rows, os_labels)
           systems << list.system unless list.system.empty? || systems.includes?(list.system)
           counts = {
             "all"       => all_rows.size,
@@ -560,11 +560,11 @@ module Hotdish
             "stopped"   => all_rows.count { |row| row.state == "shut_off" },
             "attention" => all_rows.count(&.needs_attention?),
           }
-          rows = VmList.sort(VmList.filter(all_rows, list, os_labels, now), list)
+          rows = Presenters::VmList.sort(Presenters::VmList.filter(all_rows, list, os_labels, now), list)
           filtered = list.filtered?
           since = Hotdish::VMs::Repo.state_changed_all
-          failed_times = VmList.failed_at(rows.select(&.backup_failed).map(&.vm.id))
-          step_notes = rows.select { |row| row.state == "provisioning" }.to_h { |row| {row.vm.id, SetupSteps.progress_for(row.vm, VmList.os_label(row, os_labels))} }
+          failed_times = Presenters::VmList.failed_at(rows.select(&.backup_failed).map(&.vm.id))
+          step_notes = rows.select { |row| row.state == "provisioning" }.to_h { |row| {row.vm.id, Presenters::SetupSteps.progress_for(row.vm, Presenters::VmList.os_label(row, os_labels))} }
           left_alone = Hotdish::VMs::Import.ignored
           skipped = left_alone.map(&.uuid).to_set
           outside = hosts.flat_map do |host|
@@ -583,12 +583,12 @@ module Hotdish
 
         def bulk : String
           fields = Params.from_form(RequestData.form(context))
-          back = VmList::Params.from(RequestData.form(context)).path
+          back = Presenters::VmList::Params.from(RequestData.form(context)).path
           begin
             outcome = BulkActions.run(Params.text(fields, "action") || "", Params.list(fields, "vm_names") || [] of String, actor(context))
             redirect_with(context, back, outcome.flash_kind, outcome.flash_text)
           rescue error : Hotdish::VMs::ValidationError
-            redirect_with(context, back, "danger", VMPresenter.sentence(error.message))
+            redirect_with(context, back, "danger", Presenters::VMPresenter.sentence(error.message))
           end
         end
 
@@ -599,19 +599,19 @@ module Hotdish
           end
         end
 
-        def new_page(form : CreateForm = CreateForm.defaults, errors : Array(String) = [] of String) : String
+        def new_page(form : Forms::CreateForm = Forms::CreateForm.defaults, errors : Array(String) = [] of String) : String
           title = "New VM"
           nav = "vms"
-          hosts = VMPresenter.host_rows
+          hosts = Presenters::VMPresenter.host_rows
           open_ids = hosts.select(&.accepts_new_vms).map(&.id).to_set
           images = Hotdish::VMs::Images.enabled
           saved_scripts = Hotdish::VMs::Scripts.all.reject(&.builtin?)
           firewalls = Hotdish::Firewalls::Repo.all
           keys = Hotdish::SSHKeys.all
-          free_addresses, ip_truncated = VMPresenter.free_addresses(nil)
+          free_addresses, ip_truncated = Presenters::VMPresenter.free_addresses(nil)
           free_addresses = free_addresses.select { |free| open_ids.includes?(free.host_id) }
-          private_choices = VMPresenter.private_choices.select { |choice| open_ids.includes?(choice.host_id) }
-          placement = PlacementPresenter.for_form(form, hosts)
+          private_choices = Presenters::VMPresenter.private_choices.select { |choice| open_ids.includes?(choice.host_id) }
+          placement = Presenters::PlacementPresenter.for_form(form, hosts)
           context.page.scripts = "js/vms.js js/new_vm.js"
           creation = Presenters::VMCreation.new(form, errors, hosts, keys, free_addresses, private_choices, firewalls, saved_scripts, placement)
           application_layout = Presenters::ApplicationLayout.load(context)
@@ -628,14 +628,14 @@ module Hotdish
               flash(context, "success", "Creating #{vm.name}.")
               return password_page(vm, generated, true, params.ssh_password)
             end
-            redirect_with(context, VMPresenter.path(vm.name), "success", "Creating #{vm.name}.")
+            redirect_with(context, Presenters::VMPresenter.path(vm.name), "success", "Creating #{vm.name}.")
           rescue error : Hotdish::VMs::CapacityError
             response.status_code = 409
-            new_page(CreateForm.from_fields(fields), error.reasons.map { |reason| VMPresenter.sentence(reason) })
+            new_page(Forms::CreateForm.from_fields(fields), error.reasons.map { |reason| Presenters::VMPresenter.sentence(reason) })
           rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
             Log.warn { "couldn't create a VM: #{error.message}" }
             response.status_code = Api.status_for(error)
-            new_page(CreateForm.from_fields(fields), [VMPresenter.sentence(error.message)])
+            new_page(Forms::CreateForm.from_fields(fields), [Presenters::VMPresenter.sentence(error.message)])
           end
         end
 
@@ -646,15 +646,15 @@ module Hotdish
           section = request.matched_route.params["section"]?
           tab = section ? "settings" : request.matched_route.params["tab"]?
           unless forced_tab
-            if target = VMPresenter.redirect_for(vm.name, tab, section, context.request.query_params)
+            if target = Presenters::VMPresenter.redirect_for(vm.name, tab, section, context.request.query_params)
               Web.redirect(context, target, 301)
               return ""
             end
-            unless VMPresenter.page_exists?(tab, section)
-              return Pages.not_found(context, "vms", "Page not found", "#{vm.name} doesn't have that page.", VMPresenter.path(vm.name), "Back to #{vm.name}")
+            unless Presenters::VMPresenter.page_exists?(tab, section)
+              return Pages.not_found(context, "vms", "Page not found", "#{vm.name} doesn't have that page.", Presenters::VMPresenter.path(vm.name), "Back to #{vm.name}")
             end
           end
-          page = VMPresenter.page(vm, forced_tab || tab || "overview", request.query_params["range"]? || "", request.query_params["month"]?, request.query_params["from"]?, request.query_params["to"]?, section)
+          page = Presenters::VMPresenter.page(vm, forced_tab || tab || "overview", request.query_params["range"]? || "", request.query_params["month"]?, request.query_params["from"]?, request.query_params["to"]?, section)
           page.error = error
           page.agent_dead = agent_dead
           title = vm.name
@@ -714,10 +714,10 @@ module Hotdish
           with_vm do |vm|
             fields = Params.from_form(RequestData.form(context))
             job_id = Hotdish::VMs::Service.change_ip(vm, Params.address(fields), actor(context), Params.family(fields))
-            redirect_with(context, VMPresenter.path(vm.name), "success", "Changing the address of #{vm.name} (job #{job_id}).")
+            redirect_with(context, Presenters::VMPresenter.path(vm.name), "success", "Changing the address of #{vm.name} (job #{job_id}).")
           rescue error : Hotdish::VMs::AgentDeadError
             response.status_code = 409
-            show(VMPresenter.sentence(error.message), true, "network")
+            show(Presenters::VMPresenter.sentence(error.message), true, "network")
           end
         end
 
@@ -741,7 +741,7 @@ module Hotdish
           with_vm do |vm|
             command = Params.command(Params.from_form(RequestData.form(context)))
             result = Hotdish::VMs::Service.run_command(vm, command, actor(context))
-            redirect_with(context, VMPresenter.settings_path(vm.name, "setup", "run-command"), result.success? ? "success" : "warning", VMPresenter.run_summary(result))
+            redirect_with(context, Presenters::VMPresenter.settings_path(vm.name, "setup", "run-command"), result.success? ? "success" : "warning", Presenters::VMPresenter.run_summary(result))
           end
         end
 
@@ -771,14 +771,14 @@ module Hotdish
             ids = Params.firewall_ids(Params.from_form(RequestData.form(context)))
             job_id = Hotdish::Firewalls::Service.assign(vm, ids, actor(context))
             message = ids.empty? ? "Taking the firewall off #{vm.name} (job #{job_id})." : "Updating the firewall on #{vm.name} (job #{job_id})."
-            redirect_with(context, VMPresenter.path(vm.name, "/network#firewall"), "success", message)
+            redirect_with(context, Presenters::VMPresenter.path(vm.name, "/network#firewall"), "success", message)
           end
         end
 
         def retry_firewalls : String
           with_vm do |vm|
             job_id = Hotdish::Firewalls::Service.retry(vm, actor(context))
-            redirect_with(context, VMPresenter.path(vm.name, "/network#firewall"), "success", "Retrying the firewall on #{vm.name} (job #{job_id}).")
+            redirect_with(context, Presenters::VMPresenter.path(vm.name, "/network#firewall"), "success", "Retrying the firewall on #{vm.name} (job #{job_id}).")
           end
         end
 
@@ -815,14 +815,14 @@ module Hotdish
             if generated = choice.generated
               next password_page(vm, generated, false, Hotdish::VMs::Passwords.state(vm.id).ssh)
             end
-            redirect_with(context, VMPresenter.settings_path(vm.name, "access", "password"), "success", "Changed the password on #{vm.name}.")
+            redirect_with(context, Presenters::VMPresenter.settings_path(vm.name, "access", "password"), "success", "Changed the password on #{vm.name}.")
           end
         end
 
         def remove_password : String
           with_vm do |vm|
             Hotdish::VMs::Service.remove_password(vm, actor(context))
-            redirect_with(context, VMPresenter.settings_path(vm.name, "access", "password"), "success", "Removed the password on #{vm.name}. SSH keys are the only way in now.")
+            redirect_with(context, Presenters::VMPresenter.settings_path(vm.name, "access", "password"), "success", "Removed the password on #{vm.name}. SSH keys are the only way in now.")
           end
         end
 
@@ -837,7 +837,7 @@ module Hotdish
           with_vm do |vm|
             fields = Params.from_form(RequestData.form(context))
             Hotdish::VMs::Service.reinstall(vm, Params.reinstall(fields), Params.confirm_name(fields), actor(context))
-            redirect_with(context, VMPresenter.path(vm.name), "success", "Reinstalling #{vm.name}.")
+            redirect_with(context, Presenters::VMPresenter.path(vm.name), "success", "Reinstalling #{vm.name}.")
           end
         end
 
@@ -856,7 +856,7 @@ module Hotdish
             begin
               plan = Hotdish::VMs::Move.check(vm, host_id, request.query_params["address"]?.presence)
             rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
-              check_error = VMPresenter.sentence(error.message)
+              check_error = Presenters::VMPresenter.sentence(error.message)
             end
           end
           context.page.scripts = "js/vms.js"
@@ -881,7 +881,7 @@ module Hotdish
             limits = Params.limits(Params.from_form(RequestData.form(context)), Hotdish::VMs::Service.limits(vm))
             Hotdish::VMs::Service.set_limits(vm, limits, actor(context))
             message = limits.none? ? "#{vm.name} has no speed limits now." : "Saved. Speed limits are in effect on #{vm.name}."
-            redirect_with(context, VMPresenter.settings_path(vm.name, "resources", "speed-limits"), "success", message)
+            redirect_with(context, Presenters::VMPresenter.settings_path(vm.name, "resources", "speed-limits"), "success", message)
           end
         end
 
@@ -895,7 +895,7 @@ module Hotdish
                       else
                         "Saved. #{vm.name} picks up the new features when it starts."
                       end
-            redirect_with(context, VMPresenter.settings_path(vm.name, "setup", "vm-setup"), "success", message)
+            redirect_with(context, Presenters::VMPresenter.settings_path(vm.name, "setup", "vm-setup"), "success", message)
           end
         end
 
@@ -916,8 +916,8 @@ module Hotdish
             fields = Params.from_form(RequestData.form(context))
             result = Hotdish::VMs::Service.change_config(vm, Params.text(fields, "cpu_mode"), Params.flag(fields, "watchdog"), Params.flag(fields, "autostart"), actor(context), Params.flag(fields, "return_memory"))
             message = result.pending.waiting? ? "Saved. The changes wait for #{vm.name} to restart. The top of the page lists what's waiting." : "Saved."
-            message = ([message] + result.notes.map { |note| VMPresenter.sentence(note) }).join(" ")
-            redirect_with(context, VMPresenter.settings_path(vm.name, "setup", "vm-config"), result.notes.empty? ? "success" : "warning", message)
+            message = ([message] + result.notes.map { |note| Presenters::VMPresenter.sentence(note) }).join(" ")
+            redirect_with(context, Presenters::VMPresenter.settings_path(vm.name, "setup", "vm-config"), result.notes.empty? ? "success" : "warning", message)
           end
         end
 
@@ -939,7 +939,7 @@ module Hotdish
 
         def schedule_restart : String
           with_vm do |vm|
-            at = VMPresenter.parse_datetime(Params.text(Params.from_form(RequestData.form(context)), "at"))
+            at = Presenters::VMPresenter.parse_datetime(Params.text(Params.from_form(RequestData.form(context)), "at"))
             scheduled = Hotdish::VMs::Restarts.schedule(vm, at, actor(context))
             redirect_with(context, back_path(vm), "success", "Scheduled a restart of #{vm.name} for #{timestamp(scheduled.run_at)}.")
           end

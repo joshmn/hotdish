@@ -1,7 +1,7 @@
 require "json"
 require "../presenters/vm_presenter"
-require "../presenters/api"
-require "../presenters/pages"
+require "../api"
+require "../pages"
 require "../presenters/job_subjects"
 require "../presenters/upcoming"
 

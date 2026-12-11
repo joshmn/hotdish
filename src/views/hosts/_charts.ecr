@@ -1,4 +1,4 @@
-<% period_action = Hotdish::Web::HostPresenter.path(row.id, "charts") %>
+<% period_action = Hotdish::Web::Presenters::HostPresenter.path(row.id, "charts") %>
 <%= render partial: "monitoring/_period.ecr" %>
 <div data-monitoring="host" data-host-id="<%= row.id %>" data-range="<%= h(page.range) %>"<% if (chart_from = page.range_from) && (chart_to = page.range_to) %> data-from="<%= chart_from %>" data-to="<%= chart_to %>"<% end %>>
   <div class="row row-cols-1 row-cols-xl-2 g-5 mb-5">

@@ -19,16 +19,16 @@ module Hotdish
         def index : String
           title = "Dashboard"
           nav = "dashboard"
-          hosts = VMPresenter.host_rows(with_stats: true)
-          alerts = DashboardPresenter.alerts
-          rows = VMPresenter.rows(Hotdish::VMs::Repo.all)
-          medium = CapacityPresenter.preset
-          rooms = hosts.each_with_object({} of Int64 => CapacityPresenter::HostRoom) do |host, found|
+          hosts = Presenters::VMPresenter.host_rows(with_stats: true)
+          alerts = Presenters::DashboardPresenter.alerts
+          rows = Presenters::VMPresenter.rows(Hotdish::VMs::Repo.all)
+          medium = Presenters::CapacityPresenter.preset
+          rooms = hosts.each_with_object({} of Int64 => Presenters::CapacityPresenter::HostRoom) do |host, found|
             next unless host.online?
-            CapacityPresenter.for_host(host.id, host.accepts_new_vms, medium).try { |room| found[host.id] = room }
+            Presenters::CapacityPresenter.for_host(host.id, host.accepts_new_vms, medium).try { |room| found[host.id] = room }
           end
-          attention = DashboardPresenter.attention(Presenters::HostInventory.rows, alerts, rows, rooms)
-          recent = DashboardPresenter.activity_entries(::Hotdish::Jobs.recent(DashboardPresenter::ACTIVITY_SCAN))
+          attention = Presenters::DashboardPresenter.attention(Presenters::HostInventory.rows, alerts, rows, rooms)
+          recent = Presenters::DashboardPresenter.activity_entries(::Hotdish::Jobs.recent(Presenters::DashboardPresenter::ACTIVITY_SCAN))
           dashboard = Presenters::DashboardPage.build(hosts, rows, attention, recent, rooms, medium)
           context.page.scripts = "js/dashboard.js"
           application_layout = Presenters::ApplicationLayout.load(context)

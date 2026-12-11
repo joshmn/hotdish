@@ -1,18 +1,18 @@
 require "./support/http"
 
-private def host_view_page(tab : String = "overview") : Hotdish::Web::HostPage
+private def host_view_page(tab : String = "overview") : Hotdish::Web::Presenters::HostPage
   WebHttp.setup
   row = Hotdish::Web::Presenters::HostInventory.rows.first
-  Hotdish::Web::HostPage.new(row, tab)
+  Hotdish::Web::Presenters::HostPage.new(row, tab)
 end
 
 describe Hotdish::Web::Presenters::HostDetails do
   it "groups charts and prepares typed hardening choices before rendering" do
     page = host_view_page("charts")
     page.charts = [
-      Hotdish::Web::ChartSpec.new("CPU", "percent", "[]"),
-      Hotdish::Web::ChartSpec.new("Temperatures", "celsius", "[]"),
-      Hotdish::Web::ChartSpec.new("CPU sensors", "celsius", "[]", detail: true),
+      Hotdish::Web::Presenters::ChartSpec.new("CPU", "percent", "[]"),
+      Hotdish::Web::Presenters::ChartSpec.new("Temperatures", "celsius", "[]"),
+      Hotdish::Web::Presenters::ChartSpec.new("CPU sensors", "celsius", "[]", detail: true),
     ]
     page.overrides = {"ssh_listen" => "closed"}
     page.panel_values = Hotdish::HostHardening::Policy.defaults
@@ -29,7 +29,7 @@ describe Hotdish::Web::Presenters::HostDetails do
   it "keeps header hardware and CPU defaults consistent for the prepared page" do
     page = host_view_page("settings")
     hardware = Hotdish::HostTypes::Hardware.new(cpu_model: "Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz", threads: 128)
-    page.hardware = Hotdish::Web::HardwarePresenter::Report.new(hardware, 123_i64)
+    page.hardware = Hotdish::Web::Presenters::HardwarePresenter::Report.new(hardware, 123_i64)
     Hotdish::Settings.set("vm.cpu_mode", "host-model")
     details = Hotdish::Web::Presenters::HostDetails.new(page)
     details.hardware_text.not_nil!.should contain("6338")

@@ -1,5 +1,5 @@
 <% if install = details.iso_install %>
-<% vm_path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<% vm_path = Hotdish::Web::Presenters::VMPresenter.path(vm.name) %>
 <% iso_primary = details.iso_primary %>
 <% iso_v6 = details.iso_v6 %>
 <section class="card mb-4" id="iso-install">

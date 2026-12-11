@@ -1,4 +1,4 @@
-<% path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<% path = Hotdish::Web::Presenters::VMPresenter.path(vm.name) %>
 <nav aria-label="breadcrumb">
   <ol class="breadcrumb">
     <li class="breadcrumb-item"><a href="/vms">VMs</a></li>
@@ -171,7 +171,7 @@
         <button class="btn btn-primary" type="button" disabled>Move <%= h(vm.name) %></button>
         <% end %>
         <a class="btn btn-outline-secondary" href="<%= h(path) %>/move?to=<%= current.target_id %>#check">Check again</a>
-        <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.settings_path(vm.name, "manage")) %>">Cancel</a>
+        <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::Presenters::VMPresenter.settings_path(vm.name, "manage")) %>">Cancel</a>
       </div>
     </section>
 

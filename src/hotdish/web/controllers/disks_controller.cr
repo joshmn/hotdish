@@ -1,9 +1,9 @@
 require "../controller"
 require "json"
 require "../helpers"
-require "../presenters/params"
+require "../params"
 require "../presenters/vm_presenter"
-require "../presenters/api"
+require "../api"
 require "../../vms/disks"
 require "./vm_resource_controller"
 
@@ -93,7 +93,7 @@ module Hotdish
         end
 
         def settings(vm : Hotdish::VMs::VM) : String
-          VMPresenter.settings_path(vm.name, "resources", "disks")
+          Presenters::VMPresenter.settings_path(vm.name, "resources", "disks")
         end
 
         def json(disk : Hotdish::VMs::Disks::Disk) : NamedTuple(name: String, size_gb: Int64, target: String, device: String, by_id: String, formatted: Bool, mount_point: String?, waiting_for_start: Bool, created_at: Int64)

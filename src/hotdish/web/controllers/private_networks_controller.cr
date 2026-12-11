@@ -1,10 +1,11 @@
 require "../presenters/private_network_listing"
 require "../controller"
+require "../presenters/job_row"
 require "json"
 require "uri"
 require "../helpers"
-require "../presenters/api"
-require "../presenters/pages"
+require "../api"
+require "../pages"
 require "../presenters/job_text"
 require "../presenters/job_subjects"
 require "../../private_networks"
@@ -260,7 +261,7 @@ module Hotdish
           all_candidates_running = candidates.all?(&.running)
           host_vm_count = Hotdish::VMs::Repo.for_host(network.host_id).size
           recent_jobs = Hotdish::Jobs.for_subject(Hotdish::Jobs::Subject::PRIVATE_NETWORK, network.id, 20)
-          subject_paths = JobSubjects.paths_for(recent_jobs)
+          subject_paths = Presenters::JobSubjects.paths_for(recent_jobs)
           recent_places = Hotdish::Jobs::Slots.places(recent_jobs.select(&.waiting?).map(&.id))
           recent_rows = Presenters::JobRow.build_all(recent_jobs, subject_paths, recent_places)
           application_layout = Presenters::ApplicationLayout.load(context)

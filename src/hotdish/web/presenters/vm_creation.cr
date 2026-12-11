@@ -33,7 +33,7 @@ module Hotdish
         getter default_backup_text : String
         getter capacity_rows : Array({String, String, String})
 
-        def initialize(form : CreateForm, errors : Array(String), hosts : Array(HostRow), keys : Array(SSHKeys::Key), free_addresses : Array(FreeAddress), private_choices : Array(PrivateChoice), firewalls : Array(Firewalls::Firewall), saved_scripts : Array(Hotdish::VMs::Script), placement : PlacementPresenter::Result?)
+        def initialize(form : Forms::CreateForm, errors : Array(String), hosts : Array(HostRow), keys : Array(SSHKeys::Key), free_addresses : Array(FreeAddress), private_choices : Array(PrivateChoice), firewalls : Array(Firewalls::Firewall), saved_scripts : Array(Hotdish::VMs::Script), placement : PlacementPresenter::Result?)
           @available = hosts.any?(&.accepts_new_vms)
           sizes = VMPresenter.size_choices
           @preset = VMPresenter.size_preset(form.vcpus, form.ram, form.disk, sizes)

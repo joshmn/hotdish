@@ -1,9 +1,9 @@
 require "../controller"
 require "json"
 require "../helpers"
-require "../presenters/params"
+require "../params"
 require "../presenters/vm_presenter"
-require "../presenters/api"
+require "../api"
 require "../../vms/import"
 require "../../vms/service/import"
 
@@ -74,12 +74,12 @@ module Hotdish
           begin
             survey = Hotdish::VMs::Import.survey(host_id)
           rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
-            problem = VMPresenter.sentence(error.message)
+            problem = Presenters::VMPresenter.sentence(error.message)
           end
           title = "Bring in VMs"
           nav = "hosts"
-          restart_zone = Upcoming.zone_label
-          restart_at = VMPresenter.datetime_value(VMPresenter.default_restart_at)
+          restart_zone = Presenters::Upcoming.zone_label
+          restart_at = Presenters::VMPresenter.datetime_value(Presenters::VMPresenter.default_restart_at)
           application_layout = Presenters::ApplicationLayout.load(context)
           render "hosts/bring_in.ecr"
         end
@@ -96,7 +96,7 @@ module Hotdish
           redirect_with(context, "/jobs/#{job_id}", "success", message)
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
           Log.warn { "couldn't start bringing in vms: #{error.message}" }
-          page(VMPresenter.sentence(error.message))
+          page(Presenters::VMPresenter.sentence(error.message))
         end
 
         def leave_alone(ignore : Bool) : String
@@ -111,7 +111,7 @@ module Hotdish
             redirect_with(context, back(fields), "success", "Hot Dish will list that VM again.")
           end
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
-          redirect_with(context, back(Params.from_form(RequestData.form(context))), "error", VMPresenter.sentence(error.message))
+          redirect_with(context, back(Params.from_form(RequestData.form(context))), "error", Presenters::VMPresenter.sentence(error.message))
         end
 
         def picks(fields : Params::Fields) : Array(Hotdish::VMs::Service::ImportPick)

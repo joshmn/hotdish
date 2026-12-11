@@ -1,7 +1,7 @@
 require "./support/http"
 
-private def settings_page(vm : Hotdish::VMs::VM) : Hotdish::Web::VmPage
-  page = Hotdish::Web::VmPage.new(vm, "settings")
+private def settings_page(vm : Hotdish::VMs::VM) : Hotdish::Web::Presenters::VmPage
+  page = Hotdish::Web::Presenters::VmPage.new(vm, "settings")
   page.section = "manage"
   page.host_name = "local"
   page.image_name = "ubuntu-24.04"

@@ -1,5 +1,5 @@
 <% actions_vm = page.vm %>
-<% actions_base = Hotdish::Web::VMPresenter.path(actions_vm.name) %>
+<% actions_base = Hotdish::Web::Presenters::VMPresenter.path(actions_vm.name) %>
 <% actions_limit = details.snapshot_limit %>
 <% actions_full = page.snapshots.size >= actions_limit %>
 <% actions_busy = !page.active_job.nil? %>
@@ -7,7 +7,7 @@
 <button class="btn btn-outline-secondary text-nowrap" type="button" data-bs-toggle="modal" data-bs-target="#modal_take_snapshot">Take a snapshot</button>
 <form method="post" action="/backups/vms/<%= h(URI.encode_path_segment(actions_vm.name)) %>/backup">
   <%= csrf_field(context) %>
-  <input type="hidden" name="return" value="<%= h(Hotdish::Web::BackupsPresenter.vm_tab_path(actions_vm.name)) %>">
+  <input type="hidden" name="return" value="<%= h(Hotdish::Web::Presenters::BackupsPresenter.vm_tab_path(actions_vm.name)) %>">
   <button class="btn btn-outline-secondary text-nowrap" type="submit"<%= actions_backup_ok ? "" : " disabled" %>>Back up now</button>
 </form>
 <div class="modal fade" id="modal_take_snapshot" tabindex="-1" aria-labelledby="modal_take_snapshot_title" aria-hidden="true">

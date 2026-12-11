@@ -2,7 +2,7 @@
 <section class="mb-5" id="move">
   <h2 class="h5 mb-1">Move to another host</h2>
   <p class="text-body-secondary">Copies the VM to another host and starts it there. It's off while the disk copies, and it gets a new public IP address from the new host. Its Tailscale address, firewall, backups and history come along.</p>
-  <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/move">Move <%= h(vm.name) %></a>
+  <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/move">Move <%= h(vm.name) %></a>
 </section>
 
 <section class="border-top pt-4 mb-5" id="reinstall">
@@ -34,7 +34,7 @@
 <% unless vm.protected? %>
 <div class="modal fade" id="modal_delete_vm" tabindex="-1" aria-labelledby="modal_delete_vm_title" aria-hidden="true">
   <div class="modal-dialog">
-    <form class="modal-content" method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/delete" data-confirm-name="<%= h(vm.name) %>">
+    <form class="modal-content" method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/delete" data-confirm-name="<%= h(vm.name) %>">
       <%= csrf_field(context) %>
       <div class="modal-header">
         <h2 class="modal-title h5" id="modal_delete_vm_title">Delete <%= h(vm.name) %></h2>

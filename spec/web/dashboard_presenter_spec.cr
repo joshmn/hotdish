@@ -1,7 +1,7 @@
 require "./support/all"
 require "../../src/hotdish/web/controllers/hosts_controller"
 
-private alias Attention = Hotdish::Web::DashboardPresenter::Attention
+private alias Attention = Hotdish::Web::Presenters::DashboardPresenter::Attention
 
 private def host_row(name : String = "rack", status : String = "online", version : String? = Hotdish::VERSION, hardening : Bool = false, id : Int64 = 2_i64, last_seen : Int64? = nil) : Hotdish::Web::Presenters::HostInventory::Row
   Hotdish::Web::Presenters::HostInventory::Row.new(id, name, "remote", status, version, "amd64", last_seen, 0_i64, 0_i64, false, false, false, "", needs_hardening: hardening)
@@ -12,7 +12,7 @@ private def add_vm(name : String = "web01") : Hotdish::VMs::VM
   Hotdish::VMs::Repo.find_by_name!(name)
 end
 
-private def rows_for(vms : Array(Hotdish::VMs::VM)) : Array(Hotdish::Web::VmRow)
+private def rows_for(vms : Array(Hotdish::VMs::VM)) : Array(Hotdish::Web::Presenters::VmRow)
   vms.map { |vm| WebSpec.row(vm) }
 end
 
@@ -20,11 +20,11 @@ private def titles(items : Array(Attention)) : Array(String)
   items.map(&.title)
 end
 
-private def attention(hosts : Array(Hotdish::Web::Presenters::HostInventory::Row) = [] of Hotdish::Web::Presenters::HostInventory::Row, alerts : Array(Hotdish::Web::AlertRow) = [] of Hotdish::Web::AlertRow, vms : Array(Hotdish::Web::VmRow) = [] of Hotdish::Web::VmRow) : Array(Attention)
-  Hotdish::Web::DashboardPresenter.attention(hosts, alerts, vms)
+private def attention(hosts : Array(Hotdish::Web::Presenters::HostInventory::Row) = [] of Hotdish::Web::Presenters::HostInventory::Row, alerts : Array(Hotdish::Web::Presenters::AlertRow) = [] of Hotdish::Web::Presenters::AlertRow, vms : Array(Hotdish::Web::Presenters::VmRow) = [] of Hotdish::Web::Presenters::VmRow) : Array(Attention)
+  Hotdish::Web::Presenters::DashboardPresenter.attention(hosts, alerts, vms)
 end
 
-describe Hotdish::Web::DashboardPresenter do
+describe Hotdish::Web::Presenters::DashboardPresenter do
   before_each do
     Hotdish::Settings.set("backup.age_key_confirmed", "true")
   end
@@ -34,7 +34,7 @@ describe Hotdish::Web::DashboardPresenter do
   end
 
   it "turns firing alerts into danger items that link to monitoring" do
-    alert = Hotdish::Web::AlertRow.new(1_i64, "host_disk", "host:1", "Disk is at 91%", Time.utc.to_unix - 3600, true)
+    alert = Hotdish::Web::Presenters::AlertRow.new(1_i64, "host_disk", "host:1", "Disk is at 91%", Time.utc.to_unix - 3600, true)
     item = attention(alerts: [alert]).first
     item.kind.should eq("danger")
     item.title.should eq("Disk is at 91%")
@@ -96,7 +96,7 @@ describe Hotdish::Web::DashboardPresenter do
 
   it "orders items by severity and leaves the backup key to the banner" do
     Hotdish::Settings.set("backup.age_key_confirmed", "false")
-    alert = Hotdish::Web::AlertRow.new(1_i64, "x", "host:1", "Disk is at 91%", Time.utc.to_unix, false)
+    alert = Hotdish::Web::Presenters::AlertRow.new(1_i64, "x", "host:1", "Disk is at 91%", Time.utc.to_unix, false)
     Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, status, actor) VALUES (1, 'backup', 'waiting', 'josh')")
     items = attention(alerts: [alert])
     items.map(&.kind).should eq(["danger", "secondary"])
@@ -104,16 +104,16 @@ describe Hotdish::Web::DashboardPresenter do
   end
 
   it "colors bars by how full they are" do
-    Hotdish::Web::DashboardPresenter.bar_class(nil).should eq("progress-bar")
-    Hotdish::Web::DashboardPresenter.bar_class(69.9).should eq("progress-bar")
-    Hotdish::Web::DashboardPresenter.bar_class(70.0).should eq("progress-bar bg-warning")
-    Hotdish::Web::DashboardPresenter.bar_class(90.0).should eq("progress-bar bg-danger")
+    Hotdish::Web::Presenters::DashboardPresenter.bar_class(nil).should eq("progress-bar")
+    Hotdish::Web::Presenters::DashboardPresenter.bar_class(69.9).should eq("progress-bar")
+    Hotdish::Web::Presenters::DashboardPresenter.bar_class(70.0).should eq("progress-bar bg-warning")
+    Hotdish::Web::Presenters::DashboardPresenter.bar_class(90.0).should eq("progress-bar bg-danger")
   end
 
   it "sums what each host has handed out to VMs" do
     add_vm("a")
     add_vm("b")
-    allocated = Hotdish::Web::DashboardPresenter.allocated
+    allocated = Hotdish::Web::Presenters::DashboardPresenter.allocated
     allocated[1_i64].vcpus.should eq(4)
     allocated[1_i64].ram_mb.should eq(8192)
   end
@@ -134,8 +134,8 @@ describe Hotdish::Web::DashboardPresenter do
   it "warns when a host's storage is nearly full" do
     gib = 1024_i64 * 1024 * 1024
     cap = Hotdish::HostTypes::Capacity.new("/var/lib/hotdish/host", 1000_i64 * gib, 140_i64 * gib, 0_i64, 16384_i64, 0_i64, 8, 0, 100_i64 * gib)
-    room = Hotdish::Web::CapacityPresenter.build(2_i64, cap, 0_i64, nil, Hotdish::VMs::Capacity::Pending.new(0, 0_i64, 0_i64), 9, true, Hotdish::Web::CapacityPresenter.preset)
-    item = Hotdish::Web::DashboardPresenter.attention([host_row("pv2")], [] of Hotdish::Web::AlertRow, [] of Hotdish::Web::VmRow, {2_i64 => room}).first
+    room = Hotdish::Web::Presenters::CapacityPresenter.build(2_i64, cap, 0_i64, nil, Hotdish::VMs::Capacity::Pending.new(0, 0_i64, 0_i64), 9, true, Hotdish::Web::Presenters::CapacityPresenter.preset)
+    item = Hotdish::Web::Presenters::DashboardPresenter.attention([host_row("pv2")], [] of Hotdish::Web::Presenters::AlertRow, [] of Hotdish::Web::Presenters::VmRow, {2_i64 => room}).first
     item.kind.should eq("warning")
     item.title.should eq("pv2 storage is 86% full")
     item.detail.should start_with("140 GB free.")
@@ -144,13 +144,13 @@ describe Hotdish::Web::DashboardPresenter do
 
   it "describes each job in the activity list" do
     base = WebSpec.job(1_i64, "succeeded").copy_with(actor: "josh", started_at: 100_i64, finished_at: 292_i64)
-    Hotdish::Web::DashboardPresenter.activity_line(base).text.should eq("Done in 3 min 12 s, by josh")
-    failed = Hotdish::Web::DashboardPresenter.activity_line(base.copy_with(status: "failed", error: "403 Forbidden from the bucket"))
+    Hotdish::Web::Presenters::DashboardPresenter.activity_line(base).text.should eq("Done in 3 min 12 s, by josh")
+    failed = Hotdish::Web::Presenters::DashboardPresenter.activity_line(base.copy_with(status: "failed", error: "403 Forbidden from the bucket"))
     failed.text.should eq("Failed: 403 Forbidden from the bucket.")
     failed.failed.should be_true
     running = base.copy_with(status: "running", kind: "backup", percent: 40.0)
-    Hotdish::Web::DashboardPresenter.activity_line(running).text.should eq("Running, 40% done, by josh")
-    Hotdish::Web::DashboardPresenter.activity_line(base.copy_with(status: "waiting")).text.should eq("Waiting for a free slot, by josh")
+    Hotdish::Web::Presenters::DashboardPresenter.activity_line(running).text.should eq("Running, 40% done, by josh")
+    Hotdish::Web::Presenters::DashboardPresenter.activity_line(base.copy_with(status: "waiting")).text.should eq("Waiting for a free slot, by josh")
   end
 end
 
@@ -158,7 +158,7 @@ describe "storage fill estimate" do
   it "estimates days left from a week of growth" do
     day = 86400_i64
     gib = 1024.0 * 1024 * 1024
-    presenter = Hotdish::Web::DashboardPresenter
+    presenter = Hotdish::Web::Presenters::DashboardPresenter
     presenter.fill_days_between({0_i64, 100 * gib}, {day * 7, 170 * gib}, (90 * gib).to_i64).should eq(9)
     presenter.fill_days_between({0_i64, 100 * gib}, {day, 170 * gib}, (90 * gib).to_i64).should be_nil
     presenter.fill_days_between({0_i64, 170 * gib}, {day * 7, 100 * gib}, (90 * gib).to_i64).should be_nil

@@ -7,20 +7,20 @@ private def list_vm(name : String, id : Int64, vcpus : Int32 = 2, ram_mb : Int64
   WebSpec.vm(name: name, id: id, locked: locked).copy_with(vcpus: vcpus, ram_mb: ram_mb, disk_gb: disk_gb, host_id: host_id)
 end
 
-private def list_row(vm : Hotdish::VMs::VM, state : String = "running", cpu : Float64? = nil, last : Int64? = nil, failed : Bool = false, host : String = "local", image : String = "ubuntu-24.04") : Hotdish::Web::VmRow
+private def list_row(vm : Hotdish::VMs::VM, state : String = "running", cpu : Float64? = nil, last : Int64? = nil, failed : Bool = false, host : String = "local", image : String = "ubuntu-24.04") : Hotdish::Web::Presenters::VmRow
   stats = cpu ? WebSpec.domain_stats(vm.name).copy_with(cpu_percent: cpu) : nil
-  Hotdish::Web::VmRow.new(vm, host, image, state, stats, last, nil, failed)
+  Hotdish::Web::Presenters::VmRow.new(vm, host, image, state, stats, last, nil, failed)
 end
 
-private def names(rows : Array(Hotdish::Web::VmRow)) : Array(String)
+private def names(rows : Array(Hotdish::Web::Presenters::VmRow)) : Array(String)
   rows.map(&.vm.name)
 end
 
-private def params(query : String) : Hotdish::Web::VmList::Params
-  Hotdish::Web::VmList::Params.from(HTTP::Params.parse(query))
+private def params(query : String) : Hotdish::Web::Presenters::VmList::Params
+  Hotdish::Web::Presenters::VmList::Params.from(HTTP::Params.parse(query))
 end
 
-private def fleet : Array(Hotdish::Web::VmRow)
+private def fleet : Array(Hotdish::Web::Presenters::VmRow)
   [
     list_row(list_vm("web-01", 1_i64, 2, 4096_i64, 80_i64), cpu: 41.0, last: NOW - 6 * 3600, host: "pv-01"),
     list_row(list_vm("db-01", 2_i64, 4, 16384_i64, 200_i64), cpu: 33.0, failed: true, last: NOW - 7 * 3600, host: "pv-01", image: "debian-12"),
@@ -31,7 +31,7 @@ private def fleet : Array(Hotdish::Web::VmRow)
   ]
 end
 
-describe Hotdish::Web::VmList do
+describe Hotdish::Web::Presenters::VmList do
   describe "params" do
     it "falls back to the defaults for anything it doesn't know" do
       list = params("sort=bogus&dir=sideways&backups=lots&view=everything&host=abc")
@@ -94,7 +94,7 @@ describe Hotdish::Web::VmList do
 
     it "ignores a stale reading on a VM that isn't running" do
       stopped = list_row(list_vm("old", 9_i64), state: "shut_off", cpu: 99.0)
-      Hotdish::Web::VmList.cpu(stopped).should be_nil
+      Hotdish::Web::Presenters::VmList.cpu(stopped).should be_nil
     end
 
     it "sorts by last backup with VMs that never had one last in both directions" do
@@ -107,8 +107,8 @@ describe Hotdish::Web::VmList do
     it "filters by host" do
       names(filtered("host=2")).should be_empty
       rows = fleet.map { |row| row.vm.name == "db-01" ? list_row(row.vm.copy_with(host_id: 2_i64)) : row }
-      names(Hotdish::Web::VmList.filter(rows, params("host=2"), NO_LABELS, NOW)).should eq(["db-01"])
-      names(Hotdish::Web::VmList.filter(rows, params("host=1&backups=never"), NO_LABELS, NOW)).should eq(["minecraft"])
+      names(Hotdish::Web::Presenters::VmList.filter(rows, params("host=2"), NO_LABELS, NOW)).should eq(["db-01"])
+      names(Hotdish::Web::Presenters::VmList.filter(rows, params("host=1&backups=never"), NO_LABELS, NOW)).should eq(["minecraft"])
     end
 
     it "filters by the system the VM runs" do
@@ -118,7 +118,7 @@ describe Hotdish::Web::VmList do
     end
 
     it "lists the systems actually in use, once each" do
-      Hotdish::Web::VmList.systems(fleet).should eq(["Debian 12 (bookworm)", "Installed from an ISO", "Ubuntu 24.04 LTS"])
+      Hotdish::Web::Presenters::VmList.systems(fleet).should eq(["Debian 12 (bookworm)", "Installed from an ISO", "Ubuntu 24.04 LTS"])
     end
 
     it "filters by backup state" do
@@ -139,40 +139,40 @@ describe Hotdish::Web::VmList do
 
     it "sorts what's left after filtering" do
       list = params("view=running&system=Ubuntu+24.04+LTS&sort=cpu&dir=desc")
-      kept = Hotdish::Web::VmList.sort(Hotdish::Web::VmList.filter(fleet, list, NO_LABELS, NOW), list)
+      kept = Hotdish::Web::Presenters::VmList.sort(Hotdish::Web::Presenters::VmList.filter(fleet, list, NO_LABELS, NOW), list)
       names(kept).should eq(["CI-runner", "web-01", "ipv6-test"])
     end
   end
 
   describe "time in state" do
     it "says how long a VM has been running" do
-      Hotdish::Web::VmList.state_note("running", NOW - 41 * 86_400, NOW).should eq("for 41 days")
-      Hotdish::Web::VmList.state_note("running", NOW - 86_400 - 30, NOW).should eq("for 1 day")
-      Hotdish::Web::VmList.state_note("running", NOW - 11 * 3600 - 59, NOW).should eq("for 11 h")
-      Hotdish::Web::VmList.state_note("running", NOW - 5 * 60, NOW).should eq("for 5 min")
-      Hotdish::Web::VmList.state_note("running", NOW - 12, NOW).should eq("for less than a minute")
-      Hotdish::Web::VmList.state_note("running", NOW + 30, NOW).should eq("for less than a minute")
+      Hotdish::Web::Presenters::VmList.state_note("running", NOW - 41 * 86_400, NOW).should eq("for 41 days")
+      Hotdish::Web::Presenters::VmList.state_note("running", NOW - 86_400 - 30, NOW).should eq("for 1 day")
+      Hotdish::Web::Presenters::VmList.state_note("running", NOW - 11 * 3600 - 59, NOW).should eq("for 11 h")
+      Hotdish::Web::Presenters::VmList.state_note("running", NOW - 5 * 60, NOW).should eq("for 5 min")
+      Hotdish::Web::Presenters::VmList.state_note("running", NOW - 12, NOW).should eq("for less than a minute")
+      Hotdish::Web::Presenters::VmList.state_note("running", NOW + 30, NOW).should eq("for less than a minute")
     end
 
     it "gives a date for stopped and failed VMs" do
       stamp = Time.utc(2026, 12, 2, 12, 0, 0).to_unix
-      Hotdish::Web::VmList.state_note("shut_off", stamp, NOW).should eq("since Dec 2")
-      Hotdish::Web::VmList.state_note("failed", stamp, NOW).should eq("since Dec 2")
-      Hotdish::Web::VmList.state_note("shut_off", Time.utc(2025, 12, 2, 12, 0, 0).to_unix, NOW).should eq("since Dec 2, 2025")
+      Hotdish::Web::Presenters::VmList.state_note("shut_off", stamp, NOW).should eq("since Dec 2")
+      Hotdish::Web::Presenters::VmList.state_note("failed", stamp, NOW).should eq("since Dec 2")
+      Hotdish::Web::Presenters::VmList.state_note("shut_off", Time.utc(2025, 12, 2, 12, 0, 0).to_unix, NOW).should eq("since Dec 2, 2025")
     end
 
     it "says nothing when the change time is unknown" do
-      Hotdish::Web::VmList.state_note("running", nil, NOW).should be_nil
+      Hotdish::Web::Presenters::VmList.state_note("running", nil, NOW).should be_nil
     end
   end
 end
 
-private def described_sort(column : String, dir : String) : Array(Hotdish::Web::VmRow)
-  Hotdish::Web::VmList.sort(fleet, params("sort=#{column}&dir=#{dir}"))
+private def described_sort(column : String, dir : String) : Array(Hotdish::Web::Presenters::VmRow)
+  Hotdish::Web::Presenters::VmList.sort(fleet, params("sort=#{column}&dir=#{dir}"))
 end
 
-private def filtered(query : String) : Array(Hotdish::Web::VmRow)
-  Hotdish::Web::VmList.filter(fleet, params(query), NO_LABELS, NOW)
+private def filtered(query : String) : Array(Hotdish::Web::Presenters::VmRow)
+  Hotdish::Web::Presenters::VmList.filter(fleet, params(query), NO_LABELS, NOW)
 end
 
 describe "vm list view" do
@@ -190,7 +190,7 @@ describe "vm list view" do
   end
 
   it "keeps the restart pending line next to the time in state" do
-    row = Hotdish::Web::VmRow.new(list_vm("web-01", 1_i64), "local", "ubuntu-24.04", "running", nil, nil, nil, false, true, nil)
+    row = Hotdish::Web::Presenters::VmRow.new(list_vm("web-01", 1_i64), "local", "ubuntu-24.04", "running", nil, nil, nil, false, true, nil)
     html = WebSpec.render_vms_index([row], since: {1_i64 => NOW - 3 * 86_400}, now: NOW)
     html.should contain("for 3 days")
     html.should contain("Restart pending")
@@ -282,7 +282,7 @@ describe "vm list view" do
   end
 
   it "leaves the bulk bar out when there are no VMs" do
-    html = WebSpec.render_vms_index([] of Hotdish::Web::VmRow)
+    html = WebSpec.render_vms_index([] of Hotdish::Web::Presenters::VmRow)
     html.should_not contain("data-bulk-bar")
     html.should contain("No VMs yet")
   end
@@ -345,7 +345,7 @@ describe "vm list over http" do
   it "filters by system" do
     Hotdish.db.writer.exec("UPDATE vms SET image_id = (SELECT id FROM images WHERE name LIKE 'debian%' LIMIT 1) WHERE name = 'db01'")
     browser = WebBrowser.session
-    label = Hotdish::Web::VMPresenter.os_labels[Hotdish::VMs::Repo.find_by_name!("db01").image_id]
+    label = Hotdish::Web::Presenters::VMPresenter.os_labels[Hotdish::VMs::Repo.find_by_name!("db01").image_id]
     listed(browser, "/vms?system=#{URI.encode_www_form(label)}").should eq(["db01"])
     browser.get("/vms").body.should contain(%(">#{label}</a></li>))
   end
@@ -385,7 +385,7 @@ describe "vm list rows by state" do
   it "matches notes in the search" do
     noted = list_row(list_vm("web-01", 1_i64).copy_with(notes: "Runs the Billing cron"))
     other = list_row(list_vm("db-01", 2_i64))
-    params = Hotdish::Web::VmList::Params.new(q: "billing")
-    Hotdish::Web::VmList.filter([noted, other], params).map(&.vm.name).should eq(["web-01"])
+    params = Hotdish::Web::Presenters::VmList::Params.new(q: "billing")
+    Hotdish::Web::Presenters::VmList.filter([noted, other], params).map(&.vm.name).should eq(["web-01"])
   end
 end

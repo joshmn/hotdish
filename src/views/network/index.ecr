@@ -154,7 +154,7 @@
               <tr>
                 <td class="font-monospace"><%= h(address.address) %></td>
                 <td><%= address.state == "used" ? "In use" : h(address.state.capitalize) %></td>
-                <td><% if (vm_id = address.vm_id) && (name = vm_names[vm_id]?) %><a href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a><% else %><span class="text-body-secondary">No VM</span><% end %></td>
+                <td><% if (vm_id = address.vm_id) && (name = vm_names[vm_id]?) %><a href="<%= h(Hotdish::Web::Presenters::VMPresenter.path(name)) %>"><%= h(name) %></a><% else %><span class="text-body-secondary">No VM</span><% end %></td>
                 <td class="font-monospace text-body-secondary"><%= address.provider_mac ? h(address.provider_mac) : "-" %></td>
                 <td class="text-body-secondary"><%= address.address == block.subnet.gateway ? "Gateway" : "" %></td>
                 <td class="text-end">

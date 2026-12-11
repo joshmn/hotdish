@@ -1,5 +1,5 @@
 <% vm = page.vm %>
-<% path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<% path = Hotdish::Web::Presenters::VMPresenter.path(vm.name) %>
 <% running = !page.state.in?("shut_off", "crashed", "host_offline") %>
 <% rescue_refusal = details.rescue_refusal %>
 <section class="border-top pt-4" id="rescue">

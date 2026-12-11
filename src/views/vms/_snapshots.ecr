@@ -1,7 +1,7 @@
-<% base = Hotdish::Web::VMPresenter.path(vm.name) %>
+<% base = Hotdish::Web::Presenters::VMPresenter.path(vm.name) %>
 <% if plan = page.snapshot_schedule %>
 <% schedule = plan.schedule %>
-<% schedule_path = Hotdish::Web::SnapshotsPresenter.schedule_path(vm.name) %>
+<% schedule_path = Hotdish::Web::Presenters::SnapshotsPresenter.schedule_path(vm.name) %>
 <div class="mb-4" id="snapshot-schedule">
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
     <h3 class="h6 mb-0">Snapshots</h3>
@@ -24,7 +24,7 @@
   <p class="mb-1"><%= h(schedule.summary) %>.<% unless schedule.off? %> <%= h(schedule.running_text) %><% if next_at = plan.next_at %> Next one <span title="<%= h(timestamp(next_at)) %>"><%= h(time_ago(next_at)) %></span>.<% end %><% end %></p>
   <p class="text-body-secondary mb-1"><%= h(schedule.retention_text) %> Snapshots you take by hand are never deleted for you.</p>
   <% if last = plan.last_run %>
-  <p class="text-body-secondary mb-1"><%= h(Hotdish::Web::SnapshotsPresenter.last_run_text(last)) %> <span title="<%= h(timestamp(last.started_at)) %>"><%= h(time_ago(last.started_at)) %></span><% if job_id = last.job_id %> <a href="/jobs/<%= job_id %>">Open job</a><% end %></p>
+  <p class="text-body-secondary mb-1"><%= h(Hotdish::Web::Presenters::SnapshotsPresenter.last_run_text(last)) %> <span title="<%= h(timestamp(last.started_at)) %>"><%= h(time_ago(last.started_at)) %></span><% if job_id = last.job_id %> <a href="/jobs/<%= job_id %>">Open job</a><% end %></p>
   <% end %>
   <ul class="form-text mt-3 mb-0">
     <li>Snapshots live on the same host as the VM, so a dead host takes them with it. They don't replace backups.</li>

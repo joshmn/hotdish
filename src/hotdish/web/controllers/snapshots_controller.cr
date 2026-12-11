@@ -3,9 +3,9 @@ require "../controller"
 require "json"
 require "uri"
 require "../helpers"
-require "../presenters/params"
+require "../params"
 require "../presenters/vm_presenter"
-require "../presenters/api"
+require "../api"
 require "../../snapshots"
 require "./vm_resource_controller"
 
@@ -107,7 +107,7 @@ module Hotdish
         end
 
         def schedule_json(vm : Hotdish::VMs::VM) : String
-          plan = SnapshotsPresenter.schedule_view(vm.id)
+          plan = Presenters::SnapshotsPresenter.schedule_view(vm.id)
           {
             schedule:  plan.schedule,
             custom:    plan.custom?,
@@ -121,7 +121,7 @@ module Hotdish
         def schedule_page(vm : Hotdish::VMs::VM, errors : Array(String) = [] of String, submitted : Hash(String, String)? = nil) : String
           title = "#{vm.name} snapshot schedule"
           nav = "vms"
-          plan = SnapshotsPresenter.schedule_view(vm.id)
+          plan = Presenters::SnapshotsPresenter.schedule_view(vm.id)
           schedule_form = Presenters::VMSnapshotSchedule.new(plan, submitted)
           application_layout = Presenters::ApplicationLayout.load(context)
           render "vms/snapshot_schedule.ecr"
@@ -142,7 +142,7 @@ module Hotdish
         end
 
         def tab_path(vm : Hotdish::VMs::VM) : String
-          VMPresenter.path(vm.name, "/protect")
+          Presenters::VMPresenter.path(vm.name, "/protect")
         end
 
         def create : String

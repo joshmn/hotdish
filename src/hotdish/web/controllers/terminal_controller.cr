@@ -34,7 +34,7 @@ module Hotdish
           context.page.styles = "vendor/xterm/xterm.css"
           context.page.scripts = "vendor/xterm/xterm.js vendor/xterm/addon-fit.js js/terminal.js"
           terminal = Presenters::TerminalPage.load
-          popout_href = "#{VMPresenter.path(name)}/terminal?mode=#{mode}"
+          popout_href = "#{Presenters::VMPresenter.path(name)}/terminal?mode=#{mode}"
           application_layout = Presenters::ApplicationLayout.load(context)
           render "terminal/show.ecr"
         end

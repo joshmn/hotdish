@@ -13,8 +13,8 @@ class WebSetupHost < VMSpec::StubHost
   end
 end
 
-private def setup_page(features : Hotdish::HostTypes::VmFeatures?, error : String? = nil) : Hotdish::Web::VmPage
-  page = Hotdish::Web::VmPage.new(WebSpec.vm(locked: false), "settings")
+private def setup_page(features : Hotdish::HostTypes::VmFeatures?, error : String? = nil) : Hotdish::Web::Presenters::VmPage
+  page = Hotdish::Web::Presenters::VmPage.new(WebSpec.vm(locked: false), "settings")
   page.section = "setup"
   page.host_name = "local"
   page.image_name = "ubuntu-24.04"

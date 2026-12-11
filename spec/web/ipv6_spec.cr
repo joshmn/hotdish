@@ -1,7 +1,7 @@
 require "./support/all"
 
-private def v6_page(vm : Hotdish::VMs::VM) : Hotdish::Web::VmPage
-  page = Hotdish::Web::VmPage.new(vm, "network")
+private def v6_page(vm : Hotdish::VMs::VM) : Hotdish::Web::Presenters::VmPage
+  page = Hotdish::Web::Presenters::VmPage.new(vm, "network")
   page.host_name = "local"
   page.image_name = "ubuntu-24.04"
   page.state = "running"
@@ -28,7 +28,7 @@ describe "IPv6 on the Network page" do
   it "lists IPv6 blocks apart from IPv4 subnets and explains both ways in" do
     Hotdish::VMs::IpPool.add_subnet(1_i64, "10.0.0.0/28", "10.0.0.1", ["1.1.1.1"], [] of String, actor)
     Hotdish::VMs::IpPool.add_ipv6_block(1_i64, "2a01:4f8:1:2::/64", "2a01:4f8:1:2::2", ["2a01:4ff:ff00::add:1"], true, actor)
-    html = WebSpec.render_network(Hotdish::Web::NetworkPresenter.networks, {} of Int64 => String)
+    html = WebSpec.render_network(Hotdish::Web::Presenters::NetworkPresenter.networks, {} of Int64 => String)
     html.should contain("IPv4 subnets")
     html.should contain("IPv6 blocks")
     html.should contain("2a01:4f8:1:2::/64")
@@ -41,7 +41,7 @@ describe "IPv6 on the Network page" do
   end
 
   it "escapes what comes back on a failed add" do
-    html = WebSpec.render_network([] of Hotdish::Web::HostNetwork, {} of Int64 => String, v6_form: Hotdish::Web::Ipv6Form.new(nil, WebSpec::XSS, "routed", WebSpec::XSS, "", ""), v6_error: WebSpec::XSS)
+    html = WebSpec.render_network([] of Hotdish::Web::Presenters::HostNetwork, {} of Int64 => String, v6_form: Hotdish::Web::Forms::Ipv6Form.new(nil, WebSpec::XSS, "routed", WebSpec::XSS, "", ""), v6_error: WebSpec::XSS)
     html.should_not contain("<script>alert")
   end
 
@@ -61,7 +61,7 @@ describe "IPv6 on the Network page" do
     Hotdish::VMs::IpPool.add_ipv6_block(1_i64, "2001:db8:5:6::/64", "fe80::1", ["2606:4700:4700::1111"], false, actor)
     vm = v6_vm
     Hotdish::VMs::IpPool.reserve_ipv6(1_i64, vm.id, "2001:db8:5:6::77")
-    rows, _ = Hotdish::Web::NetworkPresenter.ips(1_i64)
+    rows, _ = Hotdish::Web::Presenters::NetworkPresenter.ips(1_i64)
     row = rows.find { |entry| entry[:address] == "2001:db8:5:6::77" }.not_nil!
     row[:family].should eq(6)
     row[:vm].should eq("web01")
@@ -131,7 +131,7 @@ describe "IPv6 on VM pages" do
   end
 
   it "explains IPv6 only on the New VM form" do
-    html = WebSpec.render_vms_new(Hotdish::Web::CreateForm.defaults)
+    html = WebSpec.render_vms_new(Hotdish::Web::Forms::CreateForm.defaults)
     html.should contain(%(name="ip_version"))
     html.should contain("IPv6 only")
     html.should contain("can't reach anything that's IPv4 only")
@@ -155,7 +155,7 @@ describe "IPv6 in params and the API" do
     Hotdish::VMs::IpPool.add_ipv6_block(1_i64, "2001:db8:5:6::/64", "fe80::1", ["2606:4700:4700::1111"], false, actor)
     vm = v6_vm
     Hotdish::VMs::IpPool.reserve_ipv6(1_i64, vm.id, "2001:db8:5:6::77", Hotdish::VMs::IpPool::VlanMatch.any, true)
-    json = JSON.parse(Hotdish::Web::VMPresenter.current_json(Hotdish::VMs::Repo.find!(vm.id)).to_json)
+    json = JSON.parse(Hotdish::Web::Presenters::VMPresenter.current_json(Hotdish::VMs::Repo.find!(vm.id)).to_json)
     json["ipv6_address"].as_s.should eq("2001:db8:5:6::77")
     json["ip_address"].raw.should be_nil
   end

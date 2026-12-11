@@ -2,9 +2,9 @@
 <% tab = page.backups_tab.not_nil! %>
 <% readiness = tab.readiness %>
 <% ready = readiness.ready? %>
-<% here = Hotdish::Web::BackupsPresenter.vm_tab_path(vm.name) %>
+<% here = Hotdish::Web::Presenters::BackupsPresenter.vm_tab_path(vm.name) %>
 <% delete_return = here %>
-<% base = Hotdish::Web::VMPresenter.path(vm.name) %>
+<% base = Hotdish::Web::Presenters::VMPresenter.path(vm.name) %>
 <% create_path = "/backups/vms/#{URI.encode_path_segment(vm.name)}/backup" %>
 <% can_create = ready && !tab.busy? %>
 <% busy = !page.active_job.nil? %>
@@ -42,11 +42,11 @@
     <dl class="row row-cols-2 row-cols-md-4 g-3 mb-4">
       <div class="col">
         <dt class="small fw-normal text-body-secondary">Schedule</dt>
-        <dd class="mb-0"><%= h(Hotdish::Web::BackupsPresenter.timing_short(tab.schedule)) %> <a class="ms-2 small" href="#schedule" data-schedule-open>Edit</a></dd>
+        <dd class="mb-0"><%= h(Hotdish::Web::Presenters::BackupsPresenter.timing_short(tab.schedule)) %> <a class="ms-2 small" href="#schedule" data-schedule-open>Edit</a></dd>
       </div>
       <div class="col">
         <dt class="small fw-normal text-body-secondary">Keeping</dt>
-        <dd class="mb-0"><%= h(Hotdish::Web::BackupsPresenter.keeping_text(tab.schedule)) %></dd>
+        <dd class="mb-0"><%= h(Hotdish::Web::Presenters::BackupsPresenter.keeping_text(tab.schedule)) %></dd>
       </div>
       <div class="col">
         <dt class="small fw-normal text-body-secondary">Stored</dt>

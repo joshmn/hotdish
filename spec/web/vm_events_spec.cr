@@ -10,11 +10,11 @@ private def audit(ts : Int64, action : String, target : String, actor : String =
   )
 end
 
-private def events(vm : Hotdish::VMs::VM, from : Int64 = NOW - 86_400, to : Int64 = NOW) : Array(Hotdish::Web::VmEvents::Event)
-  Hotdish::Web::VmEvents.for(vm, from, to)
+private def events(vm : Hotdish::VMs::VM, from : Int64 = NOW - 86_400, to : Int64 = NOW) : Array(Hotdish::Web::Presenters::VmEvents::Event)
+  Hotdish::Web::Presenters::VmEvents.for(vm, from, to)
 end
 
-describe Hotdish::Web::VmEvents do
+describe Hotdish::Web::Presenters::VmEvents do
   before_each do
     WebHttp.setup
   end
@@ -109,14 +109,14 @@ describe Hotdish::Web::VmEvents do
   end
 
   it "defaults to the last day and rejects bad or long spans" do
-    Hotdish::Web::VmEvents.window(nil, nil, NOW).should eq({NOW - 86_400, NOW})
-    Hotdish::Web::VmEvents.window("100", "200", NOW).should eq({100_i64, 200_i64})
-    Hotdish::Web::VmEvents.window("1799990000", nil, NOW).should eq({1_799_990_000_i64, NOW})
-    Hotdish::Web::VmEvents.window(nil, "500000", NOW).should eq({500_000_i64 - 86_400, 500_000_i64})
-    Hotdish::Web::VmEvents.window("0", (120 * 86_400).to_s, NOW).should eq({0_i64, 120_i64 * 86_400})
-    expect_raises(Hotdish::Web::VmEvents::SpanError, "120 days") { Hotdish::Web::VmEvents.window("0", (120 * 86_400 + 1).to_s, NOW) }
-    expect_raises(Hotdish::Web::VmEvents::SpanError, "before") { Hotdish::Web::VmEvents.window("200", "100", NOW) }
-    expect_raises(Hotdish::Web::VmEvents::SpanError, "unix timestamp") { Hotdish::Web::VmEvents.window("soon", nil, NOW) }
+    Hotdish::Web::Presenters::VmEvents.window(nil, nil, NOW).should eq({NOW - 86_400, NOW})
+    Hotdish::Web::Presenters::VmEvents.window("100", "200", NOW).should eq({100_i64, 200_i64})
+    Hotdish::Web::Presenters::VmEvents.window("1799990000", nil, NOW).should eq({1_799_990_000_i64, NOW})
+    Hotdish::Web::Presenters::VmEvents.window(nil, "500000", NOW).should eq({500_000_i64 - 86_400, 500_000_i64})
+    Hotdish::Web::Presenters::VmEvents.window("0", (120 * 86_400).to_s, NOW).should eq({0_i64, 120_i64 * 86_400})
+    expect_raises(Hotdish::Web::Presenters::VmEvents::SpanError, "120 days") { Hotdish::Web::Presenters::VmEvents.window("0", (120 * 86_400 + 1).to_s, NOW) }
+    expect_raises(Hotdish::Web::Presenters::VmEvents::SpanError, "before") { Hotdish::Web::Presenters::VmEvents.window("200", "100", NOW) }
+    expect_raises(Hotdish::Web::Presenters::VmEvents::SpanError, "unix timestamp") { Hotdish::Web::Presenters::VmEvents.window("soon", nil, NOW) }
   end
 end
 
@@ -164,7 +164,7 @@ describe "vm events for a reused name" do
     vm = WebHttp.vm("web01")
     audit(vm.created_at - 3600, "vm.reboot", "web01")
     audit(vm.created_at + 5, "vm.reboot", "web01")
-    events = Hotdish::Web::VmEvents.for(vm, vm.created_at - 7200, vm.created_at + 60)
+    events = Hotdish::Web::Presenters::VmEvents.for(vm, vm.created_at - 7200, vm.created_at + 60)
     events.size.should eq(1)
   end
 end

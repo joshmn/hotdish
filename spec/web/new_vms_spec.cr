@@ -103,11 +103,11 @@ describe "new vm size choices" do
     [{"db01", 4, 8192, 100}, {"web01", 2, 2048, 20}, {"web02", 2, 2048, 20}].each_with_index do |(name, cpus, ram, disk), index|
       Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, mac, image_id, vcpus, ram_mb, disk_gb, status) VALUES (1, ?, ?, 1, ?, ?, ?, 'ready')", name, "52:54:00:00:01:0#{index}", cpus, ram, disk)
     end
-    choices = Hotdish::Web::VMPresenter.size_choices
+    choices = Hotdish::Web::Presenters::VMPresenter.size_choices
     choices.map(&.label).should eq(["Same as web01", "Same as db01", "Small", "Medium", "Large"])
     choices.first.option_text.should eq("2 vCPU, 2 GB, 20 GB (same as web01 and web02)")
     choices[2].option_text.should eq("Small: 1 vCPU, 2 GB, 20 GB")
-    Hotdish::Web::VMPresenter.size_preset("4", "8G", "100G", choices).should eq("same-1")
+    Hotdish::Web::Presenters::VMPresenter.size_preset("4", "8G", "100G", choices).should eq("same-1")
     html = WebBrowser.session.get("/vms/new").body
     html.should contain(%(<optgroup label="Same as a VM you have">))
     html.should contain(%(<optgroup label="Standard sizes">))
@@ -116,6 +116,6 @@ describe "new vm size choices" do
   it "offers only the standard sizes when there are no VMs" do
     WebHttp.setup
     Hotdish.db.writer.exec("DELETE FROM vms")
-    Hotdish::Web::VMPresenter.size_choices.map(&.key).should eq(["small", "medium", "large"])
+    Hotdish::Web::Presenters::VMPresenter.size_choices.map(&.key).should eq(["small", "medium", "large"])
   end
 end

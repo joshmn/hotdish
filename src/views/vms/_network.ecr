@@ -1,5 +1,5 @@
 <% vm = page.vm %>
-<% vm_path = Hotdish::Web::VMPresenter.path(vm.name) %>
+<% vm_path = Hotdish::Web::Presenters::VMPresenter.path(vm.name) %>
 <% v6_entries = details.ipv6_addresses %>
 <% v6_entry = v6_entries.first? %>
 <% has_v4 = !vm.ip_address.nil? %>

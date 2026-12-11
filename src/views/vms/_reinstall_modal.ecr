@@ -1,6 +1,6 @@
 <div class="modal fade" id="modal_reinstall_vm" tabindex="-1" aria-labelledby="modal_reinstall_vm_title" aria-hidden="true">
   <div class="modal-dialog modal-dialog-scrollable">
-    <form class="modal-content" method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/reinstall" data-confirm-name="<%= h(vm.name) %>">
+    <form class="modal-content" method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/reinstall" data-confirm-name="<%= h(vm.name) %>">
       <%= csrf_field(context) %>
       <input type="hidden" name="tab" value="settings">
       <input type="hidden" name="ssh_keys_sent" value="1">

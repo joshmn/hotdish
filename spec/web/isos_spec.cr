@@ -67,8 +67,8 @@ describe "ISOs over HTTP" do
     VMSpec.wait_idle
     subject = Hotdish::Jobs.find(reply.json["job_id"].as_i64).not_nil!.subject
     subject.type.should eq("iso")
-    Hotdish::Web::JobSubjects.path(subject).should eq("/hosts/1/isos")
-    Hotdish::Web::JobSubjects.type_label("iso").should eq("ISO")
+    Hotdish::Web::Presenters::JobSubjects.path(subject).should eq("/hosts/1/isos")
+    Hotdish::Web::Presenters::JobSubjects.type_label("iso").should eq("ISO")
     browser.post_json("/api/v1/hosts/1/isos", {url: "http://example.com/netinst.iso"}.to_json).status.should eq(422)
   end
 

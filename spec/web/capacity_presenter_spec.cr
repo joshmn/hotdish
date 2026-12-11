@@ -11,13 +11,13 @@ private def none_pending : Hotdish::VMs::Capacity::Pending
   Hotdish::VMs::Capacity::Pending.new(0, 0_i64, 0_i64)
 end
 
-private def room(cap : Hotdish::HostTypes::Capacity, pending = none_pending, free_ipv4 : Int32 = 50, stats : Hotdish::HostTypes::HostStats? = nil) : Hotdish::Web::CapacityPresenter::HostRoom
-  Hotdish::Web::CapacityPresenter.build(1_i64, cap, 1_700_000_000_i64, stats, pending, free_ipv4, true, Hotdish::Web::CapacityPresenter.preset)
+private def room(cap : Hotdish::HostTypes::Capacity, pending = none_pending, free_ipv4 : Int32 = 50, stats : Hotdish::HostTypes::HostStats? = nil) : Hotdish::Web::Presenters::CapacityPresenter::HostRoom
+  Hotdish::Web::Presenters::CapacityPresenter.build(1_i64, cap, 1_700_000_000_i64, stats, pending, free_ipv4, true, Hotdish::Web::Presenters::CapacityPresenter.preset)
 end
 
-describe Hotdish::Web::CapacityPresenter do
+describe Hotdish::Web::Presenters::CapacityPresenter do
   it "reads the medium preset from the size presets" do
-    preset = Hotdish::Web::CapacityPresenter.preset
+    preset = Hotdish::Web::Presenters::CapacityPresenter.preset
     {preset.vcpus, preset.ram_mb, preset.disk_gb}.should eq({2, 4096_i64, 40_i64})
   end
 
@@ -56,12 +56,12 @@ describe Hotdish::Web::CapacityPresenter do
 
   it "reads from the sampled cache" do
     Hotdish::Monitoring.store.store_capacity(1_i64, capacity, Time.utc.to_unix)
-    Hotdish::Web::CapacityPresenter.for_host(1_i64).should_not be_nil
-    Hotdish::Web::CapacityPresenter.for_host(2_i64).should be_nil
+    Hotdish::Web::Presenters::CapacityPresenter.for_host(1_i64).should_not be_nil
+    Hotdish::Web::Presenters::CapacityPresenter.for_host(2_i64).should be_nil
   end
 
   it "describes the ratios in use" do
-    Hotdish::Web::CapacityPresenter.ratios_text.should eq("CPU at 4:1, memory at 1x with 2 GB kept for the host, disk at 1.5x with 10% kept free")
+    Hotdish::Web::Presenters::CapacityPresenter.ratios_text.should eq("CPU at 4:1, memory at 1x with 2 GB kept for the host, disk at 1.5x with 10% kept free")
   end
 end
 
@@ -107,10 +107,10 @@ end
 
 describe "room bars against the limit" do
   it "measures what's given against what the ratios allow, and busy against the hardware" do
-    measure = Hotdish::Web::CapacityPresenter::Measure.new(12_i64, 7_i64, 8_i64, 32_i64)
+    measure = Hotdish::Web::Presenters::CapacityPresenter::Measure.new(12_i64, 7_i64, 8_i64, 32_i64)
     measure.given_percent.should eq(37.5)
     measure.over_limit?.should be_false
     measure.busy?.should be_false
-    Hotdish::Web::CapacityPresenter::Measure.new(12_i64, 8_i64, 8_i64, 32_i64).busy?.should be_true
+    Hotdish::Web::Presenters::CapacityPresenter::Measure.new(12_i64, 8_i64, 8_i64, 32_i64).busy?.should be_true
   end
 end

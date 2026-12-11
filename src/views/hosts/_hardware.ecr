@@ -59,7 +59,7 @@
   <% end %>
   <% else %>
   <% if row.behind_panel? %>
-  <p class="text-body-secondary mb-0">The agent on <%= h(row.name) %> is older than the panel and doesn't send this. <a href="<%= h(Hotdish::Web::HostPresenter.path(row.id, "agent")) %>">Upgrade the agent</a></p>
+  <p class="text-body-secondary mb-0">The agent on <%= h(row.name) %> is older than the panel and doesn't send this. <a href="<%= h(Hotdish::Web::Presenters::HostPresenter.path(row.id, "agent")) %>">Upgrade the agent</a></p>
   <% elsif !row.local? && row.agent_build.nil? %>
   <p class="text-body-secondary mb-0">The agent on <%= h(row.name) %> doesn't send this yet. It will once a Hot Dish release with hardware details is out and the agent is upgraded to it.</p>
   <% else %>

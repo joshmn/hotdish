@@ -1,12 +1,12 @@
-require "../framework"
+require "./framework"
 require "json"
-require "../../vms/service"
-require "../../vms/images"
-require "../../vms/scripts"
-require "../../vms/service/reinstall"
-require "../../vms/password"
-require "../../vms/limits"
-require "../../firewalls"
+require "../vms/service"
+require "../vms/images"
+require "../vms/scripts"
+require "../vms/service/reinstall"
+require "../vms/password"
+require "../vms/limits"
+require "../firewalls"
 
 module Hotdish
   module Web
@@ -123,7 +123,7 @@ module Hotdish
         raw = text(fields, "at") || return nil
         Time::Format::RFC_3339.parse(raw)
       rescue Time::Format::Error
-        VMPresenter.parse_datetime(raw)
+        Presenters::VMPresenter.parse_datetime(raw)
       end
 
       def self.bool(raw : String?, default : Bool) : Bool

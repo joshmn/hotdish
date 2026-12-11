@@ -8,7 +8,7 @@
   <% elsif password_state.removed? %>
   <p>Password removed on <%= h(timestamp(password_state.changed_at)) %>. SSH keys are the only way in.</p>
   <% end %>
-  <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/password" data-password-choice>
+  <form method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/password" data-password-choice>
     <%= csrf_field(context) %>
     <input type="hidden" name="tab" value="settings">
     <input type="hidden" name="section" value="access">
@@ -34,7 +34,7 @@
     </div>
     <button class="btn btn-primary" type="submit">Set password</button>
   </form>
-  <form class="border-top pt-3 mt-4" method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/password/remove">
+  <form class="border-top pt-3 mt-4" method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/password/remove">
     <%= csrf_field(context) %>
     <input type="hidden" name="tab" value="settings">
     <input type="hidden" name="section" value="access">
@@ -61,13 +61,13 @@
           <td class="d-none d-md-table-cell font-monospace text-body-secondary text-break"><%= h(key.fingerprint) %></td>
           <td class="text-end">
             <div class="d-inline-flex gap-1">
-              <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/ssh-keys/<%= key.id %>/push">
+              <form method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/ssh-keys/<%= key.id %>/push">
                 <%= csrf_field(context) %>
                 <input type="hidden" name="tab" value="settings">
                 <input type="hidden" name="section" value="access">
                 <button class="btn btn-sm btn-outline-secondary" type="submit">Add</button>
               </form>
-              <form method="post" action="<%= h(Hotdish::Web::VMPresenter.path(vm.name)) %>/ssh-keys/<%= key.id %>/revoke">
+              <form method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/ssh-keys/<%= key.id %>/revoke">
                 <%= csrf_field(context) %>
                 <input type="hidden" name="tab" value="settings">
                 <input type="hidden" name="section" value="access">

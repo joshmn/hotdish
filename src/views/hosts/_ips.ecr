@@ -32,7 +32,7 @@
             <tr>
               <td class="font-monospace"><%= h(address.address) %></td>
               <td><%= status_dot(dot_kind, address.state == "used" ? "In use" : address.state.capitalize) %></td>
-              <td><% if (vm_id = address.vm_id) && (name = page.vm_names[vm_id]?) %><a class="fw-medium" href="<%= h(Hotdish::Web::VMPresenter.path(name)) %>"><%= h(name) %></a><% else %><span class="text-body-secondary">-</span><% end %></td>
+              <td><% if (vm_id = address.vm_id) && (name = page.vm_names[vm_id]?) %><a class="fw-medium" href="<%= h(Hotdish::Web::Presenters::VMPresenter.path(name)) %>"><%= h(name) %></a><% else %><span class="text-body-secondary">-</span><% end %></td>
               <td class="d-none d-md-table-cell font-monospace text-body-secondary"><%= address.provider_mac ? h(address.provider_mac) : "-" %></td>
             </tr>
             <% end %>

@@ -88,7 +88,7 @@ describe "host page" do
   it "renders every tab for the local host and a remote host" do
     SpecSupport.add_remote_host("rack", "aa" * 32, "online")
     Hotdish::Web::Presenters::HostInventory.rows.each do |row|
-      Hotdish::Web::HostPresenter::TABS.each do |(key, _)|
+      Hotdish::Web::Presenters::HostPresenter::TABS.each do |(key, _)|
         html = Hotdish::Web::Controllers::HostsController.new(host_tab_context(key)).host_page(row)
         html.should contain(row.name)
         html.should contain("Host sections")
@@ -170,8 +170,8 @@ describe "host page" do
   end
 
   it "has six tabs with Hardware on its own and Bandwidth folded into Monitoring" do
-    Hotdish::Web::HostPresenter.tab_keys.should eq(["overview", "charts", "maintenance", "hardware", "ips", "settings"])
-    Hotdish::Web::VMPresenter.tab_keys.should_not contain("bandwidth")
+    Hotdish::Web::Presenters::HostPresenter.tab_keys.should eq(["overview", "charts", "maintenance", "hardware", "ips", "settings"])
+    Hotdish::Web::Presenters::VMPresenter.tab_keys.should_not contain("bandwidth")
     html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("overview")).host_page(Hotdish::Web::Presenters::HostInventory.rows.first)
     html.should_not contain(%(id="hardware"))
     html.should_not contain(%(id="temperatures"))
@@ -182,13 +182,13 @@ describe "host page" do
     hardware.should contain(%(id="hardware"))
     hardware.should contain(%(id="temperatures"))
     hardware.should_not contain(%(id="interfaces"))
-    Hotdish::Web::HostPresenter.moved_path(4_i64, "hardware").should be_nil
-    Hotdish::Web::HostPresenter.moved_path(4_i64, "bandwidth").should eq("/hosts/4/charts#bandwidth")
-    Hotdish::Web::HostPresenter.moved_path(4_i64, "bandwidth", "2026-11").should eq("/hosts/4/charts?month=2026-11#bandwidth")
-    Hotdish::Web::VMPresenter.moved_path("web 1", "bandwidth").should eq("/vms/web%201/monitoring#bandwidth")
-    Hotdish::Web::VMPresenter.moved_path("web1", "bandwidth", "2026-11").should eq("/vms/web1/monitoring?month=2026-11#bandwidth")
-    Hotdish::Web::VMPresenter.moved_path("web1", "charts").should be_nil
-    Hotdish::Web::HostPresenter.moved_path(4_i64, "agent").should be_nil
+    Hotdish::Web::Presenters::HostPresenter.moved_path(4_i64, "hardware").should be_nil
+    Hotdish::Web::Presenters::HostPresenter.moved_path(4_i64, "bandwidth").should eq("/hosts/4/charts#bandwidth")
+    Hotdish::Web::Presenters::HostPresenter.moved_path(4_i64, "bandwidth", "2026-11").should eq("/hosts/4/charts?month=2026-11#bandwidth")
+    Hotdish::Web::Presenters::VMPresenter.moved_path("web 1", "bandwidth").should eq("/vms/web%201/monitoring#bandwidth")
+    Hotdish::Web::Presenters::VMPresenter.moved_path("web1", "bandwidth", "2026-11").should eq("/vms/web1/monitoring?month=2026-11#bandwidth")
+    Hotdish::Web::Presenters::VMPresenter.moved_path("web1", "charts").should be_nil
+    Hotdish::Web::Presenters::HostPresenter.moved_path(4_i64, "agent").should be_nil
   end
 
   it "lays out the overview as attention, usage, VMs, then lockdown and addresses" do
@@ -228,17 +228,17 @@ describe "host page" do
 
   it "puts outside VMs and a stopped libvirtd in Needs attention" do
     row = Hotdish::Web::Presenters::HostInventory::Row.new(2_i64, "rack", "remote", "online", Hotdish::VERSION, "amd64", nil, 0_i64, 0_i64, true, false, false, "")
-    items = Hotdish::Web::HostPresenter.attention(row, 3, true)
+    items = Hotdish::Web::Presenters::HostPresenter.attention(row, 3, true)
     items.map(&.title).should eq(["libvirtd isn't running", "3 VMs on rack aren't in Hot Dish yet"])
     items[1].path.should eq("/hosts/2/bring-in")
     items[1].label.should eq("Bring them in")
     items[0].path.should eq("/hosts/2/terminal")
-    Hotdish::Web::HostPresenter.attention(row, 1).map(&.title).should eq(["1 VM on rack isn't in Hot Dish yet"])
+    Hotdish::Web::Presenters::HostPresenter.attention(row, 1).map(&.title).should eq(["1 VM on rack isn't in Hot Dish yet"])
   end
 
   it "notes VM health problems in the state cell only when something is wrong" do
-    health = Hotdish::Web::HostVmHealth
-    presenter = Hotdish::Web::HostPresenter
+    health = Hotdish::Web::Presenters::HostVmHealth
+    presenter = Hotdish::Web::Presenters::HostPresenter
     presenter.health_note(health.new("web01", "running", "running", "online", "online")).should be_nil
     presenter.health_note(health.new("web01", "running", "running", "offline", "unknown")).should eq("Guest agent not answering")
     presenter.health_note(health.new("web01", "running", "running", "offline", "offline")).should eq("Guest agent not answering, off Tailscale")
@@ -261,7 +261,7 @@ describe "host page" do
     html.should contain("6.8.0-49 installed, running 6.8.0-45")
     html.should contain(%(href="/hosts/1/updates#reboot">Plan a reboot</a>))
     html.should contain(%(<span class="small text-warning-emphasis">reboot due</span>))
-    html.should contain(%(class="dropdown-item" href="#{Hotdish::Web::HostPresenter.path(1_i64, "maintenance")}">Maintenance</a>))
+    html.should contain(%(class="dropdown-item" href="#{Hotdish::Web::Presenters::HostPresenter.path(1_i64, "maintenance")}">Maintenance</a>))
     html.should contain(%(href="/vms/new?host=1">New VM here</a>))
     Hotdish::Monitoring::Sampler.store_facts(1_i64, Hotdish::HostTypes::Capacity.new("/x", 1_i64, 1_i64, 0_i64, 1_i64, 0_i64, 1, 0, 1_i64))
     Hotdish::Web::Presenters::HostInventory.rows.first.os_name.should eq("Ubuntu 24.04.1 LTS")
@@ -292,7 +292,7 @@ describe "host page" do
   end
 
   it "words hardware facts" do
-    presenter = Hotdish::Web::HardwarePresenter
+    presenter = Hotdish::Web::Presenters::HardwarePresenter
     hw = Hotdish::HostTypes::Hardware.new(cpu_model: "Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz", sockets: 2, cores: 64, threads: 128, base_mhz: 2000.0, virtualization: false, memory_total_bytes: 64_i64 * 1024 * 1024 * 1024, ecc: false)
     presenter.cpu_text(hw).should eq("Intel Xeon Gold 6338, 2 sockets, 64 cores, 128 threads, 2.0 GHz, virtualization off")
     presenter.memory_text(hw).should eq("64 GB, no ECC")
@@ -308,7 +308,7 @@ describe "host page" do
   end
 
   it "shortens cpu, system and kernel names" do
-    presenter = Hotdish::Web::HostPresenter
+    presenter = Hotdish::Web::Presenters::HostPresenter
     presenter.cpu_name("AMD EPYC 7443P 24-Core Processor").should eq("EPYC 7443P")
     presenter.cpu_name("Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz").should eq("Xeon Gold 6338")
     presenter.cpu_name("AMD Ryzen 9 7950X 16-Core Processor").should eq("Ryzen 9 7950X")
@@ -330,13 +330,13 @@ describe "host page" do
   end
 
   it "summarises address ranges with IPv6 after IPv4" do
-    summary = Hotdish::Web::AddressSummary.new(14, 43, ["203.0.113.16/28", "198.51.100.0/27"], ["2001:db8:1f::/64"])
-    Hotdish::Web::HostPresenter.ranges_text(summary).should eq("203.0.113.16/28 and 198.51.100.0/27, plus 2001:db8:1f::/64")
+    summary = Hotdish::Web::Presenters::AddressSummary.new(14, 43, ["203.0.113.16/28", "198.51.100.0/27"], ["2001:db8:1f::/64"])
+    Hotdish::Web::Presenters::HostPresenter.ranges_text(summary).should eq("203.0.113.16/28 and 198.51.100.0/27, plus 2001:db8:1f::/64")
   end
 
   it "keeps the lockdown list short and puts what needs work last" do
     checks = %w[ssh_key_only ssh_tailscale_only firewall sysctl chrony journald libvirt_guests].map { |key| Hotdish::HostTypes::HardeningCheck.new(key, key, key != "chrony", "", "harden") }
-    lockdown = Hotdish::Web::HostPresenter.lockdown(checks, nil, false)
+    lockdown = Hotdish::Web::Presenters::HostPresenter.lockdown(checks, nil, false)
     lockdown.rows.size.should eq(5)
     lockdown.rows.first.title.should eq("SSH only takes keys")
     lockdown.rows.last.ok.should be_false
@@ -368,10 +368,10 @@ describe "host page" do
     ["security", "updates"].each do |key|
       Hotdish::Web::Controllers::HostsController.new(host_tab_context(key)).host_page(row).should contain(%(src="/assets/js/hosts.js?v=))
     end
-    Hotdish::Web::HostPresenter.group("storage").should eq("settings")
-    Hotdish::Web::HostPresenter.group("isos").should eq("settings")
-    ["maintenance", "security", "updates", "agent", "jobs"].each { |key| Hotdish::Web::HostPresenter.group(key).should eq("maintenance") }
-    Hotdish::Web::HostPresenter.group("ips").should eq("ips")
+    Hotdish::Web::Presenters::HostPresenter.group("storage").should eq("settings")
+    Hotdish::Web::Presenters::HostPresenter.group("isos").should eq("settings")
+    ["maintenance", "security", "updates", "agent", "jobs"].each { |key| Hotdish::Web::Presenters::HostPresenter.group(key).should eq("maintenance") }
+    Hotdish::Web::Presenters::HostPresenter.group("ips").should eq("ips")
   end
 
   it "keeps the storage and ISO pages under Settings" do
@@ -387,13 +387,13 @@ describe "host page" do
     row = ->(version : String?, hardening : Bool, blocked : Bool, connected : Bool) do
       Hotdish::Web::Presenters::HostInventory::Row.new(2_i64, "rack", "remote", "online", version, "amd64", nil, 0_i64, 0_i64, connected, false, false, "", needs_hardening: hardening, choices_blocked: blocked)
     end
-    Hotdish::Web::HostPresenter.attention(row.call(Hotdish::VERSION, false, false, true)).should be_empty
-    items = Hotdish::Web::HostPresenter.attention(row.call("0.1.0", true, true, true))
+    Hotdish::Web::Presenters::HostPresenter.attention(row.call(Hotdish::VERSION, false, false, true)).should be_empty
+    items = Hotdish::Web::Presenters::HostPresenter.attention(row.call("0.1.0", true, true, true))
     items.map(&.title).should eq(["Not hardened", "Agent 0.1.0 is older than the panel"])
     items.map(&.action).should eq(["link", "upgrade"])
     items[0].path.should eq("/hosts/2/security")
     items[1].detail.should contain("hardening choices")
-    Hotdish::Web::HostPresenter.attention(row.call("0.1.0", false, false, false)).map(&.action).should eq(["none"])
+    Hotdish::Web::Presenters::HostPresenter.attention(row.call("0.1.0", false, false, false)).map(&.action).should eq(["none"])
   end
 
   it "groups temperature sensors by chip and strips the chip from each label" do
@@ -402,7 +402,7 @@ describe "host page" do
       Hotdish::HostTypes::Temperature.new("coretemp Core 1", 46.04, "coretemp"),
       Hotdish::HostTypes::Temperature.new("pch_lewisburg temp1", 42.0),
     ]
-    chips = Hotdish::Web::HostPresenter.temperature_chips(sensors)
+    chips = Hotdish::Web::Presenters::HostPresenter.temperature_chips(sensors)
     chips.map(&.name).should eq(["coretemp", "pch_lewisburg"])
     chips[0].sensors.map(&.[0]).should eq(["Core 0", "Core 1"])
     chips[0].hottest.should eq(46.04)

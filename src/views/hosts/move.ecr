@@ -53,7 +53,7 @@
           <%= status_dot(outcome.tone, outcome.label) %>
           <div class="small text-body-secondary mt-1"><%= h(outcome.message) %></div>
           <% if outcome.update %>
-          <a class="d-inline-block py-1 small" href="<%= Hotdish::Web::HostPresenter.path(outcome.host_id, "agent") %>">Update the agent on <%= h(outcome.name) %></a>
+          <a class="d-inline-block py-1 small" href="<%= Hotdish::Web::Presenters::HostPresenter.path(outcome.host_id, "agent") %>">Update the agent on <%= h(outcome.name) %></a>
           <% elsif command = outcome.command %>
           <code class="d-block user-select-all text-break mt-1"><%= h(command) %></code>
           <% end %>
