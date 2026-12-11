@@ -203,7 +203,7 @@ describe "host page" do
     cap = Hotdish::HostTypes::Capacity.new("/var/lib/hotdish/host", 1800_i64 * gib, 1120_i64 * gib, 1100_i64 * gib, 131072_i64, 0_i64, 48, 0, 100_i64 * gib)
     Hotdish::Monitoring.store.store_capacity(1_i64, cap, Time.utc.to_unix)
     fields = Hotdish::Web::Params::Fields{"addresses" => "203.0.113.10-12", "gateway" => "203.0.113.1", "dns" => "1.1.1.1"}
-    Hotdish::Web::Controllers::HostsController.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
+    Hotdish::Web::Controllers::HostNetworkingController.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
     html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("overview")).host_page(Hotdish::Web::Presenters::HostInventory.rows.first)
     html.should contain("2 of 3 checks pass")
     html.should contain(%(href="/hosts/1/security">Review</a>))
@@ -411,7 +411,7 @@ describe "host page" do
 
   it "shows the host's addresses read-only on its Network tab, with interfaces and a link to manage them" do
     fields = Hotdish::Web::Params::Fields{"addresses" => "203.0.113.10-12", "gateway" => "203.0.113.1", "dns" => "1.1.1.1", "vlan" => "120"}
-    id = Hotdish::Web::Controllers::HostsController.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
+    id = Hotdish::Web::Controllers::HostNetworkingController.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
     Hotdish::VMs::IpPool.find_subnet?(id).not_nil!.vlan.should eq(120)
     Hotdish::VMs::IpPool.add_ipv6_block(1_i64, "2001:db8:5:6::/64", "fe80::1", ["2606:4700:4700::1111"], false, Hotdish::Audit::Actor.system)
     html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("ips")).host_page(Hotdish::Web::Presenters::HostInventory.rows.first)
@@ -431,19 +431,19 @@ describe "host page" do
 
   it "refuses a bad vlan on the old host route" do
     fields = Hotdish::Web::Params::Fields{"addresses" => "203.0.113.30", "gateway" => "203.0.113.1", "dns" => "1.1.1.1", "vlan" => "5000"}
-    expect_raises(Hotdish::VMs::ValidationError, /1 to 4094/) { Hotdish::Web::Controllers::HostsController.create_pool(1_i64, fields, Hotdish::Audit::Actor.system) }
+    expect_raises(Hotdish::VMs::ValidationError, /1 to 4094/) { Hotdish::Web::Controllers::HostNetworkingController.create_pool(1_i64, fields, Hotdish::Audit::Actor.system) }
     Hotdish::VMs::IpPool.subnets(1_i64).should be_empty
   end
 
   it "refuses to remove an address that belongs to another host" do
     SpecSupport.add_remote_host("rack", "aa" * 32, "online")
     fields = Hotdish::Web::Params::Fields{"addresses" => "203.0.113.20-22", "gateway" => "203.0.113.1", "dns" => "1.1.1.1"}
-    Hotdish::Web::Controllers::HostsController.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
+    Hotdish::Web::Controllers::HostNetworkingController.create_pool(1_i64, fields, Hotdish::Audit::Actor.system)
     id = Hotdish.db.reader.query_one("SELECT id FROM ips LIMIT 1", as: Int64)
     other = Hotdish::Web::Presenters::HostInventory.rows.last
-    expect_raises(Hotdish::VMs::NotFoundError) { Hotdish::Web::Controllers::HostsController.remove_address(other, id, Hotdish::Audit::Actor.system) }
+    expect_raises(Hotdish::VMs::NotFoundError) { Hotdish::VMs::IpPool.remove_address(other.id, other.name, id, Hotdish::Audit::Actor.system) }
     local = Hotdish::Web::Presenters::HostInventory.rows.first
-    Hotdish::Web::Controllers::HostsController.remove_address(local, id, Hotdish::Audit::Actor.system)
+    Hotdish::VMs::IpPool.remove_address(local.id, local.name, id, Hotdish::Audit::Actor.system)
     Hotdish.db.reader.query_one("SELECT COUNT(*) FROM ips WHERE id = ?", id, as: Int64).should eq(0)
   end
 end
@@ -504,12 +504,12 @@ end
 
 describe "move the panel page" do
   it "shows the form, and the result with a repoint command for servers that weren't told" do
-    html = Hotdish::Web::Controllers::HostsController.new(host_context).move_page
+    html = Hotdish::Web::Controllers::HostMovesController.new(host_context).move_page
     html.should contain("New address for hosts")
     html.should contain("Tell hosts")
     SpecSupport.add_remote_host("shelf")
     url, outcomes = Hotdish::Remote::Move.run("203.0.113.10", Hotdish::Audit::Actor.new("josh"))
-    html = Hotdish::Web::Controllers::HostsController.new(host_context).move_page(nil, "203.0.113.10", url, outcomes)
+    html = Hotdish::Web::Controllers::HostMovesController.new(host_context).move_page(nil, "203.0.113.10", url, outcomes)
     html.should contain("Not connected")
     html.should contain("sudo hotdish agent repoint https://203.0.113.10:8041")
     Hotdish::Web::Controllers::HostsController.new(host_context).index.should contain(%(href="/hosts/move"))

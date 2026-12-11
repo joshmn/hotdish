@@ -272,7 +272,7 @@ end
 
 describe "add server route" do
   it "renders the form with the copy and no secrets echoed" do
-    html = Hotdish::Web::Controllers::HostsController.new(installer_context).new_server
+    html = Hotdish::Web::Controllers::HostEnrollmentController.new(installer_context).new_server
     html.should contain("Hot Dish logs in over SSH once")
     html.should contain("then deleted")
     html.should contain("Install it yourself instead")
@@ -282,7 +282,7 @@ describe "add server route" do
     context = installer_context
     context.request.body = "address=203.0.113.9&username=root&password=hunter2-secret&private_key=x&_csrf=csrf-token"
     context.request.headers["Content-Type"] = "application/x-www-form-urlencoded"
-    html = Hotdish::Web::Controllers::HostsController.new(context).install_server.to_s
+    html = Hotdish::Web::Controllers::HostEnrollmentController.new(context).install_server.to_s
     context.response.status_code.should eq(422)
     html.should contain("not both")
     html.should_not contain("hunter2")
@@ -621,7 +621,7 @@ describe "bridge option" do
   end
 
   it "shows the checkbox ticked on the form" do
-    html = Hotdish::Web::Controllers::HostsController.new(installer_context).new_server
+    html = Hotdish::Web::Controllers::HostEnrollmentController.new(installer_context).new_server
     html.should contain("Create a network bridge if the host doesn't have one")
     html.should match(/name="create_bridge" type="checkbox" value="1" checked/)
   end
