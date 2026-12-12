@@ -150,6 +150,16 @@ module Hotdish
       value.split(':').first
     end
 
+    def self.dial_host(header : String) : String
+      host = url_host(header)
+      return host unless host.downcase == Tailscale::PanelNode.host?
+      bound = split_address(listen_address)[0]
+      return host_for_url(bound) unless bound.in?("0.0.0.0", "::") || bound == "::1" || bound.starts_with?("127.")
+      tailscale_address || ""
+    rescue Error
+      ""
+    end
+
     def self.host_for_fingerprint(fingerprint : String?) : {Int64, String}?
       return nil unless fingerprint
       Hotdish.db.reader.query_one?("SELECT id, name FROM hosts WHERE kind = 'remote' AND (cert_fingerprint = ? OR cert_fingerprint_previous = ?)", fingerprint, fingerprint, as: {Int64, String})

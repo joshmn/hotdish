@@ -57,7 +57,7 @@ module Hotdish
         def panel_url : String
           configured = Settings.get("agent.public_url").to_s.strip
           return configured unless configured.empty?
-          host = Remote.url_host(context.request.headers["Host"]? || "panel")
+          host = Remote.dial_host(context.request.headers["Host"]? || "panel").presence || "panel"
           _, port = Remote.split_address(Remote.listen_address)
           "https://#{host}:#{port}"
         end

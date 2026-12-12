@@ -1,4 +1,5 @@
 require "./client"
+require "./panel_node"
 
 module Hotdish
   module Tailscale

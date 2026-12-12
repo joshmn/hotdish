@@ -55,6 +55,7 @@ module Hotdish
             return page(card, result.errors, Forms::SettingsForm.submitted_values(card.fields, params))
           end
           Hotdish::Auth::Sessions.revoke_disallowed_external if Forms::ExternalLoginForm.provider(card.id)
+          Hotdish::Tailscale::PanelNode.wake if card.id == "tailscale"
           message = result.changes.empty? ? "No changes to #{card.title}." : "Saved #{card.title}."
           redirect_with(context, path(card), "success", message)
         end
@@ -88,6 +89,7 @@ module Hotdish
           card.fields.each { |field| secret_state[field.key] = Settings.secret_set?(field.key) if field.secret? }
           context.page.scripts = card.id == "s3" ? "js/system.js js/s3.js" : "js/system.js"
           s3 = card.id == "s3" ? Presenters::S3Fields.build(card, values) : nil
+          panel_node = card.id == "tailscale" ? Hotdish::Tailscale::PanelNode.state : nil
           tabs = CARDS.map { |item| {item.title, path(item), item.id == card.id} }
           application_layout = Presenters::ApplicationLayout.load(context)
           render "system/integration.ecr"

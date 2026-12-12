@@ -107,6 +107,7 @@ module Hotdish
       Auth.start
       start_doctor(config)
       Remote::Controller.start
+      Tailscale::PanelNode.start(config.listen, config.port)
       Web::App.setup(config)
       Log.info { "listening on #{config.listen}:#{config.port}" }
       Web::App.run
@@ -170,6 +171,7 @@ module Hotdish
           stop_web if controller?(role)
           Log.warn { "jobs still running after #{SHUTDOWN_GRACE.total_seconds.to_i}s, closing anyway" } unless Jobs.wait_for_idle(SHUTDOWN_GRACE, waiting: false)
           if controller?(role)
+            Tailscale::PanelNode.stop
             Remote::Controller.stop
             Realtime.shutdown_all("the panel is shutting down")
           end

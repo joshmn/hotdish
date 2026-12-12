@@ -1,0 +1,9 @@
+<div class="alert <%= panel_node.phase.ready? ? "alert-success" : panel_node.phase.blocked? ? "alert-warning" : "alert-secondary" %>" role="status">
+  <div><%= h(panel_node.message) %></div>
+  <% if url = panel_node.url %>
+  <a class="alert-link" href="<%= h(url) %>"><%= h(url) %></a>
+  <% end %>
+  <% if link = panel_node.link %>
+  <a class="alert-link" href="<%= h(link) %>" target="_blank" rel="noopener">Open Tailscale's DNS page</a>
+  <% end %>
+</div>
