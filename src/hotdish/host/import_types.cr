@@ -7,7 +7,9 @@ module Hotdish
       source : String,
       block : Bool,
       bytes : Int64,
-      serial : String? = nil do
+      serial : String? = nil,
+      in_place : Bool = false,
+      copy_reason : String? = nil do
       include JSON::Serializable
     end
 
@@ -35,7 +37,7 @@ module Hotdish
       include JSON::Serializable
     end
 
-    record ImportDiskSpec, target : String, path : String, bytes : Int64 do
+    record ImportDiskSpec, target : String, path : String, bytes : Int64, source : String? = nil do
       include JSON::Serializable
     end
 
@@ -44,7 +46,8 @@ module Hotdish
       uuid : String,
       disks : Array(ImportDiskSpec),
       watchdog : Bool,
-      return_memory : Bool = true do
+      return_memory : Bool = true,
+      copy_mib : Int32 = 0 do
       include JSON::Serializable
     end
   end

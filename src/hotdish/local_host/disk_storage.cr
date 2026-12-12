@@ -7,6 +7,8 @@ require "./guest_commands"
 require "./guest_timing"
 require "../backups/checkpoints"
 require "../rescue_state"
+require "../disk_owner"
+require "../disk_places"
 require "../runtime"
 
 module Hotdish
@@ -20,12 +22,13 @@ module Hotdish
       end
 
       def grow_disk(name : String, disk_gb : Int64) : Nil
-        path = Paths.disk(name)
+        path = DiskPlaces.path(name, Paths.disk(name))
+        place = DiskPlaces.for(name).find { |found| found.source == path }
         raise Error.new("#{name} has no disk at #{path}") unless File.exists?(path)
         up = @inventory.domain_up?(name)
         @reclaim_snapshots.call(name) unless up
         wanted = disk_gb * GIB
-        current = @disks.virtual_size(path, force: true)
+        current = place ? @disks.current_size(name, place.target) : @disks.virtual_size(path, force: true)
         raise Error.new("disks can only grow, #{name} is #{current // GIB} GB and you asked for #{disk_gb} GB") if wanted < current
         return if wanted == current
         Backups::Checkpoints.invalidate(name, "the disk was resized")
@@ -40,10 +43,15 @@ module Hotdish
             mark_growth_pending(name)
           end
         else
+          DiskOwner.reclaim(name) if place
+          if place && !File::Info.writable?(path)
+            raise Error.new("Hot Dish can't change #{path} itself while #{name} is off, so start #{name} before growing its disk")
+          end
           Shell.run!("qemu-img", ["resize", path, wanted.to_s], timeout: 5.minutes)
           @disks.invalidate(path)
           mark_growth_pending(name)
         end
+        DiskPlaces.update(name, path, &.copy_with(bytes: wanted)) if place
       end
 
       def run_pending_growth(name : String, wait : Time::Span = 5.minutes) : Nil
@@ -71,6 +79,7 @@ module Hotdish
       private def remove_domain_and_disks(name : String, keep_data_disks : Bool) : Nil
         ignoring_missing(Virsh.run(["destroy", name]))
         sources = @disks.disk_sources(name)
+        outside = DiskPlaces.for(name).select { |place| sources.any? { |source| source == place.source || source.starts_with?("#{place.path}.hd-") } }
         result = Virsh.run(["undefine", name, "--nvram", "--managed-save", "--snapshots-metadata", "--checkpoints-metadata"])
         unless result.success?
           if Virsh.not_found?(result.stderr)
@@ -86,7 +95,11 @@ module Hotdish
         data = @disks.data_disk_files(name)
         owned = ([Paths.disk(name)] + sources + data).uniq
         owned.reject! { |source| data.includes?(source) || @disks.data_disk_file?(name, source) } if keep_data_disks
+        kept, dropped = outside.partition { |place| keep_data_disks && place.path != Paths.disk(name) }
+        dropped.each { |place| delete_outside(name, place.source) }
+        DiskPlaces.save(name, kept)
         owned.each do |source|
+          next if outside.any? { |place| place.source == source }
           if @disks.inside_disks?(source)
             File.delete?(source)
             @disks.invalidate(source)
@@ -102,6 +115,12 @@ module Hotdish
         FileUtils.rm_rf(File.join(Paths.seeds, name))
         FileUtils.rm_rf(RescueState.dir(name))
         @growth_mutex.synchronize { @pending_growth.delete(name) }
+      end
+
+      private def delete_outside(name : String, source : String) : Nil
+        DiskOwner.delete_outside(name, source)
+      rescue error : DiskOwner::Error
+        Log.warn { "#{name} is gone but its disk is still there: #{error.message}" }
       end
 
       private def grow_guest_filesystem(name : String) : Nil

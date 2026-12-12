@@ -1,4 +1,5 @@
 require "./paths"
+require "./disk_places"
 require "./shell"
 
 module Hotdish
@@ -21,6 +22,24 @@ module Hotdish
 
     def self.reclaim(vm : String) : Nil
       files(vm).each { |path| reclaim_file(path) }
+      DiskPlaces.for(vm).each { |place| reclaim_outside(vm, place.source) }
+    end
+
+    def self.delete_outside(vm : String, path : String) : Nil
+      outside("delete", vm, path, "the root helper couldn't delete #{path}")
+    end
+
+    private def self.reclaim_outside(vm : String, path : String) : Nil
+      info = File.info?(path, follow_symlinks: false) || return
+      return if info.owner_id == uid
+      outside("own", vm, path, "the root helper couldn't hand #{path} to hotdish")
+    end
+
+    private def self.outside(action : String, vm : String, path : String, failure : String) : Nil
+      result = Shell.run("sudo", ["-n", Paths.helper, "outside-vm-disk", action, vm, path], timeout: TIMEOUT)
+      return if result.success?
+      detail = result.stderr.strip.lines.last?.try(&.lchop("hotdish-helper: ")) || "exit #{result.exit_code}"
+      raise Error.new("#{failure}: #{detail}")
     end
 
     def self.reclaim_file(path : String) : Nil

@@ -29,6 +29,7 @@ module Hotdish
     def create_snapshot(name : String, snapshot : String, description : String) : HostTypes::SnapshotInfo
       check_snapshot_name!(snapshot)
       raise Error.new(RescueState.refusal(name, "taking snapshots")) if RescueState.active?(name)
+      settle_disks(name)
       entries = snapshot_entries(name)
       raise Error.new("#{name} already has a snapshot called #{snapshot}") if entries.any? { |entry| entry.name == snapshot }
       rows = Parsers::Domblklist.parse(Virsh.run!(["domblklist", name, "--details"], timeout: Virsh::QUICK).stdout)
@@ -37,7 +38,7 @@ module Hotdish
       overlays = {} of String => String
       disks.each do |row|
         base = snapshot_base(entries, row.target) || row.source || raise Error.new("couldn't find the disk file of #{name}")
-        overlay = "#{base}.#{snapshot}"
+        overlay = "#{DiskPlaces.home(name, base)}.#{snapshot}"
         raise Error.new("#{overlay} already exists, so the snapshot can't be taken. Delete that file first") if File.exists?(overlay)
         overlays[row.target] = overlay
       end
@@ -134,7 +135,7 @@ module Hotdish
       chain = entries.select(&.disks.has_key?(target))
       position = chain.index { |item| item.name == entry.name } || raise Error.new("couldn't work out the disk chain of #{name}")
       base = snapshot_base(entries, target) || raise Error.new("couldn't work out the disk chain of #{name}")
-      below = position > 0 ? chain[position - 1].disks[target] : base
+      below = position > 0 ? chain[position - 1].disks[target] : DiskPlaces.path(name, base)
       above = chain[position + 1]?.try(&.disks[target])
       newer = chain[(position + 1)..].map(&.disks[target])
       SnapshotLayer.new(target, overlay, base, below, above, newer)
@@ -288,6 +289,7 @@ module Hotdish
     private def merge_stopped(name : String, target : String, below : String, overlay : String, above : String?, reporter : Jobs::Reporter) : Nil
       reporter.phase("merging #{File.basename(overlay)} into the disk")
       reclaim_disks(name)
+      need_writable!(name, below, "deleting this snapshot")
       Shell.run!("qemu-img", ["commit", "-d", "-f", OVERLAY_FORMAT, "-b", below, overlay], timeout: COMMIT_TIMEOUT)
       if above
         format = Parsers::ImageInfo.format(Shell.run!("qemu-img", ["info", "--force-share", "--output=json", below], timeout: IMAGE_TIMEOUT).stdout)

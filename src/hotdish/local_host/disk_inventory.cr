@@ -2,6 +2,7 @@ require "../host"
 require "../paths"
 require "../shell"
 require "../data_disk_names"
+require "../disk_places"
 require "./virsh"
 require "./parsers"
 require "./cloud_init"
@@ -37,13 +38,19 @@ module Hotdish
         Parsers::QemuImg.virtual_size(Shell.run!("qemu-img", args, timeout: Virsh::QUICK).stdout)
       end
 
+      def current_size(name : String, target : String) : Int64
+        text = Virsh.run!(["domblkinfo", name, target], timeout: Virsh::QUICK).stdout
+        line = text.lines.find(&.starts_with?("Capacity:"))
+        line.try(&.partition(':')[2].strip.to_i64?) || raise Error.new("couldn't read the size of #{name}'s disk #{target}")
+      end
+
       def vm_files(name : String) : Array(String)
-        (Dir.glob(File.join(Paths.disks, "#{name}.qcow2*")) + Dir.glob(File.join(Paths.disks, "#{name}_*.qcow2*"))).uniq.sort!
+        (Dir.glob(File.join(Paths.disks, "#{name}.qcow2*")) + Dir.glob(File.join(Paths.disks, "#{name}_*.qcow2*")) + DiskPlaces.for(name).map(&.source)).uniq.sort!
       end
 
       def allocated_virtual_bytes(name : String) : Int64
         paths = [Paths.disk(name)] + Dir.glob(File.join(Paths.disks, "#{name}_*.qcow2"))
-        paths.sum(0_i64) { |path| path_virtual_bytes(path) }
+        paths.sum(0_i64) { |path| path_virtual_bytes(path) } + DiskPlaces.for(name).sum(0_i64, &.bytes)
       end
 
       def path_virtual_bytes(path : String) : Int64
@@ -100,7 +107,7 @@ module Hotdish
           target = disk.target || raise Error.new("the extra disk #{disk.name} has no device name to attach it at")
           raise Error.new("#{target} isn't a device name Hot Dish can attach an extra disk at") unless DATA_DISK_TARGETS.includes?(target)
           raise Error.new("two extra disks both want #{target}") unless targets.add?(target)
-          path = Paths.data_disk(spec.name, disk.name)
+          path = DiskPlaces.path(spec.name, Paths.data_disk(spec.name, disk.name))
           raise Error.new("the extra disk #{disk.name} isn't on the host at #{path}") unless File.exists?(path)
         end
       end

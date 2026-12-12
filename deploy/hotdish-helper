@@ -41,7 +41,7 @@ need_tool() {
 }
 
 usage() {
-  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | own-backup-copy <path> | own-vm-disk <path> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status | on | off | vm-firewalls status | on | off | harden apply | confirm | undo | host-shell | vlan-bridge <bridge> <vlan> | vlan-bridge-remove <vlan> | ipv6-routed <bridge> [address...] | vm6-firewall set <vm> <address,...> [proto,from,to,source...] | vm6-firewall clear <vm> | iso-folder <folder> | iso-place <folder> <staged> <name> | iso-remove <folder> <name> | panel-install <bundle> <agent-port> | panel-remove"
+  die "usage: hotdish-helper apt-upgrade | pending-updates | reboot | smart | harden-check | console-read <name> <offset> <max-bytes> | own-backup-copy <path> | own-vm-disk <path> | take-vm-disk <vm> <source> <file> | outside-vm-disk own|delete <vm> <path> | install-release [--allow-downgrade] <binary> <minisig> <deploy-tarball> <deploy-minisig> <version> | converge | tailscale-ssh status | on | off | vm-firewalls status | on | off | harden apply | confirm | undo | host-shell | vlan-bridge <bridge> <vlan> | vlan-bridge-remove <vlan> | ipv6-routed <bridge> [address...] | vm6-firewall set <vm> <address,...> [proto,from,to,source...] | vm6-firewall clear <vm> | iso-folder <folder> | iso-place <folder> <staged> <name> | iso-remove <folder> <name> | panel-install <bundle> <agent-port> | panel-remove"
 }
 
 apt_upgrade() {
@@ -638,6 +638,120 @@ own_backup_copy() {
   esac
   chown "$uid:$gid" "/proc/$$/fd/$fd"
   chmod 0600 "/proc/$$/fd/$fd"
+  exec {fd}<&-
+}
+
+vm_lists_disk() {
+  virsh -q -c qemu:///system domblklist --inactive --details --domain "$1" 2>/dev/null |
+    awk -v path="$2" '$2 == "disk" { line = $0; sub(/^[[:space:]]*[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]+/, "", line); sub(/[[:space:]]+$/, "", line); if (line == path) found = 1 } END { exit !found }'
+}
+
+take_vm_disk() {
+  [ "$#" -eq 3 ] || usage
+  local vm=$1 source=$2 name=$3 target uid gid qemu_uid dir_info state info owner links kind device header link other fd held mount
+  [[ "$vm" =~ $NAME_PATTERN ]] || die "$vm isn't a vm name hotdish uses"
+  [[ "$name" =~ $VM_DISK_PATTERN ]] && [ "${BASH_REMATCH[1]}" = "$vm" ] && [ -z "${BASH_REMATCH[3]}" ] || die "$name isn't a disk name hotdish gives $vm"
+  [[ "$source" = /* ]] && [ "$(realpath -e -- "$source" 2>/dev/null || true)" = "$source" ] || die "$source isn't a plain path to a file, not touching it"
+  target="$DISKS_DIR/$name"
+  uid=$(id -u "$AGENT_USER" 2>/dev/null) || die "the $AGENT_USER user doesn't exist"
+  gid=$(id -g "$AGENT_USER")
+  qemu_uid=$(id -u "$QEMU_USER" 2>/dev/null || true)
+  dir_info=$(stat -c '%u|%F|%d' -- "$DISKS_DIR" 2>/dev/null || true)
+  [ "${dir_info%|*}" = "$uid|directory" ] || die "$DISKS_DIR isn't a directory owned by $AGENT_USER, not touching anything in it"
+  if [ -e "$target" ] || [ -L "$target" ]; then
+    die "$target already exists, not touching it"
+  fi
+  state=$(virsh -q -c qemu:///system domstate --domain "$vm" 2>&1) || die "couldn't ask libvirt about $vm: $(printf '%s' "$state" | tail -n 1)"
+  [ "$state" = "shut off" ] || die "$vm is $state, its disk can only move while it's shut off"
+  vm_lists_disk "$vm" "$target" || die "$vm isn't set up to use $target, not touching $source"
+  while IFS= read -r other; do
+    [ -n "$other" ] || continue
+    if vm_lists_disk "$other" "$source"; then
+      die "$other uses $source, not touching it"
+    fi
+  done < <(virsh -q -c qemu:///system list --all --name)
+  [ -f "$source" ] && [ ! -L "$source" ] || die "$source isn't a plain file, not touching it"
+  { exec {fd}<"$source"; } 2>/dev/null || die "couldn't open $source"
+  held="/proc/$$/fd/$fd"
+  [ "$(readlink "$held" 2>/dev/null || true)" = "$source" ] || die "$source resolves somewhere else, not touching it"
+  info=$(stat -L -c '%u|%h|%F|%d' "$held")
+  IFS='|' read -r owner links kind device <<<"$info"
+  [ "$links" = 1 ] && [ "$kind" = "regular file" ] || die "$source isn't a plain file with one link, not touching it"
+  [ "$owner" = 0 ] || [ "$owner" = "$uid" ] || { [ -n "$qemu_uid" ] && [ "$owner" = "$qemu_uid" ]; } || die "$source is owned by uid $owner, not root, $QEMU_USER or $AGENT_USER, not touching it"
+  [ "$device" = "${dir_info##*|}" ] || die "$source is on a different filesystem than $DISKS_DIR"
+  mount=$(findmnt -n -o TARGET -T "$DISKS_DIR" 2>/dev/null || true)
+  [ -n "$mount" ] && [ "$(findmnt -n -o TARGET -T "$source" 2>/dev/null || true)" = "$mount" ] || die "$source is on a different mount than $DISKS_DIR, so moving it would copy it"
+  header=$(dd bs=80 count=1 status=none <&"$fd" | od -An -v -tx1 | tr -d ' \n')
+  [ "${header:0:8}" = "$QCOW2_MAGIC" ] || die "$source isn't a qcow2 image, not touching it"
+  [ "${header:16:16}" = 0000000000000000 ] || die "$source is built on top of another image, not touching it"
+  if [ "${header:8:8}" != 00000002 ] && [ $((0x0${header:158:2} & 4)) -ne 0 ]; then
+    die "$source keeps its data in another file, not touching it"
+  fi
+  for link in /proc/[0-9]*/fd/*; do
+    case "$link" in
+      "/proc/$$/"*) continue ;;
+    esac
+    if [ "$link" -ef "$held" ]; then
+      link=${link#/proc/}
+      die "$source is open in process ${link%%/*}, not touching it"
+    fi
+  done
+  mv -n -T -- "$source" "$target" || true
+  if [ -e "$source" ] || [ -L "$target" ] || ! [ "$target" -ef "$held" ]; then
+    die "couldn't move $source to $target"
+  fi
+  chown "$uid:$gid" "$held"
+  chmod 0640 "$held"
+  exec {fd}<&-
+}
+
+outside_vm_disk() {
+  [ "$#" -eq 3 ] || usage
+  local action=$1 vm=$2 path=$3 uid gid qemu_uid listed other fd held info owner links kind mode magic link
+  case "$action" in
+    own | delete) ;;
+    *) usage ;;
+  esac
+  [[ "$vm" =~ $NAME_PATTERN ]] || die "$vm isn't a vm name hotdish uses"
+  [[ "$path" = /* ]] && [ "$(realpath -e -- "$path" 2>/dev/null || true)" = "$path" ] || die "$path isn't a plain path to a file, not touching it"
+  [ -f "$path" ] || die "$path isn't a plain file, not touching it"
+  uid=$(id -u "$AGENT_USER" 2>/dev/null) || die "the $AGENT_USER user doesn't exist"
+  gid=$(id -g "$AGENT_USER")
+  qemu_uid=$(id -u "$QEMU_USER" 2>/dev/null || true)
+  listed=$(virsh -q -c qemu:///system list --all --name 2>&1) || die "couldn't ask libvirt which vms there are: $(printf '%s' "$listed" | tail -n 1)"
+  while IFS= read -r other; do
+    [ -n "$other" ] && [ "$other" != "$vm" ] || continue
+    if vm_lists_disk "$other" "$path"; then
+      die "$other uses $path, not touching it"
+    fi
+  done <<<"$listed"
+  if [ "$action" = delete ] && vm_lists_disk "$vm" "$path"; then
+    die "$vm still uses $path, not deleting it"
+  fi
+  { exec {fd}<"$path"; } 2>/dev/null || die "couldn't open $path"
+  held="/proc/$$/fd/$fd"
+  [ "$(readlink "$held" 2>/dev/null || true)" = "$path" ] || die "$path resolves somewhere else, not touching it"
+  info=$(stat -L -c '%u|%h|%F|%a' "$held")
+  IFS='|' read -r owner links kind mode <<<"$info"
+  [ "$links" = 1 ] && [ "$kind" = "regular file" ] || die "$path isn't a plain file with one link, not touching it"
+  [ "$owner" = 0 ] || [ "$owner" = "$uid" ] || { [ -n "$qemu_uid" ] && [ "$owner" = "$qemu_uid" ]; } || die "$path is owned by uid $owner, not root, $QEMU_USER or $AGENT_USER, not touching it"
+  magic=$(dd bs=4 count=1 status=none <&"$fd" | od -An -tx1 | tr -d ' \n')
+  [ "$magic" = "$QCOW2_MAGIC" ] || die "$path isn't a qcow2 image, not touching it"
+  for link in /proc/[0-9]*/fd/*; do
+    case "$link" in
+      "/proc/$$/"*) continue ;;
+    esac
+    if [ "$link" -ef "$held" ]; then
+      link=${link#/proc/}
+      die "$path is open in process ${link%%/*}, not touching it"
+    fi
+  done
+  if [ "$action" = delete ]; then
+    rm -f -- "$path"
+  else
+    chown "$uid:$gid" "$held"
+    chmod "$(printf '%o' $((0$mode & 0640 | 0600)))" "$held"
+  fi
   exec {fd}<&-
 }
 
@@ -2713,7 +2827,7 @@ main() {
   need_root
   [ "$#" -ge 1 ] || usage
   case "$1" in
-    install-release | converge | tailscale-ssh | apt-upgrade | harden | panel-install | panel-remove) outside_sandbox "$@" ;;
+    take-vm-disk | outside-vm-disk | install-release | converge | tailscale-ssh | apt-upgrade | harden | panel-install | panel-remove) outside_sandbox "$@" ;;
   esac
   local sub=$1
   shift
@@ -2726,6 +2840,8 @@ main() {
     console-read) console_read "$@" ;;
     own-backup-copy) own_backup_copy "$@" ;;
     own-vm-disk) own_vm_disk "$@" ;;
+    take-vm-disk) take_vm_disk "$@" ;;
+    outside-vm-disk) outside_vm_disk "$@" ;;
     install-release) install_release "$@" ;;
     converge) converge "$@" ;;
     tailscale-ssh) tailscale_ssh "$@" ;;

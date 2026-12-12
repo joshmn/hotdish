@@ -6,6 +6,7 @@ require "../paths"
 require "../shell"
 require "./virsh"
 require "./import_xml"
+require "./disk_moves"
 
 module Hotdish
   class LocalHost < Host
@@ -78,47 +79,66 @@ module Hotdish
       spec.disks.each do |disk|
         raise Error.new("#{disk.path} already exists, so #{name} can't be brought in") if File.exists?(disk.path)
       end
+      copies = spec.disks.reject(&.source)
+      moves = spec.disks.compact_map { |disk| disk.source.try { |source| DiskPlace.new(disk.target, source, disk.path, disk.bytes) } }
+      check_in_place!(name, original, moves)
       copied = [] of HostTypes::ImportDiskSpec
       begin
-        spec.disks.each do |disk|
+        copies.each do |disk|
           reporter.check_cancelled!
           reporter.phase("copying #{disk.target} while #{name} keeps running")
-          copy_disk(name, disk, reporter)
+          copy_disk(name, disk, spec.copy_mib, reporter)
           copied << disk
         end
       rescue error
-        spec.disks.each { |disk| File.delete?(disk.path) unless copied.includes?(disk) }
+        copies.each { |disk| File.delete?(disk.path) unless copied.includes?(disk) }
         raise error if copied.empty?
         put_back(name, original, copied, reporter)
         raise error
       end
       begin
         reporter.phase("saving hot dish's setup for #{name}, it takes over at the next restart")
-        Virsh.run!(["define", "/dev/stdin"], input: ImportXml.convert(original, spec.disks, Paths.console_log(name), spec.watchdog, spec.return_memory), timeout: Virsh::QUICK)
+        Virsh.run!(["define", "/dev/stdin"], input: ImportXml.convert(original, copies, Paths.console_log(name), spec.watchdog, spec.return_memory), timeout: Virsh::QUICK)
         enable_vm_features(name)
         Virsh.run!(["autostart", name], timeout: Virsh::QUICK)
+        DiskPlaces.save(name, moves)
       rescue error
-        put_back(name, original, spec.disks, reporter)
+        DiskPlaces.forget(name)
+        put_back(name, original, copies, reporter)
         raise error
       end
-      spec.disks.each { |disk| reporter.log("the old disk for #{disk.target} is still on #{@name}, delete it when you're sure #{name} is fine") }
-      ImportXml.repoint(original, spec.disks)
+      moves.each { |move| reporter.log("#{move.target} stays at #{move.source} and nothing was copied. if it's on the same filesystem it moves into hot dish's folder the next time hot dish starts #{name}") }
+      copies.each { |disk| reporter.log("the old disk for #{disk.target} is still on #{@name}, delete it when you're sure #{name} is fine") }
+      ImportXml.repoint(original, copies)
     end
 
     def import_revert(name : String, xml : String) : Nil
-      Virsh.run!(["define", "/dev/stdin"], input: xml, timeout: Virsh::QUICK)
+      current = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
+      Virsh.run!(["define", "/dev/stdin"], input: ImportXml.follow_disks(xml, current, Paths.disks), timeout: Virsh::QUICK)
       ignoring_not_running(Virsh.run(["destroy", name]))
       Virsh.run!(["start", name])
+    end
+
+    private def check_in_place!(name : String, xml : String, moves : Array(DiskPlace)) : Nil
+      return if moves.empty?
+      live = Virsh.run!(["dumpxml", name], timeout: Virsh::QUICK).stdout
+      moves.each do |move|
+        raise Error.new("#{name}'s disk #{move.target} isn't #{move.source} anymore, look again") unless Parsers::DiskXml.chain(xml, move.target) == [move.source]
+        problem = in_place_problem(live, move.target, move.source)
+        raise Error.new("#{name}'s disk #{move.target} can't stay in place, look again: #{problem}") if problem
+      end
     end
 
     private def import_look(name : String) : HostTypes::ImportLook?
       info = domain(name) || return
       xml = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
       document = XML.parse(xml, XML::ParserOptions::NONET)
+      live = info.state.up? ? Virsh.run!(["dumpxml", name], timeout: Virsh::QUICK).stdout : xml
       disks = document.xpath_nodes("/domain/devices/disk[@device='disk' or not(@device)]").compact_map do |node|
         target = node.xpath_node("target").try(&.[]?("dev")) || next
         source = node.xpath_node("source").try { |found| found["file"]? || found["dev"]? } || next
-        HostTypes::ImportDisk.new(target, source, node["type"]? == "block", disk_capacity(name, target), node.xpath_node("serial").try(&.content.strip))
+        problem = in_place_problem(live, target, source)
+        HostTypes::ImportDisk.new(target, source, node["type"]? == "block", disk_capacity(name, target), node.xpath_node("serial").try(&.content.strip), problem.nil?, problem)
       end
       nics = document.xpath_nodes("/domain/devices/interface").compact_map do |node|
         mac = node.xpath_node("mac").try(&.[]?("address")) || next
@@ -199,9 +219,11 @@ module Hotdish
       0_i64
     end
 
-    private def copy_disk(name : String, disk : HostTypes::ImportDiskSpec, reporter : Jobs::Reporter) : Nil
+    private def copy_disk(name : String, disk : HostTypes::ImportDiskSpec, speed : Int32, reporter : Jobs::Reporter) : Nil
       Shell.run!("qemu-img", ["create", "-f", "qcow2", disk.path, disk.bytes.to_s], timeout: Virsh::DEFAULT_TIMEOUT)
-      started = Virsh.run(["blockcopy", name, disk.target, "--dest", disk.path, "--format", "qcow2", "--reuse-external", "--transient-job"], timeout: Virsh::DEFAULT_TIMEOUT)
+      args = ["blockcopy", name, disk.target, "--dest", disk.path, "--format", "qcow2", "--reuse-external", "--transient-job"]
+      args += ["--bandwidth", speed.to_s] if speed > 0
+      started = Virsh.run(args, timeout: Virsh::DEFAULT_TIMEOUT)
       unless started.success?
         File.delete?(disk.path)
         raise Virsh.failure(started)

@@ -49,11 +49,14 @@ module Hotdish
 
     def grow_data_disk(name : String, disk : HostTypes::DataDisk) : Bool
       check_data_disk!(name, disk)
+      settle_disks(name)
       refuse_data_disk_snapshots!(name, "growing a disk")
       path = Paths.data_disk(name, disk.name)
+      path = DiskPlaces.path(name, path)
+      place = DiskPlaces.for(name).find { |found| found.source == path }
       raise NotFound.new("#{name} has no disk called #{disk.name}") unless File.exists?(path)
       wanted = disk.size_gb * GIB
-      current = virtual_size(path, force: true)
+      current = place ? disk_inventory.current_size(name, place.target) : virtual_size(path, force: true)
       raise Error.new("disks can only grow: #{disk.name} is already #{current // GIB} GB, so #{disk.size_gb} GB is too small") if wanted < current
       Backups::Checkpoints.invalidate(name, "an extra disk is being grown") unless wanted == current
       live_target = domain_up?(name) ? live_disk_rows(name).find { |row| row.source == path }.try(&.target) : nil
@@ -61,18 +64,22 @@ module Hotdish
                 Virsh.run!(["blockresize", name, live_target, "#{wanted // 1024}KiB"]) unless wanted == current
                 true
               else
+                reclaim_disks(name) if place
+                need_writable!(name, path, "growing this disk")
                 Shell.run!("qemu-img", ["resize", path, wanted.to_s], timeout: 5.minutes) unless wanted == current
                 false
               end
+      DiskPlaces.update(name, path, &.copy_with(bytes: wanted)) if place
       disk_inventory.invalidate(path)
       grown
     end
 
     def remove_data_disk(name : String, disk : HostTypes::DataDisk) : Nil
       check_data_disk!(name, disk)
+      settle_disks(name)
       refuse_data_disk_snapshots!(name, "removing a disk")
       Backups::Checkpoints.invalidate(name, "an extra disk is being removed")
-      path = Paths.data_disk(name, disk.name)
+      path = DiskPlaces.path(name, Paths.data_disk(name, disk.name))
       if domain_up?(name) && (live = live_disk_rows(name).find { |row| row.source == path })
         Virsh.run!(["detach-disk", name, live.target, "--live"], timeout: Virsh::DEFAULT_TIMEOUT)
         deadline = Time.instant + data_disk_detach_wait
@@ -86,7 +93,16 @@ module Hotdish
       if configured = config_disk_rows(name).find { |row| row.source == path }
         Virsh.run!(["detach-disk", name, configured.target, "--config"], timeout: Virsh::DEFAULT_TIMEOUT)
       end
-      File.delete?(path)
+      if DiskPlaces.outside?(name, path)
+        begin
+          DiskOwner.delete_outside(name, path)
+        rescue error : DiskOwner::Error
+          raise Error.new("#{disk.name} is off #{name}, but its file is still there: #{error.message}")
+        end
+        DiskPlaces.update(name, path) { nil }
+      else
+        File.delete?(path)
+      end
       disk_inventory.invalidate(path)
     end
 
