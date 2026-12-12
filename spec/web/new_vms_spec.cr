@@ -119,3 +119,30 @@ describe "new vm size choices" do
     Hotdish::Web::Presenters::VMPresenter.size_choices.map(&.key).should eq(["small", "medium", "large"])
   end
 end
+
+describe "adding an SSH key from the new VM form" do
+  before_each do
+    WebHttp.setup
+  end
+
+  it "offers the key fields without posting them with the VM" do
+    html = WebBrowser.session.get("/vms/new").body
+    html.should contain("No SSH keys yet. Add one here")
+    html.should contain("Public key")
+    html.should_not contain(%(name="public_key"))
+  end
+
+  it "saves the key from a signed-in browser and lists it on the form" do
+    Hotdish::Shell.runner.as(SpecSupport::FakeRunner).on("ssh-keygen", ["-lf", "-"], stdout: "256 SHA256:onthefly laptop (ED25519)")
+    browser = WebBrowser.session
+    reply = browser.post_json("/api/v1/ssh-keys", %({"name": "laptop", "public_key": "ssh-ed25519 AAAA laptop"}))
+    reply.status.should eq(201)
+    id = reply.json["ssh_key"]["id"].as_i64
+    reply.json["ssh_key"]["name"].as_s.should eq("laptop")
+    reply.json["ssh_key"]["fingerprint"].as_s.should eq("SHA256:onthefly")
+    browser.get("/vms/new").body.should match(/name="ssh_key_ids\[\]" value="#{id}"[^>]* checked/)
+    again = browser.post_json("/api/v1/ssh-keys", %({"name": "desktop", "public_key": "ssh-ed25519 AAAA laptop"}))
+    again.status.should eq(422)
+    again.json["error"].as_s.should contain("already added as laptop")
+  end
+end
