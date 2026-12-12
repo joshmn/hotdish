@@ -104,31 +104,23 @@
       return pick && pick.checked && select && select.value ? select.value : null;
     };
 
-    const SLIDER_STEPS = {
-      ram: [512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072],
-      disk: [10, 20, 40, 60, 80, 120, 160, 250, 500, 1000, 2000]
-    };
-
-    const nearestStep = (steps, value) =>
-      steps.reduce((best, step, index) => (Math.abs(step - value) < Math.abs(steps[best] - value) ? index : best), 0);
-
     const syncSliders = () => {
       const cpuSlider = find("[data-size-slider=vcpus]");
       const ramSlider = find("[data-size-slider=ram]");
       const diskSlider = find("[data-size-slider=disk]");
       if (cpuSlider && Number(vcpus.value) > 0) cpuSlider.value = String(Math.min(Number(vcpus.value), Number(cpuSlider.max)));
       const mb = ramMb(ram.value);
-      if (ramSlider && mb) ramSlider.value = String(nearestStep(SLIDER_STEPS.ram, mb));
+      if (ramSlider && mb) ramSlider.value = String(mb);
       const gb = diskGb(disk.value);
-      if (diskSlider && gb) diskSlider.value = String(nearestStep(SLIDER_STEPS.disk, gb));
+      if (diskSlider && gb) diskSlider.value = String(gb);
     };
 
     const slide = (slider) => {
       const kind = slider.dataset.sizeSlider;
-      const index = Number(slider.value);
-      if (kind === "vcpus") vcpus.value = String(index);
-      if (kind === "ram") ram.value = ramLabel(SLIDER_STEPS.ram[index]);
-      if (kind === "disk") disk.value = `${SLIDER_STEPS.disk[index]}G`;
+      const value = Number(slider.value);
+      if (kind === "vcpus") vcpus.value = String(value);
+      if (kind === "ram") ram.value = ramLabel(value);
+      if (kind === "disk") disk.value = `${value}G`;
       showSize();
       queueFetch();
     };

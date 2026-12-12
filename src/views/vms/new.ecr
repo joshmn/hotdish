@@ -122,13 +122,13 @@
           </div>
           <div class="col-sm-4">
             <label class="form-label" for="vm_ram">RAM</label>
-            <input class="form-range" type="range" min="0" max="8" step="1" value="0" aria-label="RAM" data-size-slider="ram">
+            <input class="form-range" type="range" min="512" max="131072" step="64" value="512" aria-label="RAM" data-size-slider="ram">
             <input class="form-control" id="vm_ram" name="ram" type="text" autocomplete="off" value="<%= h(form.ram) %>" required>
             <div class="form-text">Something like 4G or 512M.</div>
           </div>
           <div class="col-sm-4">
             <label class="form-label" for="vm_disk">Disk</label>
-            <input class="form-range" type="range" min="0" max="10" step="1" value="0" aria-label="Disk" data-size-slider="disk">
+            <input class="form-range" type="range" min="5" max="2000" step="1" value="5" aria-label="Disk" data-size-slider="disk">
             <input class="form-control" id="vm_disk" name="disk" type="text" autocomplete="off" value="<%= h(form.disk) %>" required>
             <div class="form-text">Something like 40G. You can grow a disk later but never shrink it.</div>
           </div>
