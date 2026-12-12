@@ -1,5 +1,6 @@
 require "./dashboard_presenter"
 require "./job_row"
+require "./database_stats"
 
 module Hotdish
   module Web
@@ -11,14 +12,15 @@ module Hotdish
         attention_count : Int32,
         activity : Array(Day),
         busiest : Array(VM),
-        vm_count : Int32 do
+        vm_count : Int32,
+        database : DatabaseStats do
         record Measure, key : String, free : String, limit : String, warning : Bool, full_percent : Int32?
         record Host, host : HostRow, room : CapacityPresenter::HostRoom?, measures : Array(Measure), vm_count : Int32, totals : String, fit : CapacityPresenter::Fit?, fit_count : String, fit_memory : Int64, room_state : String
         record VM, row : VmRow, path : String, state : String, ram_kb : Int64, ram_bytes : Int64, used_bytes : Int64?
         record Activity, entry : DashboardPresenter::ActivityEntry, job : JobRow, time : String, line : DashboardPresenter::ActivityLine?, batch_parts : Array({String, Bool})
         record Day, label : String, entries : Array(Activity)
 
-        def self.build(hosts : Array(HostRow), rows : Array(VmRow), attention : Array(DashboardPresenter::Attention), recent : Array(DashboardPresenter::ActivityEntry), rooms : Hash(Int64, CapacityPresenter::HostRoom), medium : CapacityPresenter::Preset) : self
+        def self.build(hosts : Array(HostRow), rows : Array(VmRow), attention : Array(DashboardPresenter::Attention), recent : Array(DashboardPresenter::ActivityEntry), rooms : Hash(Int64, CapacityPresenter::HostRoom), medium : CapacityPresenter::Preset, database : DatabaseStats = DatabaseStats.read) : self
           host_rows = hosts.map do |host|
             room = rooms[host.id]?
             fit = room && host.online? && host.accepts_new_vms ? CapacityPresenter.fit(room, medium) : nil
@@ -39,7 +41,7 @@ module Hotdish
           busiest = DashboardPresenter.busiest(rows).map do |row|
             VM.new(row, VMPresenter.path(row.vm.name), row.state == "moving" ? "moving" : row.vm.status, row.vm.ram_mb.to_i64 * 1024, row.vm.ram_mb.to_i64 * 1024 * 1024, row.stats.try(&.memory_used_kb).try { |used| used.to_i64 * 1024 })
           end
-          new(host_rows, attention.first(DashboardPresenter::ATTENTION_SHOWN), attention.skip(DashboardPresenter::ATTENTION_SHOWN), attention.size, days, busiest, rows.size)
+          new(host_rows, attention.first(DashboardPresenter::ATTENTION_SHOWN), attention.skip(DashboardPresenter::ATTENTION_SHOWN), attention.size, days, busiest, rows.size, database)
         end
 
         private def self.measure(key : String, value : CapacityPresenter::Measure, unit : Int64) : Measure

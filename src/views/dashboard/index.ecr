@@ -115,6 +115,22 @@
   </div>
 </section>
 
+<section aria-labelledby="database_title">
+  <div class="d-flex align-items-baseline gap-3 mb-2">
+    <h2 class="h5 mb-0" id="database_title">Panel database</h2>
+    <a class="ms-auto" href="/backups">Backups</a>
+  </div>
+  <div class="border-top pt-3">
+    <dl class="row row-cols-2 row-cols-md-5 g-3 mb-0">
+      <div class="col"><dt class="small fw-normal text-body-secondary">Size</dt><dd class="fw-medium mb-0"><%= h(bytes(dashboard.database.size)) %></dd></div>
+      <div class="col"><dt class="small fw-normal text-body-secondary">Reusable space</dt><dd class="fw-medium mb-0"><%= h(bytes(dashboard.database.reusable)) %></dd></div>
+      <div class="col"><dt class="small fw-normal text-body-secondary">Write-ahead log</dt><dd class="fw-medium mb-0"><%= h(bytes(dashboard.database.wal)) %></dd></div>
+      <div class="col"><dt class="small fw-normal text-body-secondary">Last backup</dt><dd class="fw-medium mb-0"><%= dashboard.database.backed_up_at ? h(time_ago(dashboard.database.backed_up_at)) : "Never" %></dd></div>
+      <div class="col"><dt class="small fw-normal text-body-secondary">SQLite version</dt><dd class="fw-medium mb-0"><%= h(dashboard.database.version) %></dd></div>
+    </dl>
+  </div>
+</section>
+
 </div>
 <div class="col-xl-4">
 
