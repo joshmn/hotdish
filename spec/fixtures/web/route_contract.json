@@ -1141,6 +1141,14 @@
   },
   {
     "method": "GET",
+    "path": "/system/tokens/openapi.json"
+  },
+  {
+    "method": "GET",
+    "path": "/system/tokens/reference"
+  },
+  {
+    "method": "GET",
     "path": "/system/updates"
   },
   {

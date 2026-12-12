@@ -2,7 +2,10 @@
 <div class="row g-5">
   <div class="col-lg-3"><%= settings_nav("tokens") %></div>
   <div class="col-lg-9 col-xl-8">
-    <h2 class="h5 mb-1">API tokens</h2>
+    <div class="d-flex align-items-center gap-2 mb-2">
+      <h2 class="h5 mb-0">API tokens</h2>
+      <a class="btn btn-sm btn-outline-secondary ms-auto" href="/system/tokens/reference">API reference</a>
+    </div>
     <p class="text-body-secondary">A token lets the <span class="font-monospace">hotdish</span> CLI or a script call the same API the panel uses. The audit log shows which token did what. A read-only token can look but can't change anything.</p>
     <% if created %>
     <div class="alert alert-success" role="status">
@@ -63,5 +66,15 @@
       </div>
       <button class="btn btn-primary" type="submit">Create token</button>
     </form>
+    <section class="border-top mt-4 pt-4" aria-labelledby="api-example-title">
+      <div class="d-flex align-items-center gap-2 mb-2">
+        <h3 class="h6 mb-0" id="api-example-title">List VMs with curl</h3>
+        <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" data-copy="#api-example">Copy</button>
+      </div>
+      <p class="text-body-secondary mb-2">Set <span class="font-monospace">HOTDISH_TOKEN</span> in your shell. A read-only token works for this request.</p>
+      <pre class="bg-body-tertiary border rounded p-3 mb-2 text-break api-reference__code" id="api-example">curl -H "Authorization: Bearer $HOTDISH_TOKEN" \
+  '<span data-panel-origin>https://panel.example.com</span>/api/v1/vms'</pre>
+      <a href="/system/tokens/reference">Browse all endpoints and examples</a>
+    </section>
   </div>
 </div>
