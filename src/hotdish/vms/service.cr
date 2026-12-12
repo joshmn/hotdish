@@ -86,6 +86,7 @@ module Hotdish
 
       class_property poll_interval : Time::Span = 2.seconds
       class_property shutdown_timeout : Time::Span = 120.seconds
+      class_property slow_shutdown_timeout : Time::Span = 15.minutes
       class_property force_off_timeout : Time::Span = 15.seconds
       class_property address_timeout : Time::Span = 60.seconds
       class_property netplan_timeout : Time::Span = 15.seconds

@@ -1,9 +1,9 @@
 require "../guest_scripts/ssh_keys"
-require "../guest_scripts/network_migration"
 require "json"
 require "../service"
 require "../restarts"
 require "./guest"
+require "./take_network"
 require "../import"
 require "../guest_os"
 require "../../backups/domain_xml"
@@ -81,18 +81,16 @@ module Hotdish
         vm = Repo.find!(vm_id)
         addresses = IpPool.addresses_for(vm.id)
         guest_step(name, "add Hot Dish's SSH key", reporter) { add_panel_key(host, vm) }
-        guest_step(name, "switch its network settings", reporter) { switch_network(host, vm, addresses, reporter) }
-        protect(host, vm, reporter)
         IpPool.mark_reserved_used(vm.id)
         Repo.set_status(vm.id, "ready")
         refresh_guest_info(vm)
-        Firewalls::Service.after_create(vm.id, reporter)
         Audit.record("vm.imported", actor, name, {"host" => host.name, "addresses" => addresses.map(&.address).join(", ")})
+        reporter.log("#{name} keeps its own network settings, take them over from its Network tab if you want hot dish to run them")
         if at = restart_at
           Restarts.store(vm.id, Math.max(at, Time.utc + 1.minute), actor)
           reporter.log("#{name} is in Hot Dish. It restarts onto Hot Dish's setup at #{at.to_utc.to_rfc3339}")
         else
-          reporter.log("#{name} is in Hot Dish. Restart it from its page when it suits you, that moves it onto Hot Dish's setup")
+          reporter.log("#{name} is in Hot Dish. It runs fine as it is. A restart whenever it suits you moves it onto Hot Dish's setup")
         end
       end
 
@@ -131,26 +129,13 @@ module Hotdish
         false
       end
 
-      private def self.protect(host : Host, vm : VM, reporter : Jobs::Reporter) : Nil
-        addresses = IpPool.addresses_for(vm.id).map(&.address)
-        guest_step(vm.name, "lock its traffic to its addresses", reporter) { host.set_ip_filter(vm.name, vm.mac, addresses) }
-        limits = Limits.for(vm.id)
-        guest_step(vm.name, "apply your speed limits", reporter) { host.set_vm_limits(vm.name, vm.mac, limits) } if host.sets_vm_limits? && !limits.none?
-      end
-
-      private def self.guest_step(name : String, what : String, reporter : Jobs::Reporter, & : -> _) : Nil
-        yield
-      rescue error : Error | Host::Error
-        reporter.log("couldn't #{what} on #{name}, do it by hand: #{error.message}")
-      end
-
       private def self.import_spec(host : Host, candidate : Import::Candidate) : HostTypes::ImportSpec
         name = candidate.name
         disks = candidate.look.disks.map_with_index do |disk, index|
           path = index == 0 ? Paths.disk(name) : Paths.data_disk(name, data_disk_name(disk))
-          HostTypes::ImportDiskSpec.new(disk.target, path, disk.bytes)
+          HostTypes::ImportDiskSpec.new(disk.target, path, disk.bytes, disk.in_place ? disk.source : nil)
         end
-        HostTypes::ImportSpec.new(name, candidate.look.info.uuid, disks, Settings.bool("vm.watchdog"), HostDefaults.return_memory?(host.id))
+        HostTypes::ImportSpec.new(name, candidate.look.info.uuid, disks, Settings.bool("vm.watchdog"), HostDefaults.return_memory?(host.id), Settings.int("vm.import_copy_mib").to_i)
       end
 
       private def self.data_disk_name(disk : HostTypes::ImportDisk) : String
@@ -167,11 +152,11 @@ module Hotdish
         Hotdish.db.transaction do |conn|
           raise ValidationError.new("there's already a VM named #{candidate.name}") if conn.query_one?("SELECT 1 FROM vms WHERE name = ?", candidate.name, as: Int32)
           id = conn.exec(<<-SQL, host.id, candidate.name, look.info.uuid, mac, image.id, look.info.vcpus, look.info.max_memory_kb // 1024, gigabytes(primary.bytes), username, report).last_insert_id
-            INSERT INTO vms (host_id, name, uuid, mac, image_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, username, origin, import_report)
-            VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?, ?, 'running', 'provisioning', ?, 'imported', ?)
+            INSERT INTO vms (host_id, name, uuid, mac, image_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, username, origin, import_report, network_managed)
+            VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?, ?, 'running', 'provisioning', ?, 'imported', ?, 0)
             SQL
           CreatedWith.record(conn, id)
-          Limits.store(conn, id, Limits.defaults)
+          Limits.store(conn, id, HostTypes::VmLimits.new)
           conn.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", id)
           look.disks.skip(1).each do |disk|
             conn.exec("INSERT INTO vm_disks (vm_id, name, target, size_gb, formatted) VALUES (?, ?, ?, ?, 1)", id, data_disk_name(disk), disk.target, gigabytes(disk.bytes))
@@ -195,27 +180,6 @@ module Hotdish
       private def self.add_panel_key(host : Host, vm : VM) : Nil
         raise Error.new("no login user was picked") if vm.username.empty?
         result = host.exec(vm.name, ["/bin/sh", "-c", GuestScripts::SSHKeys::ADD_PANEL_KEY, "hotdish", vm.username], Keys.ssh_public_key, 30.seconds)
-        raise Error.new(result.stderr.strip.presence || "exit #{result.exit_code}") unless result.success?
-      end
-
-      private def self.switch_network(host : Host, vm : VM, addresses : Array(IpPool::Address), reporter : Jobs::Reporter) : Nil
-        profile = GuestOs.require!(vm, "switch its network settings")
-        path = GuestOs.config_path(profile)
-        dir = File.dirname(path)
-        main = addresses.find(&.is_primary) || addresses.first? || raise Error.new("it has no addresses on record")
-        reporter.phase("switching #{vm.name}'s network settings, the old ones go to #{dir}.hotdish-backup")
-        run_guest(host, vm, ["/bin/sh", "-c", GuestScripts::NetworkMigration::BACKUP, "hotdish", dir, File.basename(path)])
-        write_network(host, vm, addresses)
-        run_guest(host, vm, ["/bin/sh", "-c", GuestScripts::NetworkMigration::DISABLE_CLOUD_INIT])
-        apply_network(host, vm, reporter)
-        return if wait_for_address(host, vm.name, main.address)
-        run_guest(host, vm, ["/bin/sh", "-c", GuestScripts::NetworkMigration::RESTORE, "hotdish", dir])
-        GuestOs.apply_main(host, vm, profile, netplan_timeout)
-        raise Error.new("#{vm.name} didn't answer on #{main.address} with the new settings, so its old ones are back")
-      end
-
-      private def self.run_guest(host : Host, vm : VM, argv : Array(String)) : Nil
-        result = host.exec(vm.name, argv, nil, 30.seconds)
         raise Error.new(result.stderr.strip.presence || "exit #{result.exit_code}") unless result.success?
       end
     end

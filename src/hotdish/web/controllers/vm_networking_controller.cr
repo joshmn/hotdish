@@ -1,6 +1,7 @@
 require "./vm_resource_controller"
 require "../../vms/service/guest"
 require "../../vms/service/config"
+require "../../vms/service/take_network"
 require "../../firewalls"
 
 module Hotdish
@@ -14,6 +15,7 @@ module Hotdish
             route :post, "/vms/:name/ips/remove", Hotdish::Web::Controllers::VMNetworkingController, :remove_ip
             route :post, "/vms/:name/firewalls", Hotdish::Web::Controllers::VMNetworkingController, :firewalls
             route :post, "/vms/:name/firewalls/retry", Hotdish::Web::Controllers::VMNetworkingController, :retry_firewalls
+            route :post, "/vms/:name/network/take", Hotdish::Web::Controllers::VMNetworkingController, :take_network
             route :post, "/vms/:name/dns", Hotdish::Web::Controllers::VMNetworkingController, :set_dns
             route :post, "/api/v1/vms/:name/dns", Hotdish::Web::Controllers::VMNetworkingController, :api_dns
             route :post, "/api/v1/vms/:name/ip", Hotdish::Web::Controllers::VMNetworkingController, :api_change_ip
@@ -121,6 +123,13 @@ module Hotdish
           with_vm do |vm|
             job_id = Hotdish::Firewalls::Service.retry(vm, actor(context))
             redirect_with(context, Presenters::VMPresenter.path(vm.name, "/network#firewall"), "success", "Retrying the firewall on #{vm.name} (job #{job_id}).")
+          end
+        end
+
+        def take_network : String
+          with_vm do |vm|
+            job_id = Hotdish::VMs::Service.take_network(vm, actor(context))
+            redirect_with(context, "/jobs/#{job_id}", "success", "Taking over #{vm.name}'s network settings.")
           end
         end
 

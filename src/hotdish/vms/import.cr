@@ -37,6 +37,10 @@ module Hotdish
           addresses.map { |entry| IPv4.strip_prefix(entry) }
         end
 
+        def copied_disks : Array(HostTypes::ImportDisk)
+          look.disks.reject(&.in_place)
+        end
+
         def disk_bytes : Int64
           look.disks.sum(0_i64, &.bytes)
         end
@@ -159,7 +163,7 @@ module Hotdish
         end
         addresses = addresses_for(look, nic)
         blockers << "Hot Dish couldn't find an IPv4 address on its main card" if look.agent && nic && addresses.empty?
-        notes << "its IPv6 addresses stay as they are, Hot Dish doesn't bring those in yet" if ipv6?(look, nic)
+        notes << "its IPv6 addresses keep working, but Hot Dish won't list them" if ipv6?(look, nic)
         blockers.concat(address_blockers(host, look, addresses))
         Candidate.new(look, nic.try(&.mac), addresses, profile, image, blockers, notes)
       end

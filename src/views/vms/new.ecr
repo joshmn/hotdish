@@ -122,13 +122,13 @@
           </div>
           <div class="col-sm-4">
             <label class="form-label" for="vm_ram">RAM</label>
-            <input class="form-range" type="range" min="0" max="8" step="1" value="0" aria-label="RAM" data-size-slider="ram">
+            <input class="form-range" type="range" min="512" max="131072" step="64" value="512" aria-label="RAM" data-size-slider="ram">
             <input class="form-control" id="vm_ram" name="ram" type="text" autocomplete="off" value="<%= h(form.ram) %>" required>
             <div class="form-text">Something like 4G or 512M.</div>
           </div>
           <div class="col-sm-4">
             <label class="form-label" for="vm_disk">Disk</label>
-            <input class="form-range" type="range" min="0" max="10" step="1" value="0" aria-label="Disk" data-size-slider="disk">
+            <input class="form-range" type="range" min="5" max="2000" step="1" value="5" aria-label="Disk" data-size-slider="disk">
             <input class="form-control" id="vm_disk" name="disk" type="text" autocomplete="off" value="<%= h(form.disk) %>" required>
             <div class="form-text">Something like 40G. You can grow a disk later but never shrink it.</div>
           </div>
@@ -146,16 +146,39 @@
                 <legend class="visually-hidden">SSH keys</legend>
                 <input type="hidden" name="ssh_keys_sent" value="1">
                 <% if keys.empty? %>
-                <p class="text-body-secondary mb-0">No SSH keys yet. Add one on the <a href="/system/ssh-keys">SSH keys</a> page, or the VNC console is the only way in.</p>
-                <% else %>
-                <% keys.each do |key| %>
-                <div class="form-check">
-                  <input class="form-check-input" type="checkbox" id="vm_key_<%= key.id %>" name="ssh_key_ids[]" value="<%= key.id %>" data-name="<%= h(key.name) %>" data-ssh-key<%= checked(form.ssh_key_ids.nil? || form.ssh_key_ids.try(&.includes?(key.id)) || false) %>>
-                  <label class="form-check-label" for="vm_key_<%= key.id %>"><%= h(key.name) %> <span class="text-body-secondary font-monospace small"><%= h(key.fingerprint) %></span></label>
+                <p class="text-body-secondary" data-ssh-keys-empty>No SSH keys yet. Add one here, or the VNC console is the only way in.</p>
+                <% end %>
+                <div data-ssh-key-list>
+                  <% keys.each do |key| %>
+                  <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="vm_key_<%= key.id %>" name="ssh_key_ids[]" value="<%= key.id %>" data-name="<%= h(key.name) %>" data-ssh-key<%= checked(form.ssh_key_ids.nil? || form.ssh_key_ids.try(&.includes?(key.id)) || false) %>>
+                    <label class="form-check-label" for="vm_key_<%= key.id %>"><%= h(key.name) %> <span class="text-body-secondary font-monospace small"><%= h(key.fingerprint) %></span></label>
+                  </div>
+                  <% end %>
                 </div>
-                <% end %>
-                <% end %>
+                <template data-ssh-key-template>
+                  <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="ssh_key_ids[]" data-ssh-key checked>
+                    <label class="form-check-label"><span data-ssh-key-name></span> <span class="text-body-secondary font-monospace small" data-ssh-key-fingerprint></span></label>
+                  </div>
+                </template>
               </fieldset>
+              <button class="btn btn-sm btn-outline-secondary mt-2" type="button" data-bs-toggle="collapse" data-bs-target="#new_ssh_key" aria-expanded="<%= keys.empty? %>" aria-controls="new_ssh_key">Add a key</button>
+              <div class="collapse<%= keys.empty? ? " show" : "" %>" id="new_ssh_key" data-new-ssh-key>
+                <div class="pt-3">
+                  <div class="alert alert-danger d-none" role="alert" data-new-ssh-key-error></div>
+                  <div class="mb-3">
+                    <label class="form-label" for="new_ssh_key_name">Name</label>
+                    <input class="form-control" id="new_ssh_key_name" type="text" maxlength="80" autocomplete="off" placeholder="laptop" data-new-ssh-key-name>
+                  </div>
+                  <div class="mb-3">
+                    <label class="form-label" for="new_ssh_key_public">Public key</label>
+                    <textarea class="form-control font-monospace" id="new_ssh_key_public" rows="3" autocomplete="off" spellcheck="false" placeholder="ssh-ed25519 AAAA..." data-new-ssh-key-public></textarea>
+                    <div class="form-text">Paste the full line from your .pub file. It's saved to your <a href="/system/ssh-keys">SSH keys</a>, so you can use it on other VMs too.</div>
+                  </div>
+                  <button class="btn btn-outline-secondary" type="button" data-new-ssh-key-add>Add key</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>

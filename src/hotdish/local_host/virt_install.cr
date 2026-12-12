@@ -36,7 +36,7 @@ module Hotdish
           "--cpu", cpu_mode(virt_type, spec.cpu_mode),
         ]
         spec.data_disks.each do |disk|
-          args.concat(["--disk", "path=#{Paths.data_disk(spec.name, disk.name)},format=qcow2,bus=virtio,discard=unmap,target.dev=#{disk.target},serial=#{disk.name}"])
+          args.concat(["--disk", "path=#{DiskPlaces.path(spec.name, Paths.data_disk(spec.name, disk.name))},format=qcow2,bus=virtio,discard=unmap,target.dev=#{disk.target},serial=#{disk.name}"])
         end
         args.concat(["--boot", "uefi"]) if arm?(spec.image.arch) || spec.image.uefi
         args.concat([

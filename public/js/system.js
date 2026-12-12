@@ -1,4 +1,7 @@
 (() => {
+  const origin = document.querySelector("[data-panel-origin]");
+  if (origin) origin.textContent = location.origin;
+
   const toggleSecret = (field, editing) => {
     const shown = field.querySelector("[data-secret-set]");
     const edit = field.querySelector("[data-secret-edit]");

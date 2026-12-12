@@ -14,6 +14,7 @@ module Hotdish
           "vm.remove_ip"           => "Removing IP address",
           "vm.move"                => "Moving VM",
           "vm.import"              => "Bringing in VMs",
+          "vm.take_network"        => "Taking over network settings",
           "panel.move"             => "Moving the panel",
           "snapshot.create"        => "Taking snapshot",
           "snapshot.delete"        => "Deleting snapshot",

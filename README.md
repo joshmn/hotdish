@@ -174,6 +174,25 @@ Every command takes `--help`. Add `--json` for the raw API response, and `--wait
 
 On a host itself, `hotdish doctor` tells you if anything looks off, and `hotdish upgrade` grabs the latest signed release.
 
+## HTTP API
+
+The CLI uses `/api/v1` on the same server as the panel. Make a token under Settings, then API tokens, and send it as `Authorization: Bearer <token>`.
+
+Open **Settings > API tokens > API reference** to search by path, method or action, copy examples in curl, Python, Ruby or JavaScript (Node.js), and download the OpenAPI JSON document. The reference uses sample data and requires a signed-in browser session.
+
+To generate `openapi.yaml` from the registered routes, run these commands from the repo root. The panel can stay stopped.
+
+```sh
+shards install
+crystal run script/openapi.cr
+```
+
+You can choose the output path with `crystal run script/openapi.cr -- /path/to/api.yaml`. The document covers the v1 HTTP routes, authentication, parameters, success codes and common JSON fields. Some nested objects and optional fields are left open.
+
+The [web app](src/hotdish/web/app.cr) registers both panel and API routes on Amber's `:web` router. They share [controllers](src/hotdish/web/controllers) under `Hotdish::Web::Controllers`. For example, [VMsController](src/hotdish/web/controllers/vms_controller.cr) handles both `GET /vms` and `GET /api/v1/vms`. [Hotdish::Web::Api](src/hotdish/web/api.cr) handles JSON responses and errors.
+
+When adding an API action, describe it in [operations.cr](src/hotdish/web/api/operations.cr) using the controller and action, such as `VMs.api_index`. Run `crystal spec spec/web/openapi_spec.cr` to check coverage.
+
 ## Alternatives
 
 Hot Dish is small on purpose. If it doesn't fit, one of these might:

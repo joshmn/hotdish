@@ -189,11 +189,12 @@ describe "vm list view" do
     html.should contain(%(<td class="d-none d-lg-table-cell text-end text-body-secondary" data-vm-field="cpu">-</td>))
   end
 
-  it "keeps the restart pending line next to the time in state" do
-    row = Hotdish::Web::Presenters::VmRow.new(list_vm("web-01", 1_i64), "local", "ubuntu-24.04", "running", nil, nil, nil, false, true, nil)
+  it "shows a scheduled restart next to the time in state, and nothing when changes only wait" do
+    row = Hotdish::Web::Presenters::VmRow.new(list_vm("web-01", 1_i64), "local", "ubuntu-24.04", "running", nil, nil, nil, false, true, NOW + 3600)
     html = WebSpec.render_vms_index([row], since: {1_i64 => NOW - 3 * 86_400}, now: NOW)
     html.should contain("for 3 days")
-    html.should contain("Restart pending")
+    html.should contain("Restarts ")
+    WebSpec.render_vms_index([row.copy_with(restart_at: nil)], now: NOW).should_not contain("estart")
   end
 
   it "leaves the time line out when it isn't known" do

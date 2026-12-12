@@ -93,8 +93,8 @@
           <% elsif note %>
           <div class="small text-body-secondary"><%= h(note) %></div>
           <% end %>
-          <% if row.restart_pending %>
-          <div class="small text-warning-emphasis"><%= row.restart_at ? "Restarts #{h(timestamp(row.restart_at))}" : "Restart pending" %></div>
+          <% if restart_at = row.restart_at %>
+          <div class="small text-body-secondary">Restarts <%= h(timestamp(restart_at)) %></div>
           <% end %>
         </td>
         <% if hosts.size > 1 %><td class="d-none d-md-table-cell"><%= h(row.host_name) %></td><% end %>

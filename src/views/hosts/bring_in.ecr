@@ -9,7 +9,7 @@
   <h1 class="mb-0">Bring in <%= h(host_name) %>'s VMs</h1>
   <a class="btn btn-outline-secondary ms-auto" href="/hosts/<%= host_id %>/bring-in">Look again</a>
 </div>
-<p class="text-body-secondary mb-4">These VMs run on <%= h(host_name) %> but Hot Dish didn't make them. Pick the ones Hot Dish should take over. They keep their disks, data and addresses, and keep running while their disks are copied into Hot Dish's folder. Each needs one restart afterwards to move onto Hot Dish's setup, and you pick when.</p>
+<p class="text-body-secondary mb-4">These VMs run on <%= h(host_name) %> but Hot Dish didn't make them. Pick the ones Hot Dish should take over. They keep running, and keep their data, addresses and network settings. A disk Hot Dish can use as it is stays where it is. The others are copied while the VM runs.</p>
 
 <% if error %>
 <div class="alert alert-danger" role="alert"><%= h(error) %></div>
@@ -54,7 +54,7 @@
     <div class="table-responsive">
       <table class="table table-hover align-middle">
         <thead class="small text-body-secondary">
-          <tr><th class="ps-0"><span class="visually-hidden">Bring in</span></th><th>VM</th><th>Addresses it keeps</th><th class="d-none d-lg-table-cell">System</th><th>Login user</th><th class="pe-0">Ready</th></tr>
+          <tr><th class="ps-0"><span class="visually-hidden">Bring in</span></th><th>VM</th><th>Addresses it keeps</th><th>Disks</th><th class="d-none d-lg-table-cell">System</th><th>Login user</th><th class="pe-0">Ready</th></tr>
         </thead>
         <tbody>
           <% found.candidates.each do |candidate| %>
@@ -68,6 +68,18 @@
             </td>
             <td><div class="fw-medium"><%= h(name) %></div><div class="small"><%= state_badge(candidate.look.info.state.to_s.underscore) %></div></td>
             <td class="font-monospace small"><%= h(candidate.bare_addresses.empty? ? "-" : candidate.bare_addresses.join(", ")) %></td>
+            <td>
+              <% if candidate.look.disks.empty? %>
+              <span class="text-body-secondary">-</span>
+              <% elsif candidate.copied_disks.empty? %>
+              In place
+              <% else %>
+              <% candidate.copied_disks.each do |disk| %>
+              <div>Copies <%= h(disk.target) %>, <%= h(bytes(disk.bytes)) %></div>
+              <% if reason = disk.copy_reason %><div class="small text-body-secondary"><%= h(sentences[reason]) %></div><% end %>
+              <% end %>
+              <% end %>
+            </td>
             <td class="d-none d-lg-table-cell"><%= h(candidate.profile.try(&.label) || candidate.look.os_name || "Unknown") %></td>
             <td>
               <% if candidate.ready? && !candidate.look.users.empty? %>
@@ -97,11 +109,11 @@
         </tbody>
       </table>
     </div>
-    <div class="form-text">VMs you don't bring in stay as they are. They're listed on the VMs page, where you can bring them in later or tell Hot Dish to leave them alone. Their old disk files stay on <%= h(host_name) %> after they're in, delete those when you're sure.</div>
+    <div class="form-text">VMs you don't bring in stay as they are. They're listed on the VMs page, where you can bring them in later or tell Hot Dish to leave them alone. A disk that stays in place has no second copy, so back the VM up first. A copied disk leaves the old file on <%= h(host_name) %>, delete it when you're sure.</div>
   </section>
   <fieldset class="mb-4">
     <legend class="h5 mb-1">Restart</legend>
-    <p class="text-body-secondary">Until it restarts, a VM runs on the copied disks with the setup it came with, and Hot Dish's console doesn't work for it yet. If it doesn't come back after the restart, Hot Dish puts the old setup back.</p>
+    <p class="text-body-secondary">Optional. A VM runs fine without one. A restart from Hot Dish gives it the boot log, crash recovery and disk space reclaim. A disk that stayed in place also moves into Hot Dish's folder if it's on the same filesystem, which is instant. If the VM doesn't come back, Hot Dish puts the old setup back.</p>
     <div class="form-check">
       <input class="form-check-input" type="radio" name="restart" id="restart_later" value="later" checked>
       <label class="form-check-label" for="restart_later">I'll restart each one from its page</label>

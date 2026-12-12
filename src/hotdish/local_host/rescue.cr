@@ -84,6 +84,7 @@ module Hotdish
 
     def rescue_enter(name : String, spec : HostTypes::RescueSpec, reporter : Jobs::Reporter) : String
       check_rescue_name!(name)
+      settle_disks(name) unless RescueState.active?(name)
       saved = RescueState.domain_file(name)
       dir = RescueState.dir(name)
       current = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout

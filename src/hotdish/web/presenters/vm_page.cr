@@ -72,6 +72,7 @@ module Hotdish
         property integrations : Array(Hotdish::GuestIntegrations::Row) = [] of Hotdish::GuestIntegrations::Row
         property pending : Hotdish::VMs::Pending::State? = nil
         property restart : Hotdish::VMs::Restarts::Scheduled? = nil
+        property network_managed : Bool = true
         property dns_override : Array(String)? = nil
         property dns_effective : Array(String) = [] of String
         property rescue_session : Hotdish::VMs::Rescue::Session? = nil

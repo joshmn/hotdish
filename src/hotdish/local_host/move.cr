@@ -25,6 +25,7 @@ module Hotdish
 
     def move_source(name : String) : HostTypes::MoveSource
       check_move_name!(name)
+      settle_disks(name)
       xml = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
       disk = begin
         Backups::DomainXml.primary_disk(xml, Paths.disk(name))
@@ -35,7 +36,7 @@ module Hotdish
       raise Error.new("#{name}'s disk #{path} is missing") unless File.exists?(path)
       up = domain_up?(name)
       reclaim_disks(name) unless up
-      info = move_image_info(path, shared: true)
+      info = move_source_info(name, path)
       foreign = move_foreign_snapshots(name)
       unless foreign.empty?
         raise Error.new("#{name} has snapshots Hot Dish didn't make (#{foreign.join(", ")}), so it can't move, delete them with virsh on #{@name} first")
@@ -59,7 +60,10 @@ module Hotdish
       files = [] of HostTypes::MoveFile
       drives.each do |target, top|
         overlays = entries.compact_map(&.disks[target]?)
-        base = snapshot_base(entries, target) || top
+        base = DiskPlaces.path(name, snapshot_base(entries, target) || top)
+        if !overlays.empty? && DiskPlaces.outside?(name, base)
+          raise Error.new("#{name}'s disk #{target} lives outside Hot Dish's folder, so delete its snapshots before moving it")
+        end
         chain = [base] + overlays
         unless chain.last == top
           raise Error.new("#{name}'s disk #{target} runs from #{File.basename(top)}, but its snapshots end at #{File.basename(chain.last)}, so the files don't line up")
@@ -67,12 +71,18 @@ module Hotdish
         chain.each_with_index do |path, index|
           check_move_file!(name, path)
           raise Error.new("#{File.basename(path)} is missing, so #{name} can't move") unless File.exists?(path)
-          format, virtual, backing = move_layer_info(path, up, index > 0 ? chain[index - 1] : nil)
+          format, virtual, backing = DiskPlaces.outside?(name, path) ? move_source_info(name, path) : move_layer_info(path, up, index > 0 ? chain[index - 1] : nil)
           below = backing && index > 0 && File.basename(backing) == File.basename(chain[index - 1]) ? File.basename(backing) : backing
-          files << HostTypes::MoveFile.new(File.basename(path), path, File.size(path).to_i64, virtual, format, target, below, index == chain.size - 1)
+          files << HostTypes::MoveFile.new(File.basename(DiskPlaces.home(name, path)), path, File.size(path).to_i64, virtual, format, target, below, index == chain.size - 1)
         end
       end
       files
+    end
+
+    private def move_source_info(name : String, path : String) : {String, Int64, String?}
+      place = DiskPlaces.for(name).find { |found| found.source == path }
+      return move_image_info(path, shared: true) unless place
+      {"qcow2", disk_inventory.current_size(name, place.target), nil}
     end
 
     private def move_layer_info(path : String, up : Bool, below : String?) : {String, Int64, String?}
@@ -83,6 +93,7 @@ module Hotdish
     end
 
     private def check_move_file!(name : String, path : String) : Nil
+      return if DiskPlaces.outside?(name, path)
       unless File.dirname(path) == Paths.disks && DiskOwner::FILE_NAME.match(File.basename(path)).try(&.[1]) == name
         raise Error.new("#{path} isn't one of #{name}'s disk files in #{Paths.disks}, so it can't be copied")
       end
@@ -134,10 +145,10 @@ module Hotdish
           path = request.disk_path || raise Error.new("the panel didn't say which disk to send")
           raise Error.new("#{path} isn't #{name}'s disk, refusing to send it") unless disk_sources(name).includes?(path)
         else
-          owned = DiskOwner.files(name)
+          owned = DiskOwner.files(name) + DiskPlaces.for(name).map(&.source)
           request.files.each do |file|
             move_name!(name, file.name)
-            unless owned.includes?(file.path) && File.basename(file.path) == file.name
+            unless owned.includes?(file.path) && File.basename(DiskPlaces.home(name, file.path)) == file.name
               raise Error.new("#{file.path} isn't one of #{name}'s disk files, refusing to send it")
             end
           end

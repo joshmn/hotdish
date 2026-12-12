@@ -8,7 +8,7 @@ module Hotdish
         next unless found
         info = found.to_info
         up = info.state.up?
-        disk = HostTypes::ImportDisk.new("vda", "/var/lib/libvirt/images/#{name}.qcow2", false, found.disk_gb * 1024 * 1024 * 1024)
+        disk = HostTypes::ImportDisk.new("vda", "/var/lib/libvirt/images/#{name}.qcow2", false, found.disk_gb * 1024 * 1024 * 1024, nil, true)
         nic = HostTypes::ImportNic.new(found.mac, "br0", nil)
         look = HostTypes::ImportLook.new(info, [disk], [nic], up)
         next look unless up
@@ -28,7 +28,7 @@ module Hotdish
     def import_domain(spec : HostTypes::ImportSpec, reporter : Jobs::Reporter) : String
       found = @mutex.synchronize { @domains[spec.name]? } || raise NotFound.new("no VM named #{spec.name} on #{@name}")
       raise Error.new("#{spec.name} changed since you looked at it, look again") unless found.uuid == spec.uuid
-      spec.disks.each do |disk|
+      spec.disks.reject(&.source).each do |disk|
         label = "copying #{disk.target} while #{spec.name} keeps running"
         reporter.phase(label)
         total = {disk.bytes, 1_i64}.max

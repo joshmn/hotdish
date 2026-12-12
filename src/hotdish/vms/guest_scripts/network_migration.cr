@@ -4,15 +4,18 @@ module Hotdish
       module NetworkMigration
         BACKUP = <<-'SH'
           set -e
-          rm -rf "$1.hotdish-backup"
-          cp -a "$1" "$1.hotdish-backup"
-          find "$1" -maxdepth 1 -type f ! -name "$2" -delete
+          if [ ! -e "$1.hotdish-backup" ]; then
+            rm -rf "$1.hotdish-backup.new"
+            cp -a "$1" "$1.hotdish-backup.new"
+            mv "$1.hotdish-backup.new" "$1.hotdish-backup"
+          fi
+          find "$1" -maxdepth 1 -type f ! -name "$2" ! -name '*hotdish-private*' -delete
           SH
 
         RESTORE = <<-'SH'
           set -e
           rm -rf "$1"
-          cp -a "$1.hotdish-backup" "$1"
+          mv "$1.hotdish-backup" "$1"
           SH
 
         DISABLE_CLOUD_INIT = <<-'SH'

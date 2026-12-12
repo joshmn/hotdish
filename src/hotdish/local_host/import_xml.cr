@@ -36,6 +36,19 @@ module Hotdish
         document.to_xml
       end
 
+      def self.with_source(xml : String, target : String, path : String) : String
+        repoint(xml, [HostTypes::ImportDiskSpec.new(target, path, 0_i64)])
+      end
+
+      def self.follow_disks(xml : String, current : String, folder : String) : String
+        moved = parse(current).xpath_nodes("/domain/devices/disk").compact_map do |node|
+          target = node.xpath_node("target").try(&.["dev"]?) || next
+          path = node.xpath_node("source").try(&.["file"]?) || next
+          HostTypes::ImportDiskSpec.new(target, path, 0_i64) if File.dirname(path) == folder
+        end
+        moved.empty? ? xml : repoint(xml, moved)
+      end
+
       private def self.point_disks(document : XML::Node, disks : Array(HostTypes::ImportDiskSpec)) : Nil
         disks.each do |disk|
           node = document.xpath_node("/domain/devices/disk[target/@dev='#{disk.target}']") || raise Host::Error.new("the VM has no disk #{disk.target}")

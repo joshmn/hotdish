@@ -104,15 +104,24 @@ module Hotdish
         host.power(vm.name, HostTypes::PowerAction::Shutdown)
         unless wait_for_shut_off(host, vm.name, shutdown_timeout)
           if vm.protected?
-            raise ProtectedError.new("#{vm.name} didn't shut down within #{shutdown_timeout.total_seconds.to_i} seconds and it's protected, so it wasn't forced off. Its saved settings apply on its next restart")
+            wait_for_slow_shutdown(host, vm, reporter)
+          else
+            reporter.log("#{vm.name} didn't shut down in time, forcing it off")
+            host.power(vm.name, HostTypes::PowerAction::ForceOff)
+            raise Error.new("#{vm.name} didn't turn off even after being forced off") unless wait_for_shut_off(host, vm.name, force_off_timeout)
           end
-          reporter.log("#{vm.name} didn't shut down in time, forcing it off")
-          host.power(vm.name, HostTypes::PowerAction::ForceOff)
-          raise Error.new("#{vm.name} didn't turn off even after being forced off") unless wait_for_shut_off(host, vm.name, force_off_timeout)
         end
         reporter.phase("starting #{vm.name}")
         host.power(vm.name, HostTypes::PowerAction::Start)
         Hotdish.db.writer.exec("UPDATE vm_disks SET pending_start = 0, updated_at = unixepoch() WHERE vm_id = ?", vm.id)
+      end
+
+      private def self.wait_for_slow_shutdown(host : Host, vm : VM, reporter : Jobs::Reporter) : Nil
+        reporter.phase("waiting for #{vm.name} to finish shutting down")
+        reporter.log("#{vm.name} is taking a while to shut down. it's protected, so hot dish won't force it off. it starts again as soon as it's off")
+        return if wait_for_shut_off(host, vm.name, slow_shutdown_timeout)
+        waited = (shutdown_timeout + slow_shutdown_timeout).total_minutes.round.to_i
+        raise ProtectedError.new("#{vm.name} didn't shut down within #{waited} minutes and it's protected, so it wasn't forced off. If it turns off later, start it from its page. Its saved settings apply then")
       end
 
       private def self.wait_for_shut_off(host : Host, name : String, timeout : Time::Span) : Bool

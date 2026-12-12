@@ -1,0 +1,58 @@
+<nav class="mb-2 small" aria-label="Breadcrumb"><a href="/system/integrations">Settings</a><span class="text-body-tertiary mx-2">/</span><a href="/system/tokens">API tokens</a></nav>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+  <h1 class="mb-0">API reference</h1>
+  <a class="btn btn-sm btn-outline-secondary ms-auto" id="openapi-download" href="/system/tokens/openapi.json" download="openapi.json">Download OpenAPI</a>
+</div>
+<p class="text-body-secondary mb-4">Set <span class="font-monospace">HOTDISH_TOKEN</span> in your shell using an <a href="/system/tokens">API token</a>. Examples use sample data and send no requests.</p>
+<div role="status" id="api-status">Loading endpoints...</div>
+<div class="row g-4" id="api-reference" hidden>
+  <aside class="col-md-5 col-xl-4" aria-label="Endpoints">
+    <div class="d-flex gap-2 mb-2">
+      <input id="api-search" class="form-control" type="search" aria-label="Search endpoints" placeholder="Search endpoints">
+      <select id="api-method" class="form-select w-auto" aria-label="Filter by method">
+        <option value="">All methods</option>
+      </select>
+    </div>
+    <div class="d-flex align-items-center justify-content-between mb-2">
+      <span class="small text-body-secondary" id="api-count" aria-live="polite"></span>
+      <button class="btn btn-sm btn-link p-0" type="button" id="api-reset" hidden>Clear filters</button>
+    </div>
+    <div id="api-list" class="list-group overflow-auto api-reference__list"></div>
+  </aside>
+  <section class="col-md-7 col-xl-8" id="api-detail" aria-labelledby="api-title">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+      <h2 class="h4 mb-0" id="api-title"></h2>
+      <span class="small text-body-secondary ms-auto" id="api-scope"></span>
+    </div>
+    <div class="d-flex align-items-baseline gap-2 mb-4"><span id="api-verb"></span><span class="font-monospace text-break" id="api-path"></span></div>
+    <div class="border rounded mb-4">
+      <div class="d-flex align-items-center gap-2 px-3 py-2 border-bottom">
+        <h3 class="h6 mb-0">Request</h3>
+        <select id="api-language" class="form-select form-select-sm ms-auto w-auto" aria-label="Example format">
+          <option>curl</option>
+          <option>Python</option>
+          <option>Ruby</option>
+          <option value="JavaScript" title="JavaScript (Node.js)">JS</option>
+        </select>
+        <button class="btn btn-sm btn-outline-secondary" type="button" data-copy="#api-command">Copy</button>
+      </div>
+      <pre class="p-3 bg-body-tertiary mb-0 text-break api-reference__code" id="api-command"></pre>
+    </div>
+    <details id="api-parameters" class="mb-4">
+      <summary class="fw-semibold mb-2">Parameters <span class="text-body-secondary fw-normal" id="api-param-count"></span></summary>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="small text-body-secondary"><tr><th class="ps-0">Name</th><th>In</th><th>Type</th><th class="pe-0">Required</th></tr></thead>
+          <tbody id="api-fields"></tbody>
+        </table>
+      </div>
+    </details>
+    <div class="border rounded">
+      <div class="d-flex align-items-center gap-2 px-3 py-2 border-bottom">
+        <h3 class="h6 mb-0">Response</h3>
+        <select id="api-code" class="form-select form-select-sm ms-auto w-auto" aria-label="Response status"></select>
+      </div>
+      <pre class="p-3 bg-body-tertiary mb-0 text-break api-reference__code" id="api-response"></pre>
+    </div>
+  </section>
+</div>

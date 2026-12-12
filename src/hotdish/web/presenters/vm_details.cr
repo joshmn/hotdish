@@ -13,6 +13,7 @@ module Hotdish
         getter limit_fields : Array(Hotdish::VMs::Limits::Field) = Hotdish::VMs::Limits::FIELDS.to_a
         getter creation_labels : Hash(String, String) = Hotdish::VMs::CreatedWith::LABELS
         getter pending_changes : Array(Hotdish::VMs::Pending::Change) = [] of Hotdish::VMs::Pending::Change
+        getter pending_notice : Symbol = :none
         getter reinstall_disks : String = ""
         getter iso_install : Hotdish::VMs::IsoInstalls::Install? = nil
         getter iso_primary : Hotdish::VMs::IpPool::Address? = nil
@@ -47,6 +48,7 @@ module Hotdish
         getter cpu_label : String = ""
         getter settings_items : Array({String, String, String}) = [] of {String, String, String}
         getter shutdown_seconds : Int32 = 0
+        getter slow_shutdown_minutes : Int32 = 0
         getter script_minutes : Int32 = 0
         getter restart_at : Int64
         getter restart_zone : String
@@ -60,6 +62,7 @@ module Hotdish
           @restart_zone = Upcoming.zone_label
           @console_path = Hotdish::Paths.console_log(vm.name)
           @shutdown_seconds = Hotdish::VMs::Service.shutdown_timeout.total_seconds.to_i
+          @slow_shutdown_minutes = (Hotdish::VMs::Service.shutdown_timeout + Hotdish::VMs::Service.slow_shutdown_timeout).total_minutes.round.to_i
           @reinstall_disks = page.data_disks.map { |disk| "#{disk.name} (#{disk.size_gb} GB)" }.join(", ")
           if vm.provisioning? && (job = page.active_job)
             @setup = SetupSteps.for_page(page, job)
@@ -76,6 +79,7 @@ module Hotdish
             return
           end
           @pending_changes = page.pending.try(&.changes) || [] of Hotdish::VMs::Pending::Change
+          @pending_notice = self.class.pending_notice(page)
           @reinstall_disks = page.data_disks.map { |disk| "#{disk.name} (#{disk.size_gb} GB)" }.join(", ")
           if page.tab == "overview"
             @key_note = self.class.key_note(Hotdish::SSHKeys.names_for_vm(vm.id))
@@ -120,6 +124,14 @@ module Hotdish
             end
           end
           load_rescue(page) if vm.rescue? && page.tab == "overview"
+        end
+
+        def self.pending_notice(page : VmPage) : Symbol
+          return :none unless page.vm.ready?
+          waiting = page.pending.try(&.waiting?) || false
+          return :none unless waiting || page.restart
+          return :full if page.tab == "settings" && page.section.in?("setup", "resources")
+          page.restart ? :line : :none
         end
 
         private def load_iso(vm : Hotdish::VMs::VM) : Nil

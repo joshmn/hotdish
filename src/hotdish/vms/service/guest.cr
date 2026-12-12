@@ -2,6 +2,7 @@ require "../guest_scripts/ssh_keys"
 require "../service"
 require "../netplan"
 require "../guest_os"
+require "../guest_network"
 
 module Hotdish
   module VMs
@@ -31,6 +32,7 @@ module Hotdish
             raise ValidationError.new("#{current.name} already uses #{old.address}")
           end
           raise ValidationError.new(host.ipv6_update_message) if old.ipv6? && !host.ipv6?
+          GuestNetwork.require!(current, "change its address")
           GuestOs.require!(current, "change its address")
           ensure_agent!(host, current, "the address can't be changed from here")
           fresh = if old.ipv6?
@@ -61,6 +63,7 @@ module Hotdish
             raise ValidationError.new("#{current.name} already has #{Networking::MAX_ADDRESSES} addresses, which is as many as a VM can have")
           end
           raise ValidationError.new(host.ipv6_update_message) if ipv6 && !host.ipv6?
+          GuestNetwork.require!(current, "add an address")
           GuestOs.require!(current, "add an address")
           ensure_agent!(host, current, "an address can't be added from here")
           fresh = if ipv6
@@ -87,6 +90,7 @@ module Hotdish
           target = held.find { |entry| entry.address == wanted } || raise ValidationError.new("#{current.name} doesn't use #{wanted}")
           raise ValidationError.new("#{wanted} is #{current.name}'s main address. Change the main address instead") if target.is_primary
           raise Error.new("#{wanted} is still being set up. Wait for that job to finish") unless target.state == "used"
+          GuestNetwork.require!(current, "remove an address")
           GuestOs.require!(current, "remove an address")
           ensure_agent!(host, current, "an address can't be removed from here")
           enqueue_claimed("vm.remove_ip", host, current.id, current.name, actor, {"address" => wanted}) do |reporter|

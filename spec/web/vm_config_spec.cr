@@ -21,8 +21,9 @@ class WebConfigHost < VMSpec::StubHost
   end
 end
 
-private def pending_page(changes : Array(Hotdish::VMs::Pending::Change), restart : Hotdish::VMs::Restarts::Scheduled? = nil, locked : Bool = false, tab : String = "overview") : Hotdish::Web::Presenters::VmPage
+private def pending_page(changes : Array(Hotdish::VMs::Pending::Change), restart : Hotdish::VMs::Restarts::Scheduled? = nil, locked : Bool = false, tab : String = "settings") : Hotdish::Web::Presenters::VmPage
   page = Hotdish::Web::Presenters::VmPage.new(WebSpec.vm(locked: locked), tab)
+  page.section = "setup"
   page.host_name = "local"
   page.image_name = "ubuntu-24.04"
   page.state = "running"
@@ -56,7 +57,7 @@ describe "the restart banner" do
   it "shows each waiting change with before and after, and both ways to restart" do
     html = WebSpec.render_vm_show(pending_page([cpu]))
     html.should contain(%(id="pending-restart"))
-    html.should contain("1 change needs a restart")
+    html.should contain("1 change applies at the next restart")
     html.should contain("Like the server&#39;s CPU (host-model, EPYC)")
     html.should contain("Exactly the server&#39;s CPU (host-passthrough)")
     html.should contain(%(action="/vms/web01/restart"))
@@ -66,13 +67,14 @@ describe "the restart banner" do
     html.should_not contain(%(action="/vms/web01/restart/cancel"))
   end
 
-  it "shows the full notice on the overview and one line with a link on every other tab" do
-    html = WebSpec.render_vm_show(pending_page([cpu]))
-    html.should contain(%(id="pending-restart"))
-    html.should_not contain("data-restart-line")
-    html = WebSpec.render_vm_show(pending_page([cpu], tab: "monitoring"))
-    html.should_not contain(%(id="pending-restart"))
-    html.should contain(%(<div class="alert alert-warning py-2 mb-4" role="status" data-restart-line>1 change needs a restart. <a class="alert-link" href="/vms/web01#pending-restart">Review</a></div>))
+  it "stays off every tab but the two settings sections until a restart is scheduled" do
+    {"overview", "monitoring", "network"}.each do |tab|
+      WebSpec.render_vm_show(pending_page([cpu], tab: tab)).should_not contain("next restart")
+    end
+    scheduled = Hotdish::VMs::Restarts::Scheduled.new(1_i64, Time.utc.to_unix + 3600, "josh", Time.utc.to_unix, nil)
+    html = WebSpec.render_vm_show(pending_page([cpu], scheduled, tab: "overview"))
+    html.should contain(%(href="/vms/web01/settings/setup#pending-restart"))
+    html.should_not contain("/vms/web01/restart/cancel")
   end
 
   it "shows a scheduled time with a way to cancel it, and says protected VMs are never forced off" do
@@ -124,7 +126,11 @@ describe "VM config routes" do
     host.saved.cpu_mode.should eq("host-passthrough")
     host.saved.watchdog.should be_false
     Hotdish::VMs::Pending.waiting_ids.should contain(vm.id)
-    WebBrowser.session.get("/vms").body.should contain("Restart pending")
+    WebBrowser.session.get("/vms").body.should_not contain("next restart")
+    drift = WebBrowser.session.get("/system/drift").body
+    drift.should contain("Changes that apply at the next restart")
+    drift.should contain("CPU model")
+    Hotdish::VMs::Drift.report(vm.host_id).missing_domains.should be_empty
 
     restart = WebBrowser.session.post("/vms/web01/restart", {"tab" => "overview"})
     restart.status.should eq(302)

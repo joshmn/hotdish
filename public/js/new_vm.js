@@ -104,31 +104,23 @@
       return pick && pick.checked && select && select.value ? select.value : null;
     };
 
-    const SLIDER_STEPS = {
-      ram: [512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072],
-      disk: [10, 20, 40, 60, 80, 120, 160, 250, 500, 1000, 2000]
-    };
-
-    const nearestStep = (steps, value) =>
-      steps.reduce((best, step, index) => (Math.abs(step - value) < Math.abs(steps[best] - value) ? index : best), 0);
-
     const syncSliders = () => {
       const cpuSlider = find("[data-size-slider=vcpus]");
       const ramSlider = find("[data-size-slider=ram]");
       const diskSlider = find("[data-size-slider=disk]");
       if (cpuSlider && Number(vcpus.value) > 0) cpuSlider.value = String(Math.min(Number(vcpus.value), Number(cpuSlider.max)));
       const mb = ramMb(ram.value);
-      if (ramSlider && mb) ramSlider.value = String(nearestStep(SLIDER_STEPS.ram, mb));
+      if (ramSlider && mb) ramSlider.value = String(mb);
       const gb = diskGb(disk.value);
-      if (diskSlider && gb) diskSlider.value = String(nearestStep(SLIDER_STEPS.disk, gb));
+      if (diskSlider && gb) diskSlider.value = String(gb);
     };
 
     const slide = (slider) => {
       const kind = slider.dataset.sizeSlider;
-      const index = Number(slider.value);
-      if (kind === "vcpus") vcpus.value = String(index);
-      if (kind === "ram") ram.value = ramLabel(SLIDER_STEPS.ram[index]);
-      if (kind === "disk") disk.value = `${SLIDER_STEPS.disk[index]}G`;
+      const value = Number(slider.value);
+      if (kind === "vcpus") vcpus.value = String(value);
+      if (kind === "ram") ram.value = ramLabel(value);
+      if (kind === "disk") disk.value = `${value}G`;
       showSize();
       queueFetch();
     };
@@ -487,6 +479,110 @@
       showCommand();
     };
 
+    const wireNewKey = () => {
+      const panel = find("[data-new-ssh-key]");
+      if (!panel) return;
+      const label = panel.querySelector("[data-new-ssh-key-name]");
+      const text = panel.querySelector("[data-new-ssh-key-public]");
+      const button = panel.querySelector("[data-new-ssh-key-add]");
+      const alert = panel.querySelector("[data-new-ssh-key-error]");
+      let saving = false;
+      let submitAfter = false;
+
+      const showError = (message) => {
+        alert.textContent = message;
+        alert.classList.toggle("d-none", !message);
+      };
+
+      const open = () => {
+        [find("#setting_ssh_keys"), panel].forEach((element) => {
+          window.bootstrap.Collapse.getOrCreateInstance(element, { toggle: false }).show();
+        });
+      };
+
+      const append = (key) => {
+        const row = find("[data-ssh-key-template]").content.cloneNode(true);
+        const box = row.querySelector("[data-ssh-key]");
+        box.id = `vm_key_${key.id}`;
+        box.value = String(key.id);
+        box.dataset.name = key.name;
+        row.querySelector("label").htmlFor = box.id;
+        row.querySelector("[data-ssh-key-name]").textContent = key.name;
+        row.querySelector("[data-ssh-key-fingerprint]").textContent = key.fingerprint;
+        find("[data-ssh-key-list]").append(row);
+        const empty = find("[data-ssh-keys-empty]");
+        if (empty) empty.remove();
+      };
+
+      const post = async (name, publicKey) => {
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        const response = await fetch("/api/v1/ssh-keys", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            "X-CSRF-Token": meta ? meta.content : ""
+          },
+          body: JSON.stringify({ name, public_key: publicKey })
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok || !body.ssh_key) throw new Error(body.error || "Couldn't add that key. Reload the page and try again.");
+        return body.ssh_key;
+      };
+
+      const add = async () => {
+        if (saving) return;
+        const name = label.value.trim();
+        const publicKey = text.value.trim();
+        if (!name || !publicKey) {
+          submitAfter = false;
+          showError("Name the key and paste its public key.");
+          open();
+          (name ? text : label).focus();
+          return;
+        }
+        saving = true;
+        button.disabled = true;
+        label.readOnly = true;
+        text.readOnly = true;
+        showError("");
+        try {
+          append(await post(name, publicKey));
+          label.value = "";
+          text.value = "";
+          refresh();
+          window.bootstrap.Collapse.getOrCreateInstance(panel, { toggle: false }).hide();
+        } catch (error) {
+          submitAfter = false;
+          showError(error instanceof TypeError ? "Couldn't reach the panel. Try again." : error.message);
+          open();
+        } finally {
+          saving = false;
+          button.disabled = false;
+          label.readOnly = false;
+          text.readOnly = false;
+        }
+        if (submitAfter) {
+          submitAfter = false;
+          form.requestSubmit();
+        }
+      };
+
+      button.addEventListener("click", add);
+      label.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || event.isComposing) return;
+        event.preventDefault();
+        add();
+      });
+      form.addEventListener("submit", (event) => {
+        if (!label.value.trim() && !text.value.trim()) return;
+        event.preventDefault();
+        submitAfter = true;
+        add();
+      });
+    };
+
     const PLACEMENT_INPUTS = [
       "[data-size-preset]",
       "#vm_vcpus",
@@ -534,6 +630,7 @@
 
     if (terminal) terminal.classList.remove("d-none");
     wireCopy();
+    wireNewKey();
     showName();
     syncSliders();
     showSize();

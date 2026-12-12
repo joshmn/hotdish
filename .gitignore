@@ -3,5 +3,6 @@
 /.shards/
 *.dwarf
 /tmp/
+/openapi.yaml
 /.claude/
 spec/.check_all.cr

@@ -190,6 +190,7 @@ module Hotdish
     getter disk_storage : DiskStorage
 
     def grow_disk(name : String, disk_gb : Int64) : Nil
+      settle_disks(name)
       disk_storage.grow_disk(name, disk_gb)
     end
 
@@ -202,10 +203,12 @@ module Hotdish
     end
 
     def remove_domain(name : String) : Nil
+      settle_before_removal(name)
       disk_storage.remove_domain(name)
     end
 
     def remove_domain_keeping_data_disks(name : String) : Nil
+      settle_before_removal(name)
       disk_storage.remove_domain_keeping_data_disks(name)
     end
 
@@ -519,6 +522,7 @@ module Hotdish
     def power(name : String, action : HostTypes::PowerAction) : Nil
       case action
       in .start?
+        settle_disks(name)
         result = Virsh.run(["start", name])
         raise Virsh.failure(result) unless result.success? || result.stderr.includes?("Domain is already active")
         spawn { run_pending_growth(name) } if growth_pending?(name)
@@ -578,11 +582,15 @@ module Hotdish
     end
 
     def backup(request : HostTypes::BackupRequest, reporter : Jobs::Reporter) : HostTypes::BackupResult
+      settle_disks(request.vm_name)
       backup_pipeline.call(request, reporter)
     end
 
     def restore(request : HostTypes::RestoreRequest, reporter : Jobs::Reporter) : Nil
-      drop_snapshots_before_restore(request, reporter) if request.mode.in_place?
+      if request.mode.in_place?
+        need_home!(request.target_vm_name)
+        drop_snapshots_before_restore(request, reporter)
+      end
       restore_pipeline.call(request, reporter)
     end
 
