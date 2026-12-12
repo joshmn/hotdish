@@ -78,13 +78,15 @@ module Hotdish
           end
           candidate_reasons = {} of String => String
           candidate_notes = {} of String => Array(String)
+          copy_reasons = [] of String
           survey.try do |found|
             found.candidates.each do |candidate|
               candidate_reasons[candidate.name] = candidate.blockers.first unless candidate.ready?
               candidate_notes[candidate.name] = candidate.notes
+              copy_reasons.concat(candidate.copied_disks.compact_map(&.copy_reason))
             end
           end
-          sentences = Presenters::VMPresenter.sentences(candidate_reasons.values + candidate_notes.values.flatten)
+          sentences = Presenters::VMPresenter.sentences(candidate_reasons.values + candidate_notes.values.flatten + copy_reasons)
           candidate_reasons.transform_values! { |reason| sentences[reason] }
           candidate_notes.transform_values! { |notes| notes.map { |note| sentences[note] } }
           title = "Bring in VMs"
@@ -103,7 +105,7 @@ module Hotdish
             at = Params.restart_at(fields) || raise Hotdish::VMs::ValidationError.new("pick a time for the restart")
           end
           job_id = Hotdish::VMs::Service.bring_in(id, picks(fields), actor(context), at)
-          message = at ? "Bringing the VMs in. They restart onto Hot Dish's setup at #{timestamp(at.to_unix)}." : "Bringing the VMs in. Restart each one from its page when it suits you."
+          message = at ? "Bringing the VMs in. They restart onto Hot Dish's setup at #{timestamp(at.to_unix)}." : "Bringing the VMs in. They run fine as they are. Restart each one from its page whenever it suits you."
           redirect_with(context, "/jobs/#{job_id}", "success", message)
         rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
           Log.warn { "couldn't start bringing in vms: #{error.message}" }
@@ -156,6 +158,7 @@ module Hotdish
                 users:     candidate.look.users,
                 blockers:  candidate.blockers,
                 notes:     candidate.notes,
+                disks:     candidate.look.disks.map { |disk| {target: disk.target, source: disk.source, bytes: disk.bytes, in_place: disk.in_place, copy_reason: disk.copy_reason} },
               }
             end,
           }.to_json

@@ -6,7 +6,7 @@ private def outside_vm(host : VMSpec::StubHost, name : String, mac : String = "5
   host.add_domain(name, state, "uuid-#{name}", [mac])
   info = host.domain(name).not_nil!
   disks = [
-    Hotdish::HostTypes::ImportDisk.new("vda", "/var/lib/libvirt/images/#{name}.qcow2", false, 20_i64 * 1024 * 1024 * 1024),
+    Hotdish::HostTypes::ImportDisk.new("vda", "/var/lib/libvirt/images/#{name}.qcow2", false, 20_i64 * 1024 * 1024 * 1024, nil, true),
     Hotdish::HostTypes::ImportDisk.new("vdb", "/dev/vg0/#{name}-data", true, 50_i64 * 1024 * 1024 * 1024, "data"),
   ]
   nics = [Hotdish::HostTypes::ImportNic.new(mac, bridge, bridge ? nil : "default")]
@@ -84,9 +84,14 @@ describe Hotdish::VMs::Import do
     spec.disks.map(&.target).should eq(["vda", "vdb"])
     spec.disks.first.path.should eq(Hotdish::Paths.disk("web-01"))
     spec.disks.last.path.should eq(Hotdish::Paths.data_disk("web-01", "data"))
-    host.filters.last.should eq({"web-01", vm.mac, ["203.0.113.24"]})
+    host.filters.should be_empty
+    Hotdish::VMs::GuestNetwork.managed?(vm.id).should be_false
+    Hotdish::VMs::Limits.for(vm.id).none?.should be_true
+    spec.disks.map(&.source).should eq(["/var/lib/libvirt/images/web-01.qcow2", nil])
+    spec.copy_mib.should eq(50)
     host.execs.any? { |argv| argv.includes?("deploy") }.should be_true
-    host.execs.any? { |argv| argv.any?(&.includes?("hotdish-backup")) }.should be_true
+    host.execs.none? { |argv| argv.any?(&.includes?("hotdish-backup")) }.should be_true
+    host.execs.should_not contain(["netplan", "apply"])
     Hotdish::VMs::IpPool.subnets(1_i64).map(&.cidr).should eq(["203.0.113.0/24"])
   end
 
@@ -124,7 +129,7 @@ describe Hotdish::VMs::Import do
     job.status.should eq("failed")
     job.error.not_nil!.should contain("running the setup it came with again")
     host.reverted.map(&.[0]).should eq(["web-01"])
-    host.filters.count { |entry| entry[0] == "web-01" }.should eq(2)
+    host.filters.should be_empty
     Hotdish::VMs::Service.import_fallback(vm.id).should be_nil
     Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
   ensure
@@ -173,6 +178,61 @@ describe Hotdish::VMs::Import do
     Hotdish::VMs::Import.ignored(1_i64).map(&.name).should eq(["windows"])
     Hotdish::VMs::Import.unignore(1_i64, "uuid-windows", VMSpec.actor)
     Hotdish::VMs::Drift.report(1_i64).unknown_domains.map(&.name).should eq(["windows"])
+  end
+end
+
+private def brought_in(host : VMSpec::StubHost) : Hotdish::VMs::VM
+  outside_vm(host, "web-01")
+  Hotdish::VMs::Service.bring_in(1_i64, [Hotdish::VMs::Service::ImportPick.new("web-01", "deploy")], VMSpec.actor)
+  VMSpec.wait_idle
+  Hotdish::VMs::Repo.find_by_name?("web-01").not_nil!
+end
+
+describe "Hotdish::VMs::Service.take_network" do
+  it "writes the network settings, then locks the traffic" do
+    host = VMSpec.setup
+    vm = brought_in(host)
+    job_id = Hotdish::VMs::Service.take_network(vm, VMSpec.actor)
+    VMSpec.wait_idle
+    Hotdish::Jobs.find(job_id).not_nil!.status.should eq("succeeded")
+    host.execs.any? { |argv| argv.any?(&.includes?("hotdish-backup")) }.should be_true
+    host.filters.last.should eq({"web-01", vm.mac, ["203.0.113.24"]})
+    Hotdish::VMs::GuestNetwork.managed?(vm.id).should be_true
+    expect_raises(Hotdish::VMs::ValidationError, /already runs/) { Hotdish::VMs::Service.take_network(vm, VMSpec.actor) }
+  end
+
+  it "puts the old settings back when the gateway stops answering" do
+    host = VMSpec.setup
+    vm = brought_in(host)
+    host.exec_handler = ->(argv : Array(String)) do
+      failed = argv.first == "ping" && host.execs.includes?(["netplan", "apply"])
+      Hotdish::HostTypes::ExecResult.new(failed ? 1 : 0, "", "")
+    end
+    job_id = Hotdish::VMs::Service.take_network(vm, VMSpec.actor)
+    VMSpec.wait_idle
+    job = Hotdish::Jobs.find(job_id).not_nil!
+    job.status.should eq("failed")
+    job.error.not_nil!.should contain("couldn't reach its gateway")
+    job.error.not_nil!.should contain("old ones are back")
+    host.execs.count(["netplan", "apply"]).should eq(2)
+    host.filters.should be_empty
+    Hotdish::VMs::GuestNetwork.managed?(vm.id).should be_false
+  end
+
+  it "refuses a VM with addresses it would cut off" do
+    host = VMSpec.setup
+    vm = brought_in(host)
+    host.interfaces["web-01"] = [Hotdish::HostTypes::GuestInterface.new("eth0", vm.mac, ["203.0.113.24", "2001:db8::24", "fe80::1"])]
+    expect_raises(Hotdish::VMs::ValidationError, /2001:db8::24/) { Hotdish::VMs::Service.take_network(vm, VMSpec.actor) }
+    host.add_domain("web-01", uuid: vm.uuid.not_nil!, macs: [vm.mac, "52:54:00:aa:00:99"])
+    expect_raises(Hotdish::VMs::ValidationError, /2 network cards/) { Hotdish::VMs::Service.take_network(vm, VMSpec.actor) }
+  end
+
+  it "keeps address, DNS and firewall changes off until then" do
+    host = VMSpec.setup
+    vm = brought_in(host)
+    expect_raises(Hotdish::VMs::ValidationError, /Take over/) { Hotdish::VMs::Service.set_dns(vm, ["1.1.1.1"], VMSpec.actor) }
+    expect_raises(Hotdish::VMs::ValidationError, /Take over/) { Hotdish::VMs::Service.add_ip(vm, nil, VMSpec.actor) }
   end
 end
 

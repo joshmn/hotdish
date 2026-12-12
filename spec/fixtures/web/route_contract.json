@@ -1253,6 +1253,10 @@
   },
   {
     "method": "POST",
+    "path": "/vms/:name/network/take"
+  },
+  {
+    "method": "POST",
     "path": "/vms/:name/notes"
   },
   {

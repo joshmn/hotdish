@@ -707,6 +707,7 @@ module Hotdish
             load_snapshots(page, vm)
           when "network"
             load_network(page, vm)
+            page.network_managed = Hotdish::VMs::GuestNetwork.managed?(vm.id)
             load_firewalls(page, vm)
             page.dns_override = Hotdish::VMs::VmDns.for(vm.id)
             page.dns_effective = Hotdish::VMs::VmDns.effective(page.addresses, page.dns_override)

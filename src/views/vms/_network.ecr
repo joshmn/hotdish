@@ -5,6 +5,18 @@
 <% has_v4 = !vm.ip_address.nil? %>
 <div class="row g-5">
   <div class="col-lg-8">
+    <% unless page.network_managed %>
+    <section class="mb-5" id="take-network">
+      <h2 class="h5 mb-1"><%= h(vm.name) %> runs its own network settings</h2>
+      <p class="text-body-secondary">Hot Dish didn't touch them when it brought <%= h(vm.name) %> in, and you can leave them. To change its addresses or DNS servers, add a firewall or move it from here, Hot Dish has to take them over first.</p>
+      <p class="text-body-secondary">That replaces its network files while it runs, so its connections can drop for a few seconds. The old files are kept inside the VM and go back by themselves if it can't reach its gateway. From then on it can only send from the addresses listed below. Custom routes don't carry over.</p>
+      <form method="post" action="<%= h(vm_path) %>/network/take">
+        <%= csrf_field(context) %>
+        <input type="hidden" name="tab" value="network">
+        <button class="btn btn-outline-secondary" type="submit">Take over</button>
+      </form>
+    </section>
+    <% end %>
     <section class="mb-5">
       <div class="d-flex align-items-baseline gap-3 mb-3">
         <h2 class="h5 mb-0">Public IP addresses</h2>

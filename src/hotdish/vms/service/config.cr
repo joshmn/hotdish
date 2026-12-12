@@ -1,4 +1,5 @@
 require "../service"
+require "../guest_network"
 require "../pending"
 require "../vm_dns"
 require "../guest_os"
@@ -88,6 +89,7 @@ module Hotdish
         details = {"dns" => wanted.try(&.join(",")) || "address range"}
         guarded(vm, actor, "vm.dns", details) do |current|
           raise ValidationError.new("#{current.name} already uses those DNS servers, so there's nothing to change") if wanted == VmDns.for(current.id)
+          GuestNetwork.require!(current, "change its DNS servers")
           profile = GuestOs.require!(current, "change its DNS servers")
           host = host_for(current)
           unless host.domain(current.name).try(&.state.up?)

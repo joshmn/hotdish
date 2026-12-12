@@ -202,7 +202,7 @@ module Hotdish
         Hotdish.db.transaction do |conn|
           conn.exec(<<-SQL, plan.image.id, plan.scripts.first?.try(&.id), plan.baseline ? 1 : 0, Images.username_for(plan.image), vm.id)
             UPDATE vms SET image_id = ?, script_id = ?, baseline = ?, username = ?, uuid = NULL,
-              tailscale_ip = NULL, tailscale_device_id = NULL, desired_state = 'running', updated_at = unixepoch()
+              tailscale_ip = NULL, tailscale_device_id = NULL, desired_state = 'running', network_managed = 1, updated_at = unixepoch()
             WHERE id = ?
             SQL
           Scripts.assign(conn, vm.id, plan.scripts)
