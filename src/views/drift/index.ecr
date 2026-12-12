@@ -116,6 +116,32 @@
     </section>
     <% end %>
     <% end %>
+
+    <% unless drift.waiting.empty? %>
+    <section class="mb-5">
+      <h3 class="h6 mb-1">Changes that apply at the next restart</h3>
+      <p class="text-body-secondary mb-2">These VMs run fine as they are. Restart them whenever it suits you.</p>
+      <div class="table-responsive">
+        <table class="table align-middle">
+          <thead>
+            <tr><th>VM</th><th>Setting</th><th>Running now</th><th>After a restart</th></tr>
+          </thead>
+          <tbody>
+            <% drift.waiting.each do |name, changes| %>
+            <% changes.each_with_index do |change, index| %>
+            <tr>
+              <td class="fw-medium"><% if index == 0 %><a href="<%= h(Hotdish::Web::Presenters::VMPresenter.settings_path(name, "setup", "pending-restart")) %>"><%= h(name) %></a><% end %></td>
+              <td><%= h(change.label) %></td>
+              <td class="text-body-secondary"><%= h(change.before) %></td>
+              <td><%= h(change.after) %></td>
+            </tr>
+            <% end %>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <% end %>
     <% unless single %>
     </section>
     <% end %>

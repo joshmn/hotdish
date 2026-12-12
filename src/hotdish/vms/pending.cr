@@ -125,6 +125,13 @@ module Hotdish
         Hotdish.db.reader.query_all("SELECT vm_id FROM vm_pending WHERE changes != '[]'", as: Int64).to_set
       end
 
+      def self.waiting_on(host_id : Int64) : Array({String, Array(Change)})
+        rows = Hotdish.db.reader.query_all("SELECT v.name, p.changes FROM vm_pending p JOIN vms v ON v.id = p.vm_id WHERE v.host_id = ? AND v.status = 'ready' AND p.changes != '[]' ORDER BY v.name", host_id, as: {String, String})
+        rows.map { |name, changes| {name, Array(Change).from_json(changes)} }
+      rescue JSON::ParseException
+        [] of {String, Array(Change)}
+      end
+
       def self.forget(vm_id : Int64) : Nil
         Hotdish.db.writer.exec("DELETE FROM vm_pending WHERE vm_id = ?", vm_id)
       end

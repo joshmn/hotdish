@@ -7,7 +7,7 @@ module Hotdish
         def self.reports : Array(HostDrift)
           VMPresenter.host_rows.map do |host|
             cached = Hotdish::VMs::Drift.last_report(host.id)
-            HostDrift.new(host, cached.try(&.[0]), cached.try(&.[1]), nil)
+            HostDrift.new(host, cached.try(&.[0]), cached.try(&.[1]), nil, Hotdish::VMs::Pending.waiting_on(host.id))
           end
         end
 

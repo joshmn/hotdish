@@ -4,6 +4,7 @@ require "../../jobs/runner"
 require "../../vms/vm"
 require "../../vms/ip_pool"
 require "../../vms/drift"
+require "../../vms/pending"
 
 module Hotdish
   module Web
@@ -68,7 +69,7 @@ module Hotdish
 
       record HostNetwork, host : HostRow, blocks : Array(SubnetBlock), free_count : Int32
 
-      record HostDrift, host : HostRow, report : Hotdish::VMs::Drift::Report?, checked_at : Int64?, problem : String?
+      record HostDrift, host : HostRow, report : Hotdish::VMs::Drift::Report?, checked_at : Int64?, problem : String?, waiting : Array({String, Array(Hotdish::VMs::Pending::Change)}) = [] of {String, Array(Hotdish::VMs::Pending::Change)}
     end
   end
 end
