@@ -397,6 +397,7 @@ module VMSpec
     Hotdish::VMs::Service.poll_interval = 5.milliseconds
     Hotdish::VMs::Service.address_timeout = 400.milliseconds
     Hotdish::VMs::Service.shutdown_timeout = 100.milliseconds
+    Hotdish::VMs::Service.slow_shutdown_timeout = 100.milliseconds
     Hotdish::VMs::Service.force_off_timeout = 100.milliseconds
     Hotdish::VMs::Service.netplan_timeout = 1.second
     root = SpecSupport.tmpdir

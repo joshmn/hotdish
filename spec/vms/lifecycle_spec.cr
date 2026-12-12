@@ -169,6 +169,21 @@ describe Hotdish::VMs::Service do
       host.calls.select(&.starts_with?("power")).should eq(["power web01 shutdown", "power web01 forceoff", "power web01 start"])
     end
 
+    it "waits for a protected VM that shuts down slowly, then starts it again" do
+      host = VMSpec.setup
+      service.slow_shutdown_timeout = 10.seconds
+      VMSpec.seed_pool
+      vm = make_vm(host, protect: true)
+      host.shutdown_works = false
+      job_id = service.restart(vm, VMSpec.actor)
+      sleep 250.milliseconds
+      host.calls.should contain("power web01 shutdown")
+      host.add_domain("web01", Hotdish::HostTypes::DomainState::ShutOff)
+      VMSpec.wait_idle
+      Hotdish::Jobs.find(job_id).not_nil!.status.should eq("succeeded")
+      host.calls.select(&.starts_with?("power")).should eq(["power web01 shutdown", "power web01 start"])
+    end
+
     it "won't force a protected VM off and audits the failed restart after the size was applied" do
       host = VMSpec.setup
       VMSpec.seed_pool

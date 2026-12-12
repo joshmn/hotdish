@@ -66,7 +66,7 @@
     <% end %>
   </div>
   <% if vm.protected? %>
-  <p class="small mb-0 mt-3">Protected VMs are shut down cleanly for a restart and never forced off. If <%= h(vm.name) %> hasn't shut down after <%= details.shutdown_seconds %> seconds, the restart is abandoned and it keeps running.</p>
+  <p class="small mb-0 mt-3">Protected VMs are shut down cleanly for a restart and never forced off. Hot Dish waits up to <%= details.slow_shutdown_minutes %> minutes for <%= h(vm.name) %> to turn off, then starts it again. If it takes longer than that, you have to start it yourself.</p>
   <% else %>
   <p class="small mb-0 mt-3">Hot Dish asks <%= h(vm.name) %> to shut down cleanly first. If it hasn't after <%= details.shutdown_seconds %> seconds, Hot Dish forces it off.</p>
   <% end %>

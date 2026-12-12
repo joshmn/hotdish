@@ -47,6 +47,7 @@ module Hotdish
         getter cpu_label : String = ""
         getter settings_items : Array({String, String, String}) = [] of {String, String, String}
         getter shutdown_seconds : Int32 = 0
+        getter slow_shutdown_minutes : Int32 = 0
         getter script_minutes : Int32 = 0
         getter restart_at : Int64
         getter restart_zone : String
@@ -60,6 +61,7 @@ module Hotdish
           @restart_zone = Upcoming.zone_label
           @console_path = Hotdish::Paths.console_log(vm.name)
           @shutdown_seconds = Hotdish::VMs::Service.shutdown_timeout.total_seconds.to_i
+          @slow_shutdown_minutes = (Hotdish::VMs::Service.shutdown_timeout + Hotdish::VMs::Service.slow_shutdown_timeout).total_minutes.round.to_i
           @reinstall_disks = page.data_disks.map { |disk| "#{disk.name} (#{disk.size_gb} GB)" }.join(", ")
           if vm.provisioning? && (job = page.active_job)
             @setup = SetupSteps.for_page(page, job)
