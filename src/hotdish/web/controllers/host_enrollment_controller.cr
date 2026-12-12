@@ -77,7 +77,7 @@ module Hotdish
 
         def install_panel_url : String?
           header = context.request.headers["Host"]? || ""
-          host = Remote.url_host(header)
+          host = Remote.dial_host(header)
           fallback = nil
           unless host.empty? || host.in?("localhost", "127.0.0.1", "[::1]") || host.matches?(/\A(?:127|10)\.|\A192\.168\./)
             _, port = (Remote.split_address(Remote.listen_address) rescue {"", Remote::DEFAULT_PORT})

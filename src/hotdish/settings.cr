@@ -47,6 +47,8 @@ module Hotdish
       "tailscale.tailnet"                 => "-",
       "tailscale.tags"                    => "tag:hotdish",
       "tailscale.oauth_client_id"         => "",
+      "tailscale.panel_address"           => "true",
+      "tailscale.panel_name"              => "hotdish",
       "auth.tailscale.enabled"            => "false",
       "auth.tailscale.username"           => "",
       "auth.tailscale.allowed_logins"     => "",

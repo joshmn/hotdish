@@ -91,6 +91,8 @@ ssh -L 8040:127.0.0.1:8040 you@your-host
 
 Then open `http://localhost:8040`. The first visit asks you to make an account and sets up two-factor. Until that account exists, whoever gets to the panel first owns it, so do this before you expose it anywhere. I should probably add some sort of Tailscale auth now that I'm writing this.
 
+If you use Tailscale, give Hot Dish an OAuth client (Settings, then Integrations, then Tailscale) and the panel gets its own address, like `https://hotdish.your-tailnet.ts.net`.
+
 ### Add a host
 
 If you installed with `--role all`, the machine you're on is already a host and you can skip this. Woohoo!

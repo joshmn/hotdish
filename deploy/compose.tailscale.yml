@@ -37,6 +37,7 @@ services:
     environment:
       HOTDISH_LISTEN: 127.0.0.1
       HOTDISH_AGENT_LISTEN: 0.0.0.0:8041
+      HOTDISH_TAILNET_ADDRESS: "off"
       TZ: ${TZ:-UTC}
     volumes:
       - hotdish-data:/var/lib/hotdish/controller

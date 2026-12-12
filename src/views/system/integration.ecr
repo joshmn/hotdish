@@ -22,6 +22,9 @@
     <% card.notes.each do |note| %>
     <p class="text-body-secondary"><%= h(note) %></p>
     <% end %>
+    <% if panel_node && !panel_node.message.empty? %>
+    <%= render partial: "system/_panel_address.ecr" %>
+    <% end %>
     <form method="post" action="<%= h(card_path) %>" data-integration-form>
       <%= csrf_field(context) %>
       <% if s3 %>

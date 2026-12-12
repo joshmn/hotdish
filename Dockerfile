@@ -13,6 +13,7 @@ RUN apk add --no-cache openssh-client openssh-keygen sshpass openssl tar zstd ag
   && adduser -S -D -H -u 99 -G users -h /var/lib/hotdish hotdish \
   && mkdir -p /var/lib/hotdish/controller \
   && chown -R 99:100 /var/lib/hotdish
+COPY --from=tailscale/tailscale:stable /usr/local/bin/tailscale /usr/local/bin/tailscaled /usr/local/bin/
 ENV HOTDISH_ETC=/var/lib/hotdish/controller/config
 ENV HOTDISH_LISTEN=0.0.0.0
 ENV HOTDISH_AGENT_LISTEN=0.0.0.0:8041

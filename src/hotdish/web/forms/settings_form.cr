@@ -184,7 +184,7 @@ module Hotdish
             contact_rule(field, raw)
           when "tags", "dns"
             network_list_rule(field, raw)
-          when "username", "tailnet", "host"
+          when "username", "tailnet", "host", "panel_name"
             name_rule(field, raw)
           when "iso_folder", "ip_list", "firewall_list", "agent_url"
             integration_rule(field, raw)
@@ -261,6 +261,9 @@ module Hotdish
             raw.empty? || raw.matches?(/\A[a-z_][a-z0-9_-]{0,31}\z/) ? {raw, nil} : {raw, "use lowercase letters, numbers, dashes and underscores"}
           when "tailnet"
             raw.matches?(/\A[A-Za-z0-9.@_-]+\z/) ? {raw, nil} : {raw, "use a tailnet name, or - for the default"}
+          when "panel_name"
+            name = raw.empty? ? Settings::DEFAULTS[field.key] : raw.downcase
+            name.matches?(/\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z/) ? {name, nil} : {raw, "use letters, numbers and dashes, 63 characters at most"}
           when "host"
             raw.empty? || raw.matches?(/\A[A-Za-z0-9._:\[\]-]+\z/) ? {raw, nil} : {raw, "enter a host name"}
           else
