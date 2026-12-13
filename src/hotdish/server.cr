@@ -103,6 +103,7 @@ module Hotdish
       VMs::Restarts.start
       VMs::ImageRefresher.start
       VMs::Drift.start
+      VMs::Reservations.start
       Realtime.start
       Auth.start
       start_doctor(config)

@@ -56,16 +56,17 @@ module Hotdish
           destinations = Hotdish::VMs::Move.destinations(vm)
           plan = nil
           check_error = nil
+          picked_address = request.query_params["address_mode"]? == "auto" ? nil : request.query_params["address"]?.presence
           selected_id = request.query_params["to"]?.try(&.to_i64?)
           if host_id = selected_id
             begin
-              plan = Hotdish::VMs::Move.check(vm, host_id, request.query_params["address"]?.presence)
+              plan = Hotdish::VMs::Move.check(vm, host_id, picked_address)
             rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
               check_error = Presenters::VMPresenter.sentence(error.message)
             end
           end
           context.page.scripts = "js/vms.js"
-          move = Presenters::VMMove.new(destinations, plan)
+          move = Presenters::VMMove.new(destinations, plan, picked_address)
           application_layout = Presenters::ApplicationLayout.load(context)
           render "vms/move.ecr"
         end

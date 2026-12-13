@@ -70,6 +70,16 @@
     sync();
   };
 
+  const wireMoveAddress = (form) => {
+    const open = document.querySelector("[data-move-open]");
+    if (!open) return;
+    const chosen = () => new URLSearchParams(new FormData(form)).toString();
+    const checked = chosen();
+    form.addEventListener("change", () => {
+      open.disabled = chosen() !== checked;
+    });
+  };
+
   const hostValue = (control) => {
     if (control.matches("select")) return control.value;
     const chosen = control.querySelector("input[type=radio]:checked");
@@ -447,6 +457,7 @@
     document.querySelectorAll("[data-delete-preview]").forEach(wireDeletePreview);
     document.querySelectorAll("[data-password-choice]").forEach(wirePasswordChoice);
     document.querySelectorAll("[data-ip-picker]").forEach(wireIpPicker);
+    document.querySelectorAll("[data-move-address]").forEach(wireMoveAddress);
     document.querySelectorAll("[data-host-select]").forEach(wireHostFilter);
     document.querySelectorAll("[data-host-select]").forEach(wirePrivateNetworks);
     document.querySelectorAll("[data-job-id][data-reload-on-finish]").forEach(wireJobReload);

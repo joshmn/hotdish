@@ -56,7 +56,7 @@ module Hotdish
         raise ValidationError.new("#{vm.name} was adopted and its disk size is unknown, so it can't be reinstalled from here") if vm.disk_gb < MIN_DISK_GB
         address = IpPool.address_for(vm.id) || raise Error.new("#{vm.name} has no address in the IP pool, so it can't be reinstalled from here")
         if pending = IpPool.reserved_for(vm.id)
-          raise Error.new("#{vm.name} has #{pending.address} reserved from an earlier change. Wait for that job to finish before reinstalling")
+          raise Error.new(Reservations.refusal(vm.name, pending.address))
         end
         host = host_for(vm)
         if params.os.nil? && params.image_id.nil? && GuestOs.iso?(vm)

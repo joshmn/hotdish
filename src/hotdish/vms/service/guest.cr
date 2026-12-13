@@ -3,6 +3,7 @@ require "../service"
 require "../netplan"
 require "../guest_os"
 require "../guest_network"
+require "../reservations"
 
 module Hotdish
   module VMs
@@ -26,7 +27,7 @@ module Hotdish
                   raise ValidationError.new("#{current.name} has no IPv4 address yet. Add one instead")
                 end
           if pending = IpPool.reserved_for(current.id)
-            raise Error.new("#{current.name} still has #{pending.address} reserved from an earlier change. Check the jobs page and clear it by hand before trying again")
+            raise Error.new(Reservations.refusal(current.name, pending.address))
           end
           if address && IPv6.normalize_any(address) == old.address
             raise ValidationError.new("#{current.name} already uses #{old.address}")
@@ -56,7 +57,7 @@ module Hotdish
         guarded(vm, actor, "vm.add_ip", {"requested" => address.presence || "next free"}) do |current|
           host = host_for(current)
           if pending = IpPool.reserved_for(current.id)
-            raise Error.new("#{current.name} still has #{pending.address} reserved from an earlier change. Check the jobs page before adding another")
+            raise Error.new(Reservations.refusal(current.name, pending.address))
           end
           ipv6 = (address.presence.try { |text| IPv6.family(text) } || family || 4) == 6
           if IpPool.addresses_for(current.id).size >= Networking::MAX_ADDRESSES

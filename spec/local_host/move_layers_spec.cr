@@ -170,6 +170,25 @@ describe "moving a VM with extra disks and snapshots on the host" do
     reclaims.max.should be < reads.min
   end
 
+  it "still lists a running VM whose snapshot files belong to libvirt" do
+    harness = LayersSpec.setup("running")
+    LayersSpec.lay_out
+    harness.runner.handle do |command, args, _|
+      if command == "virsh" && args[2]? == "domblkinfo"
+        size = args[4] == "vda" ? LayersSpec::GIB * 20 : LayersSpec::GIB * 10
+        next SpecSupport::ScriptedRunner.result("Capacity:       #{size}\nAllocation:     1\nPhysical:       1\n")
+      end
+      next unless command == "qemu-img" && args.last.ends_with?(LayersSpec::SNAP)
+      SpecSupport::ScriptedRunner.result("", "qemu-img: Could not open '#{args.last}': Permission denied", 1)
+    end
+    source = harness.host.move_source("web01")
+    source.format.should eq("qcow2")
+    source.virtual_bytes.should eq(LayersSpec::GIB * 20)
+    source.files.select(&.top).map(&.virtual_bytes).should eq([LayersSpec::GIB * 20, LayersSpec::GIB * 10])
+    source.files.map(&.backing).should eq([nil, "web01.qcow2", nil, "web01_data.qcow2"])
+    harness.runner.calls.any? { |call| call.command == "sudo" }.should be_false
+  end
+
   it "refuses snapshots Hot Dish didn't make" do
     harness = LayersSpec.setup
     LayersSpec.lay_out

@@ -81,6 +81,22 @@ describe "vm move routes" do
     reply.body.scan(/<form [^>]*method="post"/).size.should eq(reply.body.scan(/name="_csrf"/).size)
   end
 
+  it "moves the vm to the address you pick" do
+    move_setup
+    vm = move_vm
+    browser = WebBrowser.session
+    reply = browser.get("/vms/app1/move?to=2")
+    reply.body.should contain("10.0.1.7 (10.0.1.0/28)")
+    reply = browser.get("/vms/app1/move?to=2&address_mode=pick&address=10.0.1.7")
+    reply.status.should eq(200)
+    reply.body.should contain(%(name="address" value="10.0.1.7"))
+    reply.body.should contain(%(to=2&amp;address=10.0.1.7#check))
+    reply = browser.get("/vms/app1/move?to=2&address_mode=auto&address=10.0.1.7")
+    reply.body.should contain(%(name="address" value="10.0.1.2"))
+    Hotdish::VMs::IpPool.reserve(2_i64, vm.id, "10.0.1.7")
+    browser.get("/vms/app1/move?to=2&address_mode=pick&address=10.0.1.7").body.should contain("10.0.1.7 is already in use on rack")
+  end
+
   it "shows what blocks the move and leaves out the confirm form" do
     source, target = move_setup
     move_vm
