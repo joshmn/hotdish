@@ -56,6 +56,7 @@ module BackupSpecSupport
 
     def restore(request : RestoreRequest, reporter : Hotdish::Jobs::Reporter) : Nil
       @restores << request
+      @after_restore.try(&.call(request))
       reporter.check_cancelled!
       if error = @restore_error
         raise error
@@ -71,8 +72,12 @@ module BackupSpecSupport
       ExecResult.new(0, "", "")
     end
 
+    property after_restore : Proc(RestoreRequest, Nil)? = nil
+    getter domains = [] of DomainInfo
+    getter removed = [] of String
+
     def list_domains : Array(DomainInfo)
-      [] of DomainInfo
+      @domains
     end
 
     def provision(spec : ProvisionSpec, reporter : Hotdish::Jobs::Reporter) : String
@@ -89,9 +94,14 @@ module BackupSpecSupport
     end
 
     def remove_domain(name : String) : Nil
+      @removed << name
+      @domains.reject! { |domain| domain.name == name }
     end
 
+    getter filters = [] of {String, Array(String)}
+
     def set_ip_filter(name : String, mac : String, addresses : Array(String)) : Nil
+      @filters << {name, addresses}
     end
 
     def adopt_info(name : String) : DomainInfo

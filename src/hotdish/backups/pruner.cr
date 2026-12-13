@@ -50,7 +50,7 @@ module Hotdish
       end
 
       def self.entries_for(vm_id : Int64) : Array(Retention::Entry)
-        Store.succeeded(vm_id).map { |backup| Retention::Entry.new(backup.id, backup.started_time, backup.size_bytes || 0_i64, backup.parent_id) }
+        Store.succeeded(vm_id).map { |backup| Retention::Entry.new(backup.id, backup.started_time, backup.total_bytes, backup.parent_id) }
       end
 
       def self.plan(vm_id : Int64, entries : Array(Retention::Entry), schedule : Schedule, now : Time = Time.utc) : Retention::Plan

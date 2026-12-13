@@ -4,12 +4,11 @@ require "./ip_pool"
 require "./images"
 require "./service"
 require "./import"
+require "../backups/drill_leftovers"
 
 module Hotdish
   module VMs
     module Drift
-      DRILL_PREFIX = "drill-"
-
       record OrphanIp, address : String, state : String, subnet : String do
         include JSON::Serializable
       end
@@ -48,7 +47,7 @@ module Hotdish
         domain_names = domains.map(&.name).to_set
 
         ignored = Import.ignored_uuids(host_id)
-        unknown = domains.reject { |domain| known_names.includes?(domain.name) || ignored.includes?(domain.uuid) || domain.name.starts_with?(DRILL_PREFIX) || Moving.arriving?(host_id, domain.name) }
+        unknown = domains.reject { |domain| known_names.includes?(domain.name) || ignored.includes?(domain.uuid) || Backups::DrillLeftovers.active?(host_id, domain.name) || Moving.arriving?(host_id, domain.name) }
         missing = known.select { |vm| vm.ready? && !domain_names.includes?(vm.name) }.map(&.name)
         Report.new(host_id, unknown, orphan_ips(host_id), ip_mismatches(host, known, domains), missing)
       end

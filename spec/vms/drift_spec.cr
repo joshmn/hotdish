@@ -15,13 +15,15 @@ describe Hotdish::VMs::Drift do
     report.empty?.should be_true
   end
 
-  it "lists unknown domains and ignores drill vms" do
+  it "lists unknown domains and only ignores a drill vm while its drill runs" do
     host = VMSpec.setup
     VMSpec.seed_pool
     host.add_domain("mystery")
     host.add_domain("drill-web01-20261201")
-    report = Hotdish::VMs::Drift.report(1_i64)
-    report.unknown_domains.map(&.name).should eq(["mystery"])
+    job_id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, status, actor, params) VALUES (1, 'drill', 'running', 'system', ?)", {drill_vm: "drill-web01-20261201"}.to_json).last_insert_id
+    Hotdish::VMs::Drift.report(1_i64).unknown_domains.map(&.name).should eq(["mystery"])
+    Hotdish.db.writer.exec("UPDATE jobs SET status = 'failed' WHERE id = ?", job_id)
+    Hotdish::VMs::Drift.report(1_i64).unknown_domains.map(&.name).should eq(["mystery", "drill-web01-20261201"])
   end
 
   it "lists orphan addresses" do

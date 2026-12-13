@@ -258,16 +258,18 @@ describe "controller and agent over an in-memory transport" do
 
   it "builds the agent config from the database and settings" do
     host_id = SpecSupport.add_remote_host("rack")
-    Hotdish::Settings.set("backup.age_public_key", "age1abc")
+    Dir.mkdir_p(Hotdish::Paths.keys)
+    File.write(Hotdish::Keys.age_identity_path, "# public key: age1abc\nAGE-SECRET-KEY-STUB\n")
     Hotdish::Settings.set("s3.bucket", "bkt")
     Hotdish::Settings.set_secret("s3.access_key", "AK")
     Hotdish::Settings.set_secret("s3.secret_key", "SK")
     Hotdish.db.writer.exec("INSERT INTO alert_channels (name, kind, format, target) VALUES ('ops', 'webhook', 'slack', 'https://hooks.slack.test/x')")
     config = Hotdish::Remote::ConfigBuilder.build(host_id)
-    config.age_recipient.should eq("age1abc")
+    config.age_recipient.should eq("")
     config.s3.should be_nil
     vm = SpecSupport.add_vm(host_id, "web01")
     Hotdish.db.writer.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", vm)
+    Hotdish::Remote::ConfigBuilder.build(host_id).age_recipient.should eq("age1abc")
     Hotdish::Remote::ConfigBuilder.build(host_id).s3.not_nil!.secret_key.should eq("SK")
     Hotdish::Remote::ConfigBuilder.host_s3_custom?(host_id).should be_false
     Hotdish.db.writer.exec("UPDATE hosts SET s3_access_key = ?, s3_secret_key = ?, s3_prefix = ? WHERE id = ?", Hotdish.secret_box.encrypt("HOSTAK"), Hotdish.secret_box.encrypt("HOSTSK"), "rack", host_id)

@@ -161,6 +161,7 @@ module Hotdish
         if existing = Store.drill_for_job(job.id)
           return unless event.result && status == "succeeded" && existing.status != "passed"
           Store.finish_drill(existing.id, "passed", nil)
+          job.vm_name.try { |vm_name| drill_passed(existing.id, vm_name, job.audit_actor) }
           return
         end
         return unless agent_originated?(host_id, job.id)
@@ -174,13 +175,18 @@ module Hotdish
         id = Store.insert_agent_drill(vm_id, backup_id, job.id, mapped, error, started, finished)
         return unless id
         backup_id.try { |known| Store.backup(known) }.try { |row| Jobs.set_subject(job.id, Jobs::Subject.backup(row.id, row.vm_name, row.started_at)) }
-        Audit.record("backup.drill_result", Audit::Actor.new("agent:#{host_id}"), target: "vm:#{vm_name}", details: {"drill_id" => id.to_s, "result" => mapped}, result: mapped == "passed" ? Audit::Result::Ok : Audit::Result::Failed)
         if mapped == "passed"
-          Monitoring::Alerts.resolve(DRILL_ALERT, "vm:#{vm_name}")
-          Monitoring::Alerts.resolve("drill_overdue", "vm:#{vm_name}")
+          drill_passed(id, vm_name, agent_actor(host_id))
         else
+          Audit.record("backup.drill_result", agent_actor(host_id), target: "vm:#{vm_name}", details: {"drill_id" => id.to_s, "result" => mapped}, result: Audit::Result::Failed)
           Monitoring::Alerts.fire(DRILL_ALERT, "vm:#{vm_name}", "the restore drill of #{vm_name} failed: #{error}", host_id)
         end
+      end
+
+      private def self.drill_passed(drill_id : Int64, vm_name : String, actor : Audit::Actor) : Nil
+        Audit.record("backup.drill_result", actor, target: "vm:#{vm_name}", details: {"drill_id" => drill_id.to_s, "result" => "passed"})
+        Monitoring::Alerts.resolve(DRILL_ALERT, "vm:#{vm_name}")
+        Monitoring::Alerts.resolve("drill_overdue", "vm:#{vm_name}")
       end
 
       private def self.drilled_backup(event : Remote::Protocol::JobEvent, host_id : Int64, vm_id : Int64, vm_name : String) : Int64?

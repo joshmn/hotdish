@@ -94,7 +94,7 @@ module Hotdish
           next if Jobs::Slots.waiting?(backup.job_id)
           client = clients[backup.host_id]?
           recovered = client && backup.kind != "database" && recover(client, backup)
-          Store.fail_backup(backup.id, "failed", "the panel restarted while this backup was running") unless recovered
+          give_up(backup) unless recovered
         end
         Store.interrupted_drills
       end
@@ -111,7 +111,17 @@ module Hotdish
           end
         end
         recovered = client && backup.kind != "database" && recover(client, backup)
-        Store.fail_backup(backup.id, "failed", "the panel restarted while this backup was running") unless recovered
+        give_up(backup) unless recovered
+      end
+
+      private def self.give_up(backup : Backup) : Nil
+        Store.fail_backup(backup.id, "failed", "the panel restarted while this backup was running")
+        error = Store.backup(backup.id).try(&.error) || "the panel restarted while this backup was running"
+        if backup.kind == "database"
+          Monitoring::Alerts.fire("backup_failed", "controller:db", "the database backup failed: #{error}")
+        else
+          Monitoring::Alerts.fire("backup_failed", "vm:#{backup.vm_name}", "the backup of #{backup.vm_name} failed: #{error}", backup.host_id)
+        end
       end
 
       private def self.recover(client : S3::Client, backup : Backup) : Bool
@@ -120,7 +130,7 @@ module Hotdish
         if client.head(prefix + Naming::MANIFEST_OBJECT)
           manifest = Manifest.parse(client.get(prefix + Naming::MANIFEST_OBJECT))
           if client.head(prefix + Naming::DISK_OBJECT) == manifest.size_bytes
-            Store.recover_backup(backup.id, HostTypes::BackupResult.new(prefix, manifest.size_bytes, manifest.sha256, 0_i64, manifest.to_text))
+            return false unless Store.recover_backup(backup.id, HostTypes::BackupResult.new(prefix, manifest.size_bytes, manifest.sha256, 0_i64, manifest.to_text))
             Monitoring::Alerts.resolve("backup_failed", "vm:#{backup.vm_name}")
             Log.info { "backup #{backup.id} had finished before the restart, marked it succeeded" }
             return true

@@ -165,7 +165,7 @@ describe "restore points" do
     Presenter.keeping_text(schedule.copy_with(keep_daily: 0, keep_weekly: 0, keep_monthly: 0)).should eq("Newest only")
     Presenter.timing_short(schedule).should eq("Every day at 03:00")
     Presenter.drill_summary(nil).should eq({"secondary", "Never"})
-    drill = Hotdish::Backups::Drill.new(1_i64, 1_i64, 1_i64, "succeeded", nil, 52_000_i64, nil, at("2026-11-21 04:00"), at("2026-11-21 04:01"))
+    drill = Hotdish::Backups::Drill.new(1_i64, 1_i64, 1_i64, "passed", nil, 52_000_i64, nil, at("2026-11-21 04:00"), at("2026-11-21 04:01"))
     kind, text = Presenter.drill_summary(drill)
     kind.should eq("success")
     text.should end_with("booted in 52 s")

@@ -1,5 +1,6 @@
 require "./remote"
 require "../backups/store"
+require "../keys"
 
 module Hotdish
   module Remote
@@ -87,9 +88,16 @@ module Hotdish
         selected_smtp = selected_channels.any? { |channel| channel.kind == "email" } ? smtp : nil
         scheduled = schedules(host_id)
         AgentConfig.new(
-          scheduled, scheduled.empty? ? nil : s3(host_id), Settings.string("backup.age_public_key"), selected_channels, selected_smtp, deadman,
+          scheduled, scheduled.empty? ? nil : s3(host_id), scheduled.empty? ? "" : age_recipient, selected_channels, selected_smtp, deadman,
           selected, hosts, Settings.int("backup.window_start_hour"), Settings.int("backup.window_end_hour"),
           heartbeat_seconds: Checkins.heartbeat_seconds, sample_seconds: Checkins.sample_seconds, heavy_per_host: Jobs::Slots.limit)
+      end
+
+      def self.age_recipient : String
+        Keys.age_recipient
+      rescue error
+        Log.error(exception: error) { "couldn't read the backup key, so hosts can't back up on their own while the panel is down" }
+        ""
       end
 
       def self.host_s3(host_id : Int64) : {String?, String?, String?}
@@ -102,7 +110,7 @@ module Hotdish
       end
 
       def self.schedules(host_id : Int64) : Array(AgentSchedule)
-        rows = Hotdish.db.reader.query_all("SELECT vms.id, vms.name FROM backup_schedules s JOIN vms ON vms.id = s.vm_id WHERE vms.host_id = ? ORDER BY vms.name", host_id, as: {Int64, String})
+        rows = Hotdish.db.reader.query_all("SELECT id, name FROM vms WHERE host_id = ? ORDER BY name", host_id, as: {Int64, String})
         rows.compact_map do |(vm_id, name)|
           schedule = Backups::Store.schedule(vm_id)
           next if schedule.off?

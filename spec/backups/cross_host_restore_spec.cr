@@ -78,6 +78,7 @@ describe "restoring a backup as a new vm on another host" do
     copy = Hotdish::VMs::Repo.find_by_name?("web01-copy").not_nil!
     BackupSpecSupport.address_state(network.address).not_nil![1].should eq(copy.id)
     Hotdish::VMs::Repo.find_by_name?("web01-copy").not_nil!.host_id.should eq(rack.id)
+    Hotdish.db.reader.query_one("SELECT COUNT(*) FROM backup_schedules WHERE vm_id = ?", copy.id, as: Int64).should eq(1)
     job = Hotdish::Jobs.find(job_id).not_nil!
     job.host_id.should eq(rack.id)
     job.status.should eq("succeeded")

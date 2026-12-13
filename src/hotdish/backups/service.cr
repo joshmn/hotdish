@@ -6,6 +6,7 @@ require "./schedules"
 require "./s3_targets"
 require "./due"
 require "./retention"
+require "./drill_leftovers"
 require "./disk"
 require "./scratch_space"
 require "./qemu_img"
@@ -105,7 +106,7 @@ module Hotdish
         target = S3Targets.for_host(backup.host_id)
         vcpus = {vm.vcpus.to_i, 2}.min
         ram_mb = {vm.ram_mb.to_i64, 2048_i64}.min
-        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::Drill, vm.name, name, backup.object_prefix, target, Keys.age_identity, nil, vcpus, ram_mb, osinfo(vm.image_id), Settings.string("host.virt_type"), *expected(backup))
+        request = HostTypes::RestoreRequest.new(HostTypes::RestoreMode::Drill, vm.name, name, backup.object_prefix, target, Keys.age_identity, nil, vcpus, ram_mb, osinfo(vm.image_id), Settings.string("host.virt_type"), *expected(backup), wait_for_agent: expects_agent?(vm.id, vm.image_id))
         request = request.copy_with(chain: chain_for(backup, host))
         with_data_disks(request, backup, host)
       end
@@ -392,7 +393,12 @@ module Hotdish
           reporter.check_cancelled!
           backup = drill.backup_id.try { |id| Store.backup(id) } || raise NotFound.new("the backup this drill was testing no longer exists")
           host = online_host(vm.host_id)
-          host.restore(drill_request(vm, backup, host, name), reporter)
+          begin
+            host.restore(drill_request(vm, backup, host, name), reporter)
+          rescue ex
+            DrillLeftovers.remove(host, name, reporter)
+            raise ex
+          end
           Store.finish_drill(drill_id, "passed", nil)
           Audit.record("backup.drill_result", actor, target: "vm:#{vm.name}", details: {"drill_id" => drill_id.to_s, "result" => "passed"})
           Monitoring::Alerts.resolve("drill_failed", "vm:#{vm.name}")
@@ -447,11 +453,19 @@ module Hotdish
           host = online_host(vm.host_id)
           used = host
           host.restore(in_place_request(vm, backup, host), reporter)
-          record_restored_disks(vm.id, backup)
-          Hotdish.db.writer.exec("UPDATE vm_iso_installs SET ejected_at = unixepoch() WHERE vm_id = ? AND ejected_at IS NULL", vm.id)
+          record_restored(vm.id, backup)
         end
-        used.try { |host| VMs::Limits.reapply(host, id, reporter) }
-        used.try { |host| VMs::Service.reapply_autostart(host, id, reporter) }
+        used.try { |host| reapply_settings(host, id, reporter) }
+      end
+
+      def self.record_restored(vm_id : Int64, backup : Backup) : Nil
+        record_restored_disks(vm_id, backup)
+        Hotdish.db.writer.exec("UPDATE vm_iso_installs SET ejected_at = unixepoch() WHERE vm_id = ? AND ejected_at IS NULL", vm_id)
+      end
+
+      def self.reapply_settings(host : Host, vm_id : Int64, reporter : Jobs::Reporter) : Nil
+        VMs::Limits.reapply(host, vm_id, reporter)
+        VMs::Service.reapply_autostart(host, vm_id, reporter)
       end
 
       def self.settle_restore_in_place(vm_id : Int64, vm_name : String, backup_id : Int64, actor : Audit::Actor, &) : Nil
@@ -499,6 +513,7 @@ module Hotdish
           INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, notes)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 'provisioning', ?)
           SQL
+        Hotdish.db.writer.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", vm_id)
         username = source.try(&.username).presence || VMs::Images.find?(image_id).try { |image| VMs::Images.username_for(image) } || Settings.string("vm.username")
         Hotdish.db.writer.exec("UPDATE vms SET username = ? WHERE id = ?", username, vm_id)
         Hotdish.db.writer.exec("UPDATE vms SET created_with = ? WHERE id = ?", VMs::CreatedWith.snapshot(host_id), vm_id)
@@ -667,14 +682,17 @@ module Hotdish
           ready.network.try { |network| VMs::Networking.prepare_ipv6(host, network, reporter) }
           ready = with_urls(ready, links_from, ready.expected_size_bytes, reporter) if links_from
           redacting(ready) { host.restore(ready, reporter) }
-          ready.network.try do |network|
-            if network.uses_ipv6? || network.addresses.size > 1
-              reporter.phase("locking the vm to its addresses")
-              host.set_ip_filter(ready.target_vm_name, network.mac, network.addresses)
-            end
-            VMs::Repo.find?(id).try { |restored| VMs::Service.finish_extras(host, restored, network, reporter, false) }
-          end
+          ready.network.try { |network| finish_network(host, id, network, reporter) }
         end
+      end
+
+      def self.finish_network(host : Host, vm_id : Int64, network : HostTypes::NetworkSpec, reporter : Jobs::Reporter) : Nil
+        vm = VMs::Repo.find?(vm_id) || return
+        if network.uses_ipv6? || network.addresses.size > 1
+          reporter.phase("locking the vm to its addresses")
+          host.set_ip_filter(vm.name, network.mac, network.addresses)
+        end
+        VMs::Service.finish_extras(host, vm, network, reporter, false)
       end
 
       def self.settle_restore_new(vm_id : Int64, name : String, address_id : Int64?, host : Host, backup_id : Int64, actor : Audit::Actor, reporter : Jobs::Reporter, &) : Nil

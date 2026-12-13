@@ -67,7 +67,6 @@ module Hotdish
       "deadman.url"                       => "",
       "deadman.interval_seconds"          => "60",
       "signoz.endpoint"                   => "",
-      "backup.age_public_key"             => "",
       "backup.age_key_confirmed"          => "false",
       "backup.window_start_hour"          => "1",
       "backup.window_end_hour"            => "6",

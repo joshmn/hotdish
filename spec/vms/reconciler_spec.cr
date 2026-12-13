@@ -134,4 +134,26 @@ describe Hotdish::VMs::Reconciler do
     Hotdish::VMs::Reconciler.run_on_boot
     Hotdish::VMs::Repo.find!(vm_id).status.should eq("failed")
   end
+
+  it "removes the vm an interrupted drill left running, and nothing else" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    host.add_domain("drill-web01-20261201")
+    host.add_domain("drill-press")
+    drill = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, status, actor, params) VALUES (1, 'drill', 'running', 'system', ?)", {drill_vm: "drill-web01-20261201"}.to_json).last_insert_id
+    Hotdish::VMs::Reconciler.run_on_boot
+    Hotdish::Jobs.find(drill).not_nil!.status.should eq("failed")
+    host.calls.select(&.starts_with?("remove_domain")).should eq(["remove_domain drill-web01-20261201"])
+  end
+
+  it "leaves a drill vm alone while another drill with that name runs" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    host.add_domain("drill-web01-20261201")
+    params = {drill_vm: "drill-web01-20261201"}.to_json
+    Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, status, actor, params) VALUES (1, 'drill', 'failed', 'system', ?)", params)
+    Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, status, actor, params) VALUES (1, 'drill', 'waiting', 'system', ?)", params)
+    Hotdish::Backups::DrillLeftovers.sweep(1_i64)
+    host.calls.none?(&.starts_with?("remove_domain")).should be_true
+  end
 end

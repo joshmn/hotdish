@@ -5,6 +5,7 @@ require "./service"
 require "./move"
 require "./rescue"
 require "../firewalls"
+require "../backups/drill_leftovers"
 
 module Hotdish
   module VMs
@@ -15,11 +16,13 @@ module Hotdish
 
       def self.run_on_boot : Nil
         Jobs.orphaned.each { |job| reconcile_safely(job) if Hosts.get?(job.host_id) }
+        Hosts.all.each { |host| Backups::DrillLeftovers.sweep(host.id) }
       end
 
       def self.reconcile_host(host_id : Int64) : Nil
         return unless Hosts.get?(host_id)
         Jobs.orphaned.each { |job| reconcile_safely(job) if job.host_id == host_id }
+        Backups::DrillLeftovers.sweep(host_id)
       end
 
       def self.reconcile_job(job : Jobs::Job) : Nil

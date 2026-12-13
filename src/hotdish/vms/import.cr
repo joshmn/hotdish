@@ -109,7 +109,7 @@ module Hotdish
         known = Repo.for_host(host.id).map(&.name).to_set
         skipped = ignored_uuids(host.id)
         host.list_domains.reject do |domain|
-          known.includes?(domain.name) || skipped.includes?(domain.uuid) || domain.name.starts_with?(Drift::DRILL_PREFIX) || Moving.arriving?(host.id, domain.name)
+          known.includes?(domain.name) || skipped.includes?(domain.uuid) || Backups::DrillLeftovers.active?(host.id, domain.name) || Moving.arriving?(host.id, domain.name)
         end.map(&.name).sort!
       end
 

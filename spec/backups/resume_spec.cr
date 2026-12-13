@@ -115,6 +115,30 @@ describe "picking backup jobs back up after a panel restart" do
     Hotdish.db.reader.query_one("SELECT status || ' ' || uuid FROM vms WHERE id = ?", vm_id, as: String).should eq("ready uuid-web02")
   end
 
+  it "locks an IPv6-only vm to its address after a restore as new that outlived the panel" do
+    host = resume_setup
+    Hotdish::VMs::IpPool.add_ipv6_block(1_i64, "2001:db8:5:6::/64", "fe80::1", ["2606:4700:4700::1111"], false, Hotdish::Audit::Actor.system, nil)
+    vm_id = BackupSpecSupport.add_vm("web02", status: "provisioning")
+    address = Hotdish::VMs::IpPool.reserve_ipv6(1_i64, vm_id, nil, Hotdish::VMs::IpPool::VlanMatch.any)
+    job_id = resumed_job("restore", vm_id, "web02", {"backup_id" => "7", "mode" => "new"})
+    resume_with(job_id, Hotdish::Jobs::Resume::Outcome.new(JSON::Any.new(nil))).status.should eq("succeeded")
+    host.filters.should eq([{"web02", [address.address]}])
+  end
+
+  it "records the restored disks after an in place restore that outlived the panel" do
+    resume_setup
+    vm_id = BackupSpecSupport.add_vm("web01")
+    backup_id = Hotdish::Backups::Store.insert_backup(1_i64, vm_id, "web01", "manual", "hotdish/web01/20261201T030405Z-1/")
+    disk = {name: "data", target: "vdb", object: "disk-data.qcow2.zst.age", size_bytes: 40, sha256: "cd" * 32, virtual_size: 10_i64 * 1024 * 1024 * 1024, source_bytes: 80}
+    manifest = manifest_text(1234).sub(%("extra":{}), %("extra":{},"disks":[#{disk.to_json}]))
+    Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', size_bytes = 1234, manifest = ? WHERE id = ?", manifest, backup_id)
+    Hotdish::Backups::Store.backup(backup_id).not_nil!.total_bytes.should eq(1274)
+    Hotdish::Backups::Pruner.entries_for(vm_id).map(&.size_bytes).should eq([1274])
+    job_id = resumed_job("restore", vm_id, "web01", {"backup_id" => backup_id.to_s, "mode" => "in_place"})
+    resume_with(job_id, Hotdish::Jobs::Resume::Outcome.new(JSON::Any.new(nil))).status.should eq("succeeded")
+    Hotdish.db.reader.query_all("SELECT name, size_gb FROM vm_disks WHERE vm_id = ?", vm_id, as: {String, Int64}).should eq([{"data", 10}])
+  end
+
   it "fails a restore as a new vm when the host reported an error" do
     resume_setup
     vm_id = BackupSpecSupport.add_vm("web02", status: "provisioning")
