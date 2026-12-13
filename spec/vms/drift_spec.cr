@@ -87,6 +87,17 @@ describe Hotdish::VMs::Drift do
     expect_raises(Hotdish::VMs::ValidationError, /already manages a VM named legacy/) { Hotdish::VMs::Drift.adopt("legacy", 1_i64, VMSpec.actor) }
   end
 
+  it "won't add an address to an adopted VM, since the ones it has aren't on record" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    host.add_domain("legacy", Hotdish::HostTypes::DomainState::Running, "uuid-legacy", ["52:54:00:11:22:33"])
+    vm = Hotdish::VMs::Drift.adopt("legacy", 1_i64, VMSpec.actor)
+    expect_raises(Hotdish::VMs::ValidationError, /which addresses legacy already uses/) { Hotdish::VMs::Service.add_ip(vm, nil, VMSpec.actor) }
+    host.written.should be_empty
+    host.filters.should be_empty
+    Hotdish::VMs::IpPool.addresses_for(vm.id).should be_empty
+  end
+
   it "refuses to adopt a domain whose MAC belongs to another VM" do
     host = VMSpec.setup
     VMSpec.seed_pool

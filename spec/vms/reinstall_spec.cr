@@ -94,12 +94,53 @@ describe "Hotdish::VMs::Service.reinstall" do
     Hotdish::VMs::Repo.find!(vm.id).status.should eq("provisioning")
   end
 
+  it "keeps a failed VM failed when the reinstall stops before wiping it" do
+    host = VMSpec.setup(ReinstallHost.new)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    host.snapshots << "before"
+    host.snapshot_delete_error = "disk is busy"
+    Hotdish::VMs::Repo.set_status(vm.id, "failed")
+    service.reinstall(vm, params, "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    host.removed.should be_empty
+    Hotdish::VMs::Repo.find!(vm.id).status.should eq("failed")
+    Hotdish::VMs::Repo.set_status(vm.id, "provisioning")
+    job_id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, actor, params) VALUES (1, ?, 'web01', 'vm.reinstall', 'running', 'josh', ?)", vm.id, {"was" => "failed"}.to_json).last_insert_id
+    Hotdish::VMs::Reconciler.reconcile_job(Hotdish::Jobs.find(job_id).not_nil!)
+    Hotdish::VMs::Repo.find!(vm.id).status.should eq("failed")
+  end
+
   it "refuses an image for another architecture" do
     host = VMSpec.setup(ReinstallHost.new)
     VMSpec.seed_pool
     vm = make_vm(host)
     arm = Hotdish::VMs::Images.find_by_name?("ubuntu-24.04-arm64").not_nil!
     expect_raises(Hotdish::VMs::ValidationError, /arm64/) { service.reinstall(vm, params(image_id: arm.id), "web01", VMSpec.actor) }
+    Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
+  end
+
+  it "keeps a vm on its vlan" do
+    host = VMSpec.setup(ReinstallHost.new)
+    Hotdish::VMs::IpPool.add_subnet(1_i64, "10.0.1.0/29", "10.0.1.1", ["1.1.1.1"], [] of String, VMSpec.actor, 120)
+    vm = make_vm(host)
+    service.reinstall(vm, params, "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    host.provisioned.map(&.network.bridge).should eq(["hdbr120"])
+    Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
+  end
+
+  it "wipes nothing when the vlan can't be set up" do
+    host = VMSpec.setup(ReinstallHost.new)
+    Hotdish::VMs::IpPool.add_subnet(1_i64, "10.0.1.0/29", "10.0.1.1", ["1.1.1.1"], [] of String, VMSpec.actor, 120)
+    vm = make_vm(host)
+    host.snapshots << "before"
+    host.vlan_error = "no room for another bridge"
+    service.reinstall(vm, params, "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    host.removed.should be_empty
+    host.provisioned.should be_empty
+    host.snapshots.should eq(["before"])
     Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
   end
 
