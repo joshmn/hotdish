@@ -40,16 +40,16 @@ describe "events from agents are treated as untrusted" do
     rig.settle
     client = rig.agent.client
     client.emit("alert", LProtocol::AlertEvent.new("fire", "made_up_rule", "host:rack", "no"))
-    client.emit("alert", LProtocol::AlertEvent.new("fire", "host_disk", "host:someone-else", "spoof"))
+    client.emit("alert", LProtocol::AlertEvent.new("fire", "libvirtd_down", "host:someone-else", "spoof"))
     client.emit("alert", LProtocol::AlertEvent.new("fire", "host_ram", "vm:theirs", "spoof"))
     client.emit("alert", LProtocol::AlertEvent.new("fire", "host_ram", "vm:mine", "ok"))
-    client.emit("alert", LProtocol::AlertEvent.new("resolve", "host_disk", "host:someone-else"))
+    client.emit("alert", LProtocol::AlertEvent.new("resolve", "libvirtd_down", "host:someone-else"))
     client.emit("alert", LProtocol::AlertEvent.new("fire", "backup_failed", "vm:mine", "thaw failed"))
     client.emit("alert", LProtocol::AlertEvent.new("fire", "backup_failed", "vm:theirs", "spoof"))
     SpecSupport.eventually { client.events.pending_count == 0 }
     alerts = Hotdish.db.reader.query_all("SELECT rule_key, subject, host_id, status FROM alerts ORDER BY id", as: {String, String, Int64?, String})
     alerts.should eq([
-      {"host_disk", "host:rack", rig.host_id, "resolved"},
+      {"libvirtd_down", "host:rack", rig.host_id, "resolved"},
       {"host_ram", "host:rack", rig.host_id, "firing"},
       {"host_ram", "vm:mine", rig.host_id, "firing"},
       {"backup_failed", "vm:mine", rig.host_id, "firing"},

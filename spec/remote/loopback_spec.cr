@@ -152,11 +152,13 @@ describe "controller and agent over an in-memory transport" do
     rig.start
     rig.settle
     client = rig.agent.client
-    client.emit("alert", LProtocol::AlertEvent.new("fire", "host_disk", "host:rack", "disk is full"))
+    client.emit("alert", LProtocol::AlertEvent.new("fire", "libvirtd_down", "host:rack", "libvirtd is not running"))
+    client.emit("alert", LProtocol::AlertEvent.new("fire", "host_disk", "host:rack", "the panel raises this one per disk"))
     client.emit("audit", LProtocol::AuditEvent.new("backup.scheduled", "scheduler", "vm:web01", {"size" => "10"}))
     client.emit("job", LProtocol::JobEvent.new("status", nil, status: "succeeded", kind: "backup", vm_name: "web01", ref: "r1", log: "line one\n", started_at: 10_i64, finished_at: 20_i64))
     SpecSupport.eventually { rig.agent.client.events.pending_count == 0 }
-    alert = Hotdish::Monitoring::Alerts.firing_for("host_disk").first
+    Hotdish::Monitoring::Alerts.firing_for("host_disk").should be_empty
+    alert = Hotdish::Monitoring::Alerts.firing_for("libvirtd_down").first
     alert.subject.should eq("host:rack")
     alert.host_id.should eq(rig.host_id)
     Hotdish.db.reader.query_one("SELECT actor FROM audit_log WHERE action = 'agent.backup.scheduled'", as: String).should eq("agent:rack/scheduler")
