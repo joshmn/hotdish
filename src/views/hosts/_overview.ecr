@@ -55,11 +55,11 @@
     <div class="table-responsive">
     <table class="table table-hover align-middle mb-0">
       <thead class="small">
-        <tr><th class="ps-0 text-body-secondary">Name</th><th class="text-body-secondary">State</th><th class="d-none d-md-table-cell text-body-secondary">Size</th><th class="text-end text-body-secondary">CPU</th><th class="text-end text-body-secondary">Memory used</th><th class="text-end d-none d-lg-table-cell text-body-secondary">Disk used</th><th class="text-end d-none d-md-table-cell pe-0 text-body-secondary">Network out</th></tr>
+        <tr><th class="text-body-secondary">Name</th><th class="text-body-secondary">State</th><th class="d-none d-md-table-cell text-body-secondary">Size</th><th class="text-end text-body-secondary">CPU</th><th class="text-end text-body-secondary">Memory used</th><th class="text-end d-none d-lg-table-cell text-body-secondary">Disk used</th><th class="text-end d-none d-md-table-cell text-body-secondary">Network out</th></tr>
       </thead>
       <tbody>
         <% if page.vms.empty? %>
-        <tr><td class="ps-0 text-body-secondary" colspan="7">No VMs on this host yet.</td></tr>
+        <tr><td class="text-body-secondary" colspan="7">No VMs on this host yet.</td></tr>
         <% end %>
         <% details.machines.each do |machine_row| %>
         <% item = machine_row.item %>
@@ -68,13 +68,13 @@
         <% vm_live = item.state == "running" %>
         <% note = machine_row.note %>
         <tr data-vm-row="<%= h(machine.name) %>" data-status="<%= h(item.state == "moving" ? "moving" : machine.status) %>" data-desired="<%= h(machine.desired_state) %>" data-ram-total-kb="<%= machine.ram_mb * 1024 %>">
-          <td class="ps-0"><a class="fw-medium" href="<%= h(Hotdish::Web::Presenters::VMPresenter.path(machine.name)) %>"><%= h(machine.name) %></a></td>
+          <td><a class="fw-medium" href="<%= h(Hotdish::Web::Presenters::VMPresenter.path(machine.name)) %>"><%= h(machine.name) %></a></td>
           <td class="text-nowrap"><span data-vm-field="state"><%= state_badge(item.state == "shut_off" ? "stopped" : item.state) %></span><% if note %><div class="small text-warning-emphasis"><%= h(note) %></div><% end %></td>
           <td class="d-none d-md-table-cell text-nowrap"><%= machine.vcpus %> vCPU, <%= h(bytes(machine.ram_mb * 1024 * 1024)) %></td>
           <td class="text-end<%= vm_stats ? "" : " text-body-secondary" %>" data-live="vm:<%= h(machine.name) %>|cpu_percent|percent"><%= h(vm_stats && vm_live ? percent(vm_stats.cpu_percent) : "-") %></td>
           <td class="text-end text-nowrap<%= vm_stats.try(&.memory_used_kb) ? "" : " text-body-secondary" %>" data-vm-field="ram" data-ram-format="used"><%= h(vm_stats.try(&.memory_used_kb).try { |used| bytes(used * 1024) } || "-") %></td>
           <td class="text-end text-nowrap d-none d-lg-table-cell<%= item.disk_used ? "" : " text-body-secondary" %>"><%= h(item.disk_used.try { |used| bytes_pair(used, item.disk_total) } || "-") %></td>
-          <td class="text-end text-nowrap d-none d-md-table-cell pe-0" data-live="vm:<%= h(machine.name) %>|net_tx_bps|rate"><%= h(vm_stats && vm_live ? rate(vm_stats.net_tx_bps) : "-") %></td>
+          <td class="text-end text-nowrap d-none d-md-table-cell" data-live="vm:<%= h(machine.name) %>|net_tx_bps|rate"><%= h(vm_stats && vm_live ? rate(vm_stats.net_tx_bps) : "-") %></td>
         </tr>
         <% end %>
       </tbody>

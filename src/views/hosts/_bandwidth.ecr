@@ -47,12 +47,12 @@
     <div class="table-responsive">
       <table class="table table-hover align-middle mb-0">
         <thead class="small">
-          <tr><th class="ps-0 text-body-secondary" scope="col">VM</th><th class="text-end text-body-secondary" scope="col">In</th><th class="text-end text-body-secondary" scope="col">Out</th><th class="pe-0 text-end text-body-secondary" scope="col">Total</th></tr>
+          <tr><th class="text-body-secondary" scope="col">VM</th><th class="text-end text-body-secondary" scope="col">In</th><th class="text-end text-body-secondary" scope="col">Out</th><th class="text-end text-body-secondary" scope="col">Total</th></tr>
         </thead>
         <tbody>
           <% bw.usage.each do |usage| %>
           <tr>
-            <td class="ps-0 fw-medium">
+            <td class="fw-medium">
               <% unless usage.deleted %>
               <a href="<%= h(Hotdish::Web::Presenters::VMPresenter.path(usage.name, "/monitoring?month=#{bw.month}#bandwidth")) %>"><%= h(usage.name) %></a>
               <% else %>
@@ -61,7 +61,7 @@
             </td>
             <td class="text-end"><%= h(bytes(usage.rx)) %></td>
             <td class="text-end"><%= h(bytes(usage.tx)) %></td>
-            <td class="pe-0 text-end"><%= h(bytes(usage.rx + usage.tx)) %></td>
+            <td class="text-end"><%= h(bytes(usage.rx + usage.tx)) %></td>
           </tr>
           <% end %>
         </tbody>

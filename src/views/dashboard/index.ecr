@@ -38,16 +38,16 @@
   </div>
   <div class="table-responsive">
     <table class="table align-middle mb-0">
-      <thead class="small"><tr><th class="ps-0 text-body-secondary">Host</th><th class="text-body-secondary">vCPUs free</th><th class="text-body-secondary">Memory free</th><th class="text-body-secondary">Storage free</th><th class="text-end text-body-secondary">VMs</th><th class="text-end pe-0 text-body-secondary">Room for</th></tr></thead>
+      <thead class="small"><tr><th class="text-body-secondary">Host</th><th class="text-body-secondary">vCPUs free</th><th class="text-body-secondary">Memory free</th><th class="text-body-secondary">Storage free</th><th class="text-end text-body-secondary">VMs</th><th class="text-end text-body-secondary">Room for</th></tr></thead>
       <tbody>
         <% if dashboard.hosts.empty? %>
-        <tr><td class="ps-0 text-body-secondary" colspan="6">No hosts yet. <a href="/hosts/new">Add one</a>.</td></tr>
+        <tr><td class="text-body-secondary" colspan="6">No hosts yet. <a href="/hosts/new">Add one</a>.</td></tr>
         <% end %>
         <% dashboard.hosts.each do |host_row| %>
         <% host = host_row.host %>
         <% room = host_row.room %>
         <tr data-host="<%= host.id %>">
-          <td class="ps-0 text-nowrap">
+          <td class="text-nowrap">
             <a class="fw-medium" href="/hosts/<%= host.id %>"><%= h(host.name) %></a>
             <% if host.online? %>
             <div class="small text-body-secondary"><%= h(host_row.totals) %></div>
@@ -67,13 +67,13 @@
           <td class="text-end"><%= host_row.vm_count %></td>
           <% fit = host_row.fit %>
           <% if host_row.room_state == "unknown" %>
-          <td class="text-end pe-0 text-body-secondary">-</td>
+          <td class="text-end text-body-secondary">-</td>
           <% elsif host_row.room_state == "paused" %>
-          <td class="text-end pe-0 text-body-secondary">Paused</td>
+          <td class="text-end text-body-secondary">Paused</td>
           <% elsif fit %>
-          <td class="text-end pe-0 text-nowrap"><%= host_row.fit_count %> <%= h(fit.preset.label) %><div class="small text-body-secondary"><%= fit.preset.vcpus %> vCPU, <%= h(bytes(host_row.fit_memory)) %>, <%= fit.preset.disk_gb %> GB</div></td>
+          <td class="text-end text-nowrap"><%= host_row.fit_count %> <%= h(fit.preset.label) %><div class="small text-body-secondary"><%= fit.preset.vcpus %> vCPU, <%= h(bytes(host_row.fit_memory)) %>, <%= fit.preset.disk_gb %> GB</div></td>
           <% else %>
-          <td class="text-end pe-0 text-nowrap"><span class="text-warning-emphasis">None</span><div class="small text-body-secondary">Out of <%= h(room.try(&.limited_by) || "room") %></div></td>
+          <td class="text-end text-nowrap"><span class="text-warning-emphasis">None</span><div class="small text-body-secondary">Out of <%= h(room.try(&.limited_by) || "room") %></div></td>
           <% end %>
         </tr>
         <% end %>
@@ -89,24 +89,24 @@
   </div>
   <div class="table-responsive">
     <table class="table table-hover align-middle mb-0">
-      <thead class="small"><tr><th class="ps-0 text-body-secondary">Name</th><% if dashboard.hosts.size > 1 %><th class="text-body-secondary">Host</th><% end %><th class="text-end text-body-secondary">CPU</th><th class="text-end text-body-secondary">Memory</th><th class="text-end d-none d-md-table-cell text-body-secondary">Network out</th><th class="text-end d-none d-lg-table-cell text-body-secondary pe-0">Last backup</th></tr></thead>
+      <thead class="small"><tr><th class="text-body-secondary">Name</th><% if dashboard.hosts.size > 1 %><th class="text-body-secondary">Host</th><% end %><th class="text-end text-body-secondary">CPU</th><th class="text-end text-body-secondary">Memory</th><th class="text-end d-none d-md-table-cell text-body-secondary">Network out</th><th class="text-end d-none d-lg-table-cell text-body-secondary">Last backup</th></tr></thead>
       <tbody>
         <% if dashboard.vm_count.zero? %>
-        <tr><td class="text-body-secondary ps-0" colspan="6">No VMs yet. <a href="/vms/new">Make the first one</a>.</td></tr>
+        <tr><td class="text-body-secondary" colspan="6">No VMs yet. <a href="/vms/new">Make the first one</a>.</td></tr>
         <% end %>
         <% dashboard.busiest.each do |vm_row| %>
         <% row = vm_row.row %>
         <% stats = row.stats %>
         <tr data-vm-row="<%= h(row.vm.name) %>" data-status="<%= h(vm_row.state) %>" data-desired="<%= h(row.vm.desired_state) %>" data-ram-total-kb="<%= vm_row.ram_kb %>">
-          <td class="ps-0"><a class="fw-medium" href="<%= h(vm_row.path) %>"><%= h(row.vm.name) %></a></td>
+          <td><a class="fw-medium" href="<%= h(vm_row.path) %>"><%= h(row.vm.name) %></a></td>
           <% if dashboard.hosts.size > 1 %><td><%= h(row.host_name) %></td><% end %>
           <td class="text-end" data-live="vm:<%= h(row.vm.name) %>|cpu_percent|percent"><%= h(stats ? percent(stats.cpu_percent) : "-") %></td>
           <td class="text-end text-nowrap" data-vm-field="ram"><%= h((used = vm_row.used_bytes) ? bytes_pair(used, vm_row.ram_bytes) : bytes(vm_row.ram_bytes)) %></td>
           <td class="text-end d-none d-md-table-cell text-nowrap" data-live="vm:<%= h(row.vm.name) %>|net_tx_bps|rate"><%= h(stats ? rate(stats.net_tx_bps) : "-") %></td>
           <% if row.backup_failed %>
-          <td class="text-end d-none d-lg-table-cell pe-0 text-danger-emphasis">Failed</td>
+          <td class="text-end d-none d-lg-table-cell text-danger-emphasis">Failed</td>
           <% else %>
-          <td class="text-end d-none d-lg-table-cell pe-0 text-body-secondary text-nowrap"><%= row.last_backup ? h(time_ago(row.last_backup)) : "Never" %></td>
+          <td class="text-end d-none d-lg-table-cell text-body-secondary text-nowrap"><%= row.last_backup ? h(time_ago(row.last_backup)) : "Never" %></td>
           <% end %>
         </tr>
         <% end %>

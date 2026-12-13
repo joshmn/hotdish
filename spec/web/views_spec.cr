@@ -845,7 +845,7 @@ describe "dashboard" do
     html.should contain("Out of memory")
     html.should contain("Not read yet")
     closed = {1_i64 => Hotdish::Web::Presenters::CapacityPresenter.build(1_i64, full, 0_i64, nil, none, 9, false, medium)}
-    WebSpec.render_dashboard([WebSpec.host.copy_with(accepts_new_vms: false)], [] of Hotdish::Web::Presenters::VmRow, rooms: closed).should contain(%(<td class="text-end pe-0 text-body-secondary">Paused</td>))
+    WebSpec.render_dashboard([WebSpec.host.copy_with(accepts_new_vms: false)], [] of Hotdish::Web::Presenters::VmRow, rooms: closed).should contain(">Paused</td>")
   end
 
   it "falls back to a smaller size when a Medium won't fit, and warns when storage is nearly full" do
