@@ -416,11 +416,23 @@ module Hotdish
           ssh.exec("rm -rf #{Process.quote_posix(stage)}", timeout: 30.seconds)
         end
         if @borrowed_sudo
-          ssh.exec("sudo -n rm -f #{TEMP_SUDOERS}", timeout: 30.seconds)
-          reporter.log("removed the temporary sudo access")
+          return_sudo(ssh)
         end
       rescue error
         Log.warn(exception: error) { "couldn't clean up on the host" }
+        reporter.log("couldn't clean up on the host: #{error.message}")
+        reporter.log(LEFT_SUDO) if @borrowed_sudo
+      end
+
+      LEFT_SUDO = "the temporary passwordless sudo may still be there. log in and run: sudo rm -f #{TEMP_SUDOERS}"
+
+      private def return_sudo(ssh : Ssh) : Nil
+        removed = ssh.exec("sudo -n rm -f #{TEMP_SUDOERS}", timeout: 30.seconds)
+        unless removed.success?
+          raise Error.new("sudo said #{removed.stderr.strip.presence || "exit #{removed.exit_code}"}")
+        end
+        @borrowed_sudo = false
+        reporter.log("removed the temporary sudo access")
       end
     end
   end

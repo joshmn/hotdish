@@ -132,6 +132,15 @@ describe Hotdish::HostHardening::Policy do
     Policy.effective(1_i64).agent_port.should eq(8041)
     Hotdish::Settings.set("agent.listen", "0.0.0.0:9443")
     Policy.effective(1_i64).agent_port.should eq(9443)
+    Hotdish::Settings.set("agent.listen", "::1")
+    Policy.effective(1_i64).agent_port.should eq(8041)
+    Hotdish::Settings.delete("agent.listen")
+    ENV["HOTDISH_AGENT_LISTEN"] = "0.0.0.0:9555"
+    begin
+      Policy.effective(1_i64).agent_port.should eq(9555)
+    ensure
+      ENV.delete("HOTDISH_AGENT_LISTEN")
+    end
     Policy.effective(SpecSupport.add_remote_host("far")).agent_port.should eq(0)
   end
 end

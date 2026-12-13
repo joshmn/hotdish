@@ -88,9 +88,7 @@ module Hotdish
 
       def self.agent_port_for_local : Int32
         return 0 unless Settings.string("agent.connect") == "public"
-        listen = Settings.string("agent.listen").strip
-        return 8041 if listen.empty?
-        listen.rpartition(':')[2].to_i? || 8041
+        Remote.listen_port
       end
 
       def self.build(values : Hash(String, String), agent_port : Int32 = 0) : Choices
