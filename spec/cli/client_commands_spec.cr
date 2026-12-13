@@ -195,3 +195,11 @@ describe "vm exec exit codes" do
     Hotdish::CLI::ClientCommands.exec_exit_code(JSON.parse(%({"exit_code":137,"timed_out":true})), true).should eq(137)
   end
 end
+
+describe "one line answers" do
+  it "prints them without saying there's nothing to show" do
+    json = JSON.parse("{}")
+    _, text = CLISupport.capture { Hotdish::CLI::ClientCommands.show(json, false) { |_body| "web01 has no extra disks" } }
+    text.should eq("web01 has no extra disks\n")
+  end
+end

@@ -1,3 +1,5 @@
+require "levenshtein"
+
 module Hotdish
   module Settings
     DEFAULTS = {
@@ -126,6 +128,8 @@ module Hotdish
       "signoz.ingestion_key",
     }
 
+    OPTIONAL = Set{"agent.listen", "agent.public_url", "agent.tls_names", "terminal.recording_max_mb"}
+
     @@overrides = {} of Fiber => Hash(String, String)
     @@overrides_mutex = Mutex.new
 
@@ -146,6 +150,14 @@ module Hotdish
 
     def self.secret?(key : String) : Bool
       SECRETS.includes?(key)
+    end
+
+    def self.known?(key : String) : Bool
+      DEFAULTS.has_key?(key) || secret?(key) || OPTIONAL.includes?(key)
+    end
+
+    def self.closest(key : String) : String?
+      Levenshtein.find(key, DEFAULTS.keys + SECRETS.to_a + OPTIONAL.to_a)
     end
 
     def self.stored?(key : String) : Bool

@@ -131,6 +131,10 @@ module Hotdish
       end
 
       def self.setting(options : Args::Setting) : Int32
+        unless Settings.known?(options.key)
+          suggestion = Settings.closest(options.key).try { |key| ", did you mean #{key}?" }
+          raise Failure.new("there's no setting called #{options.key}#{suggestion}")
+        end
         Server.open_controller_database
         if Settings.secret?(options.key)
           if options.value

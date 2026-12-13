@@ -63,3 +63,28 @@ describe "hotdish admin reset-backup-key" do
     Hotdish.db.reader.query_one("SELECT actor || ' ' || target FROM audit_log WHERE action = 'backup.key_reset'", as: String).should eq("cli backup-key")
   end
 end
+
+describe "hotdish setting set" do
+  it "refuses a name it doesn't know and suggests the one that was meant" do
+    expect_raises(Hotdish::CLI::Failure, "there's no setting called vm.vcpu, did you mean vm.vcpus?") do
+      Hotdish::CLI::ServerCommands.setting(Hotdish::CLI::Args::Setting.new("vm.vcpu", "4"))
+    end
+    Hotdish::Settings.stored?("vm.vcpu").should be_false
+  end
+
+  it "knows settings that have no default and secrets" do
+    {"vm.vcpus", "agent.public_url", "agent.tls_names", "smtp.password"}.each { |key| Hotdish::Settings.known?(key).should be_true }
+    Hotdish::Settings.known?("panel.moved_to").should be_false
+  end
+end
+
+describe "restoring over an existing panel" do
+  it "removes the old database together with its wal files" do
+    Hotdish::Paths.root = SpecSupport.tmpdir
+    Dir.mkdir_p(File.dirname(Hotdish::Paths.database))
+    files = ["", "-wal", "-shm"].map { |suffix| Hotdish::Paths.database + suffix }
+    files.each { |path| File.write(path, "x") }
+    Hotdish::CLI::Importer.remove_database
+    files.none? { |path| File.exists?(path) }.should be_true
+  end
+end

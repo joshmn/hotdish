@@ -95,6 +95,15 @@ describe "hotdish iso" do
     end
   end
 
+  it "sends the firewalls with an ISO install and refuses what it can't set up" do
+    with_iso_panel do |seen, _|
+      run_cli(["vm", "create", "win01", "--iso", "win11.iso", "--firewall", "web", "--firewall", "office"])[0].should eq(0)
+      JSON.parse(seen.last.body)["firewalls"].as_a.map(&.as_s).should eq(["web", "office"])
+    end
+    expect_raises(Hotdish::CLI::UsageError, /don't go with --iso/) { Hotdish::CLI::Args.vm_create(["web01", "--iso", "a.iso", "--ssh-key", "laptop"]) }
+    expect_raises(Hotdish::CLI::UsageError, /don't go with --iso/) { Hotdish::CLI::Args.vm_create(["web01", "--iso", "a.iso", "--private-network", "back"]) }
+  end
+
   it "refuses ISO flags without --iso and --iso with --os" do
     expect_raises(Hotdish::CLI::UsageError, /only go with --iso/) { Hotdish::CLI::Args.vm_create(["web01", "--tpm"]) }
     expect_raises(Hotdish::CLI::UsageError, /not both/) { Hotdish::CLI::Args.vm_create(["web01", "--iso", "a.iso", "--os", "debian-12"]) }

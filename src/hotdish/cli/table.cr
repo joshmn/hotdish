@@ -6,9 +6,11 @@ module Hotdish
         widths = headers.map_with_index do |header, index|
           clean.reduce(header.size) { |memo, row| Math.max(memo, row[index]?.try(&.size) || 0) }
         end
-        ([headers] + clean).map do |row|
+        lines = ([headers] + clean).map do |row|
           row.map_with_index { |cell, index| index == row.size - 1 ? cell : cell.ljust(widths[index]) }.join("  ").rstrip
-        end.join("\n")
+        end
+        lines << "nothing to show" if rows.empty?
+        lines.join("\n")
       end
     end
   end
