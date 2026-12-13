@@ -76,6 +76,17 @@
           <% else %>
           <span class="text-body-secondary">No free address on <%= h(current.target_name) %></span>
           <% end %>
+          <% unless move.free_addresses.empty? %>
+          <form class="mt-3" method="get" action="<%= h(path) %>/move#check" autocomplete="off" data-move-address>
+            <input type="hidden" name="to" value="<%= current.target_id %>">
+            <% ip_id = "move_ip" %>
+            <% ip_address = move.picked_address %>
+            <% ip_truncated = move.addresses_truncated? %>
+            <% free_addresses = move.free_addresses %>
+            <%= render partial: "vms/_ip_picker.ecr" %>
+            <button class="btn btn-sm btn-outline-secondary mt-2" type="submit">Use this address</button>
+          </form>
+          <% end %>
         </dd>
         <% end %>
         <% if old6 = current.old_ipv6 %>
@@ -166,11 +177,11 @@
       <p class="text-body-secondary">If anything goes wrong before <%= h(vm.name) %> is running on <%= h(current.target_name) %>, the partial copy is removed and <%= h(vm.name) %> goes back to how it was on <%= h(current.source_name) %>, started again if it was running.</p>
       <div class="d-flex flex-wrap gap-2">
         <% if current.ready? %>
-        <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#modal_move_vm">Move <%= h(vm.name) %></button>
+        <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#modal_move_vm" data-move-open>Move <%= h(vm.name) %></button>
         <% else %>
         <button class="btn btn-primary" type="button" disabled>Move <%= h(vm.name) %></button>
         <% end %>
-        <a class="btn btn-outline-secondary" href="<%= h(path) %>/move?to=<%= current.target_id %>#check">Check again</a>
+        <a class="btn btn-outline-secondary" href="<%= h(path) %>/move?to=<%= current.target_id %><% if picked = move.picked_address %>&amp;address=<%= URI.encode_www_form(picked) %><% end %>#check">Check again</a>
         <a class="btn btn-outline-secondary" href="<%= h(Hotdish::Web::Presenters::VMPresenter.settings_path(vm.name, "manage")) %>">Cancel</a>
       </div>
     </section>

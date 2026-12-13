@@ -156,7 +156,7 @@ describe Hotdish::VMs::Service do
       VMSpec.seed_pool
       vm = make_vm(host)
       Hotdish::VMs::IpPool.reserve(1_i64, vm.id)
-      expect_raises(Hotdish::VMs::Error, /still has .* reserved/) { service.change_ip(vm, nil, VMSpec.actor) }
+      expect_raises(Hotdish::VMs::Error, /is still reserved for/) { service.change_ip(vm, nil, VMSpec.actor) }
     end
 
     it "refuses the address it already has and taken addresses" do

@@ -36,7 +36,6 @@ module Hotdish
       raise Error.new("#{name}'s disk #{path} is missing") unless File.exists?(path)
       up = domain_up?(name)
       reclaim_disks(name) unless up
-      info = move_source_info(name, path)
       foreign = move_foreign_snapshots(name)
       unless foreign.empty?
         raise Error.new("#{name} has snapshots Hot Dish didn't make (#{foreign.join(", ")}), so it can't move, delete them with virsh on #{@name} first")
@@ -44,8 +43,8 @@ module Hotdish
       entries = snapshot_entries(name)
       files = move_files(name, xml, disk, entries, up)
       snapshots = entries.map { |entry| HostTypes::MoveSnapshot.new(entry.name, Virsh.run!(["snapshot-dumpxml", name, entry.name], timeout: Virsh::QUICK).stdout) }
-      bottom = files.find { |file| file.drive == disk.target }.try(&.backing)
-      HostTypes::MoveSource.new(xml, path, info[0], File.size(path).to_i64, info[1], bottom, files, snapshots)
+      main = files.select { |file| file.drive == disk.target }
+      HostTypes::MoveSource.new(xml, path, main.last.format, File.size(path).to_i64, main.last.virtual_bytes, main.first.backing, files, snapshots)
     end
 
     private def move_foreign_snapshots(name : String) : Array(String)
@@ -71,7 +70,7 @@ module Hotdish
         chain.each_with_index do |path, index|
           check_move_file!(name, path)
           raise Error.new("#{File.basename(path)} is missing, so #{name} can't move") unless File.exists?(path)
-          format, virtual, backing = DiskPlaces.outside?(name, path) ? move_source_info(name, path) : move_layer_info(path, up, index > 0 ? chain[index - 1] : nil)
+          format, virtual, backing = DiskPlaces.outside?(name, path) ? move_source_info(name, path) : move_layer_info(name, target, path, up, index > 0 ? chain[index - 1] : nil, index == chain.size - 1)
           below = backing && index > 0 && File.basename(backing) == File.basename(chain[index - 1]) ? File.basename(backing) : backing
           files << HostTypes::MoveFile.new(File.basename(DiskPlaces.home(name, path)), path, File.size(path).to_i64, virtual, format, target, below, index == chain.size - 1)
         end
@@ -85,11 +84,11 @@ module Hotdish
       {"qcow2", disk_inventory.current_size(name, place.target), nil}
     end
 
-    private def move_layer_info(path : String, up : Bool, below : String?) : {String, Int64, String?}
+    private def move_layer_info(name : String, target : String, path : String, up : Bool, below : String?, top : Bool) : {String, Int64, String?}
       move_image_info(path, shared: true)
     rescue error : Error
       raise error unless up
-      {"qcow2", 0_i64, below}
+      {"qcow2", top ? disk_inventory.current_size(name, target) : 0_i64, below}
     end
 
     private def check_move_file!(name : String, path : String) : Nil

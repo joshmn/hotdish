@@ -2,6 +2,7 @@ require "./guest_network"
 require "json"
 require "./service"
 require "./moving"
+require "./reservations"
 require "./netplan"
 require "./guest_os"
 require "./vlans"
@@ -185,7 +186,7 @@ module Hotdish
           problems << "#{current.name} still has an ISO in its CD drive. Eject it first, since the ISO stays on this host"
         end
         if pending = IpPool.reserved_for(current.id)
-          problems << "#{current.name} has #{pending.address} reserved from an earlier address change. Check the jobs page first"
+          problems << Reservations.refusal(current.name, pending.address)
         end
         held = IpPool.addresses_for(current.id)
         old_ipv6 = held.find(&.ipv6?)
