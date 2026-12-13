@@ -399,6 +399,7 @@ module Hotdish
           move_id, reserved, reserved6, extras = reserve(current, source, target, plan.ipv6_only ? address.presence : plan.address, plan.ipv6_only, !plan.old_ipv6.nil?)
           begin
             params = {"from" => source.name, "to" => target.name, "address" => reserved.address, "address_id" => reserved.id.to_s, "links" => plan.links.join(","), "force_off" => force_off.to_s}
+            params["old_addresses"] = IpPool.addresses_for(current.id).select { |entry| entry.state == "used" }.map(&.address).join(",")
             reserved6.try { |extra| params["ipv6"] = extra.address; params["ipv6_id"] = extra.id.to_s }
             unless extras.empty?
               params["extra"] = extras.map(&.address).join(",")
@@ -433,7 +434,15 @@ module Hotdish
           links = params["links"]?.to_s.split(",").reject(&.empty?)
           force_off = params["force_off"]? == "true"
           actor = job.audit_actor
-          ->(reporter : Jobs::DatabaseReporter) { resume_waiting(job, vm_id, address_id, ipv6_id, links, force_off, actor, reporter, extra_ids) }
+          vm = Repo.find?(vm_id) || raise Error.new("the VM was deleted before its move started")
+          Locks.claim(vm.host_id, vm.name)
+          ->(reporter : Jobs::DatabaseReporter) do
+            begin
+              resume_waiting(job, vm_id, address_id, ipv6_id, links, force_off, actor, reporter, extra_ids)
+            ensure
+              Locks.release(vm.host_id, vm.name)
+            end
+          end
         end
       end
 
@@ -448,22 +457,17 @@ module Hotdish
           settle_interrupted(vm, job, reporter)
           raise Error.new("couldn't pick the move back up after the panel restarted. Start it again")
         end
-        Locks.claim(source.id, vm.name)
-        begin
-          Runner.new(move.id, vm, source, target, address, links, force_off, actor, reporter, ipv6_id.try { |id| IpPool.find_by_id?(id) }, extras).run
-        ensure
-          Locks.release(source.id, vm.name)
-        end
+        Runner.new(move.id, vm, source, target, address, links, force_off, actor, reporter, ipv6_id.try { |id| IpPool.find_by_id?(id) }, extras).run
       end
 
-      def self.settle_interrupted(vm : VM, job : Jobs::Job, reporter : Jobs::Reporter) : Nil
+      def self.settle_interrupted(vm : VM, job : Jobs::Job, reporter : Jobs::Reporter) : Bool
         move = Moving.for_job(job.id) || Moving.active(vm.id)
-        return unless move && move.state.in?("running", "switched")
-        current = Repo.find?(vm.id) || return
+        return false unless move && move.state.in?("running", "switched")
+        current = Repo.find?(vm.id) || return false
         if move.switched? || current.host_id == move.target_host_id
           reporter.log("#{current.name} had already switched to #{host_name(move.target_host_id) || "its new host"} when the panel restarted")
-          finish_switched(current, move, reporter)
-          return
+          Finish.resume(current, move, job, reporter)
+          return true
         end
         target = Hosts.get?(move.target_host_id)
         cleaned = false
@@ -501,22 +505,19 @@ module Hotdish
         Moving.finish(move.id, "failed", "the panel restarted during the move")
         Repo.publish_state(current.id)
         Audit.record("vm.moved", Audit::Actor.system, current.name, {"error" => "the panel restarted during the move", "job_id" => job.id.to_s}, Audit::Result::Failed)
+        false
       end
 
-      def self.finish_switched(vm : VM, move : Moving::Row, reporter : Jobs::Reporter) : Nil
-        source = Hosts.get?(move.source_host_id)
-        if source && online?(source)
-          begin
-            source.move_discard(vm.name, true, file_names(source, vm.name))
-            reporter.log("removed the old copy of #{vm.name} from #{source.name}")
-          rescue error : Host::Error
-            reporter.log(leftover_message(vm.name, source.name, error.message))
-          end
-        else
-          reporter.log(leftover_message(vm.name, host_name(move.source_host_id) || "the old host", "it's offline"))
+      def self.settle_leftovers(host_id : Int64? = nil) : Nil
+        Moving.leftovers.each do |move|
+          next if host_id && host_id != move.source_host_id && host_id != move.target_host_id
+          next unless Hosts.get?(move.source_host_id) && Hosts.get?(move.target_host_id)
+          job = move.job_id.try { |id| Jobs.find(id) } || next
+          vm = Repo.find?(move.vm_id) || next
+          settle_interrupted(vm, job, Jobs::DatabaseReporter.new(job.id))
+        rescue error
+          Log.error(exception: error) { "couldn't settle the unfinished move of #{move.vm_name}" }
         end
-        Moving.finish(move.id, "done")
-        Repo.publish_state(vm.id)
       end
 
       def self.leftover_message(name : String, source : String, reason : String?) : String

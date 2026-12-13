@@ -44,6 +44,14 @@ module Hotdish
         Hotdish.db.reader.query_one?("SELECT #{Row::COLUMNS} FROM vm_moves WHERE job_id = ? ORDER BY id DESC LIMIT 1", job_id) { |rs| Row.from_rs(rs) }
       end
 
+      def self.leftovers : Array(Row)
+        Hotdish.db.reader.query_all(<<-SQL) { |rs| Row.from_rs(rs) }
+          SELECT #{Row::COLUMNS} FROM vm_moves
+          WHERE #{ACTIVE} AND job_id IN (SELECT id FROM jobs WHERE status IN ('succeeded', 'failed', 'cancelled'))
+          ORDER BY id
+          SQL
+      end
+
       def self.find?(id : Int64) : Row?
         Hotdish.db.reader.query_one?("SELECT #{Row::COLUMNS} FROM vm_moves WHERE id = ?", id) { |rs| Row.from_rs(rs) }
       end

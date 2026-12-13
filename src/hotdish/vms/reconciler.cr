@@ -16,12 +16,14 @@ module Hotdish
 
       def self.run_on_boot : Nil
         Jobs.orphaned.each { |job| reconcile_safely(job) if Hosts.get?(job.host_id) }
+        Move.settle_leftovers
         Hosts.all.each { |host| Backups::DrillLeftovers.sweep(host.id) }
       end
 
       def self.reconcile_host(host_id : Int64) : Nil
         return unless Hosts.get?(host_id)
         Jobs.orphaned.each { |job| reconcile_safely(job) if job.host_id == host_id }
+        Move.settle_leftovers(host_id)
         Backups::DrillLeftovers.sweep(host_id)
       end
 
@@ -65,7 +67,10 @@ module Hotdish
           when "vm.add_ip"
             settle_added_ip(vm, job, reporter)
           when "vm.move"
-            Move.settle_interrupted(vm, job, reporter)
+            if Move.settle_interrupted(vm, job, reporter)
+              Jobs.finish(job.id, "succeeded")
+              return
+            end
           when "vm.rescue", "vm.rescue_boot", "vm.rescue_leave"
             Rescue.interrupted(vm, reporter)
           end
