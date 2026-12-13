@@ -46,6 +46,7 @@ describe Hotdish::Remote::Protocol do
     Hotdish::Remote::Protocol.idempotent_store?("host_stats").should be_false
     Hotdish::Remote::Protocol.idempotent_store?("power").should be_true
     Hotdish::Remote::Protocol.idempotent_store?("list_snapshots").should be_false
+    %w(harden harden_with set_tailscale_ssh set_panel_url install_panel remove_panel).each { |method| Hotdish::Remote::Protocol.idempotent_store?(method).should be_true }
     %w(create_snapshot revert_snapshot delete_snapshot delete_all_snapshots).each { |method| Hotdish::Remote::Protocol.idempotent_store?(method).should be_true }
     %w(revert_snapshot delete_snapshot delete_all_snapshots).each { |method| Hotdish::Remote::Protocol.long?(method).should be_true }
     Hotdish::Remote::Protocol.long?("create_snapshot").should be_false

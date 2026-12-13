@@ -118,6 +118,34 @@ describe "controller and agent over an in-memory transport" do
     expect_raises(Hotdish::Jobs::Cancelled) { rig.remote.backup(request, reporter) }
   end
 
+  it "delivers a cancel that was asked for while the host was away" do
+    rig = LoopRig.new
+    rig.agent.host.wait_for_cancel = true
+    rig.start
+    rig.settle
+    reporter = Hotdish::Jobs::MemoryReporter.new
+    request = Hotdish::HostTypes::BackupRequest.new("web01", "p", Hotdish::HostTypes::S3Target.new("e", "r", "b", "p", "a", "s", false), "age1x", {} of String => String)
+    result = Channel(Exception?).new(1)
+    spawn do
+      rig.remote.backup(request, reporter)
+      result.send(nil)
+    rescue error
+      result.send(error)
+    end
+    sleep 200.milliseconds
+    rig.session.not_nil!.transport.close
+    SpecSupport.eventually { !rig.remote.online? }
+    reporter.cancelled = true
+    sleep 1500.milliseconds
+    rig.start
+    select
+    when error = result.receive
+      error.should be_a(Hotdish::Jobs::Cancelled)
+    when timeout(8.seconds)
+      fail "the cancel never arrived"
+    end
+  end
+
   it "applies alert, audit and job events live, then acks them" do
     rig = LoopRig.new
     SpecSupport.add_vm(rig.host_id, "web01")

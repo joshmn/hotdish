@@ -60,7 +60,7 @@ module Hotdish
 
       def self.build(host : Host, link : Link, database : Database, box : SecretBox, connector : Connector, notifier : Notifier = ChannelNotifier.new) : Client
         events = EventStore.new(database)
-        commands = CommandStore.new(database)
+        commands = CommandStore.new(database, box)
         configs = ConfigStore.new(database, box)
         watch = Watch.new(database, configs, link, notifier)
         client = Client.new(host, link, events, commands, configs, watch, connector)
