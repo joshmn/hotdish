@@ -20,19 +20,19 @@
   <table class="table align-middle mb-0">
     <thead class="small">
       <tr>
-        <th class="ps-0 text-body-secondary">VM</th>
+        <th class="text-body-secondary">VM</th>
         <th class="text-end text-body-secondary">Backups</th>
         <th class="text-end text-body-secondary d-none d-md-table-cell">Full copies</th>
         <th class="text-end text-body-secondary d-none d-md-table-cell">Changes only</th>
         <th class="text-body-secondary d-none d-lg-table-cell">Oldest</th>
         <th class="text-end text-body-secondary">Space</th>
-        <th class="text-end pe-0 text-body-secondary">Of total</th>
+        <th class="text-end text-body-secondary">Of total</th>
       </tr>
     </thead>
     <tbody>
       <% usage.rows.each do |row| %>
       <tr>
-        <td class="ps-0">
+        <td>
           <% if row.deleted %>
           <span class="fw-medium"><%= h(row.name) %></span> <span class="small text-body-secondary">deleted</span>
           <% else %>
@@ -44,19 +44,19 @@
         <td class="text-end d-none d-md-table-cell"><%= row.changes %></td>
         <td class="d-none d-lg-table-cell text-nowrap"><span title="<%= h(timestamp(row.oldest)) %>"><%= h(time_ago(row.oldest)) %></span></td>
         <td class="text-end text-nowrap fw-medium"><%= h(bytes(row.bytes)) %></td>
-        <td class="text-end pe-0 text-nowrap text-body-secondary"><%= h(usage.share(row)) %></td>
+        <td class="text-end text-nowrap text-body-secondary"><%= h(usage.share(row)) %></td>
       </tr>
       <% end %>
     </tbody>
     <tfoot>
       <tr>
-        <th class="ps-0">Total</th>
+        <th>Total</th>
         <th class="text-end"><%= usage.count %></th>
         <th class="d-none d-md-table-cell"></th>
         <th class="d-none d-md-table-cell"></th>
         <th class="d-none d-lg-table-cell"></th>
         <th class="text-end text-nowrap"><%= h(bytes(usage.total)) %></th>
-        <th class="pe-0"></th>
+        <th></th>
       </tr>
     </tfoot>
   </table>

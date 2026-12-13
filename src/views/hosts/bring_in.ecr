@@ -54,13 +54,13 @@
     <div class="table-responsive">
       <table class="table table-hover align-middle">
         <thead class="small text-body-secondary">
-          <tr><th class="ps-0"><span class="visually-hidden">Bring in</span></th><th>VM</th><th>Addresses it keeps</th><th>Disks</th><th class="d-none d-lg-table-cell">System</th><th>Login user</th><th class="pe-0">Ready</th></tr>
+          <tr><th><span class="visually-hidden">Bring in</span></th><th>VM</th><th>Addresses it keeps</th><th>Disks</th><th class="d-none d-lg-table-cell">System</th><th>Login user</th><th>Ready</th></tr>
         </thead>
         <tbody>
           <% found.candidates.each do |candidate| %>
           <% name = candidate.name %>
           <tr>
-            <td class="ps-0">
+            <td>
               <% if candidate.ready? %>
               <input class="form-check-input" type="checkbox" name="vms[]" value="<%= h(name) %>" id="pick_<%= h(name) %>" checked>
               <label class="visually-hidden" for="pick_<%= h(name) %>">Bring in <%= h(name) %></label>
@@ -93,7 +93,7 @@
               <span class="text-body-secondary">-</span>
               <% end %>
             </td>
-            <td class="pe-0">
+            <td>
               <% if candidate.ready? %>
               <%= label_badge("Ready", "success") %>
               <% else %>

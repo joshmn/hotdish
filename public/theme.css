@@ -233,8 +233,8 @@ kbd { font-family: var(--bs-font-monospace); font-size: 0.75rem; color: var(--bs
 .table > :not(caption) > * > * { padding: 0.625rem 0.75rem; }
 .table > thead > tr > th { font-size: 0.75rem; font-weight: 500; color: var(--bs-secondary-color); border-bottom-color: var(--app-control-border); white-space: nowrap; }
 .table > tbody > tr > td { vertical-align: middle; }
-.table > :not(caption) > tr > :first-child { padding-left: 0; }
-.table > :not(caption) > tr > :last-child { padding-right: 0; }
+.table > :not(caption) > tr > :first-child { padding-left: 1rem; }
+.table > :not(caption) > tr > :last-child { padding-right: 1rem; }
 
 .nav-underline {
   --bs-nav-underline-gap: 1.5rem;
