@@ -161,6 +161,103 @@ describe Hotdish::VMs::Import do
     Hotdish::VMs::IpPool.find_address?(1_i64, "203.0.113.24").not_nil!.state.should eq("free")
   end
 
+  it "drops the VMs it didn't get to when it's cancelled between two" do
+    host = VMSpec.setup
+    outside_vm(host, "web-01")
+    outside_vm(host, "web-02", "52:54:00:aa:00:02", "203.0.113.25/24")
+    host.after_import = ->(_spec : Hotdish::HostTypes::ImportSpec, reporter : Hotdish::Jobs::Reporter) { reporter.as(Hotdish::Jobs::DatabaseReporter).cancelled = true; nil }
+    picks = ["web-01", "web-02"].map { |name| Hotdish::VMs::Service::ImportPick.new(name, "deploy") }
+    job_id = Hotdish::VMs::Service.bring_in(1_i64, picks, VMSpec.actor)
+    VMSpec.wait_idle
+    Hotdish::Jobs.find(job_id).not_nil!.status.should eq("cancelled")
+    Hotdish::VMs::Repo.find_by_name?("web-01").not_nil!.status.should eq("ready")
+    Hotdish::VMs::Repo.find_by_name?("web-02").should be_nil
+    Hotdish::VMs::IpPool.find_address?(1_i64, "203.0.113.25").not_nil!.state.should eq("free")
+  end
+
+  it "keeps a VM the host already took over when a later step fails" do
+    host = VMSpec.setup
+    outside_vm(host, "web-01")
+    host.after_import = ->(_spec : Hotdish::HostTypes::ImportSpec, _reporter : Hotdish::Jobs::Reporter) { Hotdish.db.writer.exec("DROP TABLE vm_restarts"); nil }
+    job_id = Hotdish::VMs::Service.bring_in(1_i64, [Hotdish::VMs::Service::ImportPick.new("web-01", "deploy")], VMSpec.actor, Time.utc + 1.day)
+    VMSpec.wait_idle
+    vm = Hotdish::VMs::Repo.find_by_name?("web-01").not_nil!
+    vm.status.should eq("ready")
+    Hotdish::VMs::Service.import_fallback(vm.id).should_not be_nil
+    Hotdish::Jobs.find(job_id).not_nil!.log.should contain("a finishing step didn't work")
+  end
+
+  it "doesn't undo an import because the connection dropped while it waited" do
+    host = VMSpec.setup
+    outside_vm(host, "web-01")
+    Hotdish::VMs::Service.bring_in(1_i64, [Hotdish::VMs::Service::ImportPick.new("web-01", "deploy")], VMSpec.actor)
+    VMSpec.wait_idle
+    vm = Hotdish::VMs::Repo.find_by_name?("web-01").not_nil!
+    host.ping_errors = 1
+    job_id = Hotdish::VMs::Service.restart(vm, VMSpec.actor)
+    VMSpec.wait_idle
+    Hotdish::Jobs.find(job_id).not_nil!.status.should eq("succeeded")
+    host.reverted.should be_empty
+    Hotdish::VMs::Service.import_fallback(vm.id).should be_nil
+  end
+
+  it "leaves the new setup alone when the host is still gone at the deadline" do
+    host = VMSpec.setup
+    outside_vm(host, "web-01")
+    Hotdish::VMs::Service.bring_in(1_i64, [Hotdish::VMs::Service::ImportPick.new("web-01", "deploy")], VMSpec.actor)
+    VMSpec.wait_idle
+    vm = Hotdish::VMs::Repo.find_by_name?("web-01").not_nil!
+    Hotdish::VMs::Service.import_agent_wait = 0.seconds
+    host.ping_errors = 5
+    job_id = Hotdish::VMs::Service.restart(vm, VMSpec.actor)
+    VMSpec.wait_idle
+    Hotdish::Jobs.find(job_id).not_nil!.error.not_nil!.should contain("lost contact")
+    host.reverted.should be_empty
+    Hotdish::VMs::Service.import_fallback(vm.id).should_not be_nil
+  ensure
+    Hotdish::VMs::Service.import_agent_wait = 3.minutes
+  end
+
+  it "clears VMs that were still coming in when the panel restarted" do
+    host = VMSpec.setup
+    stranded = ->(name : String, mac : String) do
+      Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, uuid, mac, image_id, vcpus, ram_mb, disk_gb, status, origin, created_at) VALUES (1, ?, ?, ?, 1, 2, 2048, 20, 'provisioning', 'imported', 1000)", name, "uuid-#{name}", mac).last_insert_id
+    end
+    stranded.call("web-01", "52:54:00:aa:00:01")
+    job_id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, status, actor, params, created_at) VALUES (1, 'vm.import', 'running', 'josh', ?, 1000)", {"vms" => "web-01"}.to_json).last_insert_id
+    Hotdish::VMs::Reconciler.run_on_boot
+    Hotdish::VMs::Repo.find_by_name?("web-01").should be_nil
+    job = Hotdish::Jobs.find(job_id).not_nil!
+    job.status.should eq("failed")
+    job.log.should contain("bring it in again")
+    stranded.call("web-02", "52:54:00:aa:00:02")
+    Hotdish::VMs::Reconciler.run_on_boot
+    Hotdish::VMs::Repo.find_by_name?("web-02").should be_nil
+  end
+
+  it "keeps the VM a host finished while the panel was restarting and drops the rest" do
+    host = VMSpec.setup
+    Hotdish::Jobs::Resume.reset!
+    Hotdish::VMs::Service.install_resumers
+    {"web-01" => "52:54:00:aa:00:01", "web-02" => "52:54:00:aa:00:02"}.each do |name, mac|
+      outside_vm(host, name, mac)
+      Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, uuid, mac, image_id, vcpus, ram_mb, disk_gb, status, origin, username) VALUES (1, ?, ?, ?, 1, 2, 2048, 20, 'provisioning', 'imported', 'deploy')", name, "uuid-#{name}", mac)
+    end
+    job_id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, status, actor, params) VALUES (1, 'vm.import', 'running', 'josh', ?)", {"vms" => "web-01, web-02"}.to_json).last_insert_id
+    job = Hotdish::Jobs.find(job_id).not_nil!
+    handler = Hotdish::Jobs::Resume.handler?("vm.import").not_nil!
+    outcome = Hotdish::Jobs::Resume::Outcome.new(JSON::Any.new("<domain><uuid>uuid-web-01</uuid></domain>"))
+    Hotdish::Jobs.resume(job, handler) { |reporter| handler.finish.call(job, reporter, outcome) }
+    Hotdish::VMs::Locks.busy?(1_i64, "web-01").should be_true
+    VMSpec.wait_idle
+    Hotdish::VMs::Repo.find_by_name?("web-01").not_nil!.status.should eq("ready")
+    Hotdish::VMs::Repo.find_by_name?("web-02").should be_nil
+    Hotdish::Jobs.find(job_id).not_nil!.error.not_nil!.should contain("web-02")
+    Hotdish::VMs::Locks.busy?(1_i64, "web-01").should be_false
+  ensure
+    Hotdish::Jobs::Resume.reset!
+  end
+
   it "refuses a VM that isn't ready" do
     host = VMSpec.setup
     outside_vm(host, "noagent", agent: false)

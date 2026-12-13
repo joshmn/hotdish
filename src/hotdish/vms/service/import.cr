@@ -38,7 +38,9 @@ module Hotdish
           names = rows.map(&.[0].name)
           names.each { |name| Locks.claim(host.id, name) }
           begin
-            Jobs.enqueue("vm.import", host_id: host.id, actor: actor, params: {"vms" => names.join(", ")}, subject: Jobs::Subject.host(host.id, host.name)) do |reporter|
+            params = {"vms" => names.join(", ")}
+            restart_at.try { |at| params["restart_at"] = at.to_unix.to_s }
+            Jobs.enqueue("vm.import", host_id: host.id, actor: actor, params: params, subject: Jobs::Subject.host(host.id, host.name)) do |reporter|
               run_imports(host, rows, actor, restart_at, reporter)
             ensure
               names.each { |name| Locks.release(host.id, name) }
@@ -61,30 +63,39 @@ module Hotdish
           begin
             run_import(host, candidate, vm_id, actor, restart_at, reporter)
           rescue error : Jobs::Cancelled
-            rows.each { |entry| abort_create(entry[1]) if Repo.find?(entry[1]).try(&.provisioning?) }
             raise error
           rescue error
             failed << candidate.name
-            reporter.log("couldn't bring in #{candidate.name}, it's back the way it was: #{error.message}")
+            reporter.log("couldn't bring in #{candidate.name}: #{error.message}")
             abort_create(vm_id)
             Audit.record("vm.imported", actor, candidate.name, {"error" => error.message.to_s}, Audit::Result::Failed)
           end
         end
         raise Error.new("couldn't bring in #{failed.join(", ")}") unless failed.empty?
+      rescue error : Jobs::Cancelled
+        rows.each { |entry| abort_create(entry[1]) if Repo.find?(entry[1]).try(&.provisioning?) }
+        raise error
       end
 
       private def self.run_import(host : Host, candidate : Import::Candidate, vm_id : Int64, actor : Audit::Actor, restart_at : Time?, reporter : Jobs::Reporter) : Nil
-        name = candidate.name
-        reporter.phase("bringing in #{name}")
-        fallback = host.import_domain(import_spec(host, candidate), reporter)
-        Hotdish.db.writer.exec("UPDATE vms SET import_fallback = ? WHERE id = ?", fallback, vm_id)
-        vm = Repo.find!(vm_id)
-        addresses = IpPool.addresses_for(vm.id)
+        reporter.phase("bringing in #{candidate.name}")
+        take_over(vm_id, host.import_domain(import_spec(host, candidate), reporter))
+        settle_in(host, Repo.find!(vm_id), actor, restart_at, reporter)
+      end
+
+      private def self.take_over(vm_id : Int64, fallback : String) : Nil
+        Hotdish.db.transaction do |conn|
+          conn.exec("UPDATE vms SET import_fallback = ?, status = 'ready', updated_at = unixepoch() WHERE id = ?", fallback, vm_id)
+          conn.exec("UPDATE ips SET state = 'used', updated_at = unixepoch() WHERE vm_id = ? AND state = 'reserved'", vm_id)
+        end
+      end
+
+      private def self.settle_in(host : Host, vm : VM, actor : Audit::Actor, restart_at : Time?, reporter : Jobs::Reporter) : Nil
+        name = vm.name
         guest_step(name, "add Hot Dish's SSH key", reporter) { add_panel_key(host, vm) }
-        IpPool.mark_reserved_used(vm.id)
-        Repo.set_status(vm.id, "ready")
+        Repo.publish_state(vm.id)
         refresh_guest_info(vm)
-        Audit.record("vm.imported", actor, name, {"host" => host.name, "addresses" => addresses.map(&.address).join(", ")})
+        Audit.record("vm.imported", actor, name, {"host" => host.name, "addresses" => IpPool.addresses_for(vm.id).map(&.address).join(", ")})
         reporter.log("#{name} keeps its own network settings, take them over from its Network tab if you want hot dish to run them")
         if at = restart_at
           Restarts.store(vm.id, Math.max(at, Time.utc + 1.minute), actor)
@@ -92,6 +103,53 @@ module Hotdish
         else
           reporter.log("#{name} is in Hot Dish. It runs fine as it is. A restart whenever it suits you moves it onto Hot Dish's setup")
         end
+      rescue error
+        Log.warn(exception: error) { "couldn't finish bringing in #{vm.name}: #{error.message}" }
+        reporter.log("#{vm.name} is in Hot Dish, but a finishing step didn't work: #{error.message}")
+      end
+
+      def self.resume_import(job : Jobs::Job, reporter : Jobs::Reporter, outcome : Jobs::Resume::Outcome) : Nil
+        host = Hosts.get(job.host_id)
+        fallback = outcome.value.try(&.as_s?)
+        restart_at = job_params(job)["restart_at"]?.try(&.to_i64?).try { |seconds| Time.unix(seconds) }
+        if fallback && (vm = unfinished_imports(job).find { |entry| entry.uuid.try { |uuid| fallback.includes?(uuid) } })
+          take_over(vm.id, fallback)
+          settle_in(host, Repo.find!(vm.id), job.audit_actor, restart_at, reporter)
+        end
+        left = settle_import(job, reporter)
+        outcome.error.try { |error| raise error }
+        raise Error.new("the panel restarted before it got to #{left.join(", ")}, so bring #{left.size == 1 ? "it" : "them"} in again") unless left.empty?
+      end
+
+      def self.settle_import(job : Jobs::Job, reporter : Jobs::Reporter) : Array(String)
+        names = unfinished_imports(job).map do |vm|
+          abort_create(vm.id)
+          Audit.record("vm.imported", job.audit_actor, vm.name, {"error" => "the panel restarted", "job_id" => job.id.to_s}, Audit::Result::Failed)
+          vm.name
+        end
+        unless names.empty?
+          reporter.log("#{names.join(", ")} didn't make it into Hot Dish, so bring #{names.size == 1 ? "it" : "them"} in again. If the host says a disk file already exists, check which files the VM uses before you delete anything")
+        end
+        names
+      end
+
+      def self.clear_stranded_imports(before : Int64) : Nil
+        ids = Hotdish.db.reader.query_all(<<-SQL, before, as: Int64)
+          SELECT id FROM vms
+          WHERE origin = 'imported' AND status = 'provisioning' AND created_at < ?
+            AND NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.kind = 'vm.import' AND jobs.host_id = vms.host_id AND jobs.status IN ('queued', 'running'))
+          SQL
+        ids.each { |id| abort_create(id) }
+        Log.info { "cleared #{ids.size} unfinished #{ids.size == 1 ? "import" : "imports"}, look at the host again to bring them in" } unless ids.empty?
+      end
+
+      private def self.unfinished_imports(job : Jobs::Job) : Array(VM)
+        names = import_names(job)
+        Repo.all.select { |vm| vm.host_id == job.host_id && vm.provisioning? && names.includes?(vm.name) }
+      end
+
+      def self.import_names(job : Jobs::Job) : Array(String)
+        (job_params(job)["vms"]? || "").split(", ").reject(&.empty?)
       end
 
       def self.import_fallback(vm_id : Int64) : String?
@@ -121,12 +179,18 @@ module Hotdish
       private def self.agent_back?(host : Host, name : String) : Bool
         deadline = Time.instant + import_agent_wait
         loop do
-          return true if host.agent_ping(name)
-          return false if Time.instant >= deadline
+          lost = nil
+          begin
+            return true if host.agent_ping(name)
+          rescue error : Host::Error
+            lost = error
+          end
+          if Time.instant >= deadline
+            return false unless lost
+            raise Error.new("Hot Dish lost contact with #{host.name} while it waited for #{name}, so nothing was undone. Restart #{name} from its page once #{host.name} is back: #{lost.message}")
+          end
           sleep poll_interval
         end
-      rescue Host::Error
-        false
       end
 
       private def self.import_spec(host : Host, candidate : Import::Candidate) : HostTypes::ImportSpec

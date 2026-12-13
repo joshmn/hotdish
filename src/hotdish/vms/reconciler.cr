@@ -17,6 +17,7 @@ module Hotdish
       def self.run_on_boot : Nil
         Jobs.orphaned.each { |job| reconcile_safely(job) if Hosts.get?(job.host_id) }
         Move.settle_leftovers
+        Service.clear_stranded_imports(boot_at)
         Hosts.all.each { |host| Backups::DrillLeftovers.sweep(host.id) }
       end
 
@@ -76,6 +77,7 @@ module Hotdish
           end
           Audit.record(job.kind, job.audit_actor, vm.name, {"error" => INTERRUPTED, "job_id" => job.id.to_s}, Audit::Result::Failed)
         end
+        Service.settle_import(job, reporter) if job.kind == "vm.import"
         Jobs.finish(job.id, "failed", INTERRUPTED)
         resume_firewall(job, reporter) if job.kind.in?("vm.firewall", "firewall.apply")
       end

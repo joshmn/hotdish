@@ -1,6 +1,7 @@
 require "../service"
 require "./reinstall"
 require "./guest"
+require "./import"
 
 module Hotdish
   module VMs
@@ -12,6 +13,10 @@ module Hotdish
         reinstall = ->(job : Jobs::Job, reporter : Jobs::DatabaseReporter, outcome : Jobs::Resume::Outcome) { resume_reinstall(job, reporter, outcome) }
         Jobs::Resume.register("vm.create", Jobs::Resume::Handler.new(["provision"], create, claim, release))
         Jobs::Resume.register("vm.reinstall", Jobs::Resume::Handler.new(["provision"], reinstall, claim, release))
+        import = ->(job : Jobs::Job, reporter : Jobs::DatabaseReporter, outcome : Jobs::Resume::Outcome) { resume_import(job, reporter, outcome) }
+        claim_all = ->(job : Jobs::Job) { import_names(job).each { |name| Locks.claim(job.host_id, name) }; nil }
+        release_all = ->(job : Jobs::Job) { import_names(job).each { |name| Locks.release(job.host_id, name) }; nil }
+        Jobs::Resume.register("vm.import", Jobs::Resume::Handler.new(["import_domain"], import, claim_all, release_all))
       end
 
       def self.resume_create(job : Jobs::Job, reporter : Jobs::Reporter, outcome : Jobs::Resume::Outcome) : Nil

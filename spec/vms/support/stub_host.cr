@@ -244,6 +244,7 @@ module VMSpec
     property import_notes = [] of String
     getter imported = [] of ImportSpec
     property import_error : String? = nil
+    property after_import : Proc(ImportSpec, Hotdish::Jobs::Reporter, Nil)? = nil
 
     def import_survey(names : Array(String)) : ImportSurvey
       ImportSurvey.new(names.compact_map { |name| @import_looks[name]? }, @import_notes)
@@ -255,6 +256,7 @@ module VMSpec
         raise Hotdish::Host::Error.new(message)
       end
       @imported << spec
+      @after_import.try(&.call(spec, reporter))
       "<domain><name>#{spec.name}</name><uuid>#{spec.uuid}</uuid></domain>"
     end
 
@@ -265,7 +267,13 @@ module VMSpec
       @reverted << {name, xml}
     end
 
+    property ping_errors = 0
+
     def agent_ping(name : String) : Bool
+      if @ping_errors > 0
+        @ping_errors -= 1
+        raise Hotdish::Host::AgentUnavailable.new("pv1 dropped off")
+      end
       @agent_alive
     end
 
