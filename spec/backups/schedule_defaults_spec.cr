@@ -117,7 +117,7 @@ describe "backup schedule defaults" do
     Hotdish::Settings.set("backup.max_size_gb", "50")
     schedule = Hotdish::Backups::Store.schedule(vm_id)
     {schedule.frequency, schedule.hour, schedule.keep_daily, schedule.max_size_gb}.should eq({"weekly", 4, 10, 50})
-    schedule.uses_defaults.should eq({"timing" => false, "retention" => false, "size_limit" => true, "full_every" => true})
+    schedule.uses_defaults.should eq({"timing" => false, "retention" => false, "size_limit" => true, "full_every" => true, "copy" => true})
     other = BackupSpecSupport.add_vm("web02")
     add_schedule_row(other)
     Hotdish.db.writer.exec("UPDATE backup_schedules SET updated_at = 1")
@@ -151,7 +151,7 @@ describe "backup schedule defaults" do
     details["summary"].as_s.should eq("Tuesdays at 05:00")
     details["drill_interval_days"].as_s.should eq("14")
     details["full_every_days"].as_s.should eq("default")
-    details["uses_defaults"].as_s.should eq("timing retention size_limit full_every")
+    details["uses_defaults"].as_s.should eq("timing retention size_limit full_every copy")
     current.frequency.should eq("unused")
   end
 
@@ -188,8 +188,8 @@ describe "backup schedule defaults" do
     db.writer.exec("INSERT INTO backup_schedules (vm_id, frequency) VALUES (?, 'off')", ids["off"])
     db.migrate!(Hotdish::CONTROLLER_MIGRATIONS)
     after = ids.transform_values { |id| Hotdish::Backups::Store.schedule(id) }
-    after["plain"].uses_defaults.should eq({"timing" => true, "retention" => true, "size_limit" => true, "full_every" => true})
-    after["late"].uses_defaults.should eq({"timing" => false, "retention" => true, "size_limit" => true, "full_every" => false})
+    after["plain"].uses_defaults.should eq({"timing" => true, "retention" => true, "size_limit" => true, "full_every" => true, "copy" => true})
+    after["late"].uses_defaults.should eq({"timing" => false, "retention" => true, "size_limit" => true, "full_every" => false, "copy" => true})
     after["weekly"].uses_defaults?("timing").should be_false
     after["weekly"].uses_defaults?("retention").should be_true
     after["long"].uses_defaults?("timing").should be_true
@@ -336,7 +336,7 @@ describe "schedule pages and api" do
     form = "timing=defaults&frequency=weekly&hour=9&weekday=1&retention=custom&keep_daily=5&keep_weekly=2&keep_monthly=6&max_age_days=365&size_limit=custom&max_size_gb=100&full_every=defaults&full_every_days=2&drill_interval_days=14"
     schedule_flash(RouteSupport.call("POST", "/backups/vms/web01/schedule", form)).should contain("Schedule saved.")
     schedule = Hotdish::Backups::Store.schedule(vm_id)
-    schedule.uses_defaults.should eq({"timing" => true, "retention" => false, "size_limit" => false, "full_every" => true})
+    schedule.uses_defaults.should eq({"timing" => true, "retention" => false, "size_limit" => false, "full_every" => true, "copy" => true})
     {schedule.frequency, schedule.keep_daily, schedule.keep_monthly, schedule.max_age_days, schedule.max_size_gb, schedule.full_every_days, schedule.drill_interval_days}.should eq({"daily", 5, 6, 365, 100, nil, 14})
     RouteSupport.call("POST", "/backups/vms/web01/schedule", "retention=custom&keep_daily=5&keep_weekly=2&keep_monthly=6&max_age_days=&size_limit=custom&max_size_gb=")
     schedule = Hotdish::Backups::Store.schedule(vm_id)
@@ -364,12 +364,25 @@ describe "schedule pages and api" do
     reset.headers["Location"].should eq("/vms/web01/protect#schedule")
   end
 
+  it "lets a vm stream its backups from the form and the api, and go back to the default" do
+    RouteSupport.setup
+    vm_id = BackupSpecSupport.add_vm("web01")
+    RouteSupport.call("POST", "/backups/vms/web01/schedule", "copy=custom&copy_method=stream")
+    Hotdish::Backups::Store.schedule(vm_id).stream?.should be_true
+    Hotdish::Remote::ConfigBuilder.schedules(1_i64).find! { |entry| entry.vm_name == "web01" }.stream.should be_true
+    RouteSupport.call("POST", "/backups/vms/web01/schedule", "copy=defaults&copy_method=stream")
+    Hotdish::Backups::Store.schedule(vm_id).copy_method.should be_nil
+    Hotdish::Settings.set("backup.copy_method", "stream")
+    Hotdish::Backups::Store.schedule(vm_id).stream?.should be_true
+    schedule_flash(RouteSupport.call("POST", "/backups/vms/web01/schedule", "copy=custom&copy_method=carrier-pigeon")).should contain("host or stream")
+  end
+
   it "reads and changes a schedule over the api and says which parts come from the defaults" do
     RouteSupport.setup
     vm_id = BackupSpecSupport.add_vm("web01")
     add_schedule_row(vm_id)
     body = RouteSupport.call("GET", "/api/v1/vms/web01/backups/schedule", json: true, token: true).json["schedule"]
-    body["uses_defaults"].as_h.transform_values(&.as_bool).should eq({"timing" => true, "retention" => true, "size_limit" => true, "full_every" => true})
+    body["uses_defaults"].as_h.transform_values(&.as_bool).should eq({"timing" => true, "retention" => true, "size_limit" => true, "full_every" => true, "copy" => true})
     body["keep_monthly"].as_i.should eq(0)
     body["max_age_days"].raw.should be_nil
     body["full_every"].as_i.should eq(7)

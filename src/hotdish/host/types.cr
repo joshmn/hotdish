@@ -443,7 +443,8 @@ module Hotdish
       s3 : S3Target,
       age_recipient : String,
       manifest_extra : Hash(String, String),
-      chain : ChainPlan? = nil do
+      chain : ChainPlan? = nil,
+      stream : Bool = false do
       include JSON::Serializable
     end
 

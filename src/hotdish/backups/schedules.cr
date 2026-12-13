@@ -30,7 +30,7 @@ module Hotdish
 
       def self.use_defaults(vm_id : Int64, actor : Audit::Actor) : Schedule
         current = Store.schedule(vm_id)
-        save(current.copy_with(full_every_days: nil, custom_timing: false, custom_retention: false, custom_size: false), actor)
+        save(current.copy_with(full_every_days: nil, custom_timing: false, custom_retention: false, custom_size: false, copy_method: nil), actor)
       end
     end
   end

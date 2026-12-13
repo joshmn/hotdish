@@ -78,6 +78,11 @@ module Hotdish
 
         BACKUP_WEEKDAY_OPTIONS = ::Hotdish::Backups::Schedule::WEEKDAYS.map_with_index { |day, index| Forms::SettingsForm::Option.new(index.to_s, day) }
 
+        BACKUP_COPY_OPTIONS = [
+          Forms::SettingsForm::Option.new("host", "Copy on the host first"),
+          Forms::SettingsForm::Option.new("stream", "Stream straight to S3"),
+        ]
+
         def backups_card : Forms::SettingsForm::Card
           Forms::SettingsForm::Card.new("backups", "Backups",
             "Every VM follows these unless it has its own settings on its Protect tab. A change reaches every VM on the defaults, and new VMs start on them. The keep settings and the space limit kick in after each VM's next good backup.",
@@ -103,6 +108,8 @@ module Hotdish
               Forms::SettingsForm::Field.new("backup.full_every_days", "Take a full backup every (days)", "int",
                 help: "The backups in between hold only changes. 0 makes every backup a full copy. 7 by default.",
                 min: 0, max: ::Hotdish::Backups::Schedule::FULL_EVERY_MAX.to_f),
+              Forms::SettingsForm::Field.new(BackupDefaults::COPY_METHOD, "How backups get to S3", "select", options: BACKUP_COPY_OPTIONS,
+                help: "Copying first needs room on the host for the VM's data. Streaming needs only a few GB, but the backup stays open on the VM until the upload finishes. A VM that's off is always copied first."),
               Forms::SettingsForm::Field.new(BackupDefaults::WARN_TOTAL_GB, "Warn when all backups pass (GB)", "int",
                 help: "Raises an alert when everything Hot Dish keeps in S3 (every VM plus the panel's own database) adds up to more than this. Nothing gets deleted. Blank means no warning.",
                 min: 1, max: BackupDefaults::WARN_GB_MAX.to_f, rule: "blank", placeholder: "No warning"),

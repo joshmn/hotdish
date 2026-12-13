@@ -147,7 +147,7 @@ module Hotdish
           "Backups.api_index"                   => Operation.new("List VM backups", result: fields(backups: OBJECTS, schedule: OBJECT)),
           "Backups.api_create"                  => Operation.new("Back up a VM now", 202, result: JOB),
           "Backups.api_schedule"                => Operation.new("Get a backup schedule", result: SCHEDULE),
-          "Backups.api_update_schedule"         => Operation.new("Update a backup schedule", body: fields(frequency: TEXT, hour: INT, weekday: INT, keep_daily: INT, keep_weekly: INT, keep_monthly: INT, max_age_days: INT, max_size_gb: INT, full_every_days: INT, drill_interval_days: INT), result: SCHEDULE, example: sample(frequency: "daily", hour: 2)),
+          "Backups.api_update_schedule"         => Operation.new("Update a backup schedule", body: fields(frequency: TEXT, hour: INT, weekday: INT, keep_daily: INT, keep_weekly: INT, keep_monthly: INT, max_age_days: INT, max_size_gb: INT, full_every_days: INT, copy_method: TEXT, drill_interval_days: INT), result: SCHEDULE, example: sample(frequency: "daily", hour: 2)),
           "Backups.api_restore_estimate"        => Operation.new("Estimate restore time", query: fields(host: TEXT), result: fields(bytes: INT, host_id: INT, text: TEXT, measured: BOOL)),
           "Backups.api_restore"                 => Operation.new("Restore a backup in place or to a new VM", 202, body: fields(["mode"], mode: TEXT, confirm: TEXT, as: TEXT, host: TEXT, address: TEXT), result: JOB, example: sample(mode: "new", as: "web02")),
           "Snapshots.api_index"                 => Operation.new("List VM snapshots", result: fields(snapshots: OBJECTS)),

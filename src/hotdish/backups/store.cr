@@ -270,14 +270,14 @@ module Hotdish
       end
 
       def self.save_schedule(schedule : Schedule) : Nil
-        Hotdish.db.writer.exec(<<-SQL, schedule.vm_id, schedule.frequency, schedule.hour, schedule.weekday, schedule.keep_daily, schedule.keep_weekly, schedule.drill_interval_days, schedule.full_every_days, schedule.keep_monthly, schedule.max_age_days, schedule.max_size_gb, schedule.custom_timing ? 1 : 0, schedule.custom_retention ? 1 : 0, schedule.custom_size ? 1 : 0)
-          INSERT INTO backup_schedules (vm_id, frequency, hour, weekday, keep_daily, keep_weekly, drill_interval_days, full_every_days, keep_monthly, max_age_days, max_size_gb, custom_timing, custom_retention, custom_size)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        Hotdish.db.writer.exec(<<-SQL, schedule.vm_id, schedule.frequency, schedule.hour, schedule.weekday, schedule.keep_daily, schedule.keep_weekly, schedule.drill_interval_days, schedule.full_every_days, schedule.keep_monthly, schedule.max_age_days, schedule.max_size_gb, schedule.custom_timing ? 1 : 0, schedule.custom_retention ? 1 : 0, schedule.custom_size ? 1 : 0, schedule.copy_method)
+          INSERT INTO backup_schedules (vm_id, frequency, hour, weekday, keep_daily, keep_weekly, drill_interval_days, full_every_days, keep_monthly, max_age_days, max_size_gb, custom_timing, custom_retention, custom_size, copy_method)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT (vm_id) DO UPDATE SET frequency = excluded.frequency, hour = excluded.hour, weekday = excluded.weekday,
             keep_daily = excluded.keep_daily, keep_weekly = excluded.keep_weekly, drill_interval_days = excluded.drill_interval_days,
             full_every_days = excluded.full_every_days, keep_monthly = excluded.keep_monthly, max_age_days = excluded.max_age_days,
             max_size_gb = excluded.max_size_gb, custom_timing = excluded.custom_timing, custom_retention = excluded.custom_retention,
-            custom_size = excluded.custom_size, updated_at = unixepoch()
+            custom_size = excluded.custom_size, copy_method = excluded.copy_method, updated_at = unixepoch()
           SQL
       end
 

@@ -18,14 +18,15 @@ module Hotdish
       max_size_gb : Int32? = nil,
       custom_timing : Bool = true,
       custom_retention : Bool = true,
-      custom_size : Bool = true do
+      custom_size : Bool = true,
+      copy_method : String? = nil do
       include JSON::Serializable
 
-      COLUMNS        = "vm_id, frequency, hour, weekday, keep_daily, keep_weekly, drill_interval_days, full_every_days, keep_monthly, max_age_days, max_size_gb, custom_timing, custom_retention, custom_size"
+      COLUMNS        = "vm_id, frequency, hour, weekday, keep_daily, keep_weekly, drill_interval_days, full_every_days, keep_monthly, max_age_days, max_size_gb, custom_timing, custom_retention, custom_size, copy_method"
       FREQUENCIES    = ["daily", "weekly", "off"]
       FULL_EVERY_MAX = 90
       WEEKDAYS       = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-      GROUPS         = ["timing", "retention", "size_limit", "full_every"]
+      GROUPS         = ["timing", "retention", "size_limit", "full_every", "copy"]
 
       def self.default(vm_id : Int64) : Schedule
         new(vm_id, "daily", 3, 0, 7, 4, 30, nil, 0, nil, nil, false, false, false).resolved
@@ -33,7 +34,7 @@ module Hotdish
 
       def self.from_rs(rs : DB::ResultSet) : Schedule
         new(rs.read(Int64), rs.read(String), rs.read(Int32), rs.read(Int32), rs.read(Int32), rs.read(Int32), rs.read(Int32), rs.read(Int32?),
-          rs.read(Int32), rs.read(Int32?), rs.read(Int32?), rs.read(Int64) != 0, rs.read(Int64) != 0, rs.read(Int64) != 0)
+          rs.read(Int32), rs.read(Int32?), rs.read(Int32?), rs.read(Int64) != 0, rs.read(Int64) != 0, rs.read(Int64) != 0, rs.read(String?))
       end
 
       def resolved : Schedule
@@ -61,6 +62,10 @@ module Hotdish
         (full_every_days || Settings.int("backup.full_every_days")).clamp(0, FULL_EVERY_MAX)
       end
 
+      def stream? : Bool
+        (copy_method || ScheduleDefaults.copy_method) == "stream"
+      end
+
       def max_bytes : Int64?
         max_size_gb.try { |gigabytes| gigabytes.to_i64 * GIB }
       end
@@ -71,6 +76,7 @@ module Hotdish
         when "retention"  then !custom_retention
         when "size_limit" then !custom_size
         when "full_every" then full_every_days.nil?
+        when "copy"       then copy_method.nil?
         else                   false
         end
       end
@@ -92,6 +98,9 @@ module Hotdish
         validate_retention!
         validate_size!
         raise ValidationError.new("drill interval has to be 0 to 365 days, and 0 turns drills off") unless (0..365).includes?(drill_interval_days)
+        if method = copy_method
+          raise ValidationError.new("copy method has to be host or stream") unless ScheduleDefaults::COPY_METHODS.includes?(method)
+        end
         if days = full_every_days
           unless (0..Schedule::FULL_EVERY_MAX).includes?(days)
             raise ValidationError.new("full backup interval has to be 0 to #{Schedule::FULL_EVERY_MAX} days, and 0 makes every backup a full copy")
@@ -109,6 +118,7 @@ module Hotdish
           "max_size_gb"         => max_size_gb.try(&.to_s) || "none",
           "drill_interval_days" => drill_interval_days.to_s,
           "full_every_days"     => full_every_days.try(&.to_s) || "default",
+          "copy_method"         => copy_method || "default",
           "uses_defaults"       => Schedule::GROUPS.select { |group| uses_defaults?(group) }.join(" ").presence || "none",
         }
       end

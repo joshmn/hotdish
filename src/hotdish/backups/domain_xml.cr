@@ -106,6 +106,11 @@ module Hotdish
         !node.xpath_node("backingStore/source").nil?
       end
 
+      def self.layers(xml : String, target : String) : Array(String)
+        node = disk_node(xml, target) || return [] of String
+        node.xpath_nodes("source | .//backingStore/source").compact_map { |source| source["file"]? || source["dev"]? }
+      end
+
       def self.driver_type(xml : String, target : String) : String?
         disk_node(xml, target).try(&.xpath_node("driver")).try(&.["type"]?)
       end

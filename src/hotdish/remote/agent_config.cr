@@ -11,7 +11,8 @@ module Hotdish
       keep_daily : Int32,
       keep_weekly : Int32,
       drill_interval_days : Int32,
-      full_every_days : Int32 = 0 do
+      full_every_days : Int32 = 0,
+      stream : Bool = false do
       include JSON::Serializable
     end
 
@@ -105,7 +106,7 @@ module Hotdish
         rows.compact_map do |(vm_id, name)|
           schedule = Backups::Store.schedule(vm_id)
           next if schedule.off?
-          AgentSchedule.new(name, schedule.frequency, schedule.hour, schedule.weekday, schedule.keep_daily, schedule.keep_weekly, schedule.drill_interval_days, schedule.full_every)
+          AgentSchedule.new(name, schedule.frequency, schedule.hour, schedule.weekday, schedule.keep_daily, schedule.keep_weekly, schedule.drill_interval_days, schedule.full_every, schedule.stream?)
         end
       end
 

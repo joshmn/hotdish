@@ -29,6 +29,7 @@ module Hotdish
           "retention"  => ["keep_daily", "keep_weekly", "keep_monthly", "max_age_days"],
           "size_limit" => ["max_size_gb"],
           "full_every" => ["full_every_days"],
+          "copy"       => ["copy_method"],
         }
 
         NULLABLE = {"max_age_days", "max_size_gb", "full_every_days"}
@@ -71,7 +72,7 @@ module Hotdish
           if form["full_every"]? == "custom" && full_every.nil?
             raise BK::ValidationError.new("enter the number of days between full backups, or switch to Use defaults")
           end
-          schedule.copy_with(full_every_days: full_every)
+          schedule.copy_with(full_every_days: full_every, copy_method: custom.call("copy") ? form["copy_method"]? || current.copy_method || BK::ScheduleDefaults.copy_method : nil)
         end
 
         def blank_int(raw : String, key : String) : Int32?
@@ -128,7 +129,14 @@ module Hotdish
           full_every = if custom.call("full_every")
                          body.has_key?("full_every_days") ? json_int(body, "full_every_days") : (current.full_every_days || current.full_every)
                        end
-          schedule.copy_with(full_every_days: full_every)
+          copy_method = if custom.call("copy")
+                          if body.has_key?("copy_method")
+                            body["copy_method"].as?(String) || raise BK::ValidationError.new("copy_method must be host or stream")
+                          else
+                            current.copy_method || BK::ScheduleDefaults.copy_method
+                          end
+                        end
+          schedule.copy_with(full_every_days: full_every, copy_method: copy_method)
         end
 
         def json_int(body : Hash, key : String) : Int32?
@@ -160,6 +168,7 @@ module Hotdish
             "max_age_days"        => schedule.max_age_days,
             "max_size_gb"         => schedule.max_size_gb,
             "full_every"          => schedule.full_every,
+            "copy_method"         => schedule.stream? ? "stream" : "host",
             "drill_interval_days" => schedule.drill_interval_days,
             "uses_defaults"       => schedule.uses_defaults,
           } of String => (Int32 | Int64 | String | Hash(String, Bool))?

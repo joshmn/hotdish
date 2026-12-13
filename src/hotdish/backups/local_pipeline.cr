@@ -19,6 +19,8 @@ require "./checkpoints"
 require "../local_host/traffic_control"
 require "../local_host/network_xml"
 require "../disk_owner"
+require "./scratch_space"
+require "./disk_export"
 require "../rescue_state"
 
 module Hotdish
@@ -54,24 +56,42 @@ module Hotdish
             reporter.log("also backing up #{data_disks.size} extra #{data_disks.size == 1 ? "disk" : "disks"}: #{data_disks.map(&.name).join(", ")}")
           end
           data_states = data_disks.map { |data| Checkpoints::DiskState.new(data.name, data.target, data.path, Virsh.capacity(vm, data.target)) }
-          capacity = ensure_scratch_space(vm, disk, reporter, data_states.sum(0_i64, &.virtual_size))
+          capacity = Virsh.capacity(vm, disk.target)
+          virtual = capacity + data_states.sum(0_i64, &.virtual_size)
+          copies = {disk.target => scratch}.merge(extra_scratch)
           reporter.check_cancelled!
           decision = Checkpoints.decide(request, live, domain_xml, disk, capacity, client, reporter, data_states)
-          decided = true
           parent = decision.parent
+          made = decision.checkpoint if live
+          streaming = request.stream && live
+          reporter.log("the VM is off, so this backup is copied on the host before it's uploaded") if request.stream && !live
+          claim_stream(vm, virtual, copies.values, reporter) if streaming
+          claim_copy(vm, domain_xml, virtual, parent, copies, reporter) unless streaming
+          decided = true
           if live
-            made = decision.checkpoint
             loop do
               begin
-                copy_live(vm, domain_xml, disk, scratch, reporter, extra_scratch, parent.try(&.checkpoint), made)
+                if streaming
+                  socket = DiskExport.prepare(vm)
+                  begin_stream(vm, domain_xml, disk, copies, socket, reporter, parent.try(&.checkpoint), made)
+                else
+                  copy_live(vm, domain_xml, disk, scratch, reporter, extra_scratch, parent.try(&.checkpoint), made)
+                end
                 break
               rescue ex : Virsh::BeginFailed
-                File.delete?(scratch)
-                extra_scratch.each_value { |path| File.delete?(path) }
+                copies.each_value { |path| File.delete?(path) }
+                if streaming
+                  reporter.log("libvirt couldn't start a streamed backup (#{ex.message}), copying on the host first instead")
+                  streaming = false
+                  DiskExport.remove(vm)
+                  claim_copy(vm, domain_xml, virtual, parent, copies, reporter)
+                  next
+                end
                 Checkpoints.drop_all(vm, reporter)
                 if parent
                   reporter.log("libvirt couldn't start a changes-only backup (#{ex.message}), taking a full backup instead")
                   parent = nil
+                  claim_copy(vm, domain_xml, virtual, nil, copies, reporter)
                 elsif made
                   reporter.log("libvirt couldn't start a backup with a checkpoint (#{ex.message}), taking a full backup with no checkpoint")
                   made = nil
@@ -88,46 +108,68 @@ module Hotdish
             end
           end
           reporter.check_cancelled!
-          if parent
-            QemuImg.detach(scratch)
-            extra_scratch.each_value { |path| QemuImg.detach(path) }
-          end
-          image = QemuImg.info(scratch)
-          if parent && image.virtual_size != parent.virtual_size
-            raise Error.new("the disk is #{image.virtual_size} bytes but the backup it builds on was #{parent.virtual_size}, this backup couldn't be restored so it wasn't kept")
-          end
-          copied = true
-          source_bytes = File.size(scratch)
-          if parent
-            reporter.log("copied #{Backups.human_bytes(source_bytes)} of changes from a #{Backups.human_bytes(image.virtual_size)} disk")
+          if streaming
+            copied = true
+            begin
+              sent = stream_disk(client, vm, disk.target, prefix + Naming::DISK_OBJECT, request.age_recipient, reporter, parent.try(&.virtual_size), !parent.nil?)
+              entries = data_disks.map do |data|
+                before = parent.try { |found| earlier_disk(found, data) }
+                object = Naming.data_disk_object(data.name)
+                part = stream_disk(client, vm, data.target, prefix + object, request.age_recipient, reporter, before.try(&.virtual_size), !parent.nil?)
+                Manifest::DiskEntry.new(data.name, data.target, object, part.upload.bytes, part.upload.sha256, part.virtual_size, part.source_bytes)
+              end
+              finish_stream(vm)
+            rescue ex
+              copied = false
+              raise ex
+            ensure
+              Virsh.job_abort(vm)
+              DiskExport.remove(vm)
+            end
+            uploaded = sent.upload
+            virtual_size = sent.virtual_size
+            source_bytes = sent.source_bytes
           else
-            reporter.log("copied #{Backups.human_bytes(source_bytes)} from a #{Backups.human_bytes(image.virtual_size)} disk")
-          end
-          reporter.phase("compress, encrypt and upload")
-          uploaded = Transfer.upload_file(client, scratch, prefix + Naming::DISK_OBJECT, request.age_recipient, reporter)
-          reporter.check_cancelled!
-          entries = data_disks.map do |data|
-            upload_data_disk(client, prefix, data, extra_scratch[data.target], request.age_recipient, reporter, parent.try { |found| found.pieces.last?.try(&.disk(data.name)) }, !parent.nil?)
+            if parent
+              QemuImg.detach(scratch)
+              extra_scratch.each_value { |path| QemuImg.detach(path) }
+            end
+            image = QemuImg.info(scratch)
+            virtual_size = image.virtual_size
+            check_same_size!(virtual_size, parent.try(&.virtual_size))
+            copied = true
+            source_bytes = File.size(scratch).to_i64
+            if parent
+              reporter.log("copied #{Backups.human_bytes(source_bytes)} of changes from a #{Backups.human_bytes(virtual_size)} disk")
+            else
+              reporter.log("copied #{Backups.human_bytes(source_bytes)} from a #{Backups.human_bytes(virtual_size)} disk")
+            end
+            reporter.phase("compress, encrypt and upload")
+            uploaded = Transfer.upload_file(client, scratch, prefix + Naming::DISK_OBJECT, request.age_recipient, reporter).upload
+            reporter.check_cancelled!
+            entries = data_disks.map do |data|
+              upload_data_disk(client, prefix, data, extra_scratch[data.target], request.age_recipient, reporter, parent.try { |found| found.pieces.last?.try(&.disk(data.name)) }, !parent.nil?)
+            end
           end
           client.put(prefix + Naming::DOMAIN_OBJECT, domain_xml)
           reporter.phase("checking uploaded size")
           remote_size = client.head(prefix + Naming::DISK_OBJECT)
-          unless remote_size == uploaded.upload.bytes
-            raise Error.new("uploaded #{uploaded.upload.bytes} bytes but the bucket lists #{remote_size.inspect}")
+          unless remote_size == uploaded.bytes
+            raise Error.new("uploaded #{uploaded.bytes} bytes but the bucket lists #{remote_size.inspect}")
           end
           entries.each do |entry|
             reported = client.head(prefix + entry.object)
             raise Error.new("uploaded #{entry.size_bytes} bytes of #{entry.name} but the bucket lists #{reported.inspect}") unless reported == entry.size_bytes
           end
           reporter.log("the bucket lists #{remote_size} bytes, which matches what was uploaded")
-          manifest = Manifest.build(request, uploaded.upload, image.virtual_size, source_bytes, created_at, inferred_extra(domain_xml, image.virtual_size), made, parent, entries)
+          manifest = Manifest.build(request, uploaded, virtual_size, source_bytes, created_at, inferred_extra(domain_xml, virtual_size), made, parent, entries)
           text = manifest.to_text
           client.put(prefix + Naming::MANIFEST_OBJECT, text)
           reporter.log("backup uploaded to #{prefix}")
           if checkpoint = made
             Checkpoints.settle(vm, checkpoint, prefix, disk.source || Paths.disk(vm), manifest.piece(prefix), parent, created_at, reporter, data_states)
           end
-          HostTypes::BackupResult.new(prefix, uploaded.upload.bytes, uploaded.upload.sha256, (Time.instant - started).total_milliseconds.to_i64, text)
+          HostTypes::BackupResult.new(prefix, uploaded.bytes, uploaded.sha256, (Time.instant - started).total_milliseconds.to_i64, text)
         rescue ex
           discard_remote(client, prefix, reporter)
           forget_checkpoint(vm, decided, made, copied, reporter)
@@ -135,7 +177,62 @@ module Hotdish
         ensure
           File.delete?(scratch)
           extra_scratch.each_value { |path| File.delete?(path) }
+          ScratchSpace.release(vm)
         end
+      end
+
+      record Streamed, upload : S3::Upload, virtual_size : Int64, source_bytes : Int64
+
+      private def self.stream_disk(client : S3::Client, vm : String, target : String, key : String, recipient : String, reporter : Jobs::Reporter, earlier_size : Int64?, changes : Bool) : Streamed
+        socket = File.join(DiskExport.folder(vm), "s")
+        reporter.phase("reading the block list of #{target}")
+        extents = DiskExport.extents(socket, target, changes)
+        guard = -> do
+          if ScratchSpace.low?
+            Virsh.job_abort(vm)
+            raise CapacityError.new("stopped the backup of #{vm} because the host is down to its last #{Backups.human_bytes(ScratchSpace::FLOOR)} of free space")
+          end
+        end
+        NbdClient.open(socket, target) do |export|
+          check_same_size!(export.size, earlier_size)
+          source = Qcow2Stream.new(export.size, extents, changes)
+          reporter.log("streaming #{Backups.human_bytes(source.size)}#{changes ? " of changes" : ""} from the #{Backups.human_bytes(export.size)} disk #{target} straight to the bucket")
+          reporter.phase("compress, encrypt and upload")
+          reader = ->(offset : Int64, into : Bytes) { export.read(offset, into) }
+          uploaded = Transfer.upload_stream(client, source, reader, key, recipient, reporter, guard: guard)
+          reporter.check_cancelled!
+          Streamed.new(uploaded.upload, export.size, source.size)
+        end
+      end
+
+      private def self.finish_stream(vm : String) : Nil
+        info = Virsh.job_info(vm)
+        raise Error.new("libvirt ended the backup job on #{vm} before the upload finished") unless info && info.active?
+      end
+
+      private def self.earlier_disk(parent : HostTypes::ChainParent, data : DomainXml::DataDisk) : HostTypes::ChainDisk
+        parent.pieces.last?.try(&.disk(data.name)) || raise Error.new("the backup this one builds on has no copy of the disk #{data.name}, this backup couldn't be restored so it wasn't kept")
+      end
+
+      private def self.check_same_size!(size : Int64, earlier : Int64?) : Nil
+        return if earlier.nil? || earlier == size
+        raise Error.new("the disk is #{size} bytes but the backup it builds on was #{earlier}, this backup couldn't be restored so it wasn't kept")
+      end
+
+      private def self.claim_stream(vm : String, virtual : Int64, files : Array(String), reporter : Jobs::Reporter) : Nil
+        needed = {virtual, ScratchSpace::STREAM_HEADROOM}.min
+        ScratchSpace.claim(vm, needed, files) do |usable|
+          "the host needs #{Backups.human_bytes(needed)} free to stream the disks of #{vm}, and only #{Backups.human_bytes(usable)} is free after the #{Backups.human_bytes(ScratchSpace::FLOOR)} Hot Dish leaves alone"
+        end
+      end
+
+      private def self.claim_copy(vm : String, domain_xml : String, virtual : Int64, parent : HostTypes::ChainParent?, copies : Hash(String, String), reporter : Jobs::Reporter) : Nil
+        changed = parent.try { |found| Virsh.checkpoint_size(vm, found.checkpoint) }
+        needed = changed ? {virtual, ScratchSpace.padded(changed)}.min : ScratchSpace.full_copy(virtual, ScratchSpace.used_bytes(domain_xml, copies.keys))
+        usable = ScratchSpace.claim(vm, needed, copies.values) do |free|
+          "the host needs #{Backups.human_bytes(needed)} free to copy the disks of #{vm} before uploading them, and only #{Backups.human_bytes(free)} is free after the #{Backups.human_bytes(ScratchSpace::FLOOR)} Hot Dish leaves alone"
+        end
+        reporter.log("scratch space has #{Backups.human_bytes(usable)} to use, the copy needs up to #{Backups.human_bytes(needed)}")
       end
 
       private def self.upload_data_disk(client : S3::Client, prefix : String, data : DomainXml::DataDisk, scratch : String, recipient : String, reporter : Jobs::Reporter, before : HostTypes::ChainDisk? = nil, changes : Bool = false) : Manifest::DiskEntry
@@ -195,13 +292,31 @@ module Hotdish
         end
       end
 
+      private def self.begin_stream(vm : String, domain_xml : String, disk : DomainXml::Disk, copies : Hash(String, String), socket : String, reporter : Jobs::Reporter, incremental : String?, checkpoint : String?) : Nil
+        begin_job(vm, BackupXml.pull(DomainXml.disks(domain_xml), copies, socket, incremental), domain_xml, disk, copies.keys, checkpoint, reporter)
+      end
+
       private def self.copy_live(vm : String, domain_xml : String, disk : DomainXml::Disk, scratch : String, reporter : Jobs::Reporter, extra : Hash(String, String) = {} of String => String, incremental : String? = nil, checkpoint : String? = nil) : Nil
+        begin_job(vm, BackupXml.build(DomainXml.disks(domain_xml), {disk.target => scratch}.merge(extra), incremental), domain_xml, disk, extra.keys, checkpoint, reporter)
+        reporter.phase("copy")
+        finished = false
+        begin
+          wait_for_copy(vm, scratch, reporter, !incremental.nil?)
+          extra.each_value { |path| raise Error.new("the libvirt backup job finished but didn't leave a file for #{File.basename(path)}") unless File.exists?(path) }
+          finished = true
+        ensure
+          Virsh.job_abort(vm) unless finished
+        end
+        take_copy(scratch)
+        extra.each_value { |path| take_copy(path) }
+      end
+
+      private def self.begin_job(vm : String, backup_xml : String, domain_xml : String, disk : DomainXml::Disk, extra_targets : Array(String), checkpoint : String?, reporter : Jobs::Reporter) : Nil
         xml_path = File.join(Paths.scratch, "#{vm}-backup.xml")
         checkpoint_path = checkpoint.try { File.join(Paths.scratch, "#{vm}-checkpoint.xml") }
-        disks = DomainXml.disks(domain_xml)
-        File.write(xml_path, BackupXml.build(disks, {disk.target => scratch}.merge(extra), incremental), perm: 0o600)
+        File.write(xml_path, backup_xml, perm: 0o600)
         if checkpoint && checkpoint_path
-          File.write(checkpoint_path, BackupXml.checkpoint(checkpoint, disks, disk, extra.keys), perm: 0o600)
+          File.write(checkpoint_path, BackupXml.checkpoint(checkpoint, DomainXml.disks(domain_xml), disk, extra_targets), perm: 0o600)
         end
         reporter.phase("freeze")
         needs_thaw = false
@@ -223,17 +338,6 @@ module Hotdish
           end
         end
         raise Error.new("couldn't thaw #{vm} after three tries, its filesystems may still be frozen") unless thawed
-        reporter.phase("copy")
-        finished = false
-        begin
-          wait_for_copy(vm, scratch, reporter, !incremental.nil?)
-          extra.each_value { |path| raise Error.new("the libvirt backup job finished but didn't leave a file for #{File.basename(path)}") unless File.exists?(path) }
-          finished = true
-        ensure
-          Virsh.job_abort(vm) if begun && !finished
-        end
-        take_copy(scratch)
-        extra.each_value { |path| take_copy(path) }
       end
 
       SCRATCH_MODE = 0o711
@@ -276,6 +380,7 @@ module Hotdish
               done = info.processed
               rate = done && elapsed > 0 ? (done / elapsed).to_i64 : nil
               reporter.progress("copy", info.percent, done, info.total, rate)
+              stop_if_full!(vm)
             else
               confirm_completed(vm, incremental)
               break
@@ -324,6 +429,7 @@ module Hotdish
             written = File.exists?(scratch) ? File.size(scratch) : 0_i64
             elapsed = (Time.instant - started).total_seconds
             reporter.progress("copy", bytes_done: written, bytes_total: total, rate: elapsed > 0 ? (written / elapsed).to_i64 : nil)
+            stop_if_full!(File.basename(source))
             sleep Tools.poll_interval
           end
           failure = child.failure
@@ -334,15 +440,9 @@ module Hotdish
         end
       end
 
-      private def self.ensure_scratch_space(vm : String, disk : DomainXml::Disk, reporter : Jobs::Reporter, extra_bytes : Int64 = 0_i64) : Int64
-        primary = Virsh.capacity(vm, disk.target)
-        capacity = primary + extra_bytes
-        free = Disk.free_bytes(Paths.scratch)
-        if free < capacity
-          raise CapacityError.new("the host needs #{Backups.human_bytes(capacity)} free to copy the disks of #{vm} before uploading them, and only #{Backups.human_bytes(free)} is free")
-        end
-        reporter.log("scratch space has #{Backups.human_bytes(free)} free, the disks need #{Backups.human_bytes(capacity)}")
-        primary
+      private def self.stop_if_full!(name : String) : Nil
+        return unless ScratchSpace.low?
+        raise CapacityError.new("stopped copying #{name} because the host is down to its last #{Backups.human_bytes(ScratchSpace::FLOOR)} of free space")
       end
 
       private def self.forget_checkpoint(vm : String, decided : Bool, made : String?, copied : Bool, reporter : Jobs::Reporter) : Nil

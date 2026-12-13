@@ -721,6 +721,7 @@ module Hotdish
             Group.new("retention", "What to keep", retention_text(schedule), schedule.uses_defaults?("retention")),
             Group.new("size_limit", "Space limit", size_text(schedule, stored), schedule.uses_defaults?("size_limit")),
             Group.new("full_every", "Full copies", full_every_text(schedule), schedule.uses_defaults?("full_every")),
+            Group.new("copy", "Upload", copy_text(schedule), schedule.uses_defaults?("copy")),
           ]
         end
 
@@ -736,6 +737,10 @@ module Hotdish
           return "Every backup is a full copy." if days <= 0
           every = days == 1 ? "every day" : "every #{days} days"
           "A full copy #{every}, with changes only in between."
+        end
+
+        def self.copy_text(schedule : BK::Schedule) : String
+          schedule.stream? ? "Streams straight to S3." : "Copies on the host first, then uploads to S3."
         end
 
         def self.drill_text(schedule : BK::Schedule) : String
