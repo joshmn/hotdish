@@ -121,8 +121,8 @@ module Hotdish
         end
 
         def self.day_label(at : Time, now : Time) : String
-          today = Time.local(now.year, now.month, now.day, location: now.location)
-          day = Time.local(at.year, at.month, at.day, location: at.location)
+          today = Time.utc(now.year, now.month, now.day)
+          day = Time.utc(at.year, at.month, at.day)
           case (day - today).days
           when 0 then "Today"
           when 1 then "Tomorrow"
