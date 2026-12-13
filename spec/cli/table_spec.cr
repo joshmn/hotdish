@@ -19,8 +19,8 @@ describe Hotdish::CLI::Table do
     text.lines.last.should eq("one two")
   end
 
-  it "renders only the header when there are no rows" do
-    Hotdish::CLI::Table.render(["a", "b"], [] of Array(String)).should eq("a  b")
+  it "says there's nothing to show when there are no rows" do
+    Hotdish::CLI::Table.render(["a", "b"], [] of Array(String)).should eq("a  b\nnothing to show")
   end
 
   it "tolerates short rows" do

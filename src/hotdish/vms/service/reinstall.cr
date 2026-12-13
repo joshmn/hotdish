@@ -98,14 +98,14 @@ module Hotdish
 
       private def self.begin_reinstall(plan : ReinstallPlan, actor : Audit::Actor) : Int64
         vm = plan.vm
-        params = {"image" => plan.image.name, "address" => plan.address.address}
+        params = {"image" => plan.image.name, "address" => plan.address.address, "was" => vm.status}
         Repo.set_status(vm.id, "provisioning")
         begin
           enqueue_claimed("vm.reinstall", plan.host, vm.id, vm.name, actor, params) do |reporter|
             run_reinstall(plan, actor, reporter)
           end
         rescue error
-          Repo.set_status(vm.id, "ready")
+          Repo.set_status(vm.id, vm.status)
           raise error
         end
       end
@@ -115,6 +115,7 @@ module Hotdish
         host = plan.host
         wiped = false
         begin
+          network = Vlans.network_for(host, plan.spec.network, plan.address.vlan, reporter)
           clear_snapshots(host, vm, reporter)
           commit_reinstall(plan)
           wiped = true
@@ -141,14 +142,14 @@ module Hotdish
           forget_known_hosts(vm, reporter)
           key = Tailscale.auth_key_for(vm.name)
           reporter.log("no Tailscale key is set, so #{vm.name} won't join the tailnet") unless key
-          prepare_ipv6(host, plan.spec.network.copy_with(bridge: vm_bridge(host, vm)), reporter)
-          uuid = host.provision(plan.spec.copy_with(tailscale_auth_key: key), reporter)
+          prepare_ipv6(host, network, reporter)
+          uuid = host.provision(plan.spec.copy_with(tailscale_auth_key: key, network: network), reporter)
           finish_reinstall(host, vm, uuid, plan.image.name, plan.address.address, actor, reporter)
         rescue error
           if wiped
             Repo.set_status(vm.id, "failed")
           else
-            Repo.set_status(vm.id, "ready")
+            Repo.set_status(vm.id, vm.status)
             reporter.log("nothing was wiped, #{vm.name} is as it was")
           end
           Audit.record("vm.reinstalled", actor, vm.name, {"error" => error.message.to_s, "wiped" => wiped.to_s}, Audit::Result::Failed)

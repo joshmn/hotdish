@@ -152,7 +152,7 @@ module Hotdish
           end
 
           def buckets : Hash(Int64, Array(String))
-            entries = items.compact_map(&.backup).select(&.succeeded?).map { |backup| BK::Retention::Entry.new(backup.id, backup.started_time, backup.size_bytes || 0_i64, backup.parent_id) }
+            entries = items.compact_map(&.backup).select(&.succeeded?).map { |backup| BK::Retention::Entry.new(backup.id, backup.started_time, backup.total_bytes, backup.parent_id) }
             BK::Retention.buckets(entries, schedule.keep_daily, schedule.keep_weekly, Time::Location.local, schedule.keep_monthly)
           end
 
@@ -585,7 +585,7 @@ module Hotdish
           return {"secondary", "Never"} unless drill
           day = Time.unix(drill.started_at).to_local.to_s("%b %-d")
           case drill.status
-          when "succeeded"
+          when "passed"
             took = drill.duration_ms.try { |millis| ", booted in #{duration(millis // 1000)}" } || ""
             {"success", "#{day}#{took}"}
           when "running"

@@ -6,12 +6,13 @@ require "./hooks"
 module Hotdish
   module Remote
     class EventApplier
-      ALERT_RULES  = Set{"host_disk", "host_ram", "libvirtd_down", "mdraid_degraded", "backup_failed"}
-      JOB_KINDS    = Set{"backup", "drill", "prune", "restore", "db_backup"}
-      AUDIT_ACTION = /\A(backup|drill|upgrade|host)\.[a-z_]{1,40}\z/
-      RETENTION    = 30 * 86400
-      FIELD_LIMIT  = 4096
-      LOG_LIMIT    = 512 * 1024
+      PANEL_WATCHED = "host_disk"
+      ALERT_RULES   = Set{"host_disk", "host_ram", "libvirtd_down", "mdraid_degraded", "backup_failed"}
+      JOB_KINDS     = Set{"backup", "drill", "prune", "restore", "db_backup"}
+      AUDIT_ACTION  = /\A(backup|drill|upgrade|host)\.[a-z_]{1,40}\z/
+      RETENTION     = 30 * 86400
+      FIELD_LIMIT   = 4096
+      LOG_LIMIT     = 512 * 1024
 
       getter hours = Set(Int64).new
 
@@ -260,6 +261,7 @@ module Hotdish
       private def alert(event : Protocol::Event) : Nil
         payload = Protocol::AlertEvent.from_json(event.payload.to_json)
         return unless ALERT_RULES.includes?(payload.rule_key)
+        return if payload.op == "fire" && payload.rule_key == PANEL_WATCHED
         subject = own_subject(payload.subject)
         case payload.op
         when "fire"    then Monitoring::Alerts.fire(payload.rule_key, subject, payload.message[0, FIELD_LIMIT], @host_id)

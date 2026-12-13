@@ -4,6 +4,7 @@ require "../host/panel_types"
 module Hotdish
   class FakeHost < Host
     property panel_install_error : String? = nil
+    property panel_install_lost = false
     property panel_installs = [] of String
     property panel_removed = 0
 
@@ -28,6 +29,7 @@ module Hotdish
         raise Error.new("the panel didn't install on #{@name}: #{problem}")
       end
       @panel_installs << upload_id
+      raise AgentUnavailable.new("#{@name} didn't answer install_panel before it timed out") if @panel_install_lost
       PanelInstalled.new("the panel is running on #{@name}", "imported the panel\nstarted hotdish-panel\nthe panel answers on 127.0.0.1:8040")
     end
 

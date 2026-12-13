@@ -48,7 +48,7 @@ module Hotdish
 
           def describe : String
             if dhcp4
-              "#{nic} gets its address by DHCP"
+              addresses.empty? ? "#{nic} gets its address by DHCP" : "#{nic} gets its address by DHCP and also has #{addresses.join(", ")}"
             else
               "#{nic} has the fixed address #{addresses.join(", ")}"
             end
@@ -126,7 +126,8 @@ module Hotdish
           if !dhcp4 && addresses.empty?
             raise Failure.new("#{nic} has no fixed address and isn't set to use DHCP, so Hot Dish doesn't know what to copy onto the bridge")
           end
-          routes = dhcp4 ? [] of Route : static_routes(nic, addresses, parts)
+          addresses.reject! { |address| address.partition('/')[0] == original_ip } if dhcp4 && !has_dynamic
+          routes = static_routes(nic, addresses, parts)
           if !dhcp4 && routes.none? { |route| route.to.in?("0.0.0.0/0", "::/0") }
             raise Failure.new("#{nic} has fixed addresses but no default route, so Hot Dish can't safely copy it onto a bridge")
           end
@@ -329,6 +330,8 @@ module Hotdish
           elsif have.none?(&.includes?('.'))
             return "#{bridge} didn't get an IPv4 address"
           end
+          missing = state.addresses.map(&.partition('/')[0]).reject { |address| have.includes?(address) }
+          return "#{bridge} doesn't have the address #{missing.join(" or ")}" unless missing.empty?
           routes = (parse_array(parts["route4"]? || "", "routes") + parse_array(parts["route6"]? || "", "routes"))
           unless routes.any? { |route| route["dev"]?.try(&.as_s?) == bridge }
             return "#{bridge} doesn't carry the default route"

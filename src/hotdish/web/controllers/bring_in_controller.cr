@@ -73,8 +73,8 @@ module Hotdish
           problem = nil.as(String?)
           begin
             survey = Hotdish::VMs::Import.survey(host_id)
-          rescue error : Hotdish::VMs::Error | Hotdish::Host::Error
-            problem = Presenters::VMPresenter.sentence(error.message)
+          rescue unreadable : Hotdish::VMs::Error | Hotdish::Host::Error
+            problem = Presenters::VMPresenter.sentence(unreadable.message)
           end
           candidate_reasons = {} of String => String
           candidate_notes = {} of String => Array(String)

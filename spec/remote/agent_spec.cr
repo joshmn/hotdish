@@ -101,6 +101,23 @@ describe Hotdish::Remote::Agent do
     end
   end
 
+  it "keeps what guest commands print encrypted on the host" do
+    rig = SpecSupport::AgentRig.new
+    controller = rig.connect
+    SpecSupport.read_frame(controller)
+    controller.send(AProtocol.request("exec", {name: "web01", argv: ["echo", "hunter2"], input: nil, timeout_seconds: 5.0}, "run1"))
+    agent_answer(controller, "run1").as(AProtocol::Response).result.to_json.should contain("hunter2")
+    SpecSupport.eventually { rig.client.commands.raw("run1") }
+    rig.client.commands.raw("run1").not_nil!.should_not contain("hunter2")
+    rig.client.commands.stored("run1").not_nil!.should contain("hunter2")
+  end
+
+  it "won't log in to a mail server without encryption" do
+    smtp = Hotdish::Remote::AgentSmtp.new("mail.test", 25, "none", "hotdish", "secret", "panel@example.com", ["josh@example.com"])
+    channel = Hotdish::Remote::AgentChannel.new("Mail", "email", "", "")
+    expect_raises(Hotdish::Remote::Error, /needs encryption/) { Hotdish::Remote::Agent::ChannelNotifier.new.email(smtp, channel, "down", "it's down") }
+  end
+
   describe Hotdish::Remote::Agent::CommandStore do
     it "claims once, returns stored responses and expires after 24 hours" do
       store = Hotdish::Remote::Agent::CommandStore.new(SpecSupport.agent_database)

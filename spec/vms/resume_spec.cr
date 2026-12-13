@@ -97,6 +97,18 @@ describe "picking vm jobs back up after a panel restart" do
     Hotdish.db.reader.query_one("SELECT details FROM audit_log WHERE action = 'vm.reinstalled' ORDER BY id DESC LIMIT 1", as: String).should contain("uuid-new")
   end
 
+  it "lets the extra addresses through after a create that outlived the panel" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    host.add_domain("web01")
+    vm_id, job_id = resumable_vm
+    Hotdish::VMs::IpPool.reserve(1_i64, vm_id, nil, false)
+    resume_with(job_id, Hotdish::Jobs::Resume::Outcome.new(JSON::Any.new("uuid-web01")))
+    wait_finished(job_id).status.should eq("succeeded")
+    host.filters.last[2].size.should eq(2)
+    host.written[Hotdish::VMs::Netplan::PATH][0].should contain("10.0.0.3/28")
+  end
+
   it "leaves held jobs to the resume and reconciles them through the fallback" do
     VMSpec.setup
     VMSpec.seed_pool

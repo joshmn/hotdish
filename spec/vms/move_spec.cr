@@ -327,6 +327,60 @@ describe Hotdish::VMs::Move do
       SpecSupport.free_slots(held)
     end
 
+    it "puts everything back when it's cancelled while another move goes into the same server" do
+      source, target = MoveSpec.setup
+      vm = MoveSpec.vm
+      gate = Hotdish::VMs::Move::Gate.for(2_i64)
+      gate.acquire(Hotdish::Jobs::MemoryReporter.new, "rack")
+      begin
+        job_id = Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor)
+        sleep 30.milliseconds
+        Hotdish::Jobs.cancel(job_id).should be_true
+        job = MoveSpec.job(job_id)
+        job.status.should eq("cancelled"), job.log
+      ensure
+        gate.release
+      end
+      Hotdish::VMs::Moving.active?(vm.id).should be_false
+      Hotdish.db.reader.query_one("SELECT state FROM ips WHERE address = '10.0.1.2'", as: String).should eq("free")
+      source.domain("app1").not_nil!.state.should eq(Hotdish::HostTypes::DomainState::Running)
+      target.domain("app1").should be_nil
+    end
+
+    it "still finishes when a step after the switch breaks" do
+      source, target = MoveSpec.setup
+      vm = MoveSpec.vm
+      Hotdish::VMs::Move.hosts_changed = ->(_host_id : Int64) { raise "boom" }
+      job = MoveSpec.job(Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor))
+      job.status.should eq("succeeded"), job.log
+      job.log.should contain("boom")
+      Hotdish::VMs::Moving.active?(vm.id).should be_false
+      Hotdish::VMs::Repo.find!(vm.id).host_id.should eq(2)
+      source.domain("app1").should be_nil
+      target.domain("app1").should_not be_nil
+    end
+
+    it "keeps a queued move's vm locked after a panel restart" do
+      MoveSpec.setup
+      vm = MoveSpec.vm
+      held = SpecSupport.hold_slots(2_i64)
+      address = Hotdish::VMs::IpPool.reserve(2_i64, vm.id, nil, false)
+      params = {"address_id" => address.id.to_s, "links" => "198.51.100.20"}.to_json
+      job_id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, actor, params) VALUES (1, ?, 'app1', 'vm.move', 'waiting', 'josh', ?)", vm.id, params).last_insert_id
+      Hotdish.db.writer.exec("INSERT INTO job_slots (job_id, host_id) VALUES (?, 2)", job_id)
+      Hotdish.db.writer.exec("INSERT INTO vm_moves (vm_id, vm_name, job_id, source_host_id, target_host_id, address_id) VALUES (?, 'app1', ?, 1, 2, ?)", vm.id, job_id, address.id)
+      Hotdish::VMs::Move.install_waiting
+      Hotdish::Jobs::Slots.resume_on_boot.should eq(1)
+      expect_raises(Hotdish::VMs::BusyError) { Hotdish::VMs::Service.update_notes(vm, "hi", VMSpec.actor) }
+      Hotdish::Jobs.cancel(job_id).should be_true
+      MoveSpec.job(job_id).status.should eq("cancelled")
+      Hotdish::VMs::Locks.busy?(1_i64, "app1").should be_false
+      Hotdish::VMs::Moving.active?(vm.id).should be_false
+    ensure
+      SpecSupport.free_slots(held) if held
+      Hotdish::Jobs::Slots.unregister("vm.move")
+    end
+
     it "keeps a stopped vm stopped" do
       source, target = MoveSpec.setup
       vm = MoveSpec.vm
@@ -450,6 +504,20 @@ describe Hotdish::VMs::Move do
       Hotdish::VMs::Reconciler.reconcile_job(Hotdish::Jobs.find(job_id).not_nil!)
       source.domain("app1").should be_nil
       Hotdish.db.reader.query_one("SELECT state FROM vm_moves WHERE job_id = ?", job_id, as: String).should eq("done")
+      Hotdish::Jobs.find(job_id).not_nil!.status.should eq("succeeded")
+      Hotdish::Backups::ChainReset.at(vm.id).not_nil![1].should eq("moved")
+      MoveSpec.audit("vm.moved").map(&.[0]).should eq(["ok"])
+    end
+
+    it "clears moves that an earlier version left unfinished" do
+      MoveSpec.setup
+      vm = MoveSpec.vm
+      address = Hotdish::VMs::IpPool.reserve(2_i64, vm.id, nil, false)
+      job_id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, actor) VALUES (1, ?, 'app1', 'vm.move', 'cancelled', 'josh')", vm.id).last_insert_id
+      Hotdish.db.writer.exec("INSERT INTO vm_moves (vm_id, vm_name, job_id, source_host_id, target_host_id, address_id) VALUES (?, 'app1', ?, 1, 2, ?)", vm.id, job_id, address.id)
+      Hotdish::VMs::Reconciler.run_on_boot
+      Hotdish::VMs::Moving.active?(vm.id).should be_false
+      Hotdish.db.reader.query_one("SELECT state FROM ips WHERE id = ?", address.id, as: String).should eq("free")
     end
   end
 end

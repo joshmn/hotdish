@@ -53,6 +53,11 @@ module Hotdish
       end
 
       def self.update(key : String, threshold : Float64?, duration_seconds : Int32?, enabled : Bool, actor : Audit::Actor) : Rule
+        save([checked(key, threshold, duration_seconds, enabled)], actor)
+        find(key).not_nil!
+      end
+
+      def self.checked(key : String, threshold : Float64?, duration_seconds : Int32?, enabled : Bool) : Rule
         rule = find(key) || raise ValidationError.new("there's no alert rule called #{key}")
         threshold = rule.threshold if threshold.nil? || !has_threshold?(rule)
         duration = duration_seconds || rule.duration_seconds
@@ -64,15 +69,24 @@ module Hotdish
           least = Checkins.least_offline_seconds
           raise ValidationError.new("#{rule.name}: has to be at least #{least} seconds, 3 times how often hosts check in (every #{Checkins.heartbeat_seconds} seconds). To go lower, make hosts check in more often under System, Defaults, Check-ins.") if threshold < least
         end
-        Hotdish.db.writer.exec(<<-SQL, threshold, duration, enabled ? 1 : 0, key)
-          UPDATE alert_rules SET threshold = ?, duration_seconds = ?, enabled = ?, updated_at = unixepoch() WHERE key = ?
-          SQL
-        Audit.record("alert_rule.update", actor, target: "rule:#{key}", details: {
-          "threshold"        => threshold.try { |value| Monitoring.number_text(value) } || "",
-          "duration_seconds" => duration.to_s,
-          "enabled"          => enabled.to_s,
-        })
-        find(key).not_nil!
+        rule.copy_with(threshold: threshold, duration_seconds: duration, enabled: enabled)
+      end
+
+      def self.save(rules : Array(Rule), actor : Audit::Actor) : Nil
+        Hotdish.db.transaction do |conn|
+          rules.each do |rule|
+            conn.exec(<<-SQL, rule.threshold, rule.duration_seconds, rule.enabled ? 1 : 0, rule.key)
+              UPDATE alert_rules SET threshold = ?, duration_seconds = ?, enabled = ?, updated_at = unixepoch() WHERE key = ?
+              SQL
+          end
+        end
+        rules.each do |rule|
+          Audit.record("alert_rule.update", actor, target: "rule:#{rule.key}", details: {
+            "threshold"        => rule.threshold.try { |value| Monitoring.number_text(value) } || "",
+            "duration_seconds" => rule.duration_seconds.to_s,
+            "enabled"          => rule.enabled.to_s,
+          })
+        end
       end
     end
   end

@@ -90,7 +90,11 @@ module Hotdish
       end
 
       def self.record_applied(vm_id : Int64, rules : Array(HostTypes::FirewallRule)?) : Nil
-        Hotdish.db.writer.exec(<<-SQL, vm_id, rules.try(&.to_json))
+        record_applied(Hotdish.db.writer, vm_id, rules)
+      end
+
+      def self.record_applied(conn : DB::Database | DB::Connection, vm_id : Int64, rules : Array(HostTypes::FirewallRule)?) : Nil
+        conn.exec(<<-SQL, vm_id, rules.try(&.to_json))
           INSERT INTO vm_firewall_state (vm_id, applied, error, updated_at) VALUES (?, ?, NULL, unixepoch())
           ON CONFLICT (vm_id) DO UPDATE SET applied = excluded.applied, error = NULL, updated_at = excluded.updated_at
           SQL

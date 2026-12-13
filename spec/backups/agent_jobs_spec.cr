@@ -227,6 +227,22 @@ describe Hotdish::Backups::AgentJobs do
     drills.first.backup_id.should eq(rows(vm_id).first.id)
   end
 
+  it "clears the alerts when a drill the panel gave up on passes" do
+    rack, _ = setup_hosts
+    vm_id = BackupSpecSupport.add_vm("web01", rack)
+    job = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, params, actor) VALUES (?, ?, 'web01', 'drill', 'failed', '{}', 'josh')", rack, vm_id).last_insert_id
+    drill_id = Hotdish::Backups::Store.insert_drill(vm_id, nil)
+    Hotdish::Backups::Store.attach_drill_job(drill_id, job)
+    Hotdish::Backups::Store.finish_drill(drill_id, "failed", "the agent went quiet")
+    {"drill_failed", "drill_overdue"}.each { |rule| Hotdish::Monitoring::Alerts.fire(rule, "vm:web01", "x", rack) }
+    event = AgentProtocol::JobEvent.new("status", nil, status: "succeeded", kind: "drill", vm_name: "web01", ref: "d1", result: JSON.parse("{}"))
+    Hotdish::Backups::AgentJobs.record(rack, job, event)
+    Hotdish::Backups::Store.drills(vm_id).first.status.should eq("passed")
+    BackupSpecSupport.resolved?("drill_failed", "vm:web01").should be_true
+    BackupSpecSupport.resolved?("drill_overdue", "vm:web01").should be_true
+    Hotdish.db.reader.query_one("SELECT actor FROM audit_log WHERE action = 'backup.drill_result'", as: String).should eq("josh")
+  end
+
   it "ignores database backups from an agent" do
     rack, _ = setup_hosts
     vm_id = BackupSpecSupport.add_vm("web01", rack)

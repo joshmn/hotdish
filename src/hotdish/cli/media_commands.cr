@@ -191,6 +191,7 @@ module Hotdish
         options.ram_mb.try { |value| body["ram_mb"] = JSON::Any.new(value) }
         options.disk_gb.try { |value| body["disk_gb"] = JSON::Any.new(value) }
         options.address.try { |value| body["address"] = JSON::Any.new(value) }
+        body["firewalls"] = JSON::Any.new(options.firewalls.map { |value| JSON::Any.new(value) }) unless options.firewalls.empty?
         api = ClientCommands.client
         ClientCommands.job_result(api, api.post("/api/v1/vms/iso", body), options.wait, options.json, "creating #{options.name} from #{options.iso}")
       end

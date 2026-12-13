@@ -1,6 +1,7 @@
 require "../move"
 require "../limits"
 require "../service/config"
+require "./finish"
 
 module Hotdish
   module VMs
@@ -49,9 +50,9 @@ module Hotdish
           gate = Gate.for(@target.id)
           acquired = false
           begin
-            gate.acquire(@reporter, @target.name)
-            acquired = true
             begin
+              gate.acquire(@reporter, @target.name)
+              acquired = true
               before_switch
             rescue error
               roll_back(error)
@@ -330,47 +331,16 @@ module Hotdish
             {"metrics_1m", "metrics_1h", "bandwidth_daily"}.each do |table|
               conn.exec("UPDATE OR REPLACE #{table} SET host_id = ? WHERE host_id = ? AND subject = ?", @target.id, @source.id, subject)
             end
+            @firewall.try { |rules| Firewalls::Repo.record_applied(conn, @vm.id, rules) }
             conn.exec("UPDATE vm_moves SET state = 'switched' WHERE id = ?", @move_id)
           end
         end
 
         private def after_switch : Nil
-          @firewall.try { |rules| Firewalls::Repo.record_applied(@vm.id, rules) }
-          Backups::ChainReset.mark(@vm.id, "moved")
-          Limits.reapply(@target, @vm.id, @reporter) unless Limits.for(@vm.id).none?
-          Service.reapply_autostart(@target, @vm.id, @reporter)
           @reporter.log("#{name} now runs on #{@target.name} at #{address_words}")
           @reporter.log(manual_settings) if @manual
-          Audit.record("vm.moved", @actor, name, details)
-          notify(@source.id)
-          notify(@target.id)
-          Vlans.cleanup_unused(@source.id, @actor)
-          @reporter.phase("removing the old copy from #{@source.name}")
-          begin
-            @source.move_discard(name, true, @files)
-            @reporter.log("removed the old copy of #{name} and its #{(@files.try(&.size) || 1) > 1 ? "disk files" : "disk"} from #{@source.name}")
-          rescue error : Host::Error
-            @reporter.log(Move.leftover_message(name, @source.name, error.message))
-          end
-          forget_old_address
-          Moving.finish(@move_id, "done")
-          Repo.publish_state(@vm.id)
-          Events.publish("vm:#{name}", "moved", {host_id: @target.id, host: @target.name, address: @address.address, ipv6: @address6.try(&.address)})
-        end
-
-        private def notify(host_id : Int64) : Nil
-          Move.hosts_changed.call(host_id)
-        rescue error
-          Log.warn { "couldn't tell host #{host_id} about the move: #{error.message}" }
-        end
-
-        private def forget_old_address : Nil
-          path = Keys.known_hosts_path
-          return unless File.exists?(path)
-          @old_addresses.each { |entry| Shell.run("ssh-keygen", ["-R", entry, "-f", path]) }
-          File.delete?("#{path}.old")
-        rescue error
-          Log.warn { "couldn't clean known_hosts after moving #{name}: #{error.message}" }
+          move = Moving.find?(@move_id) || raise Error.new("#{name} moved, but its move record is gone")
+          Finish.new(move, @vm, @actor, @reporter, details, @old_addresses, @files).call
         end
 
         private def roll_back(error : Exception) : Nil

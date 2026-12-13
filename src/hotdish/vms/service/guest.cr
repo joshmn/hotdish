@@ -60,7 +60,11 @@ module Hotdish
             raise Error.new(Reservations.refusal(current.name, pending.address))
           end
           ipv6 = (address.presence.try { |text| IPv6.family(text) } || family || 4) == 6
-          if IpPool.addresses_for(current.id).size >= Networking::MAX_ADDRESSES
+          held = IpPool.addresses_for(current.id)
+          if held.empty?
+            raise ValidationError.new("Hot Dish doesn't know which addresses #{current.name} already uses, so adding one from here would cut the others off. Add it inside #{current.name} instead")
+          end
+          if held.size >= Networking::MAX_ADDRESSES
             raise ValidationError.new("#{current.name} already has #{Networking::MAX_ADDRESSES} addresses, which is as many as a VM can have")
           end
           raise ValidationError.new(host.ipv6_update_message) if ipv6 && !host.ipv6?

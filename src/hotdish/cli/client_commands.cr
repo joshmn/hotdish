@@ -482,8 +482,7 @@ module Hotdish
         if raw
           puts json.to_pretty_json
         else
-          text = yield json
-          puts text.includes?('\n') ? text : "#{text}\nnothing to show"
+          puts yield(json)
         end
         0
       end

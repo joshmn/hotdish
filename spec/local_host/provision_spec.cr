@@ -218,6 +218,15 @@ describe "Hotdish::LocalHost#provision" do
     harness.reporter.lines.any?(&.includes?("leaving it attached")).should be_true
   end
 
+  it "keeps the seed disk when it can't read the vm's disks" do
+    harness = SpecSupport::Harness.new
+    harness.runner.on("virsh", "-c", "qemu:///system", "domblklist", stderr: "error: timed out", exit_code: 1)
+    harness.host.provision(SpecSupport::Builders.spec, harness.reporter)
+    File.exists?(File.join(Hotdish::Paths.seeds, "web01", "seed.iso")).should be_true
+    harness.reporter.lines.any?(&.includes?("leaving the seed disk attached")).should be_true
+    harness.reporter.lines.none?(&.includes?("seed disk detached")).should be_true
+  end
+
   it "ejects the cdrom target from the domain" do
     harness = SpecSupport::Harness.new
     harness.host.provision(SpecSupport::Builders.spec, harness.reporter)

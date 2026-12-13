@@ -588,7 +588,7 @@ module Hotdish
           interface = DomainXml::Interface.new("network", DRILL_NETWORK)
           define_and_start(request, client, Mac.random, interface, false, reporter)
           maybe_wait_for_agent(request, name, reporter)
-          reporter.log("drill VM #{name} booted and the guest agent answered")
+          reporter.log(request.wait_for_agent ? "drill VM #{name} booted and the guest agent answered" : "drill VM #{name} started")
         ensure
           reporter.log("removing drill VM #{name}")
           discard_domain(name, disk, request)

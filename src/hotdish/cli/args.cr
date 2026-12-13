@@ -301,6 +301,9 @@ module Hotdish
         if iso && (extra_ipv4 || extra_ipv6 || !extra_addresses.empty?)
           raise UsageError.new("--extra-ipv4, --extra-ipv6 and --extra-ip don't go with --iso, add addresses once it's installed")
         end
+        if iso && (!ssh_keys.empty? || !private_networks.empty?)
+          raise UsageError.new("--ssh-key and --private-network don't go with --iso, set them up once it's installed")
+        end
         VMCreate.new(name, vcpus, ram, disk, address, image, scripts, host, baseline, protect, wait, json, password, ssh_password, ip_version, address6, os, iso, drivers, system, firmware, tpm, extra_ipv4, extra_ipv6, extra_addresses, no_ssh_keys ? [] of String : (ssh_keys.empty? ? nil : ssh_keys), firewalls, private_networks)
       end
 

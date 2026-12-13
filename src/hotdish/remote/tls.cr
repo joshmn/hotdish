@@ -50,7 +50,6 @@ module Hotdish
           tcp.write_timeout = timeout
           tcp.tcp_nodelay = true
           ssl = OpenSSL::SSL::Socket::Client.new(tcp, context: context, sync_close: true)
-          tcp.read_timeout = nil
           ssl
         rescue error
           tcp.close
@@ -81,6 +80,7 @@ module Hotdish
           raise Error.new("the websocket handshake answer didn't check out") unless response.headers["Sec-WebSocket-Accept"]? == HTTP::WebSocket::Protocol.key_challenge(key)
           socket = BoundedWebSocket.new(HTTP::WebSocket::Protocol.new(ssl, masked: true, sync_close: true))
           socket.max_message = max_message
+          ssl.read_timeout = nil
           socket
         rescue error
           ssl.close rescue nil

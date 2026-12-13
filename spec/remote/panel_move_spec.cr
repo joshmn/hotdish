@@ -127,6 +127,30 @@ describe "moving the panel onto a host" do
     handed.should be_empty
   end
 
+  it "takes the new panel back off when the host stops answering during the install, and keeps the old address" do
+    SpecSupport.remote_paths
+    quiet_panel_move
+    Hotdish::Settings.set("agent.public_url", "https://old.example.com:8041")
+    rig = PanelRig.new
+    rig.start
+    rig.host.panel_install_lost = true
+    job = finished(Hotdish::Remote::PanelMove.start(rig.host_id, "100.64.0.9", josh, rig.registry))
+    job.status.should eq("failed")
+    job.log.should contain("took the new panel back off rack")
+    rig.host.panel_removed.should eq(1)
+    Hotdish::Settings.string("agent.public_url").should eq("https://old.example.com:8041")
+  end
+
+  it "suggests an address that works for every kind of host address" do
+    suggest = ->(address : String) { Hotdish::Remote::PanelMove.default_address(Hotdish::Remote::PanelMove::Target.new(2_i64, "rack", address)) }
+    suggest.call("2001:db8::5").should eq("[2001:db8::5]:8041")
+    suggest.call("[2001:db8::5]:22").should eq("[2001:db8::5]:8041")
+    suggest.call("203.0.113.9:22").should eq("203.0.113.9:8041")
+    suggest.call("https://rack.example.com:99").should eq("rack.example.com:8041")
+    suggest.call("rack.example.com").should eq("rack.example.com:8041")
+    suggest.call("").should eq("")
+  end
+
   it "takes the new panel back off the host when it never answers" do
     SpecSupport.remote_paths
     handed = quiet_panel_move(answers: false)

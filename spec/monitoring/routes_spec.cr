@@ -157,6 +157,13 @@ describe Hotdish::Web::Controllers::MonitoringController do
       Hotdish::Monitoring::Rules.find("host_disk").not_nil!.threshold.should eq 85.0
     end
 
+    it "saves none of the rules when a later one is refused" do
+      response = call_route("POST", "/monitoring/rules", "threshold_host_disk=90&enabled_host_disk=1&duration_host_ram=7200&enabled_host_ram=1")
+      response.body.should contain "3600"
+      Hotdish::Monitoring::Rules.find("host_disk").not_nil!.threshold.should eq 85.0
+      Hotdish.db.reader.query_one("SELECT COUNT(*) FROM audit_log WHERE action = 'alert_rule.update'", as: Int64).should eq 0
+    end
+
     it "re-renders when a duration is out of range" do
       response = call_route("POST", "/monitoring/rules", "duration_host_ram=7200&enabled_host_ram=1")
       response.status.should eq 200

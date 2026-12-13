@@ -95,7 +95,7 @@ module Hotdish
         def update_rules : String
           body = RequestData.form(context)
           rules = Hotdish::Monitoring::Rules.all
-          changes = [] of {Hotdish::Monitoring::Rule, Float64?, Int32?, Bool}
+          changes = [] of Hotdish::Monitoring::Rule
           begin
             rules.each do |rule|
               threshold_text = (body["threshold_#{rule.key}"]? || "").strip
@@ -104,9 +104,9 @@ module Hotdish
               duration = duration_text.empty? ? nil : (duration_text.to_i? || raise Hotdish::Monitoring::ValidationError.new("#{rule.name}: the duration has to be a whole number of seconds"))
               enabled = body.has_key?("enabled_#{rule.key}")
               changed = enabled != rule.enabled || (threshold && threshold != rule.threshold) || (duration && duration != rule.duration_seconds)
-              changes << {rule, threshold, duration, enabled} if changed
+              changes << Hotdish::Monitoring::Rules.checked(rule.key, threshold, duration, enabled) if changed
             end
-            changes.each { |(rule, threshold, duration, enabled)| Hotdish::Monitoring::Rules.update(rule.key, threshold, duration, enabled, actor(context)) }
+            Hotdish::Monitoring::Rules.save(changes, actor(context))
             redirect_with(context, "/monitoring/rules", "success", changes.empty? ? "Nothing changed, so nothing was saved." : "Saved #{changes.size} rule#{changes.size == 1 ? "" : "s"}.")
           rescue error : Hotdish::Monitoring::ValidationError
             page_rules(error.message, form_values)

@@ -72,4 +72,18 @@ describe Hotdish::Doctor do
     runner.on("zfs", ["list"], stdout: "tank\t/tank\tyes\tlz4\t128K\n")
     Hotdish::Doctor.zfs_check("/var/lib/hotdish/host").should be_nil
   end
+
+  it "clears alerts for checks that pass or stopped being reported" do
+    runner = Hotdish::Shell.runner.as(SpecSupport::FakeRunner)
+    {"doctor:zfs-storage", "doctor:controller-storage", "vm:web01"}.each { |subject| Hotdish::Monitoring::Alerts.fire("host_drift", subject, "x") }
+    Hotdish::Doctor.alert_pass
+    firing = Hotdish::Monitoring::Alerts.firing_for("host_drift").map(&.subject)
+    firing.should contain("vm:web01")
+    firing.should contain("doctor:controller-storage-disk")
+    firing.should_not contain("doctor:zfs-storage")
+    firing.should_not contain("doctor:controller-storage")
+    runner.on("df", stdout: "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/vda1 1000 100 900 10% /\n")
+    Hotdish::Doctor.alert_pass
+    Hotdish::Monitoring::Alerts.firing_for("host_drift").map(&.subject).should_not contain("doctor:controller-storage-disk")
+  end
 end

@@ -34,9 +34,7 @@ module Hotdish
         Dir.mkdir_p(Paths.etc)
         Remote::Export.copy(File.join(staging, "etc", "secret.key"), Paths.secret_key)
         File.chmod(Paths.secret_key, 0o600) if File.exists?(Paths.secret_key)
-        File.delete?(Paths.database)
-        File.delete?("#{Paths.database}-wal")
-        File.delete?("#{Paths.database}-shm")
+        remove_database
         Remote::Export.copy(database, Paths.database)
         File.chmod(Paths.database, 0o600)
         Remote::Export.copy_tree(File.join(staging, "controller", "keys"), Paths.keys)
@@ -106,7 +104,7 @@ module Hotdish
           compressed = File.join(work, "db.zst")
           File.open(encrypted, "w", perm: 0o600) { |file| client.download_stream(latest, file) { |_done, _total| } }
           Shell.run!("age", ["-d", "-i", Keys.age_identity_path, "-o", compressed, encrypted])
-          File.delete?(Paths.database)
+          remove_database
           Shell.run!("zstd", ["-d", "-q", "-f", compressed, "-o", Paths.database])
           File.chmod(Paths.database, 0o600)
         ensure
@@ -127,6 +125,10 @@ module Hotdish
           secret_key: ask.call("HOTDISH_S3_SECRET_KEY", "secret key", true),
           path_style: (ENV["HOTDISH_S3_PATH_STYLE"]? || "false") == "true"
         )
+      end
+
+      def self.remove_database : Nil
+        ["", "-wal", "-shm"].each { |suffix| File.delete?(Paths.database + suffix) }
       end
 
       private def self.write_secret(path : String, content : String) : Nil

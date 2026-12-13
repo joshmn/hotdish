@@ -5,6 +5,7 @@ require "./service"
 require "./move"
 require "./rescue"
 require "../firewalls"
+require "../backups/drill_leftovers"
 
 module Hotdish
   module VMs
@@ -15,11 +16,16 @@ module Hotdish
 
       def self.run_on_boot : Nil
         Jobs.orphaned.each { |job| reconcile_safely(job) if Hosts.get?(job.host_id) }
+        Move.settle_leftovers
+        Service.clear_stranded_imports(boot_at)
+        Hosts.all.each { |host| Backups::DrillLeftovers.sweep(host.id) }
       end
 
       def self.reconcile_host(host_id : Int64) : Nil
         return unless Hosts.get?(host_id)
         Jobs.orphaned.each { |job| reconcile_safely(job) if job.host_id == host_id }
+        Move.settle_leftovers(host_id)
+        Backups::DrillLeftovers.sweep(host_id)
       end
 
       def self.reconcile_job(job : Jobs::Job) : Nil
@@ -50,7 +56,7 @@ module Hotdish
           when "vm.reinstall"
             if vm.uuid
               reporter.log("the reinstall stopped before it wiped the disk, so #{vm.name} is as it was")
-              Repo.set_status(vm.id, "ready")
+              Repo.set_status(vm.id, Service.status_before_reinstall(job))
             else
               reporter.log("the reinstall stopped partway through. Clean up #{vm.name} and create it again")
               Repo.set_status(vm.id, "failed")
@@ -62,12 +68,16 @@ module Hotdish
           when "vm.add_ip"
             settle_added_ip(vm, job, reporter)
           when "vm.move"
-            Move.settle_interrupted(vm, job, reporter)
+            if Move.settle_interrupted(vm, job, reporter)
+              Jobs.finish(job.id, "succeeded")
+              return
+            end
           when "vm.rescue", "vm.rescue_boot", "vm.rescue_leave"
             Rescue.interrupted(vm, reporter)
           end
           Audit.record(job.kind, job.audit_actor, vm.name, {"error" => INTERRUPTED, "job_id" => job.id.to_s}, Audit::Result::Failed)
         end
+        Service.settle_import(job, reporter) if job.kind == "vm.import"
         Jobs.finish(job.id, "failed", INTERRUPTED)
         resume_firewall(job, reporter) if job.kind.in?("vm.firewall", "firewall.apply")
       end

@@ -98,6 +98,13 @@ describe Hotdish::Web::Presenters::Upcoming do
     Hotdish::Web::Presenters::Upcoming.time_label(items.last.at, NOW).should eq("Tomorrow, 9:15 AM")
   end
 
+  it "says tomorrow on the day the clocks go forward" do
+    chicago = Time::Location.load("America/Chicago")
+    now = Time.local(2026, 3, 8, 12, 0, 0, location: chicago)
+    Hotdish::Web::Presenters::Upcoming.hour_label(Time.local(2026, 3, 9, 9, 0, 0, location: chicago), now).should eq("Tomorrow, 9 AM")
+    Hotdish::Web::Presenters::Upcoming.hour_label(Time.local(2026, 3, 8, 18, 0, 0, location: chicago), now).should eq("Today, 6 PM")
+  end
+
   it "shows the upcoming tab with plain times in the panel's local time" do
     configure_s3
     vm = old_vm("web01")

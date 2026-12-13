@@ -67,9 +67,17 @@ module Hotdish
         if params["mode"]? == "new"
           host = Hosts.get?(job.host_id) || raise Error.new("the host for #{name} isn't connected")
           address_id = Hotdish.db.reader.query_one?("SELECT id FROM ips WHERE vm_id = ? AND state IN ('reserved', 'used') ORDER BY is_primary DESC, id LIMIT 1", vm_id, as: Int64)
-          Service.settle_restore_new(vm_id, name, address_id, host, backup_id, actor, reporter) { outcome.value! }
+          Service.settle_restore_new(vm_id, name, address_id, host, backup_id, actor, reporter) do
+            outcome.value!
+            network = VMs::Repo.find?(vm_id).try { |vm| VMs::Networking.network_spec_for(vm.id, vm.mac, VMs::Service.bridge_for(host)) }
+            network.try { |spec| Service.finish_network(host, vm_id, spec, reporter) }
+          end
         else
-          Service.settle_restore_in_place(vm_id, name, backup_id, actor) { outcome.value! }
+          Service.settle_restore_in_place(vm_id, name, backup_id, actor) do
+            outcome.value!
+            Store.backup(backup_id).try { |backup| Service.record_restored(vm_id, backup) }
+          end
+          Hosts.get?(job.host_id).try { |host| Service.reapply_settings(host, vm_id, reporter) }
         end
       end
 

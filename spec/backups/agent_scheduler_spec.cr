@@ -298,7 +298,6 @@ describe Hotdish::Remote::ConfigBuilder do
   it "sends a host its schedules, the age recipient and s3 in config sync" do
     BackupSpecSupport.reset
     BackupSpecSupport.configure_s3
-    Hotdish::Settings.set("backup.age_public_key", "age1panelkey")
     rack = Hotdish.db.writer.exec("INSERT INTO hosts (name, kind) VALUES ('rack', 'remote')").last_insert_id
     mine = BackupSpecSupport.add_vm("web01", rack)
     quiet = BackupSpecSupport.add_vm("web02", rack)
@@ -316,10 +315,31 @@ describe Hotdish::Remote::ConfigBuilder do
     entry.keep_daily.should eq(9)
     entry.keep_weekly.should eq(3)
     entry.full_every_days.should eq(Hotdish::Settings.int("backup.full_every_days"))
-    config.age_recipient.should eq("age1panelkey")
+    config.age_recipient.should eq(BackupSpecSupport::AGE_RECIPIENT)
     config.s3.not_nil!.bucket.should eq("bkt")
     config.s3.not_nil!.prefix.should eq("hotdish")
     Hotdish::Remote::AgentConfig.from_json(config.to_json).schedules.should eq(config.schedules)
+  end
+
+  it "includes vms that never got a schedule row, on the default schedule" do
+    BackupSpecSupport.reset
+    BackupSpecSupport.configure_s3
+    rack = Hotdish.db.writer.exec("INSERT INTO hosts (name, kind) VALUES ('rack', 'remote')").last_insert_id
+    BackupSpecSupport.add_vm("web01", rack)
+    config = Hotdish::Remote::ConfigBuilder.build(rack)
+    config.schedules.map(&.vm_name).should eq(["web01"])
+    config.schedules.first.frequency.should eq(Hotdish::Backups::ScheduleDefaults.frequency)
+  end
+
+  it "still sends the rest of the config when the backup key can't be read" do
+    BackupSpecSupport.reset
+    BackupSpecSupport.configure_s3
+    rack = Hotdish.db.writer.exec("INSERT INTO hosts (name, kind) VALUES ('rack', 'remote')").last_insert_id
+    BackupSpecSupport.add_vm("web01", rack)
+    File.delete(Hotdish::Keys.age_identity_path)
+    config = Hotdish::Remote::ConfigBuilder.build(rack)
+    config.age_recipient.should eq("")
+    config.schedules.size.should eq(1)
   end
 
   it "sends the heavy job limit so a server that loses the panel keeps to it" do

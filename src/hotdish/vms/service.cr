@@ -558,12 +558,15 @@ module Hotdish
           prepare_ipv6(host, network, reporter)
           final_spec = spec.copy_with(tailscale_auth_key: key, network: network)
           uuid = host.provision(final_spec, reporter)
-          Repo.find?(vm_id).try do |created|
-            CachedImages.note_image_id(host.id, created.image_id)
-            finish_extras(host, created, network, reporter, true)
-          end
+          after_provision(host, vm_id, network, reporter)
           uuid
         end
+      end
+
+      private def self.after_provision(host : Host, vm_id : Int64, network : HostTypes::NetworkSpec, reporter : Jobs::Reporter) : Nil
+        created = Repo.find?(vm_id) || return
+        CachedImages.note_image_id(host.id, created.image_id)
+        finish_extras(host, created, network, reporter, true)
       end
 
       def self.complete_create(vm_id : Int64, name : String, address_id : Int64?, address : String, actor : Audit::Actor, reporter : Jobs::Reporter, & : -> String) : Nil

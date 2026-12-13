@@ -282,4 +282,15 @@ describe "backup storage page" do
     reply.body.should contain("Sent in the last 30 days")
     RouteSupport.call("GET", "/backups").body.should contain(%(<a href="/backups/usage">See what uses the space</a>))
   end
+
+  it "says a JSON body is too large instead of calling it malformed" do
+    RouteSupport.setup
+    vm_id = BackupSpecSupport.add_vm("web01")
+    id = RouteSupport.good_backup(vm_id)
+    body = %({"mode":"#{"a" * Amber.settings.params.max_document_body_bytes}"})
+    [RouteSupport.restore_json(id, body), RouteSupport.call("PUT", "/api/v1/vms/web01/backups/schedule", body, json: true)].each do |reply|
+      reply.status.should eq(413)
+      reply.json["error"].as_s.should contain("too large")
+    end
+  end
 end

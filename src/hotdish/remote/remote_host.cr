@@ -150,6 +150,8 @@ module Hotdish
           next unless reporter.cancelled?
           begin
             call("cancel_job", Protocol::Params::CancelJob.new(job_id: job_id), Nil)
+          rescue Host::AgentUnavailable
+            next
           rescue Error
           end
           return

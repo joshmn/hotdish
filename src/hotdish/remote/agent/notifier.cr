@@ -68,6 +68,7 @@ module Hotdish
                  when "none", "off", ""                 then EMail::Client::TLSMode::NONE
                  else                                        EMail::Client::TLSMode::STARTTLS
                  end
+          raise Error.new("smtp login needs encryption, set Encryption to STARTTLS or Implicit TLS on the panel's Integrations page") if mode.none? && !smtp.username.empty?
           config.use_tls(mode)
           config.use_auth(smtp.username, smtp.password) unless smtp.username.empty?
           config.connect_timeout = 10

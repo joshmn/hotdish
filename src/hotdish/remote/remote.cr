@@ -91,13 +91,23 @@ module Hotdish
 
     def self.default_listen(tailscale : String? = tailscale_address, environment : String? = ENV["HOTDISH_AGENT_LISTEN"]?, public : Bool = public?) : String
       if value = environment.try(&.strip).presence
-        has_port = value.matches?(/:\d+\z/) && (value.count(':') == 1 || value.starts_with?('['))
-        return value if has_port
-        return "[#{value}]:#{DEFAULT_PORT}" if value.includes?(':') && !value.starts_with?('[')
-        return "#{value}:#{DEFAULT_PORT}"
+        return with_port(value)
       end
       return "0.0.0.0:#{DEFAULT_PORT}" if public
       "#{tailscale || "127.0.0.1"}:#{DEFAULT_PORT}"
+    end
+
+    def self.with_port(address : String, port : Int32 = DEFAULT_PORT) : String
+      return address if address.matches?(/:\d+\z/) && (address.count(':') == 1 || address.matches?(/\]:\d+\z/))
+      "#{host_for_url(address)}:#{port}"
+    end
+
+    def self.listen_port : Int32
+      configured = Settings.get("agent.listen").to_s.strip.presence || ENV["HOTDISH_AGENT_LISTEN"]?.try(&.strip).presence
+      return DEFAULT_PORT unless configured
+      split_address(with_port(configured))[1]
+    rescue Error
+      DEFAULT_PORT
     end
 
     def self.public_url_for(text : String, port : Int32 = DEFAULT_PORT) : String
@@ -129,7 +139,7 @@ module Hotdish
 
     def self.listen_address : String
       configured = Settings.get("agent.listen").to_s.strip
-      configured.empty? ? default_listen : configured
+      configured.empty? ? default_listen : with_port(configured)
     end
 
     def self.split_address(address : String) : {String, Int32}

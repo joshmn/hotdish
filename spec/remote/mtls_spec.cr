@@ -44,6 +44,35 @@ describe "agent over real mutual TLS" do
     end
   end
 
+  it "gives up on a panel that takes the connection and never answers" do
+    rig = MtlsRig.new
+    server = TCPServer.new("127.0.0.1", 0)
+    spawn do
+      if raw = server.accept?
+        OpenSSL::SSL::Socket::Server.new(raw, Hotdish::Remote::TLS.server(Hotdish::Remote::PKI.server_cert_path, Hotdish::Remote::PKI.server_key_path, Hotdish::Remote::PKI.ca_path))
+        sleep 10.seconds
+      end
+    end
+    begin
+      done = Channel(Exception?).new(1)
+      spawn do
+        Hotdish::Remote::TLS.websocket("127.0.0.1", server.local_address.port, "/agent/control", Hotdish::Remote::TLS.unverified_client, 300.milliseconds)
+        done.send(nil)
+      rescue error
+        done.send(error)
+      end
+      select
+      when error = done.receive
+        error.should be_a(IO::TimeoutError)
+      when timeout(3.seconds)
+        fail "still waiting for an answer"
+      end
+    ensure
+      server.close
+      rig.finish
+    end
+  end
+
   it "refuses a connection without a client certificate" do
     rig = MtlsRig.new
     begin

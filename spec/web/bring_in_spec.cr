@@ -44,4 +44,12 @@ describe "bringing in VMs" do
     browser.get("/vms/web-01/network").body.should_not contain("Take over")
     host.filters.size.should eq(1)
   end
+
+  it "shows why the request failed even when the host can't be read either" do
+    setup_outside
+    Hotdish::Hosts.clear
+    reply = WebBrowser.session.post("/hosts/1/bring-in", {"vms[]" => "web-01", "restart" => "schedule"})
+    reply.body.should contain("Pick a time for the restart")
+    reply.body.should contain("connected")
+  end
 end

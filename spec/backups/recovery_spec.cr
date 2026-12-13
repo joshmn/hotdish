@@ -133,4 +133,43 @@ describe "Hotdish::Backups.recover_on_boot" do
     Hotdish::Backups::Store.backup(id).not_nil!.status.should eq("failed")
     host.cancelled_jobs.should eq(["web01"])
   end
+
+  it "raises an alert for every backup the restart cost" do
+    _, fake = setup
+    vm_id = BackupSpecSupport.add_vm("web01")
+    running_row(vm_id, "web01", 1)
+    Hotdish::Backups::Store.insert_backup(1_i64, nil, "_hotdish", "database", "hotdish/_hotdish/db/20261201T020000Z.db.zst.age")
+    Hotdish::Backups.recover_on_boot
+    BackupSpecSupport.fired("backup_failed").map(&.subject).sort!.should eq(["controller:db", "vm:web01"])
+    fake.close
+  end
+
+  it "raises the alert when a lost agent job's backup didn't finish" do
+    _, fake = setup
+    vm_id = BackupSpecSupport.add_vm("web01")
+    id, _ = running_row(vm_id, "web01", 1)
+    job_id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, actor) VALUES (1, ?, 'web01', 'backup', 'failed', 'system')", vm_id).last_insert_id
+    Hotdish::Backups::Store.attach_job(id, job_id)
+    Hotdish::Backups::Recovery.settle_after_restart(job_id)
+    BackupSpecSupport.fired("backup_failed").first.message.should contain("the panel restarted")
+    fake.close
+  end
+
+  it "keeps the alert when the uploaded backup can't be restored" do
+    _, fake = setup
+    vm_id = BackupSpecSupport.add_vm("web01")
+    id, prefix = running_row(vm_id, "web01", 1)
+    Hotdish::Monitoring::Alerts.fire("backup_failed", "vm:web01", "the last one failed", 1_i64)
+    fake.objects["#{prefix}disk.qcow2.zst.age"] = Bytes.new(1234)
+    orphan = manifest_text(1234).sub(%("extra":{}), %("extra":{},"incremental":true,"parent":"hotdish/web01/20261101T030405Z-99/","parent_checkpoint":"gone"))
+    fake.objects["#{prefix}manifest.json"] = orphan.to_slice
+    Hotdish::Backups.recover_on_boot
+    row = Hotdish::Backups::Store.backup(id).not_nil!
+    row.status.should eq("failed")
+    row.error.to_s.should contain("can't be restored")
+    alerts = Hotdish::Monitoring::Alerts.firing_for("backup_failed")
+    alerts.map(&.subject).should eq(["vm:web01"])
+    alerts.first.message.should contain("can't be restored")
+    fake.close
+  end
 end

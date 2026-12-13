@@ -15,13 +15,15 @@ describe Hotdish::VMs::Drift do
     report.empty?.should be_true
   end
 
-  it "lists unknown domains and ignores drill vms" do
+  it "lists unknown domains and only ignores a drill vm while its drill runs" do
     host = VMSpec.setup
     VMSpec.seed_pool
     host.add_domain("mystery")
     host.add_domain("drill-web01-20261201")
-    report = Hotdish::VMs::Drift.report(1_i64)
-    report.unknown_domains.map(&.name).should eq(["mystery"])
+    job_id = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, status, actor, params) VALUES (1, 'drill', 'running', 'system', ?)", {drill_vm: "drill-web01-20261201"}.to_json).last_insert_id
+    Hotdish::VMs::Drift.report(1_i64).unknown_domains.map(&.name).should eq(["mystery"])
+    Hotdish.db.writer.exec("UPDATE jobs SET status = 'failed' WHERE id = ?", job_id)
+    Hotdish::VMs::Drift.report(1_i64).unknown_domains.map(&.name).should eq(["mystery", "drill-web01-20261201"])
   end
 
   it "lists orphan addresses" do
@@ -83,6 +85,17 @@ describe Hotdish::VMs::Drift do
     Hotdish.db.reader.scalar("SELECT COUNT(*) FROM backup_schedules WHERE vm_id = ?", vm.id).as(Int64).should eq(1)
     Hotdish::VMs::Drift.report(1_i64).unknown_domains.should be_empty
     expect_raises(Hotdish::VMs::ValidationError, /already manages a VM named legacy/) { Hotdish::VMs::Drift.adopt("legacy", 1_i64, VMSpec.actor) }
+  end
+
+  it "won't add an address to an adopted VM, since the ones it has aren't on record" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    host.add_domain("legacy", Hotdish::HostTypes::DomainState::Running, "uuid-legacy", ["52:54:00:11:22:33"])
+    vm = Hotdish::VMs::Drift.adopt("legacy", 1_i64, VMSpec.actor)
+    expect_raises(Hotdish::VMs::ValidationError, /which addresses legacy already uses/) { Hotdish::VMs::Service.add_ip(vm, nil, VMSpec.actor) }
+    host.written.should be_empty
+    host.filters.should be_empty
+    Hotdish::VMs::IpPool.addresses_for(vm.id).should be_empty
   end
 
   it "refuses to adopt a domain whose MAC belongs to another VM" do

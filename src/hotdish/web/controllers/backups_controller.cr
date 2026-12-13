@@ -182,6 +182,8 @@ module Hotdish
           return api_error(404, "no vm named #{request.matched_route.params["name"]}") unless vm
           body = begin
             RequestData.json(context).transform_values(&.raw)
+          rescue RequestData::PayloadTooLarge
+            return api_error(413, "the request body is too large")
           rescue JSON::ParseException | RequestData::BadRequest
             return api_error(400, "body must be json")
           end
@@ -336,6 +338,8 @@ module Hotdish
           return api_error(404, "no such backup") unless backup_id
           body = begin
             RequestData.json(context).transform_values(&.raw)
+          rescue RequestData::PayloadTooLarge
+            return api_error(413, "the request body is too large")
           rescue JSON::ParseException | RequestData::BadRequest
             return api_error(400, "body must be json")
           end

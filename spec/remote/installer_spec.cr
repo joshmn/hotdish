@@ -270,6 +270,28 @@ describe Hotdish::Remote::Installer do
   end
 end
 
+describe "the installer's temporary sudo" do
+  it "says so when it couldn't be removed" do
+    runner = SpecSupport::FakeRunner.new
+    Hotdish::Shell.runner = runner
+    runner.on("sshpass", ["-e", "ssh"], stdout: "os_id=ubuntu\nos_version=24.04\narch=amd64\nhostname=x\nkvm=yes\nsudo=yes\nbridge=br0\ntailscale_ip=\n")
+    request = Hotdish::Remote::Installer::Request.from_fields(installer_fields(username: "bob"))
+    {1 => "sudo rm -f /etc/sudoers.d/hotdish-install-temporary", 0 => "removed the temporary sudo access"}.each do |exit_code, words|
+      reporter = Hotdish::Jobs::MemoryReporter.new
+      installer = Hotdish::Remote::Installer.new(request, Hotdish::Audit::Actor.system, "https://p:8041", reporter)
+      Hotdish::Remote::Installer::Ssh.open(request) do |ssh|
+        runner.on("sshpass", ["-e", "ssh"], stdout: "os_id=ubuntu\nos_version=24.04\narch=amd64\nhostname=x\nkvm=yes\nsudo=yes\nbridge=br0\ntailscale_ip=\n")
+        installer.borrow_sudo(ssh, "pw")
+        runner.on("sshpass", ["-e", "ssh"], stderr: "sudo: no", exit_code: exit_code)
+        installer.clean_remote(ssh)
+      end
+      log = reporter.lines.join("\n")
+      log.should contain(words)
+      log.should_not contain("removed the temporary sudo access") if exit_code == 1
+    end
+  end
+end
+
 describe "add server route" do
   it "renders the form with the copy and no secrets echoed" do
     html = Hotdish::Web::Controllers::HostEnrollmentController.new(installer_context).new_server
@@ -410,6 +432,33 @@ describe Hotdish::Remote::Installer::Network do
       YAML
     static = Network.read("ens3", network_fixture("static_normal.txt"))
     static.files.should_not contain("90-extra.yaml")
+  end
+
+  it "keeps the fixed addresses and routes a dhcp host also has" do
+    fixture = network_fixture("dhcp.txt")
+      .sub(%({"family":"inet6","local":"fe80), %({"family":"inet6","local":"2001:db8:9::2","prefixlen":64,"scope":"global"},{"family":"inet6","local":"fe80))
+      .sub("@@route6\n[]", %(@@route6\n[{"dst":"default","gateway":"fe80::1","dev":"eth0","protocol":"static","metric":1024,"flags":["onlink"]}]))
+    state = Network.read("eth0", fixture)
+    state.dhcp4.should be_true
+    state.addresses.should eq(["2001:db8:9::2/64"])
+    bridge = YAML.parse(Network::Netplan.build(state))["network"]["bridges"]["br0"]
+    bridge["dhcp4"].as_bool.should be_true
+    bridge["addresses"].as_a.map(&.as_s).should eq(["2001:db8:9::2/64"])
+    bridge["routes"].as_a.map { |route| {route["to"].as_s, route["via"].as_s} }.should eq([{"::/0", "fe80::1"}])
+    lost = %(@@addr\n[{"addr_info":[{"local":"198.51.100.23"}]}]\n@@route4\n[{"dst":"default","dev":"br0"}]\n)
+    Network.verify(state, lost).should eq("br0 doesn't have the address 2001:db8:9::2")
+  end
+
+  it "doesn't pin a dhcp address that never expires" do
+    fixture = network_fixture("dhcp.txt").sub(%("dynamic":true,), "")
+    Network.read("eth0", fixture).addresses.should be_empty
+  end
+
+  it "keeps dhcp6 on for a host with a fixed IPv4 address" do
+    fixture = network_fixture("static_normal.txt").sub("    ens3:\n", "    ens3:\n      dhcp6: true\n")
+    bridge = YAML.parse(Network::Netplan.build(Network.read("ens3", fixture)))["network"]["bridges"]["br0"]
+    bridge["dhcp4"].as_bool.should be_false
+    bridge["dhcp6"].as_bool.should be_true
   end
 
   it "refuses files it can't split or networks it doesn't understand" do

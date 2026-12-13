@@ -366,6 +366,30 @@ describe Hotdish::Backups::Service do
       BackupSpecSupport.fired("drill_failed").size.should eq(1)
     end
 
+    it "removes the drill vm when the host lost track of it" do
+      host = setup_env
+      host.after_restore = ->(request : Hotdish::HostTypes::RestoreRequest) { host.domains << host.domain(request.target_vm_name).not_nil!; nil }
+      host.restore_error = Hotdish::Host::Error.new("the agent restarted")
+      vm_id = BackupSpecSupport.add_vm("web01")
+      make_backup(vm_id)
+      Hotdish::Backups::Service.run_drill(Hotdish::VMs::Repo.find?(vm_id).not_nil!)
+      BackupSpecSupport.wait_idle
+      host.removed.should eq([host.restores.first.target_vm_name])
+    end
+
+    it "only waits for a guest agent on vms that have one" do
+      host = setup_env
+      vm_id = BackupSpecSupport.add_vm("web01")
+      make_backup(vm_id)
+      Hotdish::Backups::Service.run_drill(Hotdish::VMs::Repo.find?(vm_id).not_nil!)
+      BackupSpecSupport.wait_idle
+      Hotdish.db.writer.exec("UPDATE images SET name = 'iso' WHERE id = 1") if Hotdish.db.reader.query_one?("SELECT 1 FROM images WHERE name = 'iso'", as: Int32).nil?
+      Hotdish.db.writer.exec("UPDATE vms SET image_id = (SELECT id FROM images WHERE name = 'iso') WHERE id = ?", vm_id)
+      Hotdish::Backups::Service.run_drill(Hotdish::VMs::Repo.find?(vm_id).not_nil!)
+      BackupSpecSupport.wait_idle
+      host.restores.map(&.wait_for_agent).should eq([true, false])
+    end
+
     it "skips with an alert when the host cannot fit one" do
       host = setup_env
       host.capacity_value = host.capacity_value.copy_with(disk_total_bytes: 10_i64 * 1024 * 1024 * 1024)

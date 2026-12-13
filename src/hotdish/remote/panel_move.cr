@@ -64,13 +64,9 @@ module Hotdish
       def self.default_address(target : Target) : String
         address = target.address.strip
         return "" if address.empty?
-        host = address.includes?("://") ? (URI.parse(address).hostname || address) : address.sub(/:\d+\z/, "")
-        port = begin
-          Remote.split_address(Remote.listen_address)[1]
-        rescue Error
-          DEFAULT_PORT
-        end
-        "#{host}:#{port}"
+        address = URI.parse(address).hostname || address if address.includes?("://")
+        host = Remote.split_address(Remote.with_port(address))[0]
+        "#{Remote.host_for_url(host)}:#{Remote.listen_port}"
       end
 
       def self.local_vm_count : Int64
@@ -117,6 +113,7 @@ module Hotdish
         work = File.join(Dir.tempdir, "hotdish-panel-move-#{Random::Secure.hex(6)}")
         sent = false
         installed = false
+        old_url = Settings.get("agent.public_url")
         Dir.mkdir_p(work)
         File.chmod(work, 0o700)
         begin
@@ -148,12 +145,12 @@ module Hotdish
           reporter.log("sent #{size_text(size)}, sha256 #{sha}")
 
           reporter.phase("Starting the panel on #{target.name}")
-          agent_port = begin
-            Remote.split_address(Remote.listen_address)[1]
-          rescue Error
-            DEFAULT_PORT
+          result = begin
+            remote.install_panel(upload_id, sha, passphrase, Remote.listen_port)
+          rescue error : Host::AgentUnavailable
+            installed = true
+            raise error
           end
-          result = remote.install_panel(upload_id, sha, passphrase, agent_port)
           installed = true
           sent = false
           result.log.each_line { |line| reporter.log(line) unless line.strip.empty? }
@@ -181,6 +178,7 @@ module Hotdish
           end
         rescue error
           Settings.delete(JOB)
+          old_url ? Settings.set("agent.public_url", old_url) : Settings.delete("agent.public_url")
           if sent
             begin
               remote.abort_panel_bundle(upload_id)

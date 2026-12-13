@@ -30,14 +30,14 @@ module Hotdish
 
     def self.alert_pass(config : Config = Config.load) : Nil
       host_id = Hosts.all.first?.try(&.id)
-      collect(config).each do |result|
-        next if result.level.info?
-        subject = "doctor:#{result.key}"
-        if result.level.fail?
-          Monitoring::Alerts.fire("host_drift", subject, "doctor check failed: #{result.line.lstrip.lchop("fail").strip}", host_id)
-        else
-          Monitoring::Alerts.resolve("host_drift", subject)
-        end
+      failed = collect(config).select(&.level.fail?)
+      failed.each do |result|
+        Monitoring::Alerts.fire("host_drift", "doctor:#{result.key}", "doctor check failed: #{result.line.lstrip.lchop("fail").strip}", host_id)
+      end
+      failing = failed.map { |result| "doctor:#{result.key}" }.to_set
+      Monitoring::Alerts.firing_for("host_drift").each do |alert|
+        next if failing.includes?(alert.subject) || !alert.subject.starts_with?("doctor:")
+        Monitoring::Alerts.resolve("host_drift", alert.subject)
       end
     rescue error
       Log.error(exception: error) { "doctor pass failed" }
@@ -122,11 +122,11 @@ module Hotdish
     def self.disk_check(name : String, path : String) : Result
       target = File.exists?(path) ? path : File.dirname(path)
       output = Shell.run("df", ["-Pk", target])
-      return Result.new(Level::Fail, name, "couldn't read the disk space for #{target}") unless output.success?
+      return Result.new(Level::Fail, "#{name} disk", "couldn't read the disk space for #{target}") unless output.success?
       columns = output.stdout.lines.last?.try(&.split(/\s+/)) || [] of String
       free_kb = columns[3]?.try(&.to_i64?)
       total_kb = columns[1]?.try(&.to_i64?)
-      return Result.new(Level::Fail, name, "couldn't make sense of the df output") unless free_kb && total_kb && total_kb > 0
+      return Result.new(Level::Fail, "#{name} disk", "couldn't make sense of the df output") unless free_kb && total_kb && total_kb > 0
       percent = free_kb * 100 // total_kb
       detail = "#{percent} percent free, #{Hotdish::Doctor.gigabytes(free_kb)} gb"
       percent >= 10 ? Result.new(Level::Ok, "#{name} disk", detail) : Result.new(Level::Fail, "#{name} disk", detail)
