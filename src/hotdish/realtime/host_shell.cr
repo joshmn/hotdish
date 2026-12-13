@@ -171,7 +171,7 @@ module Hotdish
           @backend = nil
           backend.try(&.close)
           @cast.try(&.close)
-          Recordings.finish(@id) if @id > 0
+          finish_recording
           audit_close(reason, (@clock.call - @started).total_seconds.to_i)
           @sink.close(code, reason)
         end
@@ -185,9 +185,15 @@ module Hotdish
           return unless path
           file = File.open(path, "w", perm: 0o600)
           CastWriter.new(file, @cols, @rows, "#{@host.name} root shell", Time.utc.to_unix, @clock, @recording_cap)
-        rescue error : File::Error
+        rescue error : IO::Error
           Log.warn { "couldn't open the recording for host #{@host.name}: #{error.message}" }
           nil
+        end
+
+        private def finish_recording : Nil
+          Recordings.finish(@id) if @id > 0
+        rescue error
+          Log.error(exception: error) { "couldn't record the end of session #{@id}" }
         end
 
         private def audit_close(reason : String, duration : Int32) : Nil

@@ -5,6 +5,8 @@ require "./utf8_buffer"
 module Hotdish
   module Realtime
     class CastWriter
+      Log = ::Log.for("realtime.recording")
+
       MARKER_RESERVE = 256
 
       getter cols : Int32
@@ -59,7 +61,11 @@ module Hotdish
           text = @utf8.flush
           write_event("o", text) unless text.empty?
           @closed = true
-          @io.close
+          begin
+            @io.close
+          rescue error : IO::Error
+            Log.warn { "couldn't finish a terminal recording: #{error.message}" }
+          end
         end
       end
 
@@ -103,6 +109,9 @@ module Hotdish
         @io << line << '\n'
         @io.flush
         @bytes += line.bytesize + 1
+      rescue error : IO::Error
+        @truncated = true
+        Log.warn { "stopped a terminal recording, it couldn't be written: #{error.message}" }
       end
     end
   end

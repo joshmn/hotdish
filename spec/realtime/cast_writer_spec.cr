@@ -6,6 +6,22 @@ private def lines(io : IO::Memory) : Array(String)
   io.to_s.split('\n').reject(&.empty?)
 end
 
+private class FullDisk < IO
+  property full = false
+
+  def read(slice : Bytes) : Int32
+    0
+  end
+
+  def write(slice : Bytes) : Nil
+    raise IO::Error.new("no space left on device") if full
+  end
+
+  def close : Nil
+    raise IO::Error.new("no space left on device") if full
+  end
+end
+
 describe Hotdish::Realtime::Utf8Buffer do
   it "passes complete text through" do
     buffer = Hotdish::Realtime::Utf8Buffer.new
@@ -133,5 +149,16 @@ describe Hotdish::Realtime::CastWriter do
     writer.output("late".to_slice)
     lines(io).size.should eq(3)
     JSON.parse(lines(io).last)[2].as_s.should eq("�")
+  end
+
+  it "stops recording instead of raising when the disk is full" do
+    io = FullDisk.new
+    writer = Hotdish::Realtime::CastWriter.new(io, 80, 24, "t", 0_i64, RealtimeSpec::FakeClock.new.clock)
+    io.full = true
+    writer.output("hello".to_slice)
+    writer.resize(100, 30)
+    writer.truncated?.should be_true
+    writer.close
+    writer.closed?.should be_true
   end
 end

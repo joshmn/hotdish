@@ -72,6 +72,17 @@ describe Hotdish::Realtime::Terminal do
   end
 
   describe Hotdish::Realtime::Terminal::Session do
+    it "still tells the browser it closed when the end can't be saved" do
+      sink = RealtimeSpec::FakeSink.new
+      spawner = RealtimeSpec::FakeSpawner.new
+      spawner.ssh_backend = RealtimeSpec::FakeBackend.new
+      session = build(sink, spawner)
+      session.start
+      Hotdish.db.writer.exec("ALTER TABLE terminal_sessions RENAME TO terminal_sessions_gone")
+      session.close("client closed")
+      sink.close_code.should eq(1000)
+    end
+
     it "relays output and input in ssh mode and records the session" do
       sink = RealtimeSpec::FakeSink.new
       spawner = RealtimeSpec::FakeSpawner.new
