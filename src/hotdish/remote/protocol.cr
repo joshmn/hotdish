@@ -110,7 +110,7 @@ module Hotdish
         "start_panel_bundle", "panel_bundle_chunk", "install_panel", "abort_panel_bundle", "remove_panel",
       }
 
-      AGENT_FEATURES = %w(os_profiles isos move_disks reinstall_keeps_disks iso_ipv6 images import disk_usage vm_firewall_switch network_extras panel_move)
+      AGENT_FEATURES = %w(os_profiles isos move_disks reinstall_keeps_disks iso_ipv6 images import disk_usage vm_firewall_switch network_extras panel_move backup_stream)
 
       AGENT_RESTARTED = "agent_restarted"
       UPGRADE_BUSY    = "an update is already in progress on this host"

@@ -13,10 +13,12 @@ module Hotdish
       MAX_SIZE_GB   = "backup.max_size_gb"
       WARN_TOTAL_GB = "backup.warn_total_gb"
       FULL_EVERY    = "backup.full_every_days"
+      COPY_METHOD   = "backup.copy_method"
+      COPY_METHODS  = {"host", "stream"}
 
       TIMING = {FREQUENCY, HOUR, WEEKDAY}
 
-      KEYS = [FREQUENCY, HOUR, WEEKDAY, KEEP_DAILY, KEEP_WEEKLY, KEEP_MONTHLY, MAX_AGE_DAYS, MAX_SIZE_GB, FULL_EVERY]
+      KEYS = [FREQUENCY, HOUR, WEEKDAY, KEEP_DAILY, KEEP_WEEKLY, KEEP_MONTHLY, MAX_AGE_DAYS, MAX_SIZE_GB, FULL_EVERY, COPY_METHOD]
 
       KEEP_DAILY_MAX   =         365
       KEEP_WEEKLY_MAX  =         520
@@ -28,6 +30,11 @@ module Hotdish
       def self.frequency : String
         value = Settings.string(FREQUENCY)
         {"daily", "weekly", "off"}.includes?(value) ? value : "daily"
+      end
+
+      def self.copy_method : String
+        value = Settings.string(COPY_METHOD)
+        COPY_METHODS.includes?(value) ? value : "host"
       end
 
       def self.hour : Int32

@@ -39,6 +39,7 @@ module Hotdish
         "backup.max_age_days"            => "Delete backups older than (days)",
         "backup.max_size_gb"             => "Most backup space per VM (GB)",
         "backup.full_every_days"         => "Take a full backup every (days)",
+        "backup.copy_method"             => "How backups get to S3",
       }
 
       def self.snapshot(host_id : Int64? = nil) : String

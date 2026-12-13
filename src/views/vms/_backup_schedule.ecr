@@ -115,6 +115,21 @@
     </div>
   </fieldset>
 
+  <fieldset class="border-top pt-3 mb-4" data-schedule-group>
+    <% group_key = "copy"; group_label = "Upload"; group_uses_defaults = backup_schedule.uses_defaults?("copy"); group_default_text = protection.default_copy %>
+    <%= render partial: "backups/_schedule_mode.ecr" %>
+    <div class="row g-3" data-schedule-fields>
+      <div class="col-md-6">
+        <label class="form-label" for="schedule_copy_method">How backups get to S3</label>
+        <select class="form-select" id="schedule_copy_method" name="copy_method">
+          <option value="host"<%= selected(!protection.streams?) %>>Copy on the host first</option>
+          <option value="stream"<%= selected(protection.streams?) %>>Stream straight to S3</option>
+        </select>
+        <div class="form-text">Copying first needs room on the host for this VM's data. Streaming needs only a few GB, but the backup stays open on the VM until the upload finishes.</div>
+      </div>
+    </div>
+  </fieldset>
+
   <fieldset class="border-top pt-3 mb-4">
     <legend class="h6 mb-2">Restore drills</legend>
     <div class="row g-3">

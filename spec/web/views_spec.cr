@@ -601,7 +601,7 @@ describe "vm page" do
     html.should contain("Keeps the newest backup, plus the newest from each of the last 7 days, 4 weeks and 6 months that have one. Anything older than 400 days is deleted, except the newest.")
     html.should contain("Capped at 100 GB in S3. Using 12 GB now.")
     html.scan(%(<span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">Custom</span>)).size.should eq(3)
-    html.scan(%(<span class="badge bg-body-secondary text-body-secondary border">Uses defaults</span>)).size.should eq(1)
+    html.scan(%(<span class="badge bg-body-secondary text-body-secondary border">Uses defaults</span>)).size.should eq(2)
     html.should contain(%(action="/backups/vms/web01/schedule/defaults"))
     html.should contain(%(<input type="hidden" name="return" value="/vms/web01/protect#schedule">))
     html.should contain(%(id="schedule_timing_custom" value="custom" data-schedule-mode checked))

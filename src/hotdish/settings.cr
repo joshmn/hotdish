@@ -72,6 +72,7 @@ module Hotdish
       "backup.window_start_hour"          => "1",
       "backup.window_end_hour"            => "6",
       "backup.full_every_days"            => "7",
+      "backup.copy_method"                => "host",
       "backup.frequency"                  => "daily",
       "backup.hour"                       => "3",
       "backup.weekday"                    => "0",

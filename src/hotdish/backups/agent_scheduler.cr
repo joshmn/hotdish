@@ -98,7 +98,7 @@ module Hotdish
           due.each do |entry|
             slots.send(nil)
             spawn(name: "agent-backup-#{entry.vm_name}") do
-              run_one(entry.vm_name, target, config.age_recipient, now, entry.full_every_days)
+              run_one(entry.vm_name, target, config.age_recipient, now, entry.full_every_days, entry.stream)
             ensure
               slots.receive
               done.send(nil)
@@ -111,7 +111,7 @@ module Hotdish
         due.size
       end
 
-      private def run_one(vm_name : String, target : HostTypes::S3Target, recipient : String, now : Time, full_every_days : Int32 = 0) : Nil
+      private def run_one(vm_name : String, target : HostTypes::S3Target, recipient : String, now : Time, full_every_days : Int32 = 0, stream : Bool = false) : Nil
         prefix = Naming.object_prefix(target.prefix, vm_name, now, next_sequence)
         plan = begin
           Checkpoints.agent_plan(vm_name, full_every_days, now)
@@ -119,7 +119,7 @@ module Hotdish
           Log.warn { "couldn't plan a changes-only backup of #{vm_name}, taking a full one instead: #{ex.message}" }
           nil
         end
-        request = HostTypes::BackupRequest.new(vm_name, prefix, target, recipient, {"scheduled_by" => "agent"}, plan)
+        request = HostTypes::BackupRequest.new(vm_name, prefix, target, recipient, {"scheduled_by" => "agent"}, plan, stream)
         reporter = @reporters.call("backup", vm_name)
         started_at = now.to_unix
         reporter.started_at = started_at

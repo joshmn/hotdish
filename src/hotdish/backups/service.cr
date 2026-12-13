@@ -7,6 +7,7 @@ require "./s3_targets"
 require "./due"
 require "./retention"
 require "./disk"
+require "./scratch_space"
 require "./qemu_img"
 require "./netplan"
 require "../os_profiles"
@@ -25,7 +26,8 @@ require "../vms/service/config"
 module Hotdish
   module Backups
     module Service
-      NAME_PATTERN = VMs::Names::PATTERN
+      NAME_PATTERN   = VMs::Names::PATTERN
+      STREAM_FEATURE = "backup_stream"
 
       def self.backup_now(vm : VMs::VM, actor : Audit::Actor, kind : String = "manual") : Int64
         target, host = begin
@@ -237,8 +239,23 @@ module Hotdish
       end
 
       private def self.check_capacity(host : Host, vm : VMs::VM) : Nil
-        reasons = VMs::Capacity.check(host, 0, 0_i64, 0_i64, scratch_bytes: (vm.disk_gb.to_i64 + data_disk_gb(vm.id)) * GIB)
+        reasons = VMs::Capacity.check(host, 0, 0_i64, 0_i64, scratch_bytes: scratch_needed(host, vm))
         raise CapacityError.new(reasons.join(", ")) unless reasons.empty?
+      end
+
+      def self.scratch_needed(host : Host, vm : VMs::VM) : Int64
+        virtual = (vm.disk_gb.to_i64 + data_disk_gb(vm.id)) * GIB
+        return virtual unless host.supports?(STREAM_FEATURE)
+        small = {virtual, ScratchSpace::STREAM_HEADROOM}.min
+        return small if Store.schedule(vm.id).stream? || chain_plan(vm, host).try(&.parent)
+        ScratchSpace.full_copy(virtual, Monitoring.store.host_disk(vm.host_id, vm.name).try(&.bytes))
+      end
+
+      private def self.stream?(vm : VMs::VM, host : Host, reporter : Jobs::Reporter) : Bool
+        return false unless Store.schedule(vm.id).stream?
+        return true if host.supports?(STREAM_FEATURE)
+        reporter.log("update #{host.name} to stream backups straight to S3, its agent is too old, so this one is copied on the host first")
+        false
       end
 
       private def self.record_refusal(vm : VMs::VM, kind : String, message : String) : Nil
@@ -328,7 +345,7 @@ module Hotdish
           target = S3Targets.for_host(vm.host_id)
           plan = chain_plan(vm, host)
           Store.plan_parent(backup_id, plan.try(&.parent).try(&.object_prefix))
-          request = HostTypes::BackupRequest.new(vm.name, backup.object_prefix, target, Keys.age_recipient, manifest_extra(vm), plan)
+          request = HostTypes::BackupRequest.new(vm.name, backup.object_prefix, target, Keys.age_recipient, manifest_extra(vm), plan, stream?(vm, host, reporter))
           host.backup(request, reporter)
         end
         after_backup(backup_id, vm_id || backup.vm_id || 0_i64, backup.vm_name, actor, reporter)

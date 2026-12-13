@@ -1,3 +1,4 @@
+require "file_utils"
 require "./restore_downloader"
 require "./backups"
 require "./naming"
@@ -41,6 +42,11 @@ module Hotdish
         [Paths.scratch].each do |directory|
           next unless Dir.exists?(directory)
           Dir.each_child(directory) do |entry|
+            if entry.matches?(/\Anbd-[0-9a-f]{12}\z/)
+              FileUtils.rm_rf(File.join(directory, entry))
+              removed += 1
+              next
+            end
             next unless SCRATCH_PATTERNS.any? { |pattern| entry.matches?(pattern) }
             removed += 1 if File.delete?(File.join(directory, entry))
           end
@@ -115,6 +121,7 @@ module Hotdish
           manifest = Manifest.parse(client.get(prefix + Naming::MANIFEST_OBJECT))
           if client.head(prefix + Naming::DISK_OBJECT) == manifest.size_bytes
             Store.recover_backup(backup.id, HostTypes::BackupResult.new(prefix, manifest.size_bytes, manifest.sha256, 0_i64, manifest.to_text))
+            Monitoring::Alerts.resolve("backup_failed", "vm:#{backup.vm_name}")
             Log.info { "backup #{backup.id} had finished before the restart, marked it succeeded" }
             return true
           end
