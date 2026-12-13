@@ -189,7 +189,7 @@ module Hotdish
       end
 
       def refresh_image(image : HostTypes::ImageSpec, source_url : String, checksum_url : String, reporter : Jobs::Reporter) : String
-        image_fetcher.fetch(image, source_url, checksum_url, reporter)
+        with_image_lock(image.path) { image_fetcher.fetch(image, source_url, checksum_url, reporter) }
       end
     end
   end

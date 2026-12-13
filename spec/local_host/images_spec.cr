@@ -141,4 +141,25 @@ describe "Hotdish::LocalHost images" do
     expect_raises(Hotdish::Host::Error) { harness.host.delete_image("../etc/passwd") }
     expect_raises(Hotdish::Host::NotFound) { harness.host.delete_image("gone.img") }
   end
+
+  it "waits for another download of the same image before refreshing it" do
+    harness = plain_harness
+    path = File.join(Hotdish::Paths.images, "noble.img")
+    with_image_server("golden") do |base, hits|
+      done = Channel(Nil).new
+      harness.host.image_store.with_image_lock(path) do
+        spawn do
+          begin
+            harness.host.refresh_image(custom_spec(path, "#{base}/golden.qcow2", ""), "#{base}/golden.qcow2", "#{base}/SHA256SUMS", harness.reporter)
+          rescue Hotdish::Host::Error
+          end
+          done.send(nil)
+        end
+        sleep 50.milliseconds
+        hits.should be_empty
+      end
+      done.receive
+      hits.should_not be_empty
+    end
+  end
 end

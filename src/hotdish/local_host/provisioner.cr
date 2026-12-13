@@ -189,8 +189,12 @@ module Hotdish
       end
 
       private def detach_seed(name : String, seed_dir : String, reporter : Jobs::Reporter) : Nil
-        rows = Parsers::Domblklist.parse(Virsh.run(["domblklist", name, "--details"], timeout: Virsh::QUICK).stdout)
-        target = Parsers::Domblklist.cdrom_target(rows)
+        disks = Virsh.run(["domblklist", name, "--details"], timeout: Virsh::QUICK)
+        unless disks.success?
+          reporter.log("couldn't read the disks of #{name}, leaving the seed disk attached: #{disks.stderr.strip}")
+          return
+        end
+        target = Parsers::Domblklist.cdrom_target(Parsers::Domblklist.parse(disks.stdout))
         if target
           result = Virsh.run(["change-media", name, target, "--eject", "--config", "--live", "--force"])
           unless result.success?
