@@ -102,7 +102,7 @@ module Hotdish
       end
 
       def self.export(options : Args::Export) : Int32
-        passphrase = options.passphrase_stdin ? Prompt.stdin_line : Prompt.confirmed_secret("passphrase: ")
+        passphrase = export_passphrase(options)
         raise Failure.new("you need to give a passphrase") if passphrase.empty?
         Server.open_controller_database(migrate: false)
         Remote::Export.write(options.path, passphrase)
@@ -112,9 +112,13 @@ module Hotdish
         Hotdish.db?.try(&.close)
       end
 
+      def self.export_passphrase(options : Args::Export) : String
+        options.passphrase_stdin ? Prompt.stdin_line : (ENV["HOTDISH_PASSPHRASE"]? || Prompt.confirmed_secret("passphrase: "))
+      end
+
       def self.import(options : Args::Import) : Int32
         raise Failure.new("#{Paths.database} already exists, pass --force to overwrite it") if File.exists?(Paths.database) && !options.force
-        passphrase = ENV["HOTDISH_PASSPHRASE"]? || (options.passphrase_stdin ? Prompt.stdin_line : Prompt.secret("passphrase: "))
+        passphrase = options.passphrase_stdin ? Prompt.stdin_line : (ENV["HOTDISH_PASSPHRASE"]? || Prompt.secret("passphrase: "))
         raise Failure.new("you need to give a passphrase") if passphrase.empty?
         Server.make_directories(Role::Controller)
         kit = options.recovery_kit

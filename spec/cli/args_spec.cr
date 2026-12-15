@@ -271,7 +271,8 @@ describe Hotdish::CLI::Args do
     options.new_vms.should be_false
     A.host_set(["pv1", "--new-vms", "ON", "--json"]).new_vms.should be_true
     expect_raises(Hotdish::CLI::UsageError, /--new-vms off/) { A.host_set(["pv1"]) }
-    expect_raises(Hotdish::CLI::UsageError, /on or off/) { A.host_set(["pv1", "--new-vms", "yes"]) }
+    expect_raises(Hotdish::CLI::UsageError, /on or off/) { A.host_set(["pv1", "--new-vms", "maybe"]) }
+    A.host_set(["pv1", "--new-vms", "yes"]).new_vms.should be_true
     expect_raises(Hotdish::CLI::UsageError) { A.host_set(["--new-vms", "off"]) }
     defaults = A.host_set(["pv1", "--return-memory", "off", "--cpu-model", "host-passthrough"])
     defaults.new_vms.should be_nil

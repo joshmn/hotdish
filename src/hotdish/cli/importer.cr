@@ -118,7 +118,7 @@ module Hotdish
         end
         HostTypes::S3Target.new(
           endpoint: ask.call("HOTDISH_S3_ENDPOINT", "s3 endpoint (blank for aws)", false),
-          region: ask.call("HOTDISH_S3_REGION", "s3 region", false),
+          region: ask.call("HOTDISH_S3_REGION", "s3 region (blank for #{S3::DEFAULT_REGION})", false).strip.presence || S3::DEFAULT_REGION,
           bucket: ask.call("HOTDISH_S3_BUCKET", "bucket", false),
           prefix: ask.call("HOTDISH_S3_PREFIX", "prefix (blank for none)", false),
           access_key: ask.call("HOTDISH_S3_ACCESS_KEY", "access key", false),

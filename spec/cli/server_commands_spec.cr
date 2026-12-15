@@ -88,3 +88,29 @@ describe "restoring over an existing panel" do
     files.none? { |path| File.exists?(path) }.should be_true
   end
 end
+
+describe "import --from-s3 target" do
+  it "falls back to us-east-1 when the region is blank, like the panel" do
+    keys = {"HOTDISH_S3_ENDPOINT" => "", "HOTDISH_S3_REGION" => "", "HOTDISH_S3_BUCKET" => "b", "HOTDISH_S3_PREFIX" => "", "HOTDISH_S3_ACCESS_KEY" => "a", "HOTDISH_S3_SECRET_KEY" => "s"}
+    begin
+      keys.each { |name, value| ENV[name] = value }
+      Hotdish::CLI::Importer.s3_target.region.should eq("us-east-1")
+      ENV["HOTDISH_S3_REGION"] = "  eu-west-2 "
+      Hotdish::CLI::Importer.s3_target.region.should eq("eu-west-2")
+    ensure
+      keys.each_key { |name| ENV.delete(name) }
+    end
+  end
+end
+
+describe "export passphrase" do
+  it "comes from HOTDISH_PASSPHRASE when it is set, like import" do
+    options = Hotdish::CLI::Args::Export.new("kit.tar.age", false)
+    begin
+      ENV["HOTDISH_PASSPHRASE"] = "correct horse"
+      Hotdish::CLI::ServerCommands.export_passphrase(options).should eq("correct horse")
+    ensure
+      ENV.delete("HOTDISH_PASSPHRASE")
+    end
+  end
+end

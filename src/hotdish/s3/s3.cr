@@ -6,6 +6,8 @@ require "./url_reader"
 
 module Hotdish
   module S3
+    DEFAULT_REGION = "us-east-1"
+
     def self.target? : HostTypes::S3Target?
       bucket = Settings.string("s3.bucket").strip
       access_key = Settings.secret("s3.access_key")
@@ -13,7 +15,7 @@ module Hotdish
       return nil if bucket.empty? || access_key.nil? || access_key.empty? || secret_key.nil? || secret_key.empty?
       HostTypes::S3Target.new(
         endpoint: Settings.string("s3.endpoint").strip,
-        region: Settings.string("s3.region").strip.presence || "us-east-1",
+        region: Settings.string("s3.region").strip.presence || DEFAULT_REGION,
         bucket: bucket,
         prefix: normalize_prefix(Settings.string("s3.prefix")),
         access_key: access_key,

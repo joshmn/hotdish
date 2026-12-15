@@ -673,13 +673,7 @@ module Hotdish
         json = false
         banner = "host set <name> [--new-vms on|off] [--return-memory on|off] [--cpu-model host-model|host-passthrough|default] [--json]"
         parsed = scan(argv, banner) do |parser|
-          parser.on("--new-vms ON_OR_OFF", "on or off: whether the panel puts new vms on this host") do |value|
-            case value.downcase
-            when "on"  then new_vms = true
-            when "off" then new_vms = false
-            else            raise UsageError.new("--new-vms takes on or off")
-            end
-          end
+          parser.on("--new-vms ON_OR_OFF", "on or off: whether the panel puts new vms on this host") { |value| new_vms = on_off!(value, "new-vms") }
           parser.on("--return-memory ON_OR_OFF", "on or off: whether new vms on this host give freed memory back to it") { |value| return_memory = on_off!(value, "return-memory") }
           parser.on("--cpu-model MODE", "host-model, host-passthrough, or default to follow the defaults page, for new vms on this host") do |value|
             raise UsageError.new("--cpu-model takes host-model, host-passthrough or default") unless CPU_MODE_NAMES.includes?(value) || value == "default"
