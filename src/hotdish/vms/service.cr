@@ -78,10 +78,8 @@ module Hotdish
 
       IP_VERSIONS = {"both", "ipv4", "ipv6"}
 
-      @@create_lock = Mutex.new
-
       def self.create_lock : Mutex
-        @@create_lock
+        Capacity.lock
       end
 
       class_property poll_interval : Time::Span = 2.seconds
@@ -242,7 +240,7 @@ module Hotdish
         check_ip_version!(params)
         placement = params.placement_requirements
 
-        host, image, vm_id, address, mac, skipped_v6 = @@create_lock.synchronize do
+        host, image, vm_id, address, mac, skipped_v6 = create_lock.synchronize do
           chosen = Placement.select!(Hosts.all, placement)
           raise ValidationError.new("#{chosen.name} already has a VM named #{name} that Hot Dish doesn't manage. Adopt it from Settings, Drift instead") if chosen.domain(name)
           chosen_image = resolve_image(params.image_id, chosen, params.os)

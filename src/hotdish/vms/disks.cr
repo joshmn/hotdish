@@ -75,14 +75,17 @@ module Hotdish
           raise ValidationError.new("#{current.name} already has a disk called #{clean}") if find?(current.id, clean)
           raise ValidationError.new("#{current.name} already has #{MAX_DISKS} extra disks, which is the most Hot Dish will add") if list(current.id).size >= MAX_DISKS
           host = Service.host_for(current)
-          reasons = Capacity.check(host, 0, 0_i64, size)
-          raise CapacityError.new(reasons) unless reasons.empty?
-          refuse_snapshots!(host, current, "add a disk")
-          attach = host.add_data_disk(current.name, HostTypes::DataDisk.new(clean, size))
-          Hotdish.db.writer.exec(
-            "INSERT INTO vm_disks (vm_id, name, target, size_gb, pending_start) VALUES (?, ?, ?, ?, ?)",
-            current.id, clean, attach.target, size, attach.live ? 0 : 1
-          )
+          attach = Capacity.lock.synchronize do
+            reasons = Capacity.check(host, 0, 0_i64, size)
+            raise CapacityError.new(reasons) unless reasons.empty?
+            refuse_snapshots!(host, current, "add a disk")
+            added = host.add_data_disk(current.name, HostTypes::DataDisk.new(clean, size))
+            Hotdish.db.writer.exec(
+              "INSERT INTO vm_disks (vm_id, name, target, size_gb, pending_start) VALUES (?, ?, ?, ?, ?)",
+              current.id, clean, added.target, size, added.live ? 0 : 1
+            )
+            added
+          end
           Backups::ChainReset.mark(current.id, "extra disk added")
           Pending.refresh(current)
           disk = find?(current.id, clean).not_nil!
@@ -105,11 +108,14 @@ module Hotdish
           raise ValidationError.new("disks can only grow. #{name} is #{disk.size_gb} GB, and #{size} GB would shrink it") if size < disk.size_gb
           raise ValidationError.new("#{name} is already #{size} GB") if size == disk.size_gb
           host = Service.host_for(current)
-          reasons = Capacity.check(host, 0, 0_i64, size - disk.size_gb)
-          raise CapacityError.new(reasons) unless reasons.empty?
-          refuse_snapshots!(host, current, "grow a disk")
-          live = host.grow_data_disk(current.name, HostTypes::DataDisk.new(name, size, disk.target))
-          Hotdish.db.writer.exec("UPDATE vm_disks SET size_gb = ?, updated_at = unixepoch() WHERE id = ?", size, disk.id)
+          live = Capacity.lock.synchronize do
+            reasons = Capacity.check(host, 0, 0_i64, size - disk.size_gb)
+            raise CapacityError.new(reasons) unless reasons.empty?
+            refuse_snapshots!(host, current, "grow a disk")
+            grown_live = host.grow_data_disk(current.name, HostTypes::DataDisk.new(name, size, disk.target))
+            Hotdish.db.writer.exec("UPDATE vm_disks SET size_gb = ?, updated_at = unixepoch() WHERE id = ?", size, disk.id)
+            grown_live
+          end
           Backups::ChainReset.mark(current.id, "extra disk grown")
           Repo.publish_state(current.id)
           grown = find?(current.id, name).not_nil!

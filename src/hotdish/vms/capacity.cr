@@ -5,6 +5,12 @@ module Hotdish
     module Capacity
       GIB = 1024_i64 * 1024 * 1024
 
+      @@lock = Mutex.new
+
+      def self.lock : Mutex
+        @@lock
+      end
+
       def self.check(host : Host, vcpus : Int32, ram_mb : Int64, disk_gb : Int64, scratch_bytes : Int64 = 0_i64) : Array(String)
         evaluate(host.capacity, vcpus, ram_mb, disk_gb, scratch_bytes, host.id)
       end
@@ -12,10 +18,17 @@ module Hotdish
       record Pending, vcpus : Int32, ram_mb : Int64, disk_gb : Int64
 
       def self.pending(host_id : Int64) : Pending
-        Hotdish.db.reader.query_one(
-          "SELECT COALESCE(SUM(vcpus), 0), COALESCE(SUM(ram_mb), 0), COALESCE(SUM(disk_gb), 0) FROM vms WHERE host_id = ? AND status = 'provisioning' AND uuid IS NULL",
+        created = Hotdish.db.reader.query_one(
+          "SELECT COALESCE(SUM(v.vcpus), 0), COALESCE(SUM(v.ram_mb), 0), COALESCE(SUM(v.disk_gb + COALESCE((SELECT SUM(d.size_gb) FROM vm_disks d WHERE d.vm_id = v.id), 0)), 0) " \
+          "FROM vms v WHERE v.host_id = ? AND v.status = 'provisioning' AND v.uuid IS NULL",
           host_id
         ) { |rs| Pending.new(rs.read(Int64).to_i32, rs.read(Int64), rs.read(Int64)) }
+        moving = Hotdish.db.reader.query_one(
+          "SELECT COALESCE(SUM(v.vcpus), 0), COALESCE(SUM(v.ram_mb), 0), COALESCE(SUM(v.disk_gb + COALESCE((SELECT SUM(d.size_gb) FROM vm_disks d WHERE d.vm_id = v.id), 0)), 0) " \
+          "FROM vm_moves m JOIN vms v ON v.id = m.vm_id WHERE m.target_host_id = ? AND m.state = 'running' AND v.host_id != m.target_host_id",
+          host_id
+        ) { |rs| Pending.new(rs.read(Int64).to_i32, rs.read(Int64), rs.read(Int64)) }
+        Pending.new(created.vcpus + moving.vcpus, created.ram_mb + moving.ram_mb, created.disk_gb + moving.disk_gb)
       end
 
       def self.evaluate(cap : HostTypes::Capacity, vcpus : Int32, ram_mb : Int64, disk_gb : Int64, scratch_bytes : Int64 = 0_i64, host_id : Int64? = nil) : Array(String)

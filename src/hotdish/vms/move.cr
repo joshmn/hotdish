@@ -387,16 +387,19 @@ module Hotdish
           if force_off && current.protected?
             raise ProtectedError.new("#{current.name} is protected, so it can't be forced off. Move it without forcing it off, or turn protection off first")
           end
-          plan = check(current, host_id, address.presence, probe: false)
-          raise Error.new(plan.problems.join(". ")) unless plan.ready?
-          if plan.manual_network && !network_by_hand
-            raise ValidationError.new("Hot Dish can't write the new address into #{current.name}, so it can't be reached on #{plan.target_name} until you set the address from its Console. Confirm that to move it")
+          plan, source, target, move_id, reserved, reserved6, extras = Capacity.lock.synchronize do
+            checked = check(current, host_id, address.presence, probe: false)
+            raise Error.new(checked.problems.join(". ")) unless checked.ready?
+            if checked.manual_network && !network_by_hand
+              raise ValidationError.new("Hot Dish can't write the new address into #{current.name}, so it can't be reached on #{checked.target_name} until you set the address from its Console. Confirm that to move it")
+            end
+            from = Service.host_for(current)
+            to = Hosts.get?(host_id) || raise Error.new("#{target_name} isn't connected to the panel")
+            id, main, main6, more = reserve(current, from, to, checked.ipv6_only ? address.presence : checked.address, checked.ipv6_only, !checked.old_ipv6.nil?)
+            {checked, from, to, id, main, main6, more}
           end
           details["disks"] = plan.disks.size.to_s if plan.disks.size > 1
           details["snapshots"] = plan.snapshots.size.to_s unless plan.snapshots.empty?
-          source = Service.host_for(current)
-          target = Hosts.get?(host_id) || raise Error.new("#{target_name} isn't connected to the panel")
-          move_id, reserved, reserved6, extras = reserve(current, source, target, plan.ipv6_only ? address.presence : plan.address, plan.ipv6_only, !plan.old_ipv6.nil?)
           begin
             params = {"from" => source.name, "to" => target.name, "address" => reserved.address, "address_id" => reserved.id.to_s, "links" => plan.links.join(","), "force_off" => force_off.to_s}
             params["old_addresses"] = IpPool.addresses_for(current.id).select { |entry| entry.state == "used" }.map(&.address).join(",")

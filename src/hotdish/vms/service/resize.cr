@@ -36,6 +36,13 @@ module Hotdish
         raise ValidationError.new("#{current.name} already has those settings, so there's nothing to change") unless new_vcpus || new_ram || new_disk
 
         host = host_for(current)
+        Capacity.lock.synchronize { change_resources(current, host, new_vcpus, new_ram, new_disk) }
+        Repo.publish_state(current.id)
+        Pending.refresh(Repo.find!(current.id))
+        restart ? enqueue_restart(host, current, actor, "resize") : nil
+      end
+
+      private def self.change_resources(current : VM, host : Host, new_vcpus : Int32?, new_ram : Int64?, new_disk : Int64?) : Nil
         extra_vcpus = new_vcpus ? Math.max(new_vcpus - current.vcpus, 0) : 0
         extra_ram = new_ram ? Math.max(new_ram - current.ram_mb, 0_i64) : 0_i64
         extra_disk = new_disk ? new_disk - current.disk_gb : 0_i64
@@ -58,9 +65,6 @@ module Hotdish
           host.grow_disk(current.name, new_disk)
           Hotdish.db.writer.exec("UPDATE vms SET disk_gb = ?, updated_at = unixepoch() WHERE id = ?", new_disk, current.id)
         end
-        Repo.publish_state(current.id)
-        Pending.refresh(Repo.find!(current.id))
-        restart ? enqueue_restart(host, current, actor, "resize") : nil
       end
 
       private def self.reject_snapshots!(host : Host, vm : VM) : Nil
