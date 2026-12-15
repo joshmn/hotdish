@@ -1,6 +1,7 @@
 require "../../firewalls"
 require "../service"
 require "../disks"
+require "../pending"
 require "./guest"
 require "../../backups/chain_reset"
 require "../../guest_integrations"
@@ -116,6 +117,7 @@ module Hotdish
         wiped = false
         begin
           network = Vlans.network_for(host, plan.spec.network, plan.address.vlan, reporter)
+          spec = keep_setup(host, vm, plan.spec, reporter)
           clear_snapshots(host, vm, reporter)
           commit_reinstall(plan)
           wiped = true
@@ -143,7 +145,8 @@ module Hotdish
           key = Tailscale.auth_key_for(vm.name)
           reporter.log("no Tailscale key is set, so #{vm.name} won't join the tailnet") unless key
           prepare_ipv6(host, network, reporter)
-          uuid = host.provision(plan.spec.copy_with(tailscale_auth_key: key, network: network), reporter)
+          uuid = host.provision(spec.copy_with(tailscale_auth_key: key, network: network), reporter)
+          spec.numa.try { |pin| check_numa_kept(host, vm, pin, reporter) }
           finish_reinstall(host, vm, uuid, plan.image.name, plan.address.address, actor, reporter)
         rescue error
           if wiped
@@ -160,6 +163,7 @@ module Hotdish
       def self.finish_reinstall(host : Host, vm : VM, uuid : String, image_name : String, address : String, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
         Hotdish.db.writer.exec("UPDATE vms SET uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm.id)
         Hotdish.db.writer.exec("UPDATE vm_disks SET pending_start = 0, updated_at = unixepoch() WHERE vm_id = ?", vm.id)
+        reapply_autostart(host, vm.id, reporter)
         warnings = restore_extra_networking(host, Repo.find?(vm.id) || vm, reporter)
         reporter.phase("reading the VM's network info")
         Repo.find?(vm.id).try { |fresh| refresh_guest_info(fresh) }
@@ -177,6 +181,38 @@ module Hotdish
         Repo.set_status(vm.id, "failed")
         Audit.record("vm.reinstalled", actor, vm.name, {"error" => error.message.to_s, "wiped" => "true"}, Audit::Result::Failed)
         raise error
+      end
+
+      private def self.keep_setup(host : Host, vm : VM, spec : HostTypes::ProvisionSpec, reporter : Jobs::Reporter) : HostTypes::ProvisionSpec
+        return spec unless vm.ready?
+        config = host.vm_config(vm.name)
+        cpu_mode = config.kvm ? (config.saved.passthrough? ? "host-passthrough" : "host-model") : spec.cpu_mode
+        spec.copy_with(cpu_mode: cpu_mode, watchdog: config.saved.watchdog, return_memory: config.saved.return_memory, numa: numa_to_keep(vm, config, reporter))
+      rescue error : Host::Error
+        reporter.log("couldn't read #{vm.name}'s CPU and startup settings, so it gets the defaults: #{error.message}")
+        spec
+      end
+
+      private def self.numa_to_keep(vm : VM, config : HostTypes::VmConfig, reporter : Jobs::Reporter) : HostTypes::NumaPin?
+        placement = config.saved.placement
+        return unless placement.pinned?
+        nodes = config.numa_nodes || [] of HostTypes::NumaNode
+        node = config.saved.numa_node(nodes)
+        unless node
+          reporter.log("#{vm.name}'s CPU placement was set outside Hot Dish (#{Pending.placement_label(config.saved, nodes)}), so after the reinstall it runs on any CPU. Set it again with virsh")
+          return
+        end
+        reporter.log("keeping #{vm.name} on NUMA node #{node.id}")
+        HostTypes::NumaPin.new(node.id, placement.strict?)
+      end
+
+      private def self.check_numa_kept(host : Host, vm : VM, pin : HostTypes::NumaPin, reporter : Jobs::Reporter) : Nil
+        config = host.vm_config(vm.name)
+        kept = config.numa_nodes.try { |nodes| config.saved.numa_node(nodes) }
+        return if kept.try(&.id) == pin.node
+        reporter.log("#{vm.name} isn't pinned to NUMA node #{pin.node} anymore, #{host.name}'s agent may be too old to keep it. Pick the node again on its Settings tab")
+      rescue error : Host::Error
+        reporter.log("couldn't check #{vm.name}'s CPU placement: #{error.message}")
       end
 
       private def self.clear_snapshots(host : Host, vm : VM, reporter : Jobs::Reporter) : Nil

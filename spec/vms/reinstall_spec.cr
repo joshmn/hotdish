@@ -4,6 +4,18 @@ require "../../src/hotdish/private_networks/repo"
 class ReinstallHost < VMSpec::StubHost
   property snapshots = [] of String
   property snapshot_delete_error : String? = nil
+  property config : VmConfig? = nil
+  getter config_changes = [] of VmConfigChange
+
+  def vm_config(name : String) : VmConfig
+    @config || raise Hotdish::Host::Error.new("no settings to read")
+  end
+
+  def change_vm_config(name : String, change : VmConfigChange) : VmConfig
+    @config_changes << change
+    vm_config(name)
+  end
+
   getter attached = [] of {String, String, String}
   getter ensured = [] of String
 
@@ -32,6 +44,16 @@ class ReinstallHost < VMSpec::StubHost
   def attach_private_nic(name : String, key : String, mac : String) : Nil
     @calls << "attach_private_nic #{name} #{key}"
     @attached << {name, key, mac}
+  end
+end
+
+class NumaDroppingHost < ReinstallHost
+  property after_provision : VmConfig? = nil
+
+  def provision(spec : ProvisionSpec, reporter : Hotdish::Jobs::Reporter) : String
+    uuid = super
+    @after_provision.try { |config| self.config = config }
+    uuid
   end
 end
 
@@ -395,5 +417,80 @@ describe Hotdish::VMs::Reconciler do
     service.reinstall(vm, params, "web01", VMSpec.actor)
     VMSpec.wait_idle
     host.provisioned.last.network.dns.should eq(["9.9.9.9"])
+  end
+end
+
+describe "settings a reinstall keeps" do
+  it "keeps the vm's own CPU, watchdog, memory and startup choices" do
+    host = ReinstallHost.new
+    VMSpec.setup(host)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    setup = Hotdish::HostTypes::VmSetup.new(2, 2048_i64, "host-passthrough", watchdog: true, return_memory: false)
+    host.config = Hotdish::HostTypes::VmConfig.new(setup, setup, false, true)
+    Hotdish.db.writer.exec("UPDATE vms SET autostart = 0 WHERE id = ?", vm.id)
+    service.reinstall(vm, params, "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    spec = host.provisioned.last
+    {spec.cpu_mode, spec.watchdog, spec.return_memory}.should eq({"host-passthrough", true, false})
+    host.config_changes.map(&.autostart).should eq([false])
+  end
+
+  it "keeps the VM on its NUMA node and says when the host didn't keep it" do
+    host = ReinstallHost.new
+    VMSpec.setup(host)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    nodes = [Hotdish::HostTypes::NumaNode.new(0, "0-3", 8192_i64), Hotdish::HostTypes::NumaNode.new(1, "4-7", 8192_i64)]
+    placement = Hotdish::HostTypes::CpuPlacement.new(cpuset: "4-7", emulator_pin: "4-7", memory_mode: "strict", memory_nodes: "1")
+    setup = Hotdish::HostTypes::VmSetup.new(2, 2048_i64, "host-model", placement: placement)
+    host.config = Hotdish::HostTypes::VmConfig.new(setup, setup, true, true, nodes)
+    job_id = service.reinstall(vm, params, "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    host.provisioned.last.numa.should eq(Hotdish::HostTypes::NumaPin.new(1, true))
+    log = Hotdish::Jobs.find(job_id).not_nil!.log
+    log.should contain("keeping web01 on NUMA node 1")
+    log.should_not contain("isn't pinned")
+  end
+
+  it "says when the host didn't keep the NUMA node" do
+    host = NumaDroppingHost.new
+    VMSpec.setup(host)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    nodes = [Hotdish::HostTypes::NumaNode.new(0, "0-3", 8192_i64), Hotdish::HostTypes::NumaNode.new(1, "4-7", 8192_i64)]
+    placement = Hotdish::HostTypes::CpuPlacement.new(cpuset: "4-7", emulator_pin: "4-7", memory_mode: "preferred", memory_nodes: "1")
+    setup = Hotdish::HostTypes::VmSetup.new(2, 2048_i64, "host-model", placement: placement)
+    host.config = Hotdish::HostTypes::VmConfig.new(setup, setup, true, true, nodes)
+    unpinned = setup.copy_with(placement: Hotdish::HostTypes::CpuPlacement.new)
+    host.after_provision = Hotdish::HostTypes::VmConfig.new(unpinned, unpinned, true, true, nodes)
+    job_id = service.reinstall(vm, params, "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    Hotdish::Jobs.find(job_id).not_nil!.log.should contain("isn't pinned to NUMA node 1 anymore")
+    Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
+  end
+
+  it "runs a hand-made pin on any CPU after a reinstall and says so" do
+    host = ReinstallHost.new
+    VMSpec.setup(host)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    setup = Hotdish::HostTypes::VmSetup.new(2, 2048_i64, "host-model", placement: Hotdish::HostTypes::CpuPlacement.new(cpuset: "0-1"))
+    host.config = Hotdish::HostTypes::VmConfig.new(setup, setup, true, true, [Hotdish::HostTypes::NumaNode.new(0, "0-3", 8192_i64)])
+    job_id = service.reinstall(vm, params, "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    host.provisioned.last.numa.should be_nil
+    Hotdish::Jobs.find(job_id).not_nil!.log.should contain("set outside Hot Dish (Custom: vCPUs on CPUs 0-1 (node 0), memory from any node)")
+  end
+
+  it "falls back to the defaults when the settings can't be read" do
+    host = ReinstallHost.new
+    VMSpec.setup(host)
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    service.reinstall(vm, params, "web01", VMSpec.actor)
+    VMSpec.wait_idle
+    host.provisioned.last.cpu_mode.should eq("host-model")
+    Hotdish::VMs::Repo.find!(vm.id).status.should eq("ready")
   end
 end
