@@ -152,6 +152,16 @@ describe Hotdish::Web::Presenters::DashboardPresenter do
     Hotdish::Web::Presenters::DashboardPresenter.activity_line(running).text.should eq("Running, 40% done, by josh")
     Hotdish::Web::Presenters::DashboardPresenter.activity_line(base.copy_with(status: "waiting")).text.should eq("Waiting for a free slot, by josh")
   end
+
+  it "counts setup steps on the dashboard the way the VM list does" do
+    vm = add_vm("new01")
+    Hotdish.db.writer.exec("UPDATE vms SET status = 'provisioning' WHERE id = ?", vm.id)
+    Hotdish.db.writer.exec("INSERT INTO jobs (id, host_id, vm_id, vm_name, kind, status, actor) VALUES (41, 1, ?, 'new01', 'vm.create', 'running', 'josh')", vm.id)
+    Hotdish.db.writer.exec("INSERT INTO job_phases (job_id, phase, at) VALUES (41, 'preparing disk', 100), (41, 'waiting for guest agent', 110)")
+    job = Hotdish::Jobs.find(41_i64).not_nil!
+    listed = Hotdish::Web::Presenters::SetupSteps.progress_for(vm, "ubuntu-24.04").not_nil!
+    Hotdish::Web::Presenters::DashboardPresenter.activity(job).text.should eq("Running, #{listed}, by josh")
+  end
 end
 
 describe "storage fill estimate" do

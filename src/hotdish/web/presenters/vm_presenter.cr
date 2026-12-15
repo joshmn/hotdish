@@ -332,7 +332,7 @@ module Hotdish
             image_id:        vm.image_id,
             image:           row.image_name,
             os:              Hotdish::VMs::GuestOs::ISO_IMAGES.includes?(row.image_name) ? "iso" : Hotdish::OsProfiles.id_for_image(row.image_name),
-            os_label:        Hotdish::VMs::GuestOs::ISO_IMAGES.includes?(row.image_name) ? "Installed from an ISO" : (Hotdish::OsProfiles.for_image?(row.image_name).try(&.label) || row.image_name),
+            os_label:        json_os_label(vm, row.image_name),
             iso_install:     Hotdish::VMs::IsoAgent.summary(vm.id),
             script_id:       vm.script_id,
             script_ids:      Hotdish::VMs::Scripts.for_vm(vm.id).map(&.id),
@@ -366,6 +366,13 @@ module Hotdish
             restart_pending: row.restart_pending,
             restart_at:      row.restart_at,
           }
+        end
+
+        def self.json_os_label(vm : Hotdish::VMs::VM, image_name : String) : String
+          return "Installed from an ISO" if Hotdish::VMs::GuestOs::ISO_IMAGES.includes?(image_name)
+          image = Hotdish::VMs::Images.find?(vm.image_id)
+          return Hotdish::VMs::Images.label_for(image) if image && image.custom?
+          Hotdish::OsProfiles.for_image?(image_name).try(&.label) || image_name
         end
 
         def self.rescue_json(vm : Hotdish::VMs::VM) : NamedTuple(phase: String, error: String?, started_at: Int64, started_by: String, disk: String)?

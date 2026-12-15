@@ -167,4 +167,27 @@ describe "Images over HTTP" do
     reply.status.should eq(409)
     reply.json["error"].as_s.should contain("update local first, its agent is too old")
   end
+
+  it "labels a VM on a custom image with the image's own label in the API" do
+    images_host
+    browser = WebBrowser.token
+    browser.post_json("/api/v1/images/custom", golden_body).status.should eq(201)
+    vm = WebHttp.vm("web01")
+    Hotdish.db.writer.exec("UPDATE vms SET image_id = (SELECT id FROM images WHERE name = 'custom-golden-web') WHERE id = ?", vm.id)
+    browser.get("/api/v1/vms/web01").json["vm"]["os_label"].as_s.should eq("Golden web")
+    browser.get("/api/v1/vms").json["vms"].as_a.find! { |row| row["name"] == "web01" }["os_label"].as_s.should eq("Golden web")
+  end
+
+  it "keeps padded values out of a custom image edited from the page" do
+    images_host
+    browser = WebBrowser.token
+    browser.post_json("/api/v1/images/custom", golden_body).status.should eq(201)
+    session = WebBrowser.session
+    reply = session.post("/system/images/custom/custom-golden-web", {"name" => "  Golden v2 ", "url" => " https://images.example.com/golden-v2.qcow2 ", "checksum" => " #{"b" * 64} "})
+    reply.status.should eq(302)
+    image = Hotdish::VMs::Images.all.find!(&.name.== "custom-golden-web")
+    image.label.should eq("Golden v2")
+    image.source_url.should eq("https://images.example.com/golden-v2.qcow2")
+    image.checksum.should eq("sha256:" + "b" * 64)
+  end
 end

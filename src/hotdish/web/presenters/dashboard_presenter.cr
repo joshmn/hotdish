@@ -264,6 +264,9 @@ module Hotdish
 
         private def self.progress(job : Hotdish::Jobs::Job, marks : Array(Hotdish::Jobs::PhaseMark)) : String
           if SETUP_KINDS.includes?(job.kind)
+            if text = shown_step_text(job, marks)
+              return "#{text}, "
+            end
             steps = SetupSteps.steps_for(SetupSteps.kind_for(job.kind))
             current = marks.reverse.compact_map { |mark| SetupSteps.step_for(job.kind, mark.phase) }.first?
             index = current.try { |step| steps.index { |entry| entry.key == step.key } }
@@ -271,6 +274,13 @@ module Hotdish
           end
           percent = job.percent
           percent ? "#{percent.round.to_i}% done, " : ""
+        end
+
+        private def self.shown_step_text(job : Hotdish::Jobs::Job, marks : Array(Hotdish::Jobs::PhaseMark)) : String?
+          return if marks.empty?
+          vm = job.vm_id.try { |id| Hotdish::VMs::Repo.find?(id) } || return
+          image = Hotdish::VMs::Images.find?(vm.image_id) || return
+          SetupSteps.step_text(SetupSteps.build(job, SetupSteps.facts_for(vm, image.name), marks))
         end
 
         def self.reason(error : String?) : String
