@@ -22,7 +22,7 @@ module PrivateNetworkSpec
     def domain(name : String) : Hotdish::HostTypes::DomainInfo?
       return unless @running.includes?(name) || @stopped.includes?(name)
       state = @running.includes?(name) ? Hotdish::HostTypes::DomainState::Running : Hotdish::HostTypes::DomainState::ShutOff
-      Hotdish::HostTypes::DomainInfo.new(name, "uuid-#{name}", state, 2, 2_097_152_i64, 2_097_152_i64, true, true)
+      Hotdish::HostTypes::DomainInfo.new(name, "uuid-#{name}", state, 2, 2_097_152_i64, 2_097_152_i64, true, true, @nics.select { |nic| nic[0] == name }.map(&.[2]))
     end
 
     def list_domains : Array(Hotdish::HostTypes::DomainInfo)

@@ -788,7 +788,7 @@ module Hotdish
         ok("PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nVERSION=\"24.04.1 LTS (Noble Numbat)\"\nID=ubuntu\nID_LIKE=debian\n")
       when "cloud-init status --wait"
         ok("status: done\n")
-      when "true"
+      when "true", "netplan apply", GuestNet::Scripts::NM_ACTIVATE.strip
         ok("")
       when "false"
         HostTypes::ExecResult.new(1, "", "")

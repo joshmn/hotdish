@@ -213,16 +213,16 @@ module Hotdish
           reporter.phase("updating the traffic filter")
           host.set_ip_filter(vm.name, vm.mac, ([fresh] + extras).map(&.address))
           IpPool.complete_change(old.id, fresh.id, vm.id)
-          reporter.log("#{vm.name} now uses #{fresh.address}, and #{old.address} is released")
-          Repo.publish_state(vm.id)
-          Audit.record("vm.changed_ip", actor, vm.name, details)
-          Vlans.cleanup_unused(host.id, actor)
         rescue error
           IpPool.release_address(fresh.id)
           restore_network(host, vm, IpPool.addresses_for(vm.id), reporter)
           Audit.record("vm.changed_ip", actor, vm.name, details.merge({"error" => error.message.to_s}), Audit::Result::Failed)
           raise error
         end
+        reporter.log("#{vm.name} now uses #{fresh.address}, and #{old.address} is released")
+        Repo.publish_state(vm.id)
+        Audit.record("vm.changed_ip", actor, vm.name, details)
+        Vlans.cleanup_unused(host.id, actor)
       end
 
       private def self.run_add_ip(host : Host, vm : VM, fresh : IpPool::Address, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
@@ -241,15 +241,15 @@ module Hotdish
           reporter.phase("updating the traffic filter")
           host.set_ip_filter(vm.name, vm.mac, held.map(&.address))
           IpPool.mark_used(fresh.id)
-          reporter.log("#{vm.name} now also uses #{fresh.address}")
-          Repo.publish_state(vm.id)
-          Audit.record("vm.added_ip", actor, vm.name, details)
         rescue error
           IpPool.release_address(fresh.id)
           restore_network(host, vm, IpPool.addresses_for(vm.id), reporter)
           Audit.record("vm.added_ip", actor, vm.name, details.merge({"error" => error.message.to_s}), Audit::Result::Failed)
           raise error
         end
+        reporter.log("#{vm.name} now also uses #{fresh.address}")
+        Repo.publish_state(vm.id)
+        Audit.record("vm.added_ip", actor, vm.name, details)
       end
 
       private def self.run_remove_ip(host : Host, vm : VM, target : IpPool::Address, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
@@ -345,8 +345,8 @@ module Hotdish
         return if addresses.empty?
         profile = GuestOs.require!(vm, "put its network settings back")
         host.write_file(vm.name, GuestOs.config_path(profile), GuestOs.render_main(profile, vm.mac, addresses, VmDns.for(vm.id)), 0o600)
-        GuestOs.apply_main(host, vm, profile, netplan_timeout)
         host.set_ip_filter(vm.name, vm.mac, addresses.map(&.address))
+        apply_network(host, vm, reporter)
         reporter.log("restored the previous network config on #{vm.name}")
       rescue error
         reporter.log("couldn't restore the previous network config: #{error.message}")

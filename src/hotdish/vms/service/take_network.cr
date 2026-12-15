@@ -73,7 +73,8 @@ module Hotdish
       private def self.put_network_back(host : Host, vm : VM, profile : OsProfiles::Profile, dir : String, cause : Exception) : NoReturn
         begin
           run_guest(host, vm, ["/bin/sh", "-c", GuestScripts::NetworkMigration::RESTORE, "hotdish", dir])
-          GuestOs.apply_main(host, vm, profile, netplan_timeout)
+          result = GuestOs.apply_main(host, vm, profile, netplan_timeout)
+          raise Error.new(result.stderr.strip.presence || "exit #{result.exit_code}") unless result.timed_out || result.success?
         rescue error : Error | Host::Error
           raise Error.new("#{cause.message}. Hot Dish couldn't put the old settings back either (#{error.message}), they're in #{dir}.hotdish-backup inside #{vm.name}")
         end

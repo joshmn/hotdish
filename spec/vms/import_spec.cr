@@ -316,6 +316,20 @@ describe "Hotdish::VMs::Service.take_network" do
     Hotdish::VMs::GuestNetwork.managed?(vm.id).should be_false
   end
 
+  it "doesn't claim the old settings are back when they wouldn't apply" do
+    host = VMSpec.setup
+    host.exec_timeout_on_netplan = false
+    vm = brought_in(host)
+    host.exec_handler = ->(argv : Array(String)) do
+      Hotdish::HostTypes::ExecResult.new(argv == ["netplan", "apply"] ? 1 : 0, "", argv == ["netplan", "apply"] ? "bad yaml" : "")
+    end
+    job_id = Hotdish::VMs::Service.take_network(vm, VMSpec.actor)
+    VMSpec.wait_idle
+    error = Hotdish::Jobs.find(job_id).not_nil!.error.not_nil!
+    error.should contain("couldn't put the old settings back either")
+    error.should_not contain("old ones are back")
+  end
+
   it "refuses a VM with addresses it would cut off" do
     host = VMSpec.setup
     vm = brought_in(host)

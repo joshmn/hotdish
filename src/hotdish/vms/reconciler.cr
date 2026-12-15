@@ -5,6 +5,7 @@ require "./service"
 require "./move"
 require "./rescue"
 require "../firewalls"
+require "../private_networks"
 require "../backups/drill_leftovers"
 
 module Hotdish
@@ -67,6 +68,10 @@ module Hotdish
             settle_ip_change(vm, job, reporter)
           when "vm.add_ip"
             settle_added_ip(vm, job, reporter)
+          when "vm.remove_ip"
+            settle_removed_ip(vm, job, reporter)
+          when "private_network.join"
+            PrivateNetworks::Service.settle_join(vm, job, reporter)
           when "vm.move"
             if Move.settle_interrupted(vm, job, reporter)
               Jobs.finish(job.id, "succeeded")
@@ -117,6 +122,27 @@ module Hotdish
         reporter.log("couldn't settle the address change: #{error.message}")
       end
 
+      private def self.settle_removed_ip(vm : VM, job : Jobs::Job, reporter : Jobs::Reporter) : Nil
+        address = JSON.parse(job.params)["address"]?.try(&.as_s?) || return
+        held = IpPool.addresses_for(vm.id)
+        target = held.find { |entry| entry.address == address && !entry.is_primary } || return
+        remaining = held.reject { |entry| entry.id == target.id }
+        host = Hosts.get(job.host_id)
+        seen = host.guest_interfaces(vm.name).flat_map(&.addresses).compact_map { |entry| IPv6.normalize_any(IPv4.strip_prefix(entry)) }
+        if seen.includes?(target.address)
+          host.set_ip_filter(vm.name, vm.mac, held.map(&.address))
+          reporter.log("#{vm.name} still uses #{target.address}, so Hot Dish kept it. Remove it again to finish")
+        elsif remaining.any? { |entry| seen.includes?(entry.address) }
+          host.set_ip_filter(vm.name, vm.mac, remaining.map(&.address))
+          IpPool.release_address(target.id)
+          reporter.log("#{vm.name} no longer uses #{target.address}, so Hot Dish finished removing it")
+        else
+          reporter.log("Hot Dish couldn't tell which addresses #{vm.name} uses, so #{target.address} stays on it. Remove it again to finish")
+        end
+      rescue error : Host::Error
+        reporter.log("couldn't settle the removed address, remove it again to finish: #{error.message}")
+      end
+
       private def self.settle_added_ip(vm : VM, job : Jobs::Job, reporter : Jobs::Reporter) : Nil
         pending = IpPool.reserved_for(vm.id)
         return unless pending
@@ -130,8 +156,8 @@ module Hotdish
         if seen.empty?
           reporter.log("the guest agent isn't answering, so #{pending.address} stays reserved until Hot Dish can check")
         elsif seen.includes?(pending.address)
-          IpPool.mark_used(pending.id)
           host.set_ip_filter(vm.name, vm.mac, IpPool.addresses_for(vm.id).map(&.address))
+          IpPool.mark_used(pending.id)
           reporter.log("#{vm.name} already uses #{pending.address}, so Hot Dish finished adding it")
         else
           IpPool.release_address(pending.id)

@@ -210,6 +210,32 @@ describe Hotdish::PrivateNetworks::Service do
     end
   end
 
+  describe "a join cut off by a panel restart" do
+    it "takes the card it added off again" do
+      host = PrivateNetworkSpec.setup
+      host.add_vm("web01")
+      vm = PrivateNetworkSpec.vm("web01")
+      network = PNService.create(1_i64, "backend", PrivateNetworkSpec.actor)
+      job_id = PNService.join(network, vm, PrivateNetworkSpec.actor)
+      PrivateNetworkSpec.wait_idle
+      host.nic_count("web01").should eq(1)
+      PNRepo.remove_member(network.id, vm.id)
+      PNService.settle_join(vm, Hotdish::Jobs.find(job_id).not_nil!, Hotdish::Jobs::MemoryReporter.new)
+      host.nic_count("web01").should eq(0)
+    end
+
+    it "leaves the card alone when the join had finished" do
+      host = PrivateNetworkSpec.setup
+      host.add_vm("web01")
+      vm = PrivateNetworkSpec.vm("web01")
+      network = PNService.create(1_i64, "backend", PrivateNetworkSpec.actor)
+      job_id = PNService.join(network, vm, PrivateNetworkSpec.actor)
+      PrivateNetworkSpec.wait_idle
+      PNService.settle_join(vm, Hotdish::Jobs.find(job_id).not_nil!, Hotdish::Jobs::MemoryReporter.new)
+      host.nic_count("web01").should eq(1)
+    end
+  end
+
   describe "leave" do
     it "skips the guest quietly when the VM is off" do
       host = PrivateNetworkSpec.setup

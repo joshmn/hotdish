@@ -151,6 +151,31 @@ describe Hotdish::VMs::Service do
       YAML.parse(host.written["/etc/netplan/50-hotdish.yaml"][0])["network"]["ethernets"]["eth0"]["addresses"].as_a.first.as_s.should start_with(old.not_nil!)
     end
 
+    it "doesn't say the old config is back when the guest refused it" do
+      host = VMSpec.setup
+      VMSpec.seed_pool
+      vm = make_vm(host)
+      host.exec_timeout_on_netplan = false
+      host.exec_handler = ->(argv : Array(String)) { Hotdish::HostTypes::ExecResult.new(argv == ["netplan", "apply"] ? 1 : 0, "", "bad yaml") }
+      job_id = service.change_ip(vm, "10.0.0.9", VMSpec.actor)
+      VMSpec.wait_idle
+      log = Hotdish::Jobs.find(job_id).not_nil!.log
+      log.should contain("couldn't restore the previous network config")
+      log.should_not contain("restored the previous network config")
+    end
+
+    it "keeps the new address when a step after the switch fails" do
+      host = VMSpec.setup
+      VMSpec.seed_pool
+      vm = make_vm(host)
+      host.apply_switches_address = "10.0.0.9/28"
+      Hotdish.db.writer.exec("CREATE TRIGGER no_done_audit BEFORE INSERT ON audit_log WHEN NEW.action = 'vm.changed_ip' BEGIN SELECT RAISE(ABORT, 'audit is down'); END")
+      service.change_ip(vm, "10.0.0.9", VMSpec.actor)
+      VMSpec.wait_idle
+      Hotdish::VMs::Repo.find!(vm.id).ip_address.should eq("10.0.0.9")
+      Hotdish::VMs::IpPool.find_address?(1_i64, "10.0.0.9").not_nil!.state.should eq("used")
+    end
+
     it "refuses while a reserved address from an earlier change is still held" do
       host = VMSpec.setup
       VMSpec.seed_pool
@@ -279,5 +304,17 @@ describe Hotdish::VMs::Service do
       service.refresh_guest_info(vm)
       Hotdish::VMs::Repo.find!(vm.id).tailscale_ip.should eq("100.101.102.103")
     end
+  end
+end
+
+describe "integration jobs" do
+  it "records a failed removal in the audit log" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    vm = make_vm(host)
+    host.exec_handler = ->(argv : Array(String)) { Hotdish::HostTypes::ExecResult.new(argv.first == "timeout" ? 1 : 0, "", "") }
+    Hotdish::VMs::Service.remove_integration(vm, "signoz", VMSpec.actor)
+    VMSpec.wait_idle
+    Hotdish.db.reader.query_one("SELECT result FROM audit_log WHERE action = 'vm.integration_removed'", as: String).should eq("failed")
   end
 end

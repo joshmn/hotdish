@@ -98,6 +98,7 @@ module Hotdish
           attached = false
           written = false
           begin
+            remember_card(reporter, mac)
             reporter.phase("adding a network card to #{vm.name}")
             host.ensure_private_network(network.key)
             host.attach_private_nic(vm.name, network.key, mac)
@@ -114,11 +115,30 @@ module Hotdish
           rescue error
             reporter.log("rolling back: #{error.message}")
             rollback(host, network, vm, mac, attached, written)
+            Repo.remove_member(network.id, vm.id)
             raise error
           ensure
             release(network, address, mac)
           end
         end
+      end
+
+      private def self.remember_card(reporter : Jobs::Reporter, mac : String) : Nil
+        job_id = reporter.as?(Jobs::DatabaseReporter).try(&.job_id) || return
+        Hotdish.db.writer.exec("UPDATE jobs SET params = json_set(params, '$.mac', ?) WHERE id = ?", mac, job_id)
+      end
+
+      def self.settle_join(vm : VMs::VM, job : Jobs::Job, reporter : Jobs::Reporter) : Nil
+        params = JSON.parse(job.params)
+        mac = params["mac"]?.try(&.as_s?) || return
+        network = params["network_id"]?.try(&.as_s?).try(&.to_i64?).try { |id| Repo.find?(id) } || return
+        return if Repo.member?(network.id, vm.id)
+        host = Hosts.get(job.host_id)
+        return unless (host.domain(vm.name).try(&.macs) || [] of String).any? { |card| card.downcase == mac.downcase }
+        rollback(host, network, vm, mac, attached: true, written: true)
+        reporter.log("#{vm.name} never finished joining #{network.name}, so Hot Dish took the network card off again. Add it again to retry")
+      rescue error : Host::Error
+        reporter.log("couldn't check #{vm.name} for a leftover network card: #{error.message}")
       end
 
       private def self.perform_leave(network : Network, vm : VMs::VM, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil

@@ -8,6 +8,12 @@ private def actor : Hotdish::Audit::Actor
   Hotdish::Audit::Actor.new("josh", "10.0.0.2")
 end
 
+class RefusesNetplan < Hotdish::FakeHost
+  def exec(name : String, argv : Array(String), input : String? = nil, timeout : Time::Span = 60.seconds) : Hotdish::HostTypes::ExecResult
+    argv == ["netplan", "apply"] ? Hotdish::HostTypes::ExecResult.new(1, "", "bad yaml") : super
+  end
+end
+
 describe Hotdish::Snapshots::Service do
   describe "names and descriptions" do
     it "generates utc names and steps past ones that are taken" do
@@ -200,6 +206,22 @@ describe Hotdish::Snapshots::Service do
       SnapshotSpec.job_status(job_id).should eq("succeeded")
       host.file("web01", "/etc/netplan/50-hotdish.yaml").not_nil![0].should contain("10.0.1.2/28")
       Hotdish::Jobs.find(job_id).not_nil!.log.should contain("wrote 10.0.1.2/28 into web01's network settings, since the snapshot predates its move to local")
+    end
+
+    it "says the vm refused its network settings instead of saying they're written" do
+      SnapshotSpec.setup
+      vm = WebHttp.vm("web01")
+      host = RefusesNetplan.new(1_i64, "local", 0.0, 3)
+      Hotdish::Hosts.clear
+      Hotdish::Hosts.register(host)
+      Hotdish::VMs::IpPool.add_subnet(1_i64, "10.0.1.0/28", "10.0.1.1", ["1.1.1.1"], [] of String, actor)
+      Hotdish.db.writer.exec("UPDATE ips SET state = 'used', vm_id = ?, is_primary = 1 WHERE address = '10.0.1.2'", vm.id)
+      taken = Time.utc.to_unix - 3600
+      Hotdish.db.writer.exec("INSERT INTO vm_moves (vm_id, vm_name, source_host_id, target_host_id, state, created_at, finished_at) VALUES (?, 'web01', 2, 1, 'done', ?, ?)", vm.id, taken + 60, taken + 600)
+      reporter = Hotdish::Jobs::MemoryReporter.new
+      Hotdish::Snapshots::MovedNetwork.restore(host, vm, taken, reporter)
+      reporter.lines.last.should contain("bad yaml")
+      reporter.lines.none?(&.starts_with?("wrote ")).should be_true
     end
 
     it "leaves the network alone after rolling back to a snapshot taken since the move, and says so when it can't write it" do

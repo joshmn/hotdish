@@ -24,6 +24,17 @@ private def ready_vm_with_pending_change(host : VMSpec::StubHost) : {Int64, Hotd
   {vm_id, old, fresh, job_id}
 end
 
+private def interrupted_removal(host : VMSpec::StubHost) : {String, String}
+  vm, _ = Hotdish::VMs::Service.create(VMSpec.params("web01"), VMSpec.actor)
+  VMSpec.wait_idle
+  main = Hotdish::VMs::IpPool.address_for(vm.id).not_nil!
+  extra = Hotdish::VMs::IpPool.reserve(1_i64, vm.id, "10.0.0.9", false, vm.mac, Hotdish::VMs::IpPool.vlan_match_for(vm.id))
+  Hotdish::VMs::IpPool.mark_used(extra.id)
+  host.filters.clear
+  Hotdish.db.writer.exec("INSERT INTO jobs (host_id, vm_id, vm_name, kind, status, actor, params) VALUES (1, ?, 'web01', 'vm.remove_ip', 'running', 'josh', ?)", vm.id, {address: extra.address}.to_json)
+  {main.address, extra.address}
+end
+
 describe Hotdish::VMs::Reconciler do
   it "never auto finishes a create, even when the domain is up and the agent answers" do
     host = VMSpec.setup
@@ -155,5 +166,35 @@ describe Hotdish::VMs::Reconciler do
     Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, status, actor, params) VALUES (1, 'drill', 'waiting', 'system', ?)", params)
     Hotdish::Backups::DrillLeftovers.sweep(1_i64)
     host.calls.none?(&.starts_with?("remove_domain")).should be_true
+  end
+
+  it "finishes an interrupted address removal when the guest already dropped it" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    main, extra = interrupted_removal(host)
+    host.interfaces["web01"] = [Hotdish::HostTypes::GuestInterface.new("eth0", nil, [main])]
+    Hotdish::VMs::Reconciler.run_on_boot
+    Hotdish::VMs::IpPool.find_address?(1_i64, extra).not_nil!.state.should eq("free")
+    host.filters.map(&.[2]).should eq([[main]])
+  end
+
+  it "lets a removed address back through the filter when the guest still uses it" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    main, extra = interrupted_removal(host)
+    host.interfaces["web01"] = [Hotdish::HostTypes::GuestInterface.new("eth0", nil, [main, extra])]
+    Hotdish::VMs::Reconciler.run_on_boot
+    Hotdish::VMs::IpPool.find_address?(1_i64, extra).not_nil!.state.should eq("used")
+    host.filters.map(&.[2].sort).should eq([[main, extra].sort])
+  end
+
+  it "leaves a removed address on record when the guest shows nothing it knows" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    _, extra = interrupted_removal(host)
+    host.interfaces["web01"] = [Hotdish::HostTypes::GuestInterface.new("lo", nil, ["127.0.0.1"])]
+    Hotdish::VMs::Reconciler.run_on_boot
+    Hotdish::VMs::IpPool.find_address?(1_i64, extra).not_nil!.state.should eq("used")
+    host.filters.should be_empty
   end
 end

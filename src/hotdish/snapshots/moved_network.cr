@@ -38,7 +38,10 @@ module Hotdish
         host.exec(current.name, ["/bin/bash", "-c", cleanup_command(profile)], timeout: 20.seconds)
         VMs::GuestOs.write_main(host, current, profile, addresses)
         begin
-          VMs::GuestOs.apply_main(host, current, profile, apply_timeout)
+          result = VMs::GuestOs.apply_main(host, current, profile, apply_timeout)
+          unless result.timed_out || result.success?
+            raise VMs::Error.new("it didn't take them (#{result.stderr.strip.presence || "exit #{result.exit_code}"})")
+          end
         rescue error : Host::Error
           reporter.log("the guest dropped the connection while applying the network settings, which is normal: #{error.message}")
         end

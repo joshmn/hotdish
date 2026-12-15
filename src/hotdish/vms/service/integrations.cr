@@ -24,9 +24,10 @@ module Hotdish
           secrets = integration.secrets
           fingerprint = integration.fingerprint
           enqueue_claimed("vm.integration_install", host, current.id, current.name, actor, details) do |reporter|
-            run_integration(host, current, integration, integration.install_script, files, secrets, reporter, "installing")
-            GuestIntegrations.mark_installed(current.id, integration, fingerprint)
-            Audit.record("vm.integration_installed", actor, current.name, details)
+            audit_integration("vm.integration_installed", actor, current.name, details) do
+              run_integration(host, current, integration, integration.install_script, files, secrets, reporter, "installing")
+              GuestIntegrations.mark_installed(current.id, integration, fingerprint)
+            end
           end
         end
       end
@@ -38,11 +39,22 @@ module Hotdish
           host = host_for(current)
           ensure_integration_running!(host, current)
           enqueue_claimed("vm.integration_remove", host, current.id, current.name, actor, details) do |reporter|
-            run_integration(host, current, integration, integration.remove_script, [] of GuestIntegrations::StagedFile, [] of String, reporter, "removing")
-            GuestIntegrations.forget(current.id, integration.id)
-            Audit.record("vm.integration_removed", actor, current.name, details)
+            audit_integration("vm.integration_removed", actor, current.name, details) do
+              run_integration(host, current, integration, integration.remove_script, [] of GuestIntegrations::StagedFile, [] of String, reporter, "removing")
+              GuestIntegrations.forget(current.id, integration.id)
+            end
           end
         end
+      end
+
+      private def self.audit_integration(action : String, actor : Audit::Actor, name : String, details : Hash(String, String), & : ->) : Nil
+        begin
+          yield
+        rescue error
+          Audit.record(action, actor, name, details.merge({"error" => error.message.to_s}), Audit::Result::Failed)
+          raise error
+        end
+        Audit.record(action, actor, name, details)
       end
 
       private def self.ensure_integration_running!(host : Host, vm : VM) : Nil
