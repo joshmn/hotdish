@@ -77,7 +77,8 @@ module Hotdish
         raise Host::Error.new("#{network.address} isn't a valid address") unless Socket::IPAddress.valid?(network.address)
         raise Host::Error.new("#{network.gateway} isn't a valid gateway address") unless Socket::IPAddress.valid?(network.gateway)
         network.dns.each { |server| raise Host::Error.new("#{server} isn't a valid dns server address") unless Socket::IPAddress.valid?(server) }
-        raise Host::Error.new("#{network.prefix} isn't a valid prefix length") unless (1..128).includes?(network.prefix)
+        limit = Socket::IPAddress.new(network.address, 0).family.inet6? ? 128 : 32
+        raise Host::Error.new("#{network.prefix} isn't a valid prefix length for #{network.address}") unless (1..limit).includes?(network.prefix)
         CloudInit::NetworkConfig.new(network.mac.downcase, network.address, network.prefix, network.gateway, network.dns, network.on_link).to_s
       end
     end

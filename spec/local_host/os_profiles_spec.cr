@@ -199,4 +199,14 @@ describe "LocalHost osinfo fallback" do
     spec = spec_for(Hotdish::OsProfiles.find?("debian-12").not_nil!)
     host.with_known_osinfo(spec, Hotdish::Jobs::MemoryReporter.new).image.osinfo.should eq("debian12")
   end
+
+  it "asks libvirt again after a failed osinfo list" do
+    host = Hotdish::LocalHost.new(1, "local")
+    runner = Hotdish::Shell.runner.as(SpecSupport::FakeRunner)
+    runner.on("virt-install", ["--osinfo", "list"], stderr: "busy", exit_code: 1)
+    spec = spec_for(Hotdish::OsProfiles.find?("fedora-45").not_nil!)
+    host.with_known_osinfo(spec, Hotdish::Jobs::MemoryReporter.new).image.osinfo.should eq("fedora45")
+    runner.on("virt-install", ["--osinfo", "list"], stdout: "fedora-unknown\nlinux2022\n")
+    host.with_known_osinfo(spec, Hotdish::Jobs::MemoryReporter.new).image.osinfo.should eq("fedora-unknown")
+  end
 end

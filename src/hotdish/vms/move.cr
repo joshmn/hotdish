@@ -532,8 +532,8 @@ module Hotdish
         units = ["B", "KB", "MB", "GB", "TB"]
         size = value.to_f
         unit = 0
-        while size >= 1000 && unit < units.size - 1
-          size /= 1000
+        while size >= 1024 && unit < units.size - 1
+          size /= 1024
           unit += 1
         end
         unit == 0 ? "#{value} B" : "#{size.round(size < 10 ? 1 : 0)} #{units[unit]}"

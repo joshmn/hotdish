@@ -163,6 +163,21 @@ describe Hotdish::LocalHost::RescueSeed do
     YAML.parse(rendered[:network_config])["ethernets"]["eth0"]["addresses"].as_a.first.as_s.should eq("10.0.0.5/24")
   end
 
+  it "refuses an ipv4 prefix longer than 32 and takes an ipv6 one up to 128" do
+    rig = RescueSpecs::Rig.new
+    spec = rig.spec
+    base = spec.network.not_nil!
+    expect_raises(Hotdish::Host::Error, /isn't a valid prefix length/) do
+      Hotdish::LocalHost::RescueSeed.render("web01", spec.copy_with(network: base.copy_with(prefix: 64)), "abc123")
+    end
+    Hotdish::LocalHost::RescueSeed.render("web01", spec.copy_with(network: base.copy_with(prefix: 32)), "abc123")
+    v6 = base.copy_with(address: "2001:db8::5", gateway: "2001:db8::1", prefix: 64)
+    Hotdish::LocalHost::RescueSeed.render("web01", spec.copy_with(network: v6), "abc123")
+    expect_raises(Hotdish::Host::Error, /isn't a valid prefix length/) do
+      Hotdish::LocalHost::RescueSeed.render("web01", spec.copy_with(network: v6.copy_with(prefix: 129)), "abc123")
+    end
+  end
+
   it "refuses a password it didn't make" do
     rig = RescueSpecs::Rig.new
     expect_raises(Hotdish::Host::Error) { Hotdish::LocalHost::RescueSeed.render("web01", rig.spec.copy_with(password: "a\"b: c"), "abc123") }

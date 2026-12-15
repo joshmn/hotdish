@@ -160,7 +160,7 @@ module Hotdish
               refresh = job.kind == "image.refresh"
               ->(reporter : Jobs::DatabaseReporter) { run_fetch(host, image, refresh, actor, reporter) }
             else
-              ->(reporter : Jobs::DatabaseReporter) { ImageRefresher.run(image, host, reporter) }
+              ->(reporter : Jobs::DatabaseReporter) { ImageRefresher.run(image, host, actor, reporter) }
             end
           end
         end

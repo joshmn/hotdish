@@ -220,6 +220,31 @@ describe "Hotdish::LocalHost domains" do
       harness = SpecSupport::Harness.new
       expect_raises(Hotdish::Host::Error, /no disk/) { harness.host.grow_disk("ghost", 10_i64) }
     end
+
+    it "keeps the pending growth when the guest can't run the commands" do
+      harness = SpecSupport::Harness.new(domain_state: "shut off")
+      Dir.mkdir_p(Hotdish::Paths.disks)
+      File.write(Hotdish::Paths.disk("hdl-t3"), "x")
+      harness.runner.on("qemu-img", "info", stdout: fx("qemu_img_info.json"))
+      harness.host.grow_disk("hdl-t3", 16_i64)
+      harness.host.growth_pending?("hdl-t3").should be_true
+      harness.runner.handle do |command, args, input|
+        next unless command == "virsh" && args[0]? == "-q" && input.try { |text| text.includes?("guest-exec") && !text.includes?("guest-exec-status") }
+        SpecSupport::ScriptedRunner.result("", "error: Guest agent is not responding", 1)
+      end
+      harness.host.run_pending_growth("hdl-t3", 1.second)
+      harness.host.growth_pending?("hdl-t3").should be_true
+    end
+
+    it "clears the pending growth once the guest commands ran" do
+      harness = SpecSupport::Harness.new(domain_state: "shut off")
+      Dir.mkdir_p(Hotdish::Paths.disks)
+      File.write(Hotdish::Paths.disk("hdl-t3"), "x")
+      harness.runner.on("qemu-img", "info", stdout: fx("qemu_img_info.json"))
+      harness.host.grow_disk("hdl-t3", 16_i64)
+      harness.host.run_pending_growth("hdl-t3", 1.second)
+      harness.host.growth_pending?("hdl-t3").should be_false
+    end
   end
 
   describe "#remove_domain" do

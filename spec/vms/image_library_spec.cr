@@ -277,6 +277,8 @@ describe "weekly image refresh with systems turned off" do
     Hotdish::VMs::ImageRefresher.refresh_all(VMSpec.actor)
     VMSpec.wait_idle
     host.calls.select(&.starts_with?("refresh_image")).sort.should eq(["refresh_image debian-12", "refresh_image ubuntu-24.04"])
+    audits("image.downloaded").should eq(2)
+    Hotdish::VMs::CachedImages.for_host(host.id).not_nil!.should contain("debian-12")
   end
 end
 

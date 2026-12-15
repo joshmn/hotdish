@@ -152,6 +152,10 @@ module Hotdish
         unless busy.empty?
           raise Error.new("#{busy.join(", ")} still #{busy.size == 1 ? "has an ISO" : "have ISOs"} in the CD drive from #{previous}. Eject #{busy.size == 1 ? "it" : "them"} before moving the ISO folder")
         end
+        arriving = Hotdish.db.reader.query_all("SELECT name FROM isos WHERE host_id = ? AND status IN ('uploading', 'downloading') ORDER BY name", host.id, as: String)
+        unless arriving.empty?
+          raise Error.new("#{arriving.join(", ")} #{arriving.size == 1 ? "is" : "are"} still on the way into #{previous}. Let #{arriving.size == 1 ? "it" : "them"} finish or cancel #{arriving.size == 1 ? "it" : "them"} before moving the ISO folder")
+        end
         raise Error.new(host.iso_refusal) unless host.supports?("isos")
         begin
           host.prepare_iso_folder(wanted)
@@ -336,7 +340,8 @@ module Hotdish
       raise Error.new("#{iso.name} isn't being uploaded") unless iso.status == "uploading"
       upload_id = iso.upload_id || raise Error.new("#{iso.name} has no upload in progress")
       size = iso.size_bytes || raise Error.new("#{iso.name} has no size on record")
-      expected, _ = parse_checksum(sha256)
+      expected, sha512 = parse_checksum(sha256)
+      raise Error.new("uploads can only be checked against a sha256 checksum, and that's a sha512. Use the sha256 or leave it empty") if sha512
       host = host_for(iso)
       begin
         added = host.finish_iso_upload(HostTypes::IsoUpload.new(folder_for(iso.host_id), upload_id, iso.name, size), expected)

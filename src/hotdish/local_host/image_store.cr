@@ -162,6 +162,7 @@ module Hotdish
 
       def ensure_image(image : HostTypes::ImageSpec, reporter : Jobs::Reporter) : Nil
         return if File.exists?(image.path) || image.source_url.empty? || (image.checksum_url.empty? && image.checksum.empty?)
+        checked_image_path(image.path)
         with_image_lock(image.path) do
           next if File.exists?(image.path)
           reporter.phase("downloading #{image.name}, the first VM to use it on this host has to wait for this")
@@ -170,12 +171,17 @@ module Hotdish
       end
 
       def known_osinfo : Set(String)
-        @osinfo_ids ||= begin
+        if cached = @osinfo_ids
+          return cached
+        end
+        found = begin
           result = Shell.run("virt-install", ["--osinfo", "list"], timeout: Virsh::QUICK)
           result.success? ? Parsers::OsinfoList.parse(result.stdout) : Set(String).new
         rescue Shell::Error
           Set(String).new
         end
+        @osinfo_ids = found unless found.empty?
+        found
       end
 
       def with_known_osinfo(spec : HostTypes::ProvisionSpec, reporter : Jobs::Reporter) : HostTypes::ProvisionSpec
@@ -189,6 +195,7 @@ module Hotdish
       end
 
       def refresh_image(image : HostTypes::ImageSpec, source_url : String, checksum_url : String, reporter : Jobs::Reporter) : String
+        checked_image_path(image.path)
         with_image_lock(image.path) { image_fetcher.fetch(image, source_url, checksum_url, reporter) }
       end
     end

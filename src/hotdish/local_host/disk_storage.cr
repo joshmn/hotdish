@@ -134,7 +134,8 @@ module Hotdish
           end
         end
       rescue error : Error
-        Log.warn { "couldn't grow the filesystem inside #{name}: #{error.message}" }
+        mark_growth_pending(name)
+        Log.warn { "couldn't grow the filesystem inside #{name}, will try again next time it starts: #{error.message}" }
       end
 
       private def mark_growth_pending(name : String) : Nil

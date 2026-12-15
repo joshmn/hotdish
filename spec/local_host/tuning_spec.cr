@@ -156,4 +156,10 @@ describe "Hotdish::LocalHost#enable_vm_features" do
     features.pending_restart.should be_false
     features.discard.should be_true
   end
+
+  it "counts the current vcpus, not the maximum, when a VM runs fewer than it could" do
+    xml = old_xml.sub("<vcpu placement='static'>2</vcpu>", "<vcpu placement='static' current='1'>4</vcpu>")
+    Hotdish::LocalHost::Tuning.vcpus(xml).should eq(1)
+    Hotdish::LocalHost::Tuning.vcpus(old_xml).should eq(2)
+  end
 end

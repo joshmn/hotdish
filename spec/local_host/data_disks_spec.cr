@@ -176,4 +176,36 @@ describe "LocalHost extra disks" do
     File.exists?(path).should be_true
     rig.runner.calls.none? { |call| call.args.includes?("--config") && call.args[2]? == "detach-disk" }.should be_true
   end
+
+  it "hands an ordinary extra disk back to hotdish before growing it on a stopped vm" do
+    rig = DataDiskSpecs::Rig.new
+    path = Hotdish::Paths.data_disk("web01", "data")
+    File.write(path, "qcow2")
+    rig.live_rows = rig.rows([{"disk", "vda", Hotdish::Paths.disk("web01")}, {"disk", "vdb", path}])
+    rig.state = "shut off"
+    Hotdish::DiskOwner.uid = "someone-else"
+    begin
+      rig.host.grow_data_disk("web01", Hotdish::HostTypes::DataDisk.new("data", 10_i64)).should be_false
+    ensure
+      Hotdish::DiskOwner.uid = LibC.getuid.to_s
+    end
+    handed = rig.runner.calls.index { |call| call.command == "sudo" && call.args == ["-n", Hotdish::Paths.helper, "own-vm-disk", path] }
+    handed.should_not be_nil
+    resized = rig.runner.calls.index { |call| call.command == "qemu-img" && call.args[0] == "resize" }.not_nil!
+    handed.not_nil!.should be < resized
+  end
+
+  it "leaves a running vm's extra disk with libvirt when growing it" do
+    rig = DataDiskSpecs::Rig.new
+    path = Hotdish::Paths.data_disk("web01", "data")
+    File.write(path, "qcow2")
+    rig.live_rows = rig.rows([{"disk", "vda", Hotdish::Paths.disk("web01")}, {"disk", "vdb", path}])
+    Hotdish::DiskOwner.uid = "someone-else"
+    begin
+      rig.host.grow_data_disk("web01", Hotdish::HostTypes::DataDisk.new("data", 10_i64)).should be_true
+    ensure
+      Hotdish::DiskOwner.uid = LibC.getuid.to_s
+    end
+    rig.runner.ran?("sudo").should be_false
+  end
 end

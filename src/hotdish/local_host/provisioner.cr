@@ -59,6 +59,10 @@ module Hotdish
           result = Shell.run!("virt-install", VirtInstall.args(spec, virt_type, disk, seed, Paths.console_log(name), numa), timeout: 10.minutes)
         rescue error : Exception
           FileUtils.rm_rf(seed_dir)
+          begin
+            File.delete?(disk) unless @inventory.domain(name)
+          rescue Host::Error | Shell::Error | File::Error
+          end
           raise error
         end
         result.stdout.lines.map(&.strip).reject(&.empty?).each { |line| reporter.log(line) }

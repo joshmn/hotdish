@@ -378,6 +378,24 @@ describe "Hotdish::LocalHost#provision" do
     Dir.exists?(File.join(Hotdish::Paths.seeds, "web01")).should be_false
   end
 
+  it "removes the disk it made when virt-install fails and left no domain behind" do
+    harness = SpecSupport::Harness.new
+    harness.runner.on("virt-install", [] of String, stderr: "ERROR    something broke", exit_code: 1)
+    expect_raises(Hotdish::Shell::Error, /something broke/) { harness.host.provision(SpecSupport::Builders.spec, harness.reporter) }
+    File.exists?(Hotdish::Paths.disk("web01")).should be_false
+  end
+
+  it "keeps the disk when virt-install fails but the domain got defined" do
+    harness = SpecSupport::Harness.new
+    harness.runner.on("virt-install", [] of String, stderr: "ERROR    couldn't start", exit_code: 1)
+    harness.runner.handle do |command, args, _|
+      next unless command == "virsh" && args[2]? == "dominfo" && harness.runner.ran?("virt-install")
+      SpecSupport::ScriptedRunner.result(SpecSupport.fixture("local_host/dominfo_running.txt"))
+    end
+    expect_raises(Hotdish::Shell::Error, /couldn't start/) { harness.host.provision(SpecSupport::Builders.spec, harness.reporter) }
+    File.exists?(Hotdish::Paths.disk("web01")).should be_true
+  end
+
   it "refuses an existing domain before touching the disk or the seed dir" do
     harness = SpecSupport::Harness.new
     harness.runner.on("virsh", "-c", "qemu:///system", "dominfo", "web01", stdout: SpecSupport.fixture("local_host/dominfo_running.txt"))

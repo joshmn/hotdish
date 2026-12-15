@@ -162,4 +162,13 @@ describe "Hotdish::LocalHost images" do
       hits.should_not be_empty
     end
   end
+
+  it "only refreshes and ensures images inside the image folder" do
+    harness = plain_harness
+    outside = custom_spec("/etc/evil.img", "https://example.com/a.img", "sha256:#{"0" * 64}")
+    expect_raises(Hotdish::Host::Error, /isn't in/) do
+      harness.host.refresh_image(outside, "https://example.com/a.img", "https://example.com/SHA256SUMS", harness.reporter)
+    end
+    expect_raises(Hotdish::Host::Error, /isn't in/) { harness.host.ensure_image(outside, harness.reporter) }
+  end
 end

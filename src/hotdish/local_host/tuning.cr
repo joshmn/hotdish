@@ -82,7 +82,8 @@ module Hotdish
       end
 
       def self.vcpus(xml : String) : Int32
-        parse(xml).xpath_node("/domain/vcpu").try(&.content.strip.to_i?) || 1
+        node = parse(xml).xpath_node("/domain/vcpu") || return 1
+        node["current"]?.try(&.to_i?) || node.content.strip.to_i? || 1
       end
 
       def self.primary_disk(document : XML::Node) : XML::Node?

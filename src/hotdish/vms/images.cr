@@ -197,16 +197,26 @@ module Hotdish
       def self.enqueue(image : Image, host : Host, actor : Audit::Actor) : Int64
         Audit.record("image.refresh", actor, image.name, {"host" => host.name})
         Jobs.enqueue("image.refresh", host_id: host.id, actor: actor, params: {"image" => image.name}, subject: Jobs::Subject.image(image.id, image.name), slots: [host.id]) do |reporter|
-          run(image, host, reporter)
+          run(image, host, actor, reporter)
         end
       end
 
-      def self.run(image : Image, host : Host, reporter : Jobs::Reporter) : Nil
+      def self.run(image : Image, host : Host, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+        details = {"host" => host.name, "url" => image.source_url}
         reporter.check_cancelled!
         reporter.phase("refreshing #{image.name}")
         sha256 = host.refresh_image(Images.to_spec(image), image.source_url, image.checksum_url, reporter)
         Hotdish.db.writer.exec("UPDATE images SET sha256 = ?, refreshed_at = unixepoch() WHERE id = ?", sha256, image.id)
+        Audit.record("image.downloaded", actor, image.name, details.merge({"sha256" => sha256}))
+        CachedImages.note(host.id, image)
         reporter.log("#{image.name} is now at #{sha256}")
+      rescue error : Jobs::Cancelled
+        raise error
+      rescue error
+        Audit.record("image.downloaded", actor, image.name, details.merge({"error" => error.message.to_s}), Audit::Result::Failed) if details
+        raise error
+      ensure
+        Events.publish("images:#{host.id}", "changed", {image: image.name})
       end
     end
   end

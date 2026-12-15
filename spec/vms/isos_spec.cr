@@ -251,4 +251,20 @@ describe Hotdish::VMs::IsoInstalls do
     Hotdish::VMs::IsoInstalls.netmask(29).should eq("255.255.255.248")
     Hotdish::VMs::IsoInstalls.netmask(32).should eq("255.255.255.255")
   end
+
+  it "says so instead of skipping the check when an upload is given a sha512" do
+    host = VMSpec.setup
+    iso, _ = Hotdish::Isos.begin_upload(host, "custom.iso", 4_i64, VMSpec.actor)
+    Hotdish::Isos.upload_chunk(iso, 0_i64, "data".to_slice)
+    expect_raises(Hotdish::Isos::Error, /only be checked against a sha256/) { Hotdish::Isos.finish_upload(iso, "a" * 128, VMSpec.actor) }
+    Hotdish::Isos.finish_upload(iso, nil, VMSpec.actor).status.should eq("ready")
+  end
+
+  it "won't move the folder while an ISO is still being uploaded into it" do
+    host = VMSpec.setup
+    iso, _ = Hotdish::Isos.begin_upload(host, "custom.iso", 4_i64, VMSpec.actor)
+    expect_raises(Hotdish::Isos::Error, /custom.iso is still on the way/) { Hotdish::Isos.set_folder(host, "/srv/isos", VMSpec.actor) }
+    Hotdish::Isos.abort_upload(iso, VMSpec.actor)
+    Hotdish::Isos.set_folder(host, "/srv/isos", VMSpec.actor).should eq("/srv/isos")
+  end
 end

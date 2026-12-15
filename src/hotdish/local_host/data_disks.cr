@@ -55,11 +55,13 @@ module Hotdish
       path = DiskPlaces.path(name, path)
       place = DiskPlaces.for(name).find { |found| found.source == path }
       raise NotFound.new("#{name} has no disk called #{disk.name}") unless File.exists?(path)
+      up = domain_up?(name)
+      reclaim_disks(name) unless up
       wanted = disk.size_gb * GIB
       current = place ? disk_inventory.current_size(name, place.target) : virtual_size(path, force: true)
       raise Error.new("disks can only grow: #{disk.name} is already #{current // GIB} GB, so #{disk.size_gb} GB is too small") if wanted < current
       Backups::Checkpoints.invalidate(name, "an extra disk is being grown") unless wanted == current
-      live_target = domain_up?(name) ? live_disk_rows(name).find { |row| row.source == path }.try(&.target) : nil
+      live_target = up ? live_disk_rows(name).find { |row| row.source == path }.try(&.target) : nil
       grown = if live_target
                 Virsh.run!(["blockresize", name, live_target, "#{wanted // 1024}KiB"]) unless wanted == current
                 true
