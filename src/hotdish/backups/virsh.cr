@@ -4,7 +4,7 @@ require "./job_info"
 module Hotdish
   module Backups
     module Virsh
-      ENVIRONMENT = {"LIBVIRT_DEFAULT_URI" => ENV.fetch("LIBVIRT_DEFAULT_URI", "qemu:///system")}
+      ENVIRONMENT = {"LC_ALL" => "C", "LANG" => "C", "LIBVIRT_DEFAULT_URI" => ENV.fetch("LIBVIRT_DEFAULT_URI", "qemu:///system")}
 
       QUICK          = 30.seconds
       SLOW           = 60.seconds

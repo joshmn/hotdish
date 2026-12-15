@@ -7,13 +7,26 @@ module Hotdish
 
       getter name : String
       getter process : Process
+      @output : IO::FileDescriptor? = nil
       @tail = IO::Memory.new
       @done = Channel(Nil).new
       @status : Process::Status? = nil
       @stopped = false
 
       def initialize(@name : String, command : String, args : Array(String), input : Process::Stdio, output : Process::Stdio)
-        @process = Process.new(command, args, input: input, output: output, error: Process::Redirect::Pipe)
+        target = output
+        if output == Process::Redirect::Pipe
+          @output, writer = IO.pipe
+          target = writer
+        end
+        @process = begin
+          Process.new(command, args, input: input, output: target, error: Process::Redirect::Pipe)
+        rescue error
+          @output.try(&.close)
+          raise error
+        ensure
+          writer.try(&.close)
+        end
         error = @process.error
         spawn(name: "child-#{@name}") do
           buffer = Bytes.new(2048)
@@ -26,6 +39,10 @@ module Hotdish
           @status = @process.wait
           @done.close
         end
+      end
+
+      def output : IO::FileDescriptor
+        @output || raise Error.new("#{@name} doesn't write to a pipe")
       end
 
       def wait : Process::Status
@@ -61,6 +78,7 @@ module Hotdish
       end
 
       def close : Nil
+        @output.try(&.close)
         @process.close
       rescue IO::Error
       end

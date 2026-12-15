@@ -28,13 +28,13 @@ module Hotdish
       private def self.send(client : S3::Client, key : String, recipient : String, reporter : Jobs::Reporter, phase : String, total : Int64, input : Process::Stdio, position : Proc(Int64), feed : Proc(IO, Nil)? = nil, guard : Proc(Nil)? = nil) : S3::Upload
         zstd = Child.new("zstd", Tools.zstd, ["-T0", "-c", "-q"], input, Process::Redirect::Pipe)
         age = begin
-          Child.new("age", Tools.age, ["-r", recipient], zstd.process.output, Process::Redirect::Pipe)
+          Child.new("age", Tools.age, ["-r", recipient], zstd.output, Process::Redirect::Pipe)
         rescue ex
           zstd.terminate
           zstd.close
           raise ex
         end
-        zstd.process.output.close
+        zstd.output.close
         finished = false
         trouble = nil.as(::Exception?)
         fed = Channel(Nil).new
@@ -81,7 +81,7 @@ module Hotdish
         begin
           upload = client.upload_stream(
             key,
-            age.process.output,
+            age.output,
             size_hint: total,
             cancel: -> { reporter.check_cancelled! },
             before_complete: -> {
@@ -121,14 +121,14 @@ module Hotdish
           raise ex
         end
         zstd = begin
-          Child.new("zstd", Tools.zstd, ["-d", "-c", "-q"], age.process.output, output)
+          Child.new("zstd", Tools.zstd, ["-d", "-c", "-q"], age.output, output)
         rescue ex
           age.terminate
           age.close
           output.close
           raise ex
         end
-        age.process.output.close
+        age.output.close
         writer = HashingWriter.new(age.process.input)
         started = Time.instant
         last_report = Time.instant - 1.second

@@ -112,6 +112,21 @@ describe Hotdish::S3::UrlReader do
     fake.try &.close
   end
 
+  it "lets a cancel through untouched, from the cancel check or from the progress block" do
+    fake = FakeS3.new
+    PresignSupport.seed(fake)
+    reader = Hotdish::S3::UrlReader.new(PresignSupport.urls(fake), PresignSupport::PREFIX)
+    key = "#{PresignSupport::PREFIX}disk.qcow2.zst.age"
+    expect_raises(Hotdish::Jobs::Cancelled) do
+      reader.download_stream(key, IO::Memory.new, -> { raise Hotdish::Jobs::Cancelled.new }) { }
+    end
+    expect_raises(Hotdish::Jobs::Cancelled) do
+      reader.download_stream(key, IO::Memory.new) { |_done, _total| raise Hotdish::Jobs::Cancelled.new }
+    end
+  ensure
+    fake.try &.close
+  end
+
   it "picks up where it left off when the connection drops" do
     fake = FakeS3.new
     disk = PresignSupport.seed(fake)
