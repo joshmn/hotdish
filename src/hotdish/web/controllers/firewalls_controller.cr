@@ -6,6 +6,7 @@ require "json"
 require "uri"
 require "../helpers"
 require "../api"
+require "../presenters/vm_presenter"
 require "../pages"
 require "../presenters/job_text"
 require "../presenters/job_subjects"
@@ -84,10 +85,7 @@ module Hotdish
         end
 
         def sentence(message : String?) : String
-          text = (message || "that failed").strip
-          return text if text.empty?
-          text = text[0].upcase + text[1..]
-          text.ends_with?('.') || text.ends_with?('?') ? text : "#{text}."
+          Presenters::VMPresenter.sentence(message || "that failed")
         end
 
         def find : Hotdish::Firewalls::Firewall?
@@ -224,7 +222,7 @@ module Hotdish
         def delete : String
           firewall = find()
           return not_found() unless firewall
-          unless RequestData.form(context)["confirm_name"]? == firewall.name
+          unless (RequestData.form(context)["confirm_name"]? || "").strip == firewall.name
             return redirect_with(context, "#{PATH}/#{firewall.id}", "error", "That name didn't match, so #{firewall.name} wasn't deleted.")
           end
           begin

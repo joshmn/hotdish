@@ -77,7 +77,11 @@ module Hotdish
       rescue error
         raise error if context.response.headers_sent?
         Log.error(exception: error) { "request failed" }
-        context.response.print(ErrorPages.broken(context))
+        if context.request.path.starts_with?("/api/")
+          Web.json_error(context, 500, "the panel hit an error, check the logs")
+        else
+          context.response.print(ErrorPages.broken(context))
+        end
       ensure
         context.request.delete_uploaded_files
       end

@@ -7,6 +7,7 @@ require "../../vms/move"
 require "../../jobs/runner"
 require "../helpers"
 require "./snapshots_presenter"
+require "./vm_presenter"
 
 module Hotdish
   module Web
@@ -751,9 +752,7 @@ module Hotdish
 
         def self.sentence(message : String?, fallback : String) : String
           text = (message || "").strip
-          text = fallback if text.empty?
-          text = text[0].upcase + text[1..]
-          text.ends_with?('.') ? text : "#{text}."
+          VMPresenter.sentence(text.empty? ? fallback : text)
         end
 
         def self.vm_tab_path(name : String) : String

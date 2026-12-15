@@ -37,7 +37,7 @@ module Hotdish
           host = host_for
           return redirect_with(context, "/hosts", "error", "That host isn't connected right now.") unless host
           who = actor(context)
-          unless RequestData.form(context)["confirm"]? == host.name
+          unless (RequestData.form(context)["confirm"]? || "").strip == host.name
             return redirect_with(context, updates_path(host.id), "error", "Type #{host.name} to confirm the reboot.")
           end
           vms = restarting_vms(host.id)

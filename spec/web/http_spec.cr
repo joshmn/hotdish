@@ -294,4 +294,18 @@ describe "vm web over HTTP" do
     Hotdish::Web::Presenters::VMPresenter.path("a b/c").should eq("/vms/a%20b%2Fc")
     Hotdish::Web::Presenters::VMPresenter.path("web01", "/run").should eq("/vms/web01/run")
   end
+
+  it "takes a host name or an ID on the host networking API" do
+    start = Hotdish::VMs::IpPool.free_count(1_i64)
+    name = Hotdish.db.reader.query_one("SELECT name FROM hosts WHERE id = 1", as: String)
+    browser = WebBrowser.token
+    added = browser.post_json("/api/v1/hosts/#{name}/ips", {addresses: "203.0.113.40", gateway: "203.0.113.1", dns: "1.1.1.1"}.to_json)
+    added.status.should eq(201)
+    added.json["added"].as_i.should eq(1)
+    Hotdish::VMs::IpPool.free_count(1_i64).should eq(start + 1)
+    id = Hotdish.db.reader.query_one("SELECT id FROM ips WHERE address = '203.0.113.40'", as: Int64)
+    browser.post_json("/api/v1/hosts/#{name}/ips/#{id}/remove", "{}").status.should eq(200)
+    Hotdish::VMs::IpPool.free_count(1_i64).should eq(start)
+    browser.post_json("/api/v1/hosts/nope/ips", {addresses: "203.0.113.41", gateway: "203.0.113.1", dns: "1.1.1.1"}.to_json).status.should eq(404)
+  end
 end

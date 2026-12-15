@@ -163,6 +163,17 @@ describe "api backups" do
     listed.json["backups"].as_a.size.should eq(1)
     RouteSupport.call("POST", "/api/v1/vms/nope/backups", "", json: true).status.should eq(404)
   end
+
+  it "refuses to start a backup when the backup key is missing, like the web page does" do
+    host = RouteSupport.setup
+    File.delete(Hotdish::Keys.age_identity_path)
+    BackupSpecSupport.add_vm("web01")
+    reply = RouteSupport.call("POST", "/api/v1/vms/web01/backups", "", json: true)
+    reply.status.should eq(503)
+    reply.json["error"].as_s.should contain("the backup key is missing")
+    BackupSpecSupport.wait_idle
+    host.backups.should be_empty
+  end
 end
 
 describe "backup key routes" do

@@ -16,7 +16,7 @@ module Hotdish
 
         def api_add_ips : String
           Api.call(context) do
-            row = find() || raise Hotdish::VMs::NotFoundError.new("that host doesn't exist")
+            row = find_api() || raise Hotdish::VMs::NotFoundError.new("that host doesn't exist")
             before = Hotdish::VMs::IpPool.free_count(row.id)
             subnet_id = self.class.create_pool(row.id, Params.from_request(context), actor(context))
             context.response.status_code = 201
@@ -26,7 +26,7 @@ module Hotdish
 
         def api_remove_ip : String
           Api.call(context) do
-            row = find() || raise Hotdish::VMs::NotFoundError.new("that host doesn't exist")
+            row = find_api() || raise Hotdish::VMs::NotFoundError.new("that host doesn't exist")
             Hotdish::VMs::IpPool.remove_address(row.id, row.name, request.matched_route.params["address_id"]?.try(&.to_i64?), actor(context))
             {ok: true}.to_json
           end

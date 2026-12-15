@@ -72,6 +72,14 @@ describe "ISOs over HTTP" do
     browser.post_json("/api/v1/hosts/1/isos", {url: "http://example.com/netinst.iso"}.to_json).status.should eq(422)
   end
 
+  it "keeps padded values out of an ISO added by link from the page" do
+    reply = WebBrowser.session.post("/hosts/1/isos", {"url" => "  https://example.com/netinst.iso ", "name" => " padded.iso ", "checksum" => " #{"a" * 64} "})
+    reply.status.should eq(302)
+    VMSpec.wait_idle
+    iso = Hotdish::Isos::Repo.find_by_name?(1_i64, "padded.iso").not_nil!
+    iso.name.should eq("padded.iso")
+  end
+
   it "creates a VM from an ISO, ejects it and won't delete the ISO in between" do
     browser = WebBrowser.token
     iso = upload_through_api(browser, "installer!")

@@ -7,6 +7,7 @@ require "../../backups/schedule"
 require "../../vms/limits"
 require "../../snapshots/policy"
 require "../api"
+require "../presenters/vm_presenter"
 require "../params"
 require "../../backups/store"
 
@@ -240,10 +241,7 @@ module Hotdish
         end
 
         def sentence(message : String?) : String
-          text = (message || "that didn't work").strip
-          return text if text.empty?
-          text = text[0].upcase + text[1..]
-          text.ends_with?('.') ? text : "#{text}."
+          Presenters::VMPresenter.sentence(message || "that didn't work")
         end
 
         def fields : Array(Forms::SettingsForm::Field)
@@ -336,7 +334,9 @@ module Hotdish
           begin
             values["ssh_allow"] = HostHardening::Policy.normalize("ssh_allow", values["ssh_allow"])
             values["firewall_allow"] = HostHardening::Policy.normalize("firewall_allow", values["firewall_allow"])
-            HostHardening::Policy.validate(values).each { |message| errors << "Host hardening: #{sentence(message)}" }
+            problems = HostHardening::Policy.validate(values)
+            sentences = Presenters::VMPresenter.sentences(problems)
+            problems.each { |message| errors << "Host hardening: #{sentences[message]}" }
           rescue HostHardening::ChoiceError
           end
           errors

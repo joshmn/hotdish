@@ -148,7 +148,7 @@ module Hotdish
         def remove : String?
           row = find()
           return redirect_with(context, "/hosts", "error", "That host doesn't exist.") unless row
-          if message = Presenters::HostInventory.removal_error(row, RequestData.form(context)["confirm"]? || "")
+          if message = Presenters::HostInventory.removal_error(row, (RequestData.form(context)["confirm"]? || "").strip)
             return redirect_with(context, "/hosts", "error", message)
           end
           Hotdish::Hosts::Removal.delete(row.id)

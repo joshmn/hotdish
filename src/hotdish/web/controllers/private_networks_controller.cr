@@ -5,6 +5,7 @@ require "json"
 require "uri"
 require "../helpers"
 require "../api"
+require "../presenters/vm_presenter"
 require "../pages"
 require "../presenters/job_text"
 require "../presenters/job_subjects"
@@ -115,10 +116,7 @@ module Hotdish
         end
 
         def sentence(message : String?) : String
-          text = (message || "that failed").strip
-          return text if text.empty?
-          text = text[0].upcase + text[1..]
-          text.ends_with?('.') || text.ends_with?('?') ? text : "#{text}."
+          Presenters::VMPresenter.sentence(message || "that failed")
         end
 
         def text(key : String) : String?
@@ -288,7 +286,10 @@ module Hotdish
           refs = vm_refs()
           return redirect_with(context, path, "error", "Tick at least one VM to add.") if refs.empty?
           jobs, errors = join_all(network, refs, actor(context))
-          flash(context, "error", errors.map { |(name, message)| "#{name}: #{sentence(message)}" }.join(" ")) unless errors.empty?
+          unless errors.empty?
+            sentences = Presenters::VMPresenter.sentences(errors.map(&.[1]))
+            flash(context, "error", errors.map { |(name, message)| "#{name}: #{sentences[message]}" }.join(" "))
+          end
           unless jobs.empty?
             listing = jobs.map { |(name, job_id)| "#{name} (job #{job_id})" }.join(", ")
             flash(context, "success", "Adding #{listing} to #{network.name}. Each private address shows up in a few seconds.")

@@ -309,6 +309,8 @@ module Hotdish
           context.response.content_type = "application/json"
           vm = ::Hotdish::VMs::Repo.find_by_name?(request.matched_route.params["name"])
           return api_error(404, "no vm named #{request.matched_route.params["name"]}") unless vm
+          readiness = Presenter.readiness(vm.host_id)
+          return api_error(503, missing_text(readiness)) if readiness.s3 && !readiness.key
           begin
             job_id = BK::Service.backup_now(vm, actor(context))
             context.response.status_code = 202
