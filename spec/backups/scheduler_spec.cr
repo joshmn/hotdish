@@ -19,8 +19,13 @@ private def insert_good_backup(vm_id : Int64, name : String, number : Int32, sta
   Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, started_at, size_bytes, sha256, manifest) VALUES (1, ?, ?, 'manual', ?, 'succeeded', ?, 10, ?, ?)", vm_id, name, "hotdish/#{name}/20261101T000000Z-#{number}/", started, "0" * 64, manifest)
 end
 
+private def drills_on(vm_id : Int64) : Nil
+  Hotdish.db.writer.exec("INSERT INTO backup_schedules (vm_id, drill_interval_days) VALUES (?, 30) ON CONFLICT (vm_id) DO UPDATE SET drill_interval_days = 30", vm_id)
+end
+
 private def add_backed_up_vm : Int64
   vm_id = BackupSpecSupport.add_vm("web01")
+  drills_on(vm_id)
   insert_good_backup(vm_id, "web01", 1, NOW.to_unix - 40 * 86400)
   vm_id
 end
@@ -94,10 +99,22 @@ describe Hotdish::Backups::Scheduler do
       host.restore_error = nil
       add_backed_up_vm
       second = BackupSpecSupport.add_vm("web02")
+      drills_on(second)
       insert_good_backup(second, "web02", 2, NOW.to_unix - 40 * 86400)
       Hotdish::Backups::Scheduler.run_drills(NOW)
       BackupSpecSupport.wait_idle
       host.restores.size.should eq(1)
+    end
+
+    it "leaves a new vm's drills off" do
+      host = setup
+      vm_id = BackupSpecSupport.add_vm("web03")
+      insert_good_backup(vm_id, "web03", 3, NOW.to_unix - 40 * 86400)
+      Hotdish::Backups::Schedules.for_vm(vm_id).drills_enabled?.should be_false
+      Hotdish::Backups::Scheduler.run_drills(NOW)
+      Hotdish::Backups::Scheduler.check_overdue(NOW)
+      host.restores.should be_empty
+      BackupSpecSupport.fired("drill_overdue").should be_empty
     end
 
     it "skips vms with drills off and vms with no backups" do

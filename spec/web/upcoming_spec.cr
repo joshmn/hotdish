@@ -21,6 +21,7 @@ private def good_backup(vm : Hotdish::VMs::VM, at : Time) : Int64
 end
 
 private def drill_at(vm : Hotdish::VMs::VM, at : Time) : Nil
+  Hotdish.db.writer.exec("INSERT INTO backup_schedules (vm_id, drill_interval_days) VALUES (?, 30) ON CONFLICT (vm_id) DO UPDATE SET drill_interval_days = 30", vm.id)
   Hotdish.db.writer.exec("INSERT INTO drills (vm_id, status, started_at, finished_at) VALUES (?, 'passed', ?, ?)", vm.id, at.to_unix, at.to_unix + 60)
 end
 

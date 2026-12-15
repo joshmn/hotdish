@@ -352,3 +352,13 @@ describe Hotdish::VMs::Service do
     end
   end
 end
+
+describe "a new VM's restore drills" do
+  it "start off" do
+    VMSpec.setup
+    VMSpec.seed_pool
+    vm, _ = Hotdish::VMs::Service.create(VMSpec.params("web01"), VMSpec.actor)
+    VMSpec.wait_idle
+    Hotdish.db.reader.query_one("SELECT drill_interval_days FROM backup_schedules WHERE vm_id = ?", vm.id, as: Int32).should eq(0)
+  end
+end
