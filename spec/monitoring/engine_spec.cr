@@ -459,4 +459,21 @@ describe Hotdish::Monitoring::Engine do
     firing_subjects("libvirtd_down").size.should eq 1
     firing_subjects("ip_pool_low").should be_empty
   end
+
+  describe "evaluating at a given time" do
+    it "judges host disks, libvirtd and raid arrays by the time it was given, not the wall clock" do
+      host.stats = MonitoringSpec.host_stats(
+        disks: [Hotdish::HostTypes::DiskUsage.new("/", "/dev/sda1", 100_i64, 99_i64)],
+        libvirtd_up: false,
+        raid: [Hotdish::HostTypes::RaidArray.new("md1", "active (degraded)", true)]
+      )
+      sample(host, clock)
+      later = clock.now + 3600
+      {"host_disk", "libvirtd_down", "mdraid_degraded"}.each do |key|
+        rule = Hotdish::Monitoring::Rules.find(key).not_nil!
+        Hotdish::Monitoring::Engine.evaluate(rule, clock.now).bad.should_not be_empty
+        Hotdish::Monitoring::Engine.evaluate(rule, later).bad.should be_empty
+      end
+    end
+  end
 end

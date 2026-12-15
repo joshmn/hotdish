@@ -84,8 +84,8 @@ module Hotdish
         when "agent_unresponsive"   then agent_unresponsive(rule, now)
         when "check_failing"        then check_failing(rule)
         when "ip_pool_low"          then ip_pool_low(rule)
-        when "libvirtd_down"        then libvirtd_down
-        when "mdraid_degraded"      then mdraid_degraded
+        when "libvirtd_down"        then libvirtd_down(now)
+        when "mdraid_degraded"      then mdraid_degraded(now)
         when "host_offline"         then host_offline(rule, now)
         when "vm_crashed"           then Crashes.findings(now)
         else                             Findings.new(Set(Int64).new)
@@ -138,9 +138,9 @@ module Hotdish
         observed.map(&.host.id).to_set
       end
 
-      def self.host_disk(rule : Rule) : Findings
+      def self.host_disk(rule : Rule, now : Int64) : Findings
         threshold = rule.threshold || DEFAULT_DISK_PERCENT
-        seen = observed(Monitoring.now_unix)
+        seen = observed(now)
         findings = Findings.new(scope_of(seen))
         seen.each do |entry|
           entry.stats.disks.each do |disk|
@@ -153,7 +153,7 @@ module Hotdish
       end
 
       def self.disk(rule : Rule, now : Int64) : Findings
-        rule.key == "vm_disk" ? vm_disk(rule, now) : host_disk(rule)
+        rule.key == "vm_disk" ? vm_disk(rule, now) : host_disk(rule, now)
       end
 
       def self.vm_disk(rule : Rule, now : Int64) : Findings
@@ -313,8 +313,8 @@ module Hotdish
         findings
       end
 
-      def self.libvirtd_down : Findings
-        seen = observed(Monitoring.now_unix)
+      def self.libvirtd_down(now : Int64) : Findings
+        seen = observed(now)
         findings = Findings.new(scope_of(seen))
         seen.each do |entry|
           findings.add("host:#{entry.host.name}", "libvirtd isn't running on #{entry.host.name}", entry.host.id) unless entry.stats.libvirtd_up
@@ -322,8 +322,8 @@ module Hotdish
         findings
       end
 
-      def self.mdraid_degraded : Findings
-        seen = observed(Monitoring.now_unix)
+      def self.mdraid_degraded(now : Int64) : Findings
+        seen = observed(now)
         findings = Findings.new(scope_of(seen))
         seen.each do |entry|
           entry.stats.raid.each do |array|
