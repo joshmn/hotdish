@@ -80,7 +80,11 @@ module Hotdish
       domain.cpu_mode = spec.cpu_mode
       domain.watchdog = spec.watchdog
       domain.return_memory = spec.return_memory
-      domain.running_setup = domain.saved_setup(spec.data_disks.compact_map(&.target))
+      spec.numa.try do |pin|
+        pin.node.try { |id| raise Error.new("#{@name} has no NUMA node #{id}") if numa_nodes.none?(&.id.==(id)) }
+        domain.numa = pin.anywhere? ? nil : pin
+      end
+      domain.running_setup = domain.saved_setup(spec.data_disks.compact_map(&.target), numa_nodes)
       spec.limits.try { |limits| domain.limits = limits }
       domain.console << boot_banner(name)
       spec.password_hash.presence.try { |hash| domain.passwords[spec.username] = hash }

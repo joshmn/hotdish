@@ -16,6 +16,25 @@ class ConfigAgentHost < SpecSupport::TestHost
   end
 end
 
+class NumaAgentHost < ConfigAgentHost
+  property pin : Hotdish::HostTypes::NumaPin? = nil
+  NODES = [Hotdish::HostTypes::NumaNode.new(0, "0-3", 4096_i64), Hotdish::HostTypes::NumaNode.new(1, "4-7", 4096_i64)]
+
+  def vm_config(name : String) : Hotdish::HostTypes::VmConfig
+    placement = pin.try { |chosen| chosen.node }.try do |id|
+      node = NODES.find!(&.id.==(id))
+      Hotdish::HostTypes::CpuPlacement.new(cpuset: node.cpus, emulator_pin: node.cpus, memory_mode: "strict", memory_nodes: id.to_s)
+    end
+    setup = saved.copy_with(placement: placement || Hotdish::HostTypes::CpuPlacement.new)
+    Hotdish::HostTypes::VmConfig.new(saved: setup, running: nil, autostart: autostart, kvm: true, numa_nodes: NODES)
+  end
+
+  def change_vm_config(name : String, change : Hotdish::HostTypes::VmConfigChange) : Hotdish::HostTypes::VmConfig
+    change.numa.try { |chosen| @pin = chosen }
+    vm_config(name)
+  end
+end
+
 private def config_answering(host : Hotdish::Remote::RemoteHost, &reply : Hotdish::Remote::Protocol::Request -> Hotdish::Remote::Protocol::Frame) : Channel(Hotdish::Remote::Protocol::Request)
   local, remote = Hotdish::Remote::MemoryTransport.pair
   host.attach(local)
@@ -70,6 +89,26 @@ describe "VM config over the agent connection" do
     request.params["change"]["watchdog"]?.should be_nil
     host.vm_config("web01").saved.cpu_mode.should eq("host-passthrough")
     seen.receive.method.should eq("vm_config")
+  end
+
+  it "carries a NUMA pin and the host's nodes across the connection" do
+    host = Hotdish::Remote::RemoteHost.new(2_i64, "rack")
+    agent = NumaAgentHost.new(2_i64, "rack")
+    seen = config_answering(host) do |request|
+      config_dispatcher(agent).handle(request)
+    end
+    config = host.change_vm_config("web01", Hotdish::HostTypes::VmConfigChange.new(numa: Hotdish::HostTypes::NumaPin.new(1, true)))
+    agent.pin.should eq(Hotdish::HostTypes::NumaPin.new(1, true))
+    config.numa_nodes.not_nil!.map(&.cpus).should eq(["0-3", "4-7"])
+    config.saved.numa_node(config.numa_nodes.not_nil!).try(&.id).should eq(1)
+    seen.receive.params["change"]["numa"]["node"].as_i.should eq(1)
+  end
+
+  it "reads a reply from an agent that doesn't know NUMA as no nodes reported" do
+    json = %({"saved":{"vcpus":2,"ram_mb":2048,"cpu_mode":"host-model"},"running":null,"autostart":true,"kvm":true})
+    config = Hotdish::HostTypes::VmConfig.from_json(json)
+    config.numa_nodes.should be_nil
+    config.saved.placement.pinned?.should be_false
   end
 
   it "reads without storing and keeps changes in the journal" do

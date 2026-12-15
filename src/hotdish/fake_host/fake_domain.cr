@@ -25,6 +25,7 @@ module Hotdish
       property cpu_mode : String = "host-model"
       property watchdog : Bool = false
       property return_memory : Bool = false
+      property numa : HostTypes::NumaPin? = nil
       property running_setup : HostTypes::VmSetup? = nil
       property disk_fill : Float64? = nil
 
@@ -32,9 +33,15 @@ module Hotdish
         disk_fill || (20 + name.each_char.sum(&.ord) % 55).to_f / 100
       end
 
-      def saved_setup(disks : Array(String)) : HostTypes::VmSetup
+      def saved_setup(disks : Array(String), nodes : Array(HostTypes::NumaNode) = [] of HostTypes::NumaNode) : HostTypes::VmSetup
         on = !older_setup
-        HostTypes::VmSetup.new(vcpus: vcpus, ram_mb: ram_mb, cpu_mode: cpu_mode, watchdog: watchdog, rng: on, discard: on, crash_recovery: on, return_memory: return_memory, disks: (["vda"] + disks).sort)
+        HostTypes::VmSetup.new(vcpus: vcpus, ram_mb: ram_mb, cpu_mode: cpu_mode, watchdog: watchdog, rng: on, discard: on, crash_recovery: on, return_memory: return_memory, disks: (["vda"] + disks).sort, placement: placement(nodes))
+      end
+
+      def placement(nodes : Array(HostTypes::NumaNode)) : HostTypes::CpuPlacement
+        pin = numa || return HostTypes::CpuPlacement.new
+        node = nodes.find(&.id.==(pin.node)) || return HostTypes::CpuPlacement.new
+        HostTypes::CpuPlacement.new(cpuset: node.cpus, emulator_pin: node.cpus, memory_mode: pin.strict ? "strict" : "preferred", memory_nodes: node.id.to_s)
       end
 
       def filter_address : String?

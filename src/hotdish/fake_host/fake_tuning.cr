@@ -49,10 +49,15 @@ module Hotdish
       end
     end
 
+    property numa_nodes : Array(HostTypes::NumaNode) = [
+      HostTypes::NumaNode.new(0, "0-15,32-47", 128_000_i64),
+      HostTypes::NumaNode.new(1, "16-31,48-63", 128_000_i64),
+    ]
+
     def vm_config(name : String) : HostTypes::VmConfig
       domain = fetch(name)
       saved = fake_saved_setup(name, domain)
-      HostTypes::VmConfig.new(saved: saved, running: domain.up? ? (domain.running_setup || saved) : nil, autostart: domain.autostart, kvm: true)
+      HostTypes::VmConfig.new(saved: saved, running: domain.up? ? (domain.running_setup || saved) : nil, autostart: domain.autostart, kvm: true, numa_nodes: numa_nodes)
     end
 
     def change_vm_config(name : String, change : HostTypes::VmConfigChange) : HostTypes::VmConfig
@@ -64,12 +69,16 @@ module Hotdish
       change.watchdog.try { |on| domain.watchdog = on }
       change.return_memory.try { |on| domain.return_memory = on }
       change.autostart.try { |on| domain.autostart = on }
+      change.numa.try do |pin|
+        pin.node.try { |id| raise Error.new("#{@name} has no NUMA node #{id}") if numa_nodes.none?(&.id.==(id)) }
+        domain.numa = pin.anywhere? ? nil : pin
+      end
       vm_config(name)
     end
 
     def fake_saved_setup(name : String, domain : FakeDomain) : HostTypes::VmSetup
       targets = @mutex.synchronize { @data_disks[name]?.try(&.values.map(&.target)) || [] of String }
-      domain.saved_setup(targets)
+      domain.saved_setup(targets, numa_nodes)
     end
 
     def make_older_setup(name : String) : Nil

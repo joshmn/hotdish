@@ -41,6 +41,10 @@ module Hotdish
         rows << Change.new("discard", "Give freed disk space back to the host", on_off(running.discard), on_off(saved.discard)) if saved.discard && !running.discard
         rows << Change.new("return_memory", "Give freed memory back to the host", on_off(running.return_memory), on_off(saved.return_memory)) unless running.return_memory == saved.return_memory
         rows << Change.new("crash_recovery", "Crash recovery", on_off(running.crash_recovery), on_off(saved.crash_recovery)) if saved.crash_recovery && !running.crash_recovery
+        unless running.placement.canonical == saved.placement.canonical
+          nodes = config.numa_nodes || [] of HostTypes::NumaNode
+          rows << Change.new("placement", "CPU placement", placement_label(running, nodes), placement_label(saved, nodes))
+        end
         unless running.disks == saved.disks
           rows << Change.new("disks", "Disks", disks_text(running.disks, disk_names), disks_text(saved.disks, disk_names))
         end
@@ -53,6 +57,50 @@ module Hotdish
         model = setup.cpu_model
         return CPU_LABELS["maximum"] if model == "max"
         model ? "Like the host's CPU (host-model, #{model})" : CPU_LABELS["host-model"]
+      end
+
+      def self.placement_label(setup : HostTypes::VmSetup, nodes : Array(HostTypes::NumaNode)) : String
+        placement = setup.placement
+        return "Any CPU on the host" unless placement.pinned?
+        if node = setup.numa_node(nodes)
+          memory = placement.strict? ? "memory only from node #{node.id}" : "memory from node #{node.id} first"
+          return "Node #{node.id}, CPUs #{node.cpus}, #{memory}"
+        end
+        "Custom: #{custom_parts(setup, nodes).join(", ")}"
+      end
+
+      def self.custom_parts(setup : HostTypes::VmSetup, nodes : Array(HostTypes::NumaNode)) : Array(String)
+        placement = setup.placement
+        return ["placed by numad"] if placement.automatic
+        parts = [] of String
+        cpus = placement.vcpu_cpus(setup.vcpus)
+        if cpus
+          inside = nodes.find { |node| cpus.subset_of?(node.cpu_set) }
+          parts << "vCPUs on CPUs #{HostTypes::CpuList.format(cpus)}#{inside ? " (node #{inside.id})" : ""}"
+        elsif !placement.vcpu_pins.empty?
+          parts << "vCPUs pinned one by one"
+        elsif cpuset = placement.cpuset
+          parts << "vCPUs on CPUs #{cpuset}"
+        else
+          parts << "vCPUs on any CPU"
+        end
+        if emulator = placement.emulator_pin
+          parts << "QEMU on CPUs #{HostTypes::CpuList.canonical(emulator)}" unless cpus && HostTypes::CpuList.parse(emulator) == cpus
+        end
+        parts << memory_text(placement)
+        parts
+      end
+
+      def self.memory_text(placement : HostTypes::CpuPlacement) : String
+        nodes = placement.memory_nodes || return "memory from any node"
+        list = HostTypes::CpuList.canonical(nodes) || nodes
+        noun = HostTypes::CpuList.parse(nodes).try(&.size.==(1)) ? "node" : "nodes"
+        case placement.memory_mode
+        when "preferred"   then "memory from #{noun} #{list} first"
+        when "interleave"  then "memory spread over #{noun} #{list}"
+        when "restrictive" then "memory only from #{noun} #{list} (restrictive)"
+        else                    "memory only from #{noun} #{list}"
+        end
       end
 
       def self.cpu_mode_label(mode : String) : String

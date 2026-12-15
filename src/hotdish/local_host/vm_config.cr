@@ -24,8 +24,59 @@ module Hotdish
           discard: flags.discard,
           crash_recovery: flags.crash_recovery?,
           return_memory: Tuning.return_memory?(document),
-          disks: disks(document)
+          disks: disks(document),
+          placement: placement(document)
         )
+      end
+
+      def self.placement(document : XML::Node) : HostTypes::CpuPlacement
+        vcpu = document.xpath_node("/domain/vcpu")
+        pins = document.xpath_nodes("/domain/cputune/vcpupin").compact_map do |pin|
+          index = pin["vcpu"]?.try(&.to_i?) || next
+          cpus = pin["cpuset"]?.try(&.strip.presence) || next
+          HostTypes::VcpuPin.new(index, cpus)
+        end
+        memory = document.xpath_node("/domain/numatune/memory")
+        HostTypes::CpuPlacement.new(
+          cpuset: vcpu.try(&.[]?("cpuset")).try(&.strip.presence),
+          vcpu_pins: pins.sort_by(&.vcpu),
+          emulator_pin: document.xpath_node("/domain/cputune/emulatorpin").try(&.[]?("cpuset")).try(&.strip.presence),
+          memory_mode: memory.try { |node| node["mode"]? || "strict" },
+          memory_nodes: memory.try(&.[]?("nodeset")).try(&.strip.presence),
+          automatic: vcpu.try(&.[]?("placement")) == "auto" || memory.try(&.[]?("placement")) == "auto"
+        )
+      end
+
+      def self.with_numa(xml : String, pin : HostTypes::NumaPin, nodes : Array(HostTypes::NumaNode)) : String
+        node = pin.node.try { |id| nodes.find(&.id.==(id)) || raise Host::Error.new("this host has no NUMA node #{id}") }
+        document = parse(xml)
+        vcpu = document.xpath_node("/domain/vcpu") || raise Host::Error.new("the VM's definition has no vcpu count to pin")
+        vcpu["placement"] = "static"
+        if node
+          vcpu["cpuset"] = node.cpus
+        else
+          vcpu.delete("cpuset")
+        end
+        tune = kept_children(document.xpath_node("/domain/cputune"), {"vcpupin", "emulatorpin"})
+        numa = kept_children(document.xpath_node("/domain/numatune"), {"memory"})
+        document.xpath_node("/domain/cputune").try(&.unlink)
+        document.xpath_node("/domain/numatune").try(&.unlink)
+        if node
+          tune << %(<emulatorpin cpuset="#{node.cpus}"/>)
+          numa.unshift(%(<memory mode="#{pin.strict ? "strict" : "preferred"}" nodeset="#{node.id}"/>))
+        end
+        blocks = [] of String
+        blocks << "<cputune>#{tune.join}</cputune>" unless tune.empty?
+        blocks << "<numatune>#{numa.join}</numatune>" unless numa.empty?
+        text = document.to_xml
+        return checked(text) if blocks.empty?
+        index = {"<cpu", "<clock", "<on_poweroff", "<devices"}.compact_map { |anchor| text.index(anchor) }.min? || raise Host::Error.new("the VM's definition has nowhere to put the CPU placement")
+        checked(text.insert(index, blocks.join("\n  ") + "\n  "))
+      end
+
+      private def self.kept_children(parent : XML::Node?, dropped : Tuple) : Array(String)
+        return [] of String unless parent
+        parent.children.select { |child| child.element? && !dropped.includes?(child.name) }.map(&.to_xml)
       end
 
       def self.kvm?(xml : String) : Bool

@@ -47,3 +47,28 @@ describe "FakeHost VM config" do
     expect_raises(Hotdish::Host::Error) { fake.change_vm_config("conf01", Hotdish::HostTypes::VmConfigChange.new(cpu_mode: "max")) }
   end
 end
+
+describe "FakeHost CPU placement" do
+  it "pins to a node, waits for a restart and refuses a node it doesn't have" do
+    fake = fake_config_vm
+    nodes = fake.vm_config("conf01").numa_nodes.not_nil!
+    nodes.size.should eq(2)
+    fake.change_vm_config("conf01", Hotdish::HostTypes::VmConfigChange.new(numa: Hotdish::HostTypes::NumaPin.new(1, false)))
+    fake.vm_config("conf01").saved.numa_node(nodes).try(&.id).should eq(1)
+    Hotdish::VMs::Pending.diff(fake.vm_config("conf01")).map(&.key).should eq(["placement"])
+    fake.power("conf01", Hotdish::HostTypes::PowerAction::Shutdown)
+    fake.power("conf01", Hotdish::HostTypes::PowerAction::Start)
+    Hotdish::VMs::Pending.diff(fake.vm_config("conf01")).should be_empty
+    expect_raises(Hotdish::Host::Error, /no NUMA node 5/) do
+      fake.change_vm_config("conf01", Hotdish::HostTypes::VmConfigChange.new(numa: Hotdish::HostTypes::NumaPin.new(5, false)))
+    end
+  end
+
+  it "makes a VM already pinned when the spec asks" do
+    fake = Hotdish::FakeHost.new(1_i64, "fake", 0.0, 7)
+    fake.provision(SpecSupport::Builders.spec(name: "pin01").copy_with(numa: Hotdish::HostTypes::NumaPin.new(0, true)), Hotdish::Jobs::MemoryReporter.new)
+    config = fake.vm_config("pin01")
+    config.saved.numa_node(config.numa_nodes.not_nil!).try(&.id).should eq(0)
+    Hotdish::VMs::Pending.diff(config).should be_empty
+  end
+end

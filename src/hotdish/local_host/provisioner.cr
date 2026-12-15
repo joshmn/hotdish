@@ -32,6 +32,7 @@ module Hotdish
         spec = @images.with_known_osinfo(spec, reporter)
         virt_type = @inventory.resolve_virt_type(spec.virt_type)
         VirtInstall.cpu_mode(virt_type, spec.cpu_mode)
+        numa = numa_node(spec)
         rendered = CloudInit.render(spec)
         raise Error.new("#{@name} already has a VM named #{name}") if @inventory.domain(name)
         disk = Paths.disk(name)
@@ -55,7 +56,7 @@ module Hotdish
 
         reporter.phase("creating the VM on #{virt_type}")
         begin
-          result = Shell.run!("virt-install", VirtInstall.args(spec, virt_type, disk, seed, Paths.console_log(name)), timeout: 10.minutes)
+          result = Shell.run!("virt-install", VirtInstall.args(spec, virt_type, disk, seed, Paths.console_log(name), numa), timeout: 10.minutes)
         rescue error : Exception
           FileUtils.rm_rf(seed_dir)
           raise error
@@ -96,6 +97,11 @@ module Hotdish
 
         Virsh.run!(["autostart", name])
         Virsh.run!(["domuuid", name], timeout: Virsh::QUICK).stdout.strip
+      end
+
+      private def numa_node(spec : HostTypes::ProvisionSpec) : HostTypes::NumaNode?
+        id = spec.numa.try(&.node) || return
+        @resources.numa_nodes.find(&.id.==(id)) || raise Error.new("#{@name} has no NUMA node #{id}, so #{spec.name} can't be pinned to it")
       end
 
       private def make_seed_dirs(seed_dir : String) : Nil

@@ -21,7 +21,7 @@ module Hotdish
         arm?(arch) ? "pvpanic" : "isa"
       end
 
-      def self.args(spec : HostTypes::ProvisionSpec, virt_type : String, disk_path : String, seed_path : String, console_log_path : String) : Array(String)
+      def self.args(spec : HostTypes::ProvisionSpec, virt_type : String, disk_path : String, seed_path : String, console_log_path : String, numa : HostTypes::NumaNode? = nil) : Array(String)
         args = [
           "--connect", Virsh::CONNECT_URI,
           "--name", spec.name,
@@ -54,7 +54,18 @@ module Hotdish
         ])
         args.concat(["--xml", "./devices/memballoon/@#{Tuning::FREE_PAGE_REPORTING}=on"]) if spec.return_memory
         args.concat(["--watchdog", "i6300esb,action=reset"]) if spec.watchdog
+        args.concat(numa_args(numa, spec.numa.try(&.strict) || false)) if numa
         args
+      end
+
+      def self.numa_args(node : HostTypes::NumaNode, strict : Bool) : Array(String)
+        [
+          "--xml", "./vcpu/@placement=static",
+          "--xml", "./vcpu/@cpuset=#{node.cpus}",
+          "--xml", "./cputune/emulatorpin/@cpuset=#{node.cpus}",
+          "--xml", "./numatune/memory/@mode=#{strict ? "strict" : "preferred"}",
+          "--xml", "./numatune/memory/@nodeset=#{node.id}",
+        ]
       end
     end
   end

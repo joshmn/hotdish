@@ -72,6 +72,23 @@ module Hotdish
         {model: model, sockets: socket_count, cores: cores, threads: threads > 0 ? threads : nil, flags: flags}
       end
 
+      def numa_nodes : Array(HostTypes::NumaNode)
+        dir = File.join(sys_root, "devices", "system", "node")
+        names = Dir.children(dir) rescue [] of String
+        nodes = names.compact_map do |entry|
+          id = entry.match(/\Anode(\d{1,5})\z/).try(&.[1].to_i) || next
+          cpus = HostTypes::CpuList.parse(read(File.join(dir, entry, "cpulist"))) || next
+          memory = read(File.join(dir, entry, "meminfo")).try { |text| HardwareProbe.node_memory_mb(text) } || 0_i64
+          HostTypes::NumaNode.new(id, HostTypes::CpuList.format(cpus), memory)
+        end
+        nodes.sort_by(&.id)
+      end
+
+      def self.node_memory_mb(text : String) : Int64?
+        line = text.lines.find(&.includes?("MemTotal:")) || return
+        line.split(':', 2)[1]?.try(&.split.first?).try(&.to_i64?).try { |kilobytes| kilobytes // 1024 }
+      end
+
       def freq_mhz(file : String) : Float64?
         read(File.join(sys_root, "devices", "system", "cpu", "cpu0", "cpufreq", file)).try(&.to_f?).try { |khz| khz > 0 ? khz / 1000.0 : nil }
       end

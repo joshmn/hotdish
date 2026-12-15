@@ -120,8 +120,13 @@ module Hotdish
           saved: VmConfigXml.read(inactive),
           running: live.try { |text| VmConfigXml.read(text) },
           autostart: info.autostart,
-          kvm: VmConfigXml.kvm?(inactive)
+          kvm: VmConfigXml.kvm?(inactive),
+          numa_nodes: numa_nodes
         )
+      end
+
+      def numa_nodes : Array(HostTypes::NumaNode)
+        @inventory.hardware_probe.numa_nodes
       end
 
       def change_vm_config(name : String, change : HostTypes::VmConfigChange) : HostTypes::VmConfig
@@ -130,6 +135,7 @@ module Hotdish
         change.cpu_mode.try { |mode| updated = VmConfigXml.with_cpu_mode(updated, mode) }
         change.watchdog.try { |enabled| updated = VmConfigXml.with_watchdog(updated, enabled) }
         change.return_memory.try { |enabled| updated = VmConfigXml.with_return_memory(updated, enabled) }
+        change.numa.try { |pin| updated = VmConfigXml.with_numa(updated, pin, numa_nodes) }
         Virsh.run!(["define", "/dev/stdin"], input: updated, timeout: Virsh::QUICK) unless updated == inactive
         change.autostart.try do |enabled|
           Virsh.run!(enabled ? ["autostart", name] : ["autostart", "--disable", name], timeout: Virsh::QUICK)

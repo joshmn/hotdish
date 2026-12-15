@@ -1,5 +1,6 @@
 require "json"
 require "uri"
+require "./numa_types"
 
 module Hotdish
   module HostTypes
@@ -379,7 +380,8 @@ module Hotdish
       watchdog : Bool = false,
       data_disks : Array(DataDisk) = [] of DataDisk,
       cpu_mode : String = "host-model",
-      return_memory : Bool = true do
+      return_memory : Bool = true,
+      numa : NumaPin? = nil do
       include JSON::Serializable
     end
 
@@ -603,11 +605,16 @@ module Hotdish
       discard : Bool = false,
       crash_recovery : Bool = false,
       return_memory : Bool = false,
-      disks : Array(String) = [] of String do
+      disks : Array(String) = [] of String,
+      placement : CpuPlacement = CpuPlacement.new do
       include JSON::Serializable
 
       def passthrough? : Bool
         cpu_mode == "host-passthrough"
+      end
+
+      def numa_node(nodes : Array(NumaNode)) : NumaNode?
+        placement.node(nodes, vcpus)
       end
     end
 
@@ -615,7 +622,8 @@ module Hotdish
       saved : VmSetup,
       running : VmSetup?,
       autostart : Bool,
-      kvm : Bool do
+      kvm : Bool,
+      numa_nodes : Array(NumaNode)? = nil do
       include JSON::Serializable
     end
 
@@ -623,11 +631,12 @@ module Hotdish
       cpu_mode : String? = nil,
       watchdog : Bool? = nil,
       autostart : Bool? = nil,
-      return_memory : Bool? = nil do
+      return_memory : Bool? = nil,
+      numa : NumaPin? = nil do
       include JSON::Serializable
 
       def empty? : Bool
-        cpu_mode.nil? && watchdog.nil? && autostart.nil? && return_memory.nil?
+        cpu_mode.nil? && watchdog.nil? && autostart.nil? && return_memory.nil? && numa.nil?
       end
     end
   end
