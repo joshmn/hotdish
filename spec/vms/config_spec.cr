@@ -6,6 +6,7 @@ class ConfigHost < VMSpec::StubHost
   property saved : Hotdish::HostTypes::VmSetup = Hotdish::HostTypes::VmSetup.new(vcpus: 2, ram_mb: 2048_i64, cpu_mode: "host-model", rng: true, discard: true, crash_recovery: true, disks: ["vda"])
   property running_setup : Hotdish::HostTypes::VmSetup? = nil
   property kvm : Bool = true
+  property numa_nodes : Array(Hotdish::HostTypes::NumaNode)? = nil
   property config_reads = 0
   getter changes = [] of Hotdish::HostTypes::VmConfigChange
 
@@ -13,7 +14,7 @@ class ConfigHost < VMSpec::StubHost
     @config_reads += 1
     info = domains[name]? || raise Hotdish::Host::NotFound.new("no domain #{name}")
     running = info.state.up? ? (@running_setup ||= @saved) : nil
-    Hotdish::HostTypes::VmConfig.new(saved: @saved, running: running, autostart: info.autostart, kvm: @kvm)
+    Hotdish::HostTypes::VmConfig.new(saved: @saved, running: running, autostart: info.autostart, kvm: @kvm, numa_nodes: @numa_nodes)
   end
 
   def change_vm_config(name : String, change : Hotdish::HostTypes::VmConfigChange) : Hotdish::HostTypes::VmConfig
@@ -21,6 +22,11 @@ class ConfigHost < VMSpec::StubHost
     @changes << change
     change.cpu_mode.try { |mode| @saved = @saved.copy_with(cpu_mode: mode) }
     change.watchdog.try { |on| @saved = @saved.copy_with(watchdog: on) }
+    change.numa.try do |pin|
+      node = pin.node.try { |id| (@numa_nodes || [] of Hotdish::HostTypes::NumaNode).find!(&.id.==(id)) }
+      placement = node ? Hotdish::HostTypes::CpuPlacement.new(cpuset: node.cpus, emulator_pin: node.cpus, memory_mode: pin.strict ? "strict" : "preferred", memory_nodes: node.id.to_s) : Hotdish::HostTypes::CpuPlacement.new
+      @saved = @saved.copy_with(placement: placement)
+    end
     change.autostart.try do |on|
       info = domains[name]
       domains[name] = Hotdish::HostTypes::DomainInfo.new(name, info.uuid, info.state, info.vcpus, info.max_memory_kb, info.memory_kb, on, info.persistent, info.macs)
@@ -357,6 +363,119 @@ describe "per-VM DNS servers" do
     Hotdish::VMs::Service.force_off(vm, VMSpec.actor)
     expect_raises(Hotdish::VMs::Error, /isn't running/) do
       Hotdish::VMs::Service.set_dns(Hotdish::VMs::Repo.find!(vm.id), ["9.9.9.9"], VMSpec.actor)
+    end
+  end
+end
+
+private def numa_nodes : Array(Hotdish::HostTypes::NumaNode)
+  [
+    Hotdish::HostTypes::NumaNode.new(0, "0-3,8-11", 4096_i64),
+    Hotdish::HostTypes::NumaNode.new(1, "4-7,12-15", 4096_i64),
+  ]
+end
+
+describe "Hotdish::VMs::Pending CPU placement" do
+  base = Hotdish::HostTypes::VmSetup.new(vcpus: 2, ram_mb: 2048_i64, cpu_mode: "host-model")
+  node0 = Hotdish::HostTypes::CpuPlacement.new(cpuset: "0-3,8-11", emulator_pin: "0-3,8-11", memory_mode: "preferred", memory_nodes: "0")
+
+  it "names any CPU, a node and a hand-made pin" do
+    Hotdish::VMs::Pending.placement_label(base, numa_nodes).should eq("Any CPU on the host")
+    Hotdish::VMs::Pending.placement_label(base.copy_with(placement: node0), numa_nodes).should eq("Node 0, CPUs 0-3,8-11, memory from node 0 first")
+    strict = base.copy_with(placement: node0.copy_with(memory_mode: "strict"))
+    Hotdish::VMs::Pending.placement_label(strict, numa_nodes).should eq("Node 0, CPUs 0-3,8-11, memory only from node 0")
+    cores = base.copy_with(placement: Hotdish::HostTypes::CpuPlacement.new(cpuset: "0-1"))
+    Hotdish::VMs::Pending.placement_label(cores, numa_nodes).should eq("Custom: vCPUs on CPUs 0-1 (node 0), memory from any node")
+    pins = [Hotdish::HostTypes::VcpuPin.new(0, "0"), Hotdish::HostTypes::VcpuPin.new(1, "1")]
+    by_hand = base.copy_with(placement: Hotdish::HostTypes::CpuPlacement.new(vcpu_pins: pins, emulator_pin: "2", memory_mode: "interleave", memory_nodes: "0-1"))
+    Hotdish::VMs::Pending.placement_label(by_hand, numa_nodes).should eq("Custom: vCPUs pinned one by one, QEMU on CPUs 2, memory spread over nodes 0-1")
+    numad = base.copy_with(placement: Hotdish::HostTypes::CpuPlacement.new(automatic: true))
+    Hotdish::VMs::Pending.placement_label(numad, numa_nodes).should eq("Custom: placed by numad")
+  end
+
+  it "waits for a restart when the saved pin differs from the running one, however it's written" do
+    pinned = base.copy_with(placement: node0)
+    config = Hotdish::HostTypes::VmConfig.new(saved: pinned, running: base, autostart: true, kvm: true, numa_nodes: numa_nodes)
+    row = Hotdish::VMs::Pending.diff(config).find!(&.key.==("placement"))
+    row.before.should eq("Any CPU on the host")
+    row.after.should eq("Node 0, CPUs 0-3,8-11, memory from node 0 first")
+    same = base.copy_with(placement: node0.copy_with(cpuset: "8,9,10,11,0,1,2,3"))
+    Hotdish::VMs::Pending.diff(config.copy_with(running: same)).should be_empty
+  end
+end
+
+describe "pinning a VM to a NUMA node" do
+  it "saves the node, waits for a restart and audits it" do
+    host = ConfigHost.new
+    host.numa_nodes = numa_nodes
+    VMSpec.setup(host)
+    vm = config_vm(host)
+    result = Hotdish::VMs::Service.change_config(vm, nil, nil, nil, VMSpec.actor, numa_node: "1", numa_strict: false)
+    host.changes.last.numa.should eq(Hotdish::HostTypes::NumaPin.new(1, false))
+    result.config.saved.numa_node(numa_nodes).try(&.id).should eq(1)
+    result.pending.changes.map(&.key).should eq(["placement"])
+    details = Hotdish.db.reader.query_one("SELECT details FROM audit_log WHERE action = 'vm.config' AND result = 'ok'", as: String)
+    details.should contain("numa_node")
+  end
+
+  it "treats the same node again as nothing to change, and changes only the memory rule when asked" do
+    host = ConfigHost.new
+    host.numa_nodes = numa_nodes
+    VMSpec.setup(host)
+    vm = config_vm(host)
+    Hotdish::VMs::Service.change_config(vm, nil, nil, nil, VMSpec.actor, numa_node: "0")
+    expect_raises(Hotdish::VMs::ValidationError, /nothing to change/) do
+      Hotdish::VMs::Service.change_config(vm, nil, nil, nil, VMSpec.actor, numa_node: "0", numa_strict: false)
+    end
+    Hotdish::VMs::Service.change_config(vm, nil, nil, nil, VMSpec.actor, numa_strict: true)
+    host.changes.last.numa.should eq(Hotdish::HostTypes::NumaPin.new(0, true))
+    Hotdish::VMs::Service.change_config(vm, nil, nil, nil, VMSpec.actor, numa_node: "any", numa_strict: true)
+    host.changes.last.numa.should eq(Hotdish::HostTypes::NumaPin.new)
+    expect_raises(Hotdish::VMs::ValidationError, /nothing to change/) do
+      Hotdish::VMs::Service.change_config(vm, nil, nil, nil, VMSpec.actor, numa_node: "any", numa_strict: false)
+    end
+  end
+
+  it "leaves a hand-made pin alone unless something else is picked" do
+    host = ConfigHost.new
+    host.numa_nodes = numa_nodes
+    host.saved = host.saved.copy_with(placement: Hotdish::HostTypes::CpuPlacement.new(cpuset: "0-1"))
+    VMSpec.setup(host)
+    vm = config_vm(host)
+    expect_raises(Hotdish::VMs::ValidationError, /nothing to change/) do
+      Hotdish::VMs::Service.change_config(vm, nil, nil, nil, VMSpec.actor, numa_node: nil, numa_strict: true)
+    end
+    Hotdish::VMs::Service.change_config(vm, nil, nil, nil, VMSpec.actor, numa_node: "any")
+    host.saved.placement.pinned?.should be_false
+  end
+
+  it "refuses a pin that can't work" do
+    host = ConfigHost.new
+    host.numa_nodes = numa_nodes
+    VMSpec.setup(host)
+    vm = config_vm(host)
+    expect_raises(Hotdish::VMs::ValidationError, /no NUMA node 4. Its nodes are 0, 1/) do
+      Hotdish::VMs::Service.change_config(vm, nil, nil, nil, VMSpec.actor, numa_node: "4")
+    end
+    expect_raises(Hotdish::VMs::ValidationError, /any or a node number/) do
+      Hotdish::VMs::Service.change_config(vm, nil, nil, nil, VMSpec.actor, numa_node: "socket0")
+    end
+    host.saved = host.saved.copy_with(vcpus: 9)
+    expect_raises(Hotdish::VMs::ValidationError, /9 vCPUs and node 0 has 8 CPUs/) do
+      Hotdish::VMs::Service.change_config(vm, nil, nil, nil, VMSpec.actor, numa_node: "0")
+    end
+    host.saved = host.saved.copy_with(vcpus: 2, ram_mb: 8192_i64)
+    expect_raises(Hotdish::VMs::ValidationError, /8 GB of memory and node 0 has 4 GB/) do
+      Hotdish::VMs::Service.change_config(vm, nil, nil, nil, VMSpec.actor, numa_node: "0", numa_strict: true)
+    end
+    Hotdish::VMs::Service.change_config(vm, nil, nil, nil, VMSpec.actor, numa_node: "0", numa_strict: false)
+    host.numa_nodes = [numa_nodes.first]
+    expect_raises(Hotdish::VMs::ValidationError, /one NUMA node/) do
+      Hotdish::VMs::Service.change_config(vm, nil, nil, nil, VMSpec.actor, numa_node: "1")
+    end
+    host.numa_nodes = nil
+    host.saved = host.saved.copy_with(placement: Hotdish::HostTypes::CpuPlacement.new)
+    expect_raises(Hotdish::VMs::ValidationError, /too old to pin/) do
+      Hotdish::VMs::Service.change_config(vm, nil, nil, nil, VMSpec.actor, numa_node: "0")
     end
   end
 end

@@ -1,5 +1,6 @@
 require "./setup_steps"
 require "./vm_protection"
+require "./numa_choice"
 
 module Hotdish
   module Web
@@ -46,6 +47,7 @@ module Hotdish
         getter feature_rows : Array({String, String, Bool}) = [] of {String, String, Bool}
         getter cpu_known : Bool = true
         getter cpu_label : String = ""
+        getter numa : NumaChoice? = nil
         getter settings_items : Array({String, String, String}) = [] of {String, String, String}
         getter shutdown_seconds : Int32 = 0
         getter slow_shutdown_minutes : Int32 = 0
@@ -108,6 +110,7 @@ module Hotdish
               if config = page.config
                 @cpu_known = Hotdish::HostTypes::CPU_MODES.includes?(config.saved.cpu_mode)
                 @cpu_label = Hotdish::VMs::Pending.cpu_label(config.saved)
+                @numa = NumaChoice.for(config, page.host_name)
               end
               sentences = VMPresenter.sentences(page.integrations.map(&.reason))
               page.integrations.each { |row| @integration_reasons[row.integration.id] = sentences[row.reason] }

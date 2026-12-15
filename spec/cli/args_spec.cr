@@ -149,6 +149,16 @@ describe Hotdish::CLI::Args do
     expect_raises(Hotdish::CLI::UsageError, /on or off/) { A.vm_config(["web01", "--watchdog", "maybe"]) }
   end
 
+  it "parses a numa node for vm config" do
+    options = A.vm_config(["web01", "--numa-node", "1", "--numa-strict", "on"])
+    options.numa_node.should eq("1")
+    options.numa_strict.should eq(true)
+    A.vm_config(["web01", "--numa-node", "ANY"]).numa_node.should eq("any")
+    A.vm_config(["web01"]).numa_node.should be_nil
+    expect_raises(Hotdish::CLI::UsageError, /any or a node number/) { A.vm_config(["web01", "--numa-node", "socket0"]) }
+    expect_raises(Hotdish::CLI::UsageError, /on or off/) { A.vm_config(["web01", "--numa-strict", "maybe"]) }
+  end
+
   it "parses vm dns" do
     A.vm_dns(["web01"]).servers.should be_empty
     options = A.vm_dns(["web01", "1.1.1.1", "2606:4700:4700::1111", "--wait"])

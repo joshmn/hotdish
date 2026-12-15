@@ -55,6 +55,11 @@ describe Hotdish::CLI::Rows do
     lines.none? { |line| line.starts_with?(" ") }.should be_true
   end
 
+  it "prints where a vm's cpus are pinned" do
+    json = JSON.parse(%({"config":{"saved":{"vcpus":2,"ram_mb":2048,"cpu_mode":"host-model"},"running":null,"autostart":true,"kvm":true},"pending":{"changes":[],"checked_at":1},"restart":null,"dns":{"override":null,"servers":[]},"placement":{"node":1,"strict":true,"custom":false,"label":"Node 1, CPUs 16-31, memory only from node 1"}}))
+    Hotdish::CLI::Rows.vm_config("web01", json).lines.should contain("cpu placement: node 1, cpus 16-31, memory only from node 1")
+  end
+
   it "says when nothing waits and the dns comes from the address range" do
     json = JSON.parse(%({"config":{"saved":{"vcpus":2,"ram_mb":2048,"cpu_mode":"maximum"},"running":null,"autostart":true,"kvm":false},"pending":{"changes":[],"checked_at":1},"restart":null,"dns":{"override":null,"servers":[]}}))
     text = Hotdish::CLI::Rows.vm_config("web01", json)

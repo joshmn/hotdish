@@ -33,7 +33,7 @@ module Hotdish
         def api_change_config : String
           Api.vm(context) do |vm|
             fields = Params.from_request(context)
-            result = Hotdish::VMs::Service.change_config(vm, Params.text(fields, "cpu_mode"), Params.flag(fields, "watchdog"), Params.flag(fields, "autostart"), actor(context), Params.flag(fields, "return_memory"))
+            result = Hotdish::VMs::Service.change_config(vm, Params.text(fields, "cpu_mode"), Params.flag(fields, "watchdog"), Params.flag(fields, "autostart"), actor(context), Params.flag(fields, "return_memory"), Params.text(fields, "numa_node"), Params.flag(fields, "numa_strict"))
             config_json(vm, result.config).merge({ok: true, notes: result.notes}).to_json
           end
         end
@@ -107,18 +107,26 @@ module Hotdish
           pending = Hotdish::VMs::Pending.record(vm, config)
           addresses = Hotdish::VMs::IpPool.addresses_for(vm.id)
           dns = Hotdish::VMs::VmDns.for(vm.id)
+          nodes = config.numa_nodes || [] of HostTypes::NumaNode
+          node = config.saved.numa_node(nodes)
           {
-            config:  config,
-            pending: {changes: pending.changes, checked_at: pending.checked_at},
-            restart: Hotdish::VMs::Restarts.find?(vm.id),
-            dns:     {override: dns, servers: Hotdish::VMs::VmDns.effective(addresses, dns)},
+            config:    config,
+            pending:   {changes: pending.changes, checked_at: pending.checked_at},
+            restart:   Hotdish::VMs::Restarts.find?(vm.id),
+            dns:       {override: dns, servers: Hotdish::VMs::VmDns.effective(addresses, dns)},
+            placement: {
+              node:   node.try(&.id),
+              strict: node ? config.saved.placement.strict? : nil,
+              custom: config.saved.placement.pinned? && node.nil?,
+              label:  Hotdish::VMs::Pending.placement_label(config.saved, nodes),
+            },
           }
         end
 
         def change_config : String
           with_vm do |vm|
             fields = Params.from_form(RequestData.form(context))
-            result = Hotdish::VMs::Service.change_config(vm, Params.text(fields, "cpu_mode"), Params.flag(fields, "watchdog"), Params.flag(fields, "autostart"), actor(context), Params.flag(fields, "return_memory"))
+            result = Hotdish::VMs::Service.change_config(vm, Params.text(fields, "cpu_mode"), Params.flag(fields, "watchdog"), Params.flag(fields, "autostart"), actor(context), Params.flag(fields, "return_memory"), Params.text(fields, "numa_node"), Params.flag(fields, "numa_strict"))
             message = result.pending.waiting? ? "Saved. The changes wait for #{vm.name} to restart. The top of the page lists what's waiting." : "Saved."
             message = ([message] + result.notes.map { |note| Presenters::VMPresenter.sentence(note) }).join(" ")
             redirect_with(context, Presenters::VMPresenter.settings_path(vm.name, "setup", "vm-config"), result.notes.empty? ? "success" : "warning", message)

@@ -18,7 +18,7 @@
 
 <section class="border-top pt-4 mb-5" id="vm-config">
   <h2 class="h5 mb-1">CPU and startup</h2>
-  <p class="text-body-secondary">A new CPU model, watchdog or memory setting takes effect on the next restart. Start with the host applies immediately.</p>
+  <p class="text-body-secondary">A new CPU model, CPU placement, watchdog or memory setting takes effect on the next restart. Start with the host applies immediately.</p>
   <% if config = page.config %>
   <% iso = details.manual_network %>
   <form method="post" action="<%= h(Hotdish::Web::Presenters::VMPresenter.path(vm.name)) %>/config">
@@ -41,6 +41,30 @@
       <div class="form-text"><%= h(page.host_name) %> runs VMs without KVM, so its VMs always get QEMU's max CPU.</div>
       <% end %>
     </div>
+    <% if numa = details.numa %>
+    <div class="mb-3">
+      <label class="form-label" for="config_numa_node">CPU placement</label>
+      <% if numa.choosable? %>
+      <select class="form-select" id="config_numa_node" name="numa_node">
+        <% numa.options.each do |option| %>
+        <option value="<%= h(option.value) %>"<%= selected(option.selected) %>><%= h(option.label) %></option>
+        <% end %>
+      </select>
+      <div class="form-text">Pinning to a node keeps the VM's vCPUs and QEMU on that node's CPUs and takes its memory from that node first, so it never waits on the other socket. Other VMs can still use those CPUs.</div>
+      <input type="hidden" name="numa_strict_shown" value="1">
+      <div class="form-check form-switch mt-2">
+        <input class="form-check-input" type="checkbox" role="switch" id="config_numa_strict" name="numa_strict" value="true"<%= checked(numa.strict?) %>>
+        <label class="form-check-label" for="config_numa_strict">Only use memory from that node</label>
+      </div>
+      <div class="form-text">If the node runs out of free memory, the VM won't start instead of borrowing from the other node. Does nothing on any CPU.</div>
+      <% else %>
+      <p class="form-control-plaintext py-0"><%= h(numa.label) %></p>
+      <% if note = numa.note %>
+      <div class="form-text"><%= h(note) %></div>
+      <% end %>
+      <% end %>
+    </div>
+    <% end %>
     <div class="mb-3">
       <input type="hidden" name="watchdog_shown" value="1">
       <div class="form-check form-switch">

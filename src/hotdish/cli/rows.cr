@@ -52,6 +52,7 @@ module Hotdish
         saved = json["config"]["saved"]
         mode = saved["cpu_mode"].as_s
         lines << "cpu model for #{name}: #{mode}#{json["config"]["kvm"]?.try(&.as_bool?) == false ? " (this host has no kvm, so vms get qemu's max cpu)" : ""}"
+        json["placement"]?.try(&.["label"]?).try(&.as_s?).try { |label| lines << "cpu placement: #{label.downcase}" }
         lines << "watchdog: #{saved["watchdog"]?.try(&.as_bool?) ? "on" : "off"}"
         lines << "give freed memory back: #{saved["return_memory"]?.try(&.as_bool?) ? "on" : "off"}"
         lines << "start with the host: #{json["config"]["autostart"]?.try(&.as_bool?) == false ? "no" : "yes"}"

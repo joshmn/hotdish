@@ -25,7 +25,7 @@ module Hotdish
       record VMPower, action : String, name : String, force : Bool, yes : Bool, wait : Bool, json : Bool
       record VMResize, name : String, vcpus : Int32?, ram_mb : Int64?, disk_gb : Int64?, restart : Bool, wait : Bool, json : Bool
       record VMLimits, name : String, values : Hash(String, Int64), none : Bool, json : Bool
-      record VMConfig, name : String, cpu_mode : String?, watchdog : Bool?, autostart : Bool?, return_memory : Bool?, json : Bool
+      record VMConfig, name : String, cpu_mode : String?, watchdog : Bool?, autostart : Bool?, return_memory : Bool?, json : Bool, numa_node : String? = nil, numa_strict : Bool? = nil
       record VMDns, name : String, servers : Array(String), range : Bool, wait : Bool, json : Bool
       record VMRestart, name : String, at : String?, cancel : Bool, wait : Bool, json : Bool
       record VMIP, name : String, address : String, wait : Bool, json : Bool, family : Int32? = nil
@@ -383,19 +383,26 @@ module Hotdish
         watchdog = nil
         autostart = nil
         return_memory = nil
+        numa_node = nil
+        numa_strict = nil
         json = false
-        banner = "vm config <name> [--cpu-model host-model|host-passthrough] [--watchdog on|off] [--autostart on|off] [--return-memory on|off] [--json]"
+        banner = "vm config <name> [--cpu-model host-model|host-passthrough] [--numa-node any|<node>] [--numa-strict on|off] [--watchdog on|off] [--autostart on|off] [--return-memory on|off] [--json]"
         parsed = scan(argv, banner) do |parser|
           parser.on("--cpu-model MODE", "host-model or host-passthrough (applies after a restart)") do |value|
             raise UsageError.new("--cpu-model takes host-model or host-passthrough") unless CPU_MODE_NAMES.includes?(value)
             cpu_mode = value
           end
+          parser.on("--numa-node NODE", "pin the vm to one numa node, like 0, or any (applies after a restart)") do |value|
+            raise UsageError.new("--numa-node takes any or a node number, like 0") unless value.downcase == "any" || value.matches?(/\A\d{1,5}\z/)
+            numa_node = value.downcase
+          end
+          parser.on("--numa-strict STATE", "only use memory from the pinned node, on or off (applies after a restart)") { |value| numa_strict = on_off!(value, "numa-strict") }
           parser.on("--watchdog STATE", "restart the vm if it freezes, on or off (applies after a restart)") { |value| watchdog = on_off!(value, "watchdog") }
           parser.on("--autostart STATE", "start the vm when its host boots, on or off") { |value| autostart = on_off!(value, "autostart") }
           parser.on("--return-memory STATE", "give memory the vm frees back to the host, on or off (applies after a restart)") { |value| return_memory = on_off!(value, "return-memory") }
           parser.on("--json", "print the raw api response as json") { json = true }
         end
-        VMConfig.new(vm_name!(exactly(parsed, 1, banner).first), cpu_mode, watchdog, autostart, return_memory, json)
+        VMConfig.new(vm_name!(exactly(parsed, 1, banner).first), cpu_mode, watchdog, autostart, return_memory, json, numa_node, numa_strict)
       end
 
       def self.vm_dns(argv : Array(String)) : VMDns

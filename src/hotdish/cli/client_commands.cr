@@ -160,7 +160,7 @@ module Hotdish
       def self.vm_config(options : Args::VMConfig) : Int32
         api = client
         path = "/api/v1/vms/#{URI.encode_path_segment(options.name)}/config"
-        response = if options.cpu_mode.nil? && options.watchdog.nil? && options.autostart.nil? && options.return_memory.nil?
+        response = if options.cpu_mode.nil? && options.watchdog.nil? && options.autostart.nil? && options.return_memory.nil? && options.numa_node.nil? && options.numa_strict.nil?
                      api.get(path)
                    else
                      body = {} of String => JSON::Any
@@ -168,6 +168,8 @@ module Hotdish
                      options.watchdog.try { |value| body["watchdog"] = JSON::Any.new(value) }
                      options.autostart.try { |value| body["autostart"] = JSON::Any.new(value) }
                      options.return_memory.try { |value| body["return_memory"] = JSON::Any.new(value) }
+                     options.numa_node.try { |value| body["numa_node"] = JSON::Any.new(value) }
+                     options.numa_strict.try { |value| body["numa_strict"] = JSON::Any.new(value) }
                      api.post(path, body)
                    end
         if options.json
