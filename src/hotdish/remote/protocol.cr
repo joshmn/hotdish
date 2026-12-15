@@ -177,7 +177,7 @@ module Hotdish
         "change_vm_config"     => 2.minutes,
         "pending_updates"      => 1.minute,
         "replay"               => 30.minutes,
-        "self_upgrade"         => 10.minutes,
+        "self_upgrade"         => 20.minutes,
         "host_stats"           => 15.seconds,
         "domain_stats"         => 15.seconds,
         "agent_ping"           => 20.seconds,

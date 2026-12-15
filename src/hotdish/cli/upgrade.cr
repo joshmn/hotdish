@@ -45,7 +45,11 @@ module Hotdish
       end
 
       def self.parts(version : String) : Array(Int32)
-        version.lchop('v').split('-').first.split('.').map { |part| part.to_i? || 0 }
+        version.lchop('v').split('+').first.split('-', 2).first.split('.').map { |part| part.to_i? || 0 }
+      end
+
+      def self.prerelease(version : String) : Array(String)
+        version.lchop('v').split('+').first.split('-', 2)[1]?.try(&.split('.')) || [] of String
       end
 
       def self.older?(tag : String, than : String = VERSION) : Bool
@@ -56,7 +60,24 @@ module Hotdish
           b = right[index]? || 0
           return a < b if a != b
         end
-        false
+        prerelease_older?(prerelease(tag), prerelease(than))
+      end
+
+      def self.prerelease_older?(left : Array(String), right : Array(String)) : Bool
+        return false if left.empty?
+        return true if right.empty?
+        [left.size, right.size].min.times do |index|
+          a = left[index]
+          b = right[index]
+          next if a == b
+          a_number = a.to_i?
+          b_number = b.to_i?
+          return a_number < b_number if a_number && b_number
+          return true if a_number
+          return false if b_number
+          return a < b
+        end
+        left.size < right.size
       end
 
       def self.helper_command(arguments : Array(String)) : {String, Array(String)}

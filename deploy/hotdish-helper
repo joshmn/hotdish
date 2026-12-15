@@ -1153,7 +1153,7 @@ install_release() {
   fi
   current=${current#v}
   if [ -n "$current" ] && [ "$current" != "${version#v}" ]; then
-    lowest=$(printf '%s\n%s\n' "$current" "${version#v}" | sort -V | head -n 1)
+    lowest=$(printf '%s\n%s\n' "$current" "${version#v}" | sed 's/-/~/' | sort -V | head -n 1 | sed 's/~/-/')
     if [ "$lowest" = "${version#v}" ] && [ "$allow_downgrade" -eq 0 ]; then
       die "$version is older than the $current that's installed, pass --allow-downgrade to go back"
     fi

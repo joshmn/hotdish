@@ -178,7 +178,7 @@ module Hotdish
         raise Failure.new(problems.join(". ")) unless problems.empty?
         reporter.log("the host looks fine")
         if probe.installed
-          reporter.log("hotdish is already installed there, so this run updates it")
+          reporter.log("hotdish is already installed there, so this run installs over it, unless the panel already has a host with this name. to update a host the panel already has, use update on that host instead")
         end
         probe
       end

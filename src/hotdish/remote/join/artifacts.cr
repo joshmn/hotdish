@@ -100,6 +100,7 @@ module Hotdish
           rescue error
             raise Unavailable.new("the panel can't check the signature on the downloaded build, minisign isn't working: #{error.message}")
           end
+          raise Unavailable.new("the panel can't check the signature on the downloaded build, minisign isn't installed on it or can't be run: #{result.stderr.strip}") if result.exit_code == 127
           raise Unavailable.new("the signature on the downloaded build doesn't check out") unless result.success?
           comment = (result.stdout + "\n" + result.stderr).match(/^Trusted comment: (.*)$/m).try(&.[1].strip)
           raise Unavailable.new("the signature on the downloaded build is for something else (#{comment})") unless comment == expected

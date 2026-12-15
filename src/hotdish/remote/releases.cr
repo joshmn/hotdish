@@ -13,7 +13,12 @@ module Hotdish
         "hotdish-deploy.tar.gz", "hotdish-deploy.tar.gz.minisig",
       }
       TAG = /\Av\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?\z/
-      @@lock = Mutex.new
+      @@locks = {} of String => Mutex
+      @@locks_mutex = Mutex.new
+
+      private def self.lock_for(key : String) : Mutex
+        @@locks_mutex.synchronize { @@locks[key] ||= Mutex.new }
+      end
 
       def self.dir : String
         File.join(Paths.controller, "releases")
@@ -23,13 +28,12 @@ module Hotdish
         TAG.matches?(tag) && NAMES.includes?(name)
       end
 
-      def self.fetch(tag : String, name : String) : String
+      def self.fetch(tag : String, name : String, source : Agent::Upgrade::Source = Agent::Upgrade::GitHubSource.new) : String
         raise Error.new("that isn't a release file Hot Dish serves") unless valid?(tag, name)
-        @@lock.synchronize do
+        lock_for("#{tag}/#{name}").synchronize do
           folder = File.join(dir, tag)
           path = File.join(folder, name)
           return path if File.exists?(path) && File.size(path) > 0
-          source = Agent::Upgrade::GitHubSource.new
           asset = source.find(tag, [name])[name]
           Dir.mkdir_p(folder, 0o750)
           partial = "#{path}.part"

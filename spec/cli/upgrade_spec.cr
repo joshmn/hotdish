@@ -40,6 +40,17 @@ describe Hotdish::CLI::Upgrade do
     Hotdish::CLI::Upgrade.older?("v0.2.1", "0.2.0").should be_false
   end
 
+  it "treats a prerelease as older than its final release" do
+    Hotdish::CLI::Upgrade.older?("v1.0.0-rc1", "1.0.0").should be_true
+    Hotdish::CLI::Upgrade.older?("v1.0.0", "1.0.0-rc1").should be_false
+    Hotdish::CLI::Upgrade.older?("v1.0.0-rc1", "1.0.0-rc2").should be_true
+    Hotdish::CLI::Upgrade.older?("v1.0.0-rc2", "1.0.0-rc1").should be_false
+    Hotdish::CLI::Upgrade.older?("v1.0.0-rc.2", "1.0.0-rc.10").should be_true
+    Hotdish::CLI::Upgrade.older?("v1.0.0-rc1", "1.0.0-rc1").should be_false
+    Hotdish::CLI::Upgrade.older?("v1.0.0-rc1", "0.9.0").should be_false
+    Hotdish::CLI::Upgrade.older?("v1.0.0+build5", "1.0.0").should be_false
+  end
+
   it "calls the helper directly as root and through sudo otherwise" do
     command, arguments = Hotdish::CLI::Upgrade.helper_command(["install-release", "a"])
     if LibC.getuid == 0

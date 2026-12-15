@@ -241,6 +241,23 @@ describe Hotdish::Remote::Join::Endpoints do
     Hotdish::Remote::Join::Artifacts.minisign_key.should match(/\ARW/)
   end
 
+  it "says minisign is missing when it can't be run, and still refuses the build" do
+    JoinSpec.setup
+    runner = SpecSupport::FakeRunner.new
+    runner.on("minisign", exit_code: 127, stderr: "No such file or directory")
+    Hotdish::Shell.runner = runner
+    begin
+      error = expect_raises(Hotdish::Remote::Join::Artifacts::Unavailable) { Hotdish::Remote::Join::Artifacts.verify("/tmp/build", "/tmp/build.minisig", "hotdish 1.0.0 amd64") }
+      error.message.to_s.should contain("minisign isn't installed")
+      error.message.to_s.should_not contain("doesn't check out")
+      runner.on("minisign", exit_code: 1, stderr: "Signature verification failed")
+      error = expect_raises(Hotdish::Remote::Join::Artifacts::Unavailable) { Hotdish::Remote::Join::Artifacts.verify("/tmp/build", "/tmp/build.minisig", "hotdish 1.0.0 amd64") }
+      error.message.to_s.should contain("doesn't check out")
+    ensure
+      SpecSupport.real_shell
+    end
+  end
+
   it "records progress steps only from a fixed list" do
     JoinSpec.setup
     created = JoinSpec.create("rack2")

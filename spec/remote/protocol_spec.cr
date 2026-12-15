@@ -76,4 +76,8 @@ describe "build ids" do
     Hotdish.version_text("0.1.55", "abc1234").should eq("0.1.55 (abc1234)")
     Hotdish.version_text("0.1.55", "").should eq("0.1.55")
   end
+
+  it "gives self_upgrade longer than the panel source and the github fallback can take together" do
+    Hotdish::Remote::Protocol.timeout("self_upgrade").should be > Hotdish::Remote::Agent::Upgrade::DEADLINE * 2
+  end
 end
