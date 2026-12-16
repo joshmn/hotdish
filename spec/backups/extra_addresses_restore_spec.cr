@@ -124,6 +124,7 @@ describe "restoring to a chosen IPv6 address" do
     vm = Hotdish::VMs::Repo.find_by_name?("v6-copy").should_not be_nil
     vm.ip_address.should be_nil
     vm.ipv6_address.should eq address
+    vm.notes.should start_with("restored from web01 backup ")
   end
 
   it "releases the new name when the host cannot restore IPv6" do
