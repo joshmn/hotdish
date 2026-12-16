@@ -21,7 +21,7 @@ module Hotdish
 
       def self.resume_create(job : Jobs::Job, reporter : Jobs::Reporter, outcome : Jobs::Resume::Outcome) : Nil
         vm = resumed_vm(job)
-        params = job_params(job)
+        params = job.text_params
         actor = job.audit_actor
         address = IpPool.address_for(vm.id)
         complete_create(vm.id, vm.name, address.try(&.id), address.try(&.address) || params["address"]? || "", actor, reporter) do
@@ -36,7 +36,7 @@ module Hotdish
 
       def self.resume_reinstall(job : Jobs::Job, reporter : Jobs::Reporter, outcome : Jobs::Resume::Outcome) : Nil
         vm = resumed_vm(job)
-        params = job_params(job)
+        params = job.text_params
         actor = job.audit_actor
         complete_reinstall(host_for(vm), vm, params["image"]? || "", params["address"]? || IpPool.address_for(vm.id).try(&.address) || "", actor, reporter) do
           provisioned_uuid(outcome, vm)
@@ -44,7 +44,7 @@ module Hotdish
       end
 
       def self.status_before_reinstall(job : Jobs::Job) : String
-        job_params(job)["was"]? == "failed" ? "failed" : "ready"
+        job.text_params["was"]? == "failed" ? "failed" : "ready"
       end
 
       private def self.resumed_vm(job : Jobs::Job) : VM
@@ -54,13 +54,6 @@ module Hotdish
 
       private def self.provisioned_uuid(outcome : Jobs::Resume::Outcome, vm : VM) : String
         outcome.value!.as_s? || raise Error.new("the host sent back something unexpected for #{vm.name}")
-      end
-
-      private def self.job_params(job : Jobs::Job) : Hash(String, String)
-        parsed = JSON.parse(job.params).as_h? || return {} of String => String
-        parsed.compact_map { |key, value| value.as_s?.try { |text| {key, text} } }.to_h
-      rescue JSON::ParseException
-        {} of String => String
       end
     end
   end

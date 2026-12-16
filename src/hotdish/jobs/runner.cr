@@ -66,6 +66,13 @@ module Hotdish
         Subject.new(Subject::HOST, host_id, "host #{host_id}")
       end
 
+      def text_params : Hash(String, String)
+        parsed = JSON.parse(params).as_h? || return {} of String => String
+        parsed.compact_map { |key, value| value.as_s?.try { |text| {key, text} } }.to_h
+      rescue JSON::ParseException
+        {} of String => String
+      end
+
       def audit_actor : Audit::Actor
         Audit::Actor.new(actor, source_ip, token_name)
       end

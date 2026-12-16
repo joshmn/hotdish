@@ -118,7 +118,7 @@ module Hotdish
       def self.resume_import(job : Jobs::Job, reporter : Jobs::Reporter, outcome : Jobs::Resume::Outcome) : Nil
         host = Hosts.get(job.host_id)
         fallback = outcome.value.try(&.as_s?)
-        restart_at = job_params(job)["restart_at"]?.try(&.to_i64?).try { |seconds| Time.unix(seconds) }
+        restart_at = job.text_params["restart_at"]?.try(&.to_i64?).try { |seconds| Time.unix(seconds) }
         if fallback && (vm = unfinished_imports(job).find { |entry| entry.uuid.try { |uuid| fallback.includes?(uuid) } })
           take_over(vm.id, fallback)
           settle_in(host, Repo.find!(vm.id), job.audit_actor, restart_at, reporter)
@@ -134,7 +134,7 @@ module Hotdish
           Audit.record("vm.imported", job.audit_actor, vm.name, {"error" => "the panel restarted", "job_id" => job.id.to_s}, Audit::Result::Failed)
           vm.name
         end
-        pools = (job_params(job)["pools"]? || "").split(',').compact_map(&.to_i64?)
+        pools = (job.text_params["pools"]? || "").split(',').compact_map(&.to_i64?)
         drop_import_pools(pools, job.audit_actor, reporter)
         unless names.empty?
           reporter.log("#{names.join(", ")} didn't make it into Hot Dish, so bring #{names.size == 1 ? "it" : "them"} in again. If the host says a disk file already exists, check which files the VM uses before you delete anything")
@@ -163,7 +163,7 @@ module Hotdish
       end
 
       def self.import_names(job : Jobs::Job) : Array(String)
-        (job_params(job)["vms"]? || "").split(", ").reject(&.empty?)
+        (job.text_params["vms"]? || "").split(", ").reject(&.empty?)
       end
 
       def self.import_fallback(vm_id : Int64) : String?
