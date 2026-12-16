@@ -17,6 +17,21 @@ private def audit_actions : Array(String)
 end
 
 describe Hotdish::Isos do
+  it "won't move the default folder while an ISO is still arriving on a host that follows it" do
+    host = VMSpec.setup
+    iso = ready_iso(host)
+    Hotdish.db.writer.exec("UPDATE isos SET status = 'uploading' WHERE id = ?", iso.id)
+    expect_raises(Hotdish::Isos::Error, /still on the way into \/var\/lib\/hotdish\/isos on /) do
+      Hotdish::Isos.set_default_folder("/srv/media/isos", VMSpec.actor)
+    end
+    Hotdish::Isos.default_folder_problem("/srv/media/isos").not_nil!.should contain(iso.name)
+    Hotdish::Isos.default_folder_problem("").should be_nil
+    Hotdish::Isos.default_folder.should eq("/var/lib/hotdish/isos")
+    Hotdish.db.writer.exec("UPDATE hosts SET iso_folder = '/data/isos' WHERE id = ?", host.id)
+    Hotdish::Isos.set_default_folder("/srv/media/isos", VMSpec.actor)
+    Hotdish::Isos.default_folder.should eq("/srv/media/isos")
+  end
+
   it "uses the default folder until a server sets its own" do
     host = VMSpec.setup
     Hotdish::Isos.folder_for(host.id).should eq("/var/lib/hotdish/isos")
