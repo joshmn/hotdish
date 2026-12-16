@@ -1,6 +1,7 @@
 require "../move"
 require "../limits"
 require "../service/config"
+require "../../firewalls"
 
 module Hotdish
   module VMs
@@ -25,6 +26,7 @@ module Hotdish
         def call : Nil
           Backups::ChainReset.mark(@vm.id, "moved")
           attempt("put #{name}'s settings back on its new host") { reapply_settings }
+          attempt("bring #{name}'s firewall up to date") { catch_up_firewall }
           attempt("tell the hosts about the move") { Move.hosts_changed.call(@move.source_host_id) }
           attempt("tell the hosts about the move") { Move.hosts_changed.call(@move.target_host_id) }
           Vlans.cleanup_unused(@move.source_host_id, @actor)
@@ -42,6 +44,13 @@ module Hotdish
           target = Hosts.get?(@move.target_host_id) || raise Error.new("it isn't connected")
           Limits.reapply(target, @vm.id, @reporter) unless Limits.for(@vm.id).none?
           Service.reapply_autostart(target, @vm.id, @reporter)
+        end
+
+        private def catch_up_firewall : Nil
+          return unless Firewalls::Service.status(@vm.id)[0].pending?
+          @reporter.phase("applying the firewall changes made during the move")
+          current = Repo.find?(@vm.id) || return
+          Firewalls::Service.apply(current, @reporter, force: true)
         end
 
         private def remove_old_copy : Nil
