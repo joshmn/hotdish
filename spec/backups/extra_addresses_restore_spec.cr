@@ -95,3 +95,44 @@ describe "restore network files with extra addresses" do
     keyfile.should_not contain("route2=")
   end
 end
+
+private class RestoreIPv6Host < BackupSpecSupport::StubHost
+  def ipv6? : Bool
+    true
+  end
+
+  def prepare_ipv6(bridge : String, routed : Array(String)) : Nil
+  end
+end
+
+describe "restoring to a chosen IPv6 address" do
+  before_each do
+    BackupSpecSupport.reset
+    BackupSpecSupport.configure_s3
+    Hotdish::VMs::IpPool.add_ipv6_block(1_i64, "2001:db8:5:6::/64", "fe80::1", ["2606:4700:4700::1111"], false, Hotdish::Audit::Actor.system)
+  end
+
+  it "uses only the selected address for an IPv6-only backup and filters the copy" do
+    host = RestoreIPv6Host.new(1_i64, "local")
+    Hotdish::Hosts.register(host)
+    backup_id = backup_of(nil, %({"ipv4_count":"0","ipv6_count":"1"}))
+    address = "2001:db8:5:6::23"
+    id = Hotdish::Backups::Service.restore(backup_id, "new", nil, "v6-copy", Hotdish::Audit::Actor.system, address: address)
+    BackupSpecSupport.wait_idle
+    Hotdish::Jobs.find(id).try(&.status).should eq "succeeded"
+    host.filters.should eq([{"v6-copy", [address]}])
+    vm = Hotdish::VMs::Repo.find_by_name?("v6-copy").should_not be_nil
+    vm.ip_address.should be_nil
+    vm.ipv6_address.should eq address
+  end
+
+  it "releases the new name when the host cannot restore IPv6" do
+    host = BackupSpecSupport::StubHost.new(1_i64, "local")
+    Hotdish::Hosts.register(host)
+    expect_raises(Hotdish::Backups::Unavailable, host.ipv6_update_message) do
+      Hotdish::Backups::Service.restore(backup_of(nil), "new", nil, "v6-copy", Hotdish::Audit::Actor.system, address: "2001:db8:5:6::23")
+    end
+    Hotdish::VMs::Repo.find_by_name?("v6-copy").should be_nil
+    host.restores.should be_empty
+  end
+end
