@@ -1,3 +1,4 @@
+require "../finish_reinstall"
 require "../../firewalls"
 require "../service"
 require "../disks"
@@ -161,17 +162,7 @@ module Hotdish
       end
 
       def self.finish_reinstall(host : Host, vm : VM, uuid : String, image_name : String, address : String, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
-        Hotdish.db.writer.exec("UPDATE vms SET uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm.id)
-        Hotdish.db.writer.exec("UPDATE vm_disks SET pending_start = 0, updated_at = unixepoch() WHERE vm_id = ?", vm.id)
-        reapply_autostart(host, vm.id, reporter)
-        warnings = restore_extra_networking(host, Repo.find?(vm.id) || vm, reporter)
-        reporter.phase("reading the VM's network info")
-        Repo.find?(vm.id).try { |fresh| refresh_guest_info(fresh) }
-        Repo.set_status(vm.id, "ready")
-        reporter.log("reinstalled #{vm.name} from #{image_name}")
-        done = {"uuid" => uuid, "image" => image_name, "address" => address}
-        done["warnings"] = warnings.join("; ") unless warnings.empty?
-        Audit.record("vm.reinstalled", actor, vm.name, done)
+        FinishReinstall.new(host, vm, image_name, address, actor, reporter).call(uuid)
       end
 
       def self.complete_reinstall(host : Host, vm : VM, image_name : String, address : String, actor : Audit::Actor, reporter : Jobs::Reporter, & : -> String) : Nil
@@ -248,7 +239,7 @@ module Hotdish
         Repo.publish_state(vm.id)
       end
 
-      private def self.restore_extra_networking(host : Host, vm : VM, reporter : Jobs::Reporter) : Array(String)
+      def self.restore_extra_networking(host : Host, vm : VM, reporter : Jobs::Reporter) : Array(String)
         warnings = [] of String
         held = IpPool.addresses_for(vm.id).select { |entry| entry.state == "used" }
         extras = Networking.split(held).try(&.[2]) || [] of IpPool::Address
