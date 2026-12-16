@@ -155,7 +155,7 @@ module Hotdish
         20.times do
           bytes = Random::Secure.random_bytes(3)
           mac = "52:54:00:" + bytes.map { |byte| byte.to_s(16).rjust(2, '0') }.join(':')
-          return mac unless conn.query_one?("SELECT 1 FROM vms WHERE mac = ?", mac, as: Int32)
+          return mac unless conn.query_one?("SELECT 1 FROM vms WHERE lower(mac) = ? UNION ALL SELECT 1 FROM private_network_members WHERE lower(mac) = ? LIMIT 1", mac, mac, as: Int32)
         end
         raise Error.new("couldn't find an unused MAC address after 20 tries")
       end
