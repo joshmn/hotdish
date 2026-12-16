@@ -1,3 +1,5 @@
+require "./finish_restore_new"
+require "./finish_restore_in_place"
 require "../vms/repository"
 require "./backups"
 require "./naming"
@@ -446,38 +448,19 @@ module Hotdish
 
       def self.run_restore_in_place(backup_id : Int64, vm_id : Int64?, vm_name : String, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
         id = vm_id || raise Error.new("#{vm_name} was deleted before the restore started")
-        used = nil.as(Host?)
-        settle_restore_in_place(id, vm_name, backup_id, actor) do
+        FinishRestoreInPlace.new(id, vm_name, backup_id, actor, reporter).call do
           reporter.check_cancelled!
           vm = VMs::Repo.find?(id) || raise Error.new("#{vm_name} was deleted before the restore started")
           backup = Store.backup(backup_id) || raise NotFound.new("there's no backup #{backup_id}")
           host = online_host(vm.host_id)
-          used = host
           host.restore(in_place_request(vm, backup, host), reporter)
-          record_restored(vm.id, backup)
+          {backup, host}
         end
-        used.try { |host| reapply_settings(host, id, reporter) }
       end
 
       def self.record_restored(vm_id : Int64, backup : Backup) : Nil
         record_restored_disks(vm_id, backup)
         Hotdish.db.writer.exec("UPDATE vm_iso_installs SET ejected_at = unixepoch() WHERE vm_id = ? AND ejected_at IS NULL", vm_id)
-      end
-
-      def self.reapply_settings(host : Host, vm_id : Int64, reporter : Jobs::Reporter) : Nil
-        VMs::Limits.reapply(host, vm_id, reporter)
-        VMs::Service.reapply_autostart(host, vm_id, reporter)
-      end
-
-      def self.settle_restore_in_place(vm_id : Int64, vm_name : String, backup_id : Int64, actor : Audit::Actor, &) : Nil
-        yield
-        Hotdish.db.writer.exec("UPDATE vms SET desired_state = 'running', updated_at = unixepoch() WHERE id = ?", vm_id)
-        Audit.record("backup.restored", actor, target: "vm:#{vm_name}", details: {"backup_id" => backup_id.to_s, "mode" => "in_place"})
-      rescue ex : Jobs::Cancelled
-        raise ex
-      rescue ex
-        Audit.record("backup.restored", actor, target: "vm:#{vm_name}", details: {"backup_id" => backup_id.to_s, "mode" => "in_place", "error" => ex.message.to_s}, result: Audit::Result::Failed)
-        raise ex
       end
 
       private def self.restore_as_new(backup : Backup, source : VMs::VM?, target : HostTypes::S3Target, new_name : String?, actor : Audit::Actor, host_id : Int64, picked : String?) : Int64
@@ -681,7 +664,7 @@ module Hotdish
         id = vm_id || raise Error.new("#{name} was deleted before the restore started")
         vm = VMs::Repo.find?(id) || raise Error.new("#{name} was deleted before the restore started")
         host = Hosts.get?(vm.host_id) || raise Unavailable.new("the host isn't connected")
-        settle_restore_new(id, name, main.try(&.id), host, backup_id, actor, reporter) do
+        FinishRestoreNew.new(id, name, main.try(&.id), host, backup_id, actor, reporter).call do
           reporter.check_cancelled!
           raise Unavailable.new("host #{host.name} is offline") unless host.online?
           backup = Store.backup(backup_id) || raise NotFound.new("there's no backup #{backup_id}")
@@ -691,57 +674,8 @@ module Hotdish
           ready.network.try { |network| VMs::Networking.prepare_ipv6(host, network, reporter) }
           ready = with_urls(ready, links_from, ready.expected_size_bytes, reporter) if links_from
           redacting(ready) { host.restore(ready, reporter) }
-          ready.network.try { |network| finish_network(host, id, network, reporter) }
+          ready.network
         end
-      end
-
-      def self.finish_network(host : Host, vm_id : Int64, network : HostTypes::NetworkSpec, reporter : Jobs::Reporter) : Nil
-        vm = VMs::Repo.find?(vm_id) || return
-        if network.uses_ipv6? || network.addresses.size > 1
-          reporter.phase("locking the vm to its addresses")
-          host.set_ip_filter(vm.name, network.mac, network.addresses)
-        end
-        VMs::Service.finish_extras(host, vm, network, reporter, false)
-      end
-
-      def self.settle_restore_new(vm_id : Int64, name : String, address_id : Int64?, host : Host, backup_id : Int64, actor : Audit::Actor, reporter : Jobs::Reporter, &) : Nil
-        yield
-        uuid = host.domain(name).try(&.uuid)
-        Hotdish.db.writer.exec("UPDATE vms SET status = 'ready', uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm_id)
-        address_id.try { |id| VMs::IpPool.mark_used(id) }
-        VMs::IpPool.mark_reserved_used(vm_id)
-        join_tailscale(host, name, reporter)
-        VMs::Limits.reapply(host, vm_id, reporter)
-        Audit.record("backup.restored", actor, target: "vm:#{name}", details: {"backup_id" => backup_id.to_s, "mode" => "new"})
-      rescue ex
-        Hotdish.db.writer.exec("UPDATE vms SET status = 'failed', updated_at = unixepoch() WHERE id = ?", vm_id)
-        unless ex.is_a?(Jobs::Cancelled)
-          Audit.record("backup.restored", actor, target: "vm:#{name}", details: {"backup_id" => backup_id.to_s, "mode" => "new", "error" => ex.message.to_s}, result: Audit::Result::Failed)
-        end
-        raise ex
-      end
-
-      TAILSCALE_KEY_PATH = "/root/.hotdish-ts-key"
-
-      private def self.join_tailscale(host : Host, name : String, reporter : Jobs::Reporter) : Nil
-        key = Tailscale.auth_key_for(name)
-        unless key
-          reporter.log("no tailscale key configured, the restored VM isn't on the tailnet")
-          return
-        end
-        begin
-          host.write_file(name, TAILSCALE_KEY_PATH, key, 0o600)
-          result = host.exec(name, ["tailscale", "up", "--auth-key=file:#{TAILSCALE_KEY_PATH}", "--hostname=#{name}"], timeout: 120.seconds)
-          reporter.log(result.success? ? "joined the tailnet" : "tailscale up failed with exit #{result.exit_code}")
-        ensure
-          begin
-            host.exec(name, ["rm", "-f", TAILSCALE_KEY_PATH], timeout: 30.seconds)
-          rescue ex
-            reporter.log("couldn't remove the tailscale key file from #{name}: #{ex.message}")
-          end
-        end
-      rescue ex
-        reporter.log("couldn't join the tailnet: #{ex.message}")
       end
 
       private def self.fresh_mac : String
