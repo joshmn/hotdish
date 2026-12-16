@@ -28,6 +28,14 @@ module Hotdish
 
     record Entry, id : Int64, ts : Int64, actor : String, token_name : String?, source_ip : String?, action : String, target : String?, details : String, result : String, prev_hash : String, hash : String
 
+    def self.track(action : String, actor : Actor, target : String, details : Hash(String, String), & : ->) : Nil
+      yield
+      record(action, actor, target, details)
+    rescue error
+      record(action, actor, target, details.merge({"error" => error.message.to_s}), Result::Failed)
+      raise error
+    end
+
     def self.record(action : String, actor : Actor = Actor.system, target : String? = nil, details = {} of String => String, result : Result = Result::Ok) : Nil
       details_json = details.to_json
       ts = Time.utc.to_unix

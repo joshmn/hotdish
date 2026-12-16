@@ -1,3 +1,4 @@
+require "./shutdown_wait"
 require "json"
 require "./service"
 require "./rescue_steps"
@@ -251,13 +252,7 @@ module Hotdish
       end
 
       private def self.wait_for_off(host : Host, name : String, timeout : Time::Span) : Bool
-        deadline = Time.instant + timeout
-        loop do
-          info = host.domain(name)
-          return true if info.nil? || info.state.shut_off? || info.state.crashed?
-          return false if Time.instant >= deadline
-          sleep Service.poll_interval
-        end
+        ShutdownWait.new(host, name, timeout, allow_crashed: true).call { sleep Service.poll_interval }
       end
     end
   end
