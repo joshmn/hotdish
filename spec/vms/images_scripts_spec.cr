@@ -100,4 +100,15 @@ describe Hotdish::VMs::ImageRefresher do
     Hotdish::VMs::ImageRefresher.tick(time).should be_empty
     VMSpec.wait_idle
   end
+
+  it "doesn't refresh again when the panel restarts within the refresh hour" do
+    VMSpec.setup
+    now = Time.local
+    Hotdish::Settings.set("images.refresh_weekday", (now.day_of_week.value % 7).to_s)
+    Hotdish::Settings.set("images.refresh_hour", now.hour.to_s)
+    Hotdish::VMs::ImageRefresher.tick(now).size.should eq(1)
+    VMSpec.wait_idle
+    Hotdish::VMs::ImageRefresher.reset!
+    Hotdish::VMs::ImageRefresher.tick(now).should be_empty
+  end
 end
