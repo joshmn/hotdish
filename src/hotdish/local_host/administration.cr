@@ -42,10 +42,7 @@ module Hotdish
 
       def harden(action : String) : String
         raise Error.new("#{action} isn't a hardening step") unless action.in?("apply", "confirm", "undo")
-        command, args = @helper.command(["harden", action])
-        result = Shell.run(command, args, timeout: 10.minutes)
-        raise Error.new(result.stderr.strip.lchop("hotdish-helper: ").presence || "the hardening step didn't run") unless result.success?
-        result.stdout.strip
+        @helper.call(["harden", action], "the hardening step didn't run", 10.minutes, last_error: false)
       end
 
       def harden_apply(choices : HostHardening::Choices) : String
@@ -84,17 +81,11 @@ module Hotdish
       end
 
       private def vm_firewalls_helper(action : String) : String
-        command, args = @helper.command(["vm-firewalls", action])
-        result = Shell.run(command, args, timeout: HELPER_TIMEOUT)
-        raise Error.new(result.stderr.strip.lines.last?.try(&.lchop("hotdish-helper: ")).presence || "VM firewalls couldn't be changed") unless result.success?
-        result.stdout.strip.lines.last? || ""
+        @helper.call(["vm-firewalls", action], "VM firewalls couldn't be changed", HELPER_TIMEOUT).lines.last? || ""
       end
 
       private def tailscale_ssh_helper(action : String) : String
-        command, args = @helper.command(["tailscale-ssh", action])
-        result = Shell.run(command, args, timeout: HELPER_TIMEOUT)
-        raise Error.new(result.stderr.strip.lchop("hotdish-helper: ").presence || "Tailscale SSH couldn't be changed") unless result.success?
-        result.stdout.strip
+        @helper.call(["tailscale-ssh", action], "Tailscale SSH couldn't be changed", HELPER_TIMEOUT, last_error: false)
       end
 
       def open_root_shell(cols : Int32, rows : Int32) : Realtime::Backend
