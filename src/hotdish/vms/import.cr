@@ -94,15 +94,39 @@ module Hotdish
         blocks.values + singles.map { |gateway, list| Pool.new(nil, list.uniq, gateway, [] of String) }
       end
 
-      def self.add_pools(host_id : Int64, pools : Array(Pool), actor : Audit::Actor) : Nil
+      def self.add_pools(host_id : Int64, pools : Array(Pool), actor : Audit::Actor) : Array(Int64)
         dns = Settings.string("vm.dns").split(',').map(&.strip).reject(&.empty?)
-        pools.each do |pool|
-          if cidr = pool.cidr
-            IpPool.add_subnet(host_id, cidr, pool.gateway, dns, pool.excluded, actor)
-          else
-            IpPool.add_addresses(host_id, pool.addresses.join(" "), pool.gateway, dns, {} of String => String, actor)
+        before = subnet_ids(host_id)
+        begin
+          pools.each do |pool|
+            if cidr = pool.cidr
+              IpPool.add_subnet(host_id, cidr, pool.gateway, dns, pool.excluded, actor)
+            else
+              IpPool.add_addresses(host_id, pool.addresses.join(" "), pool.gateway, dns, {} of String => String, actor)
+            end
           end
+        rescue error
+          drop_unused_pools(subnet_ids(host_id) - before, actor)
+          raise error
         end
+        subnet_ids(host_id) - before
+      end
+
+      def self.drop_unused_pools(ids : Array(Int64), actor : Audit::Actor) : Array(String)
+        ids.compact_map do |id|
+          subnet = IpPool.find_subnet?(id) || next
+          in_use = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM ips WHERE subnet_id = ? AND state IN ('reserved', 'used')", id, as: Int64)
+          next unless in_use == 0
+          IpPool.remove_subnet(id, actor)
+          subnet.cidr
+        rescue error : Error
+          Log.warn { "couldn't remove the address pool #{id} an import added: #{error.message}" }
+          nil
+        end
+      end
+
+      private def self.subnet_ids(host_id : Int64) : Array(Int64)
+        Hotdish.db.reader.query_all("SELECT id FROM subnets WHERE host_id = ?", host_id, as: Int64)
       end
 
       def self.outside_names(host : Host) : Array(String)

@@ -158,7 +158,8 @@ describe Hotdish::VMs::Import do
     VMSpec.wait_idle
     Hotdish::Jobs.find(job_id).not_nil!.status.should eq("failed")
     Hotdish::VMs::Repo.find_by_name?("web-01").should be_nil
-    Hotdish::VMs::IpPool.find_address?(1_i64, "203.0.113.24").not_nil!.state.should eq("free")
+    Hotdish::VMs::IpPool.subnets(1_i64).should be_empty
+    Hotdish::Jobs.find(job_id).not_nil!.log.should contain("203.0.113.0/24")
   end
 
   it "drops the VMs it didn't get to when it's cancelled between two" do
@@ -230,6 +231,11 @@ describe Hotdish::VMs::Import do
     job = Hotdish::Jobs.find(job_id).not_nil!
     job.status.should eq("failed")
     job.log.should contain("bring it in again")
+    pool_id = Hotdish::VMs::IpPool.add_subnet(1_i64, "198.51.100.0/24", "198.51.100.1", ["1.1.1.1"], [] of String, VMSpec.actor)
+    left = Hotdish.db.writer.exec("INSERT INTO jobs (host_id, kind, status, actor, params, created_at) VALUES (1, 'vm.import', 'running', 'josh', ?, 1000)", {"vms" => "web-03", "pools" => pool_id.to_s}.to_json).last_insert_id
+    Hotdish::VMs::Reconciler.run_on_boot
+    Hotdish::VMs::IpPool.find_subnet?(pool_id).should be_nil
+    Hotdish::Jobs.find(left).not_nil!.log.should contain("198.51.100.0/24")
     stranded.call("web-02", "52:54:00:aa:00:02")
     Hotdish::VMs::Reconciler.run_on_boot
     Hotdish::VMs::Repo.find_by_name?("web-02").should be_nil
