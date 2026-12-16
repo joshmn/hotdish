@@ -1,3 +1,5 @@
+require "../byte_size"
+require "../duration_text"
 require "html"
 require "uri"
 require "./current"
@@ -52,15 +54,7 @@ module Hotdish
       end
 
       def bytes(value : Int | Float | Nil) : String
-        return "-" unless value
-        units = ["B", "KB", "MB", "GB", "TB", "PB"]
-        size = value.to_f
-        unit = 0
-        while size >= 1024 && unit < units.size - 1
-          size /= 1024
-          unit += 1
-        end
-        unit == 0 ? "#{size.to_i} B" : "#{size.round(size < 10 ? 1 : 0).to_s.chomp(".0")} #{units[unit]}"
+        value ? ByteSize.new(value).compact : "-"
       end
 
       def bytes_pair(part : Int | Float, whole : Int | Float) : String
@@ -117,12 +111,7 @@ module Hotdish
       end
 
       def duration(seconds : Int | Float | Nil) : String
-        return "-" unless seconds
-        total = seconds.to_i64
-        return "#{total} s" if total < 60
-        return (total % 60).zero? ? "#{total // 60} min" : "#{total // 60} min #{total % 60} s" if total < 3600
-        minutes = (total % 3600) // 60
-        minutes.zero? ? "#{total // 3600} h" : "#{total // 3600} h #{minutes} min"
+        seconds ? DurationText.new(seconds).spaced : "-"
       end
 
       def state_dot(state : String) : String

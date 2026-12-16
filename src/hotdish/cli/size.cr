@@ -1,3 +1,5 @@
+require "../byte_size"
+require "../duration_text"
 require "./errors"
 
 module Hotdish
@@ -25,15 +27,7 @@ module Hotdish
       end
 
       def self.format_bytes(bytes : Int | Float) : String
-        value = bytes.to_f
-        return "#{value.to_i64} B" if value < 1024
-        labels = {"KB", "MB", "GB", "TB"}
-        index = -1
-        while value >= 1024 && index < labels.size - 1
-          value /= 1024
-          index += 1
-        end
-        "#{trim(value)} #{labels[index]}"
+        ByteSize.new(bytes, 4).precise
       end
 
       def self.format_rate(bytes_per_second : Int | Float) : String
@@ -41,16 +35,7 @@ module Hotdish
       end
 
       def self.format_duration(seconds : Int | Float) : String
-        total = seconds.to_i64
-        return "#{total}s" if total < 60
-        return "#{total // 60}m#{total % 60}s" if total < 3600
-        "#{total // 3600}h#{(total % 3600) // 60}m"
-      end
-
-      private def self.trim(value : Float64) : String
-        return value.round.to_i64.to_s if value >= 100
-        rounded = value.round(1)
-        rounded == rounded.to_i64 ? rounded.to_i64.to_s : rounded.to_s
+        DurationText.new(seconds).compact
       end
     end
   end
