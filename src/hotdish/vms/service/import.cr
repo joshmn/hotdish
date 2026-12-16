@@ -1,3 +1,4 @@
+require "../repository"
 require "../guest_scripts/ssh_keys"
 require "json"
 require "../service"
@@ -228,10 +229,13 @@ module Hotdish
         report = {"os" => look.os_name, "disks" => look.disks.map(&.source), "notes" => candidate.notes, "addresses" => candidate.addresses}.to_json
         Hotdish.db.transaction do |conn|
           raise ValidationError.new("there's already a VM named #{candidate.name}") if conn.query_one?("SELECT 1 FROM vms WHERE name = ?", candidate.name, as: Int32)
-          id = conn.exec(<<-SQL, host.id, candidate.name, look.info.uuid, mac, image.id, look.info.vcpus, look.info.max_memory_kb // 1024, gigabytes(primary.bytes), username, report).last_insert_id
-            INSERT INTO vms (host_id, name, uuid, mac, image_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, username, origin, import_report, network_managed)
-            VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?, ?, 'running', 'provisioning', ?, 'imported', ?, 0)
-            SQL
+          row = Repository::NewVM.new(
+            host_id: host.id, name: candidate.name, mac: mac, image_id: image.id,
+            vcpus: look.info.vcpus, ram_mb: look.info.max_memory_kb // 1024, disk_gb: gigabytes(primary.bytes),
+            baseline: false, protected: true, username: username, uuid: look.info.uuid,
+            origin: "imported", import_report: report, network_managed: false
+          )
+          id = Repository.new(conn).insert(row)
           CreatedWith.record(conn, id)
           Limits.store(conn, id, HostTypes::VmLimits.new)
           conn.exec(Backups::Schedule::INSERT_SQL, id)

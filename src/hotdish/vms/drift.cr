@@ -1,3 +1,4 @@
+require "./repository"
 require "./errors"
 require "./vm"
 require "./ip_pool"
@@ -89,10 +90,13 @@ module Hotdish
             raise ValidationError.new("the MAC address of #{name} (#{mac}) already belongs to another VM")
           end
           mac ||= Service.unique_mac(conn)
-          id = conn.exec(<<-SQL, host_id, name, info.uuid, mac, image.id, info.vcpus, info.max_memory_kb // 1024, desired, Images.username_for(image)).last_insert_id
-            INSERT INTO vms (host_id, name, uuid, mac, image_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, username, origin)
-            VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?, 0, ?, 'ready', ?, 'adopted')
-            SQL
+          row = Repository::NewVM.new(
+            host_id: host_id, name: name, mac: mac, image_id: image.id,
+            vcpus: info.vcpus, ram_mb: info.max_memory_kb // 1024, disk_gb: 0_i64,
+            baseline: false, protected: true, username: Images.username_for(image),
+            uuid: info.uuid, desired_state: desired, status: "ready", origin: "adopted"
+          )
+          id = Repository.new(conn).insert(row)
           conn.exec(Backups::Schedule::INSERT_SQL, id)
           id
         end

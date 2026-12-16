@@ -1,3 +1,4 @@
+require "../vms/repository"
 require "./backups"
 require "./naming"
 require "./manifest"
@@ -513,10 +514,13 @@ module Hotdish
         vm_id = VMs::Capacity.lock.synchronize do
           reasons = VMs::Capacity.check(host, vcpus, ram_mb, wanted_gb)
           raise CapacityError.new(reasons.join(", ")) unless reasons.empty?
-          Hotdish.db.writer.exec(<<-SQL, host_id, name, mac, image_id, source.try(&.script_id), source.try { |vm| vm.baseline ? 1 : 0 } || 1, source.try { |vm| vm.protected ? 1 : 0 } || 1, vcpus, ram_mb, disk_gb, notes).last_insert_id
-            INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, notes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 'provisioning', ?)
-            SQL
+          row = VMs::Repository::NewVM.new(
+            host_id: host_id, name: name, mac: mac, image_id: image_id,
+            vcpus: vcpus, ram_mb: ram_mb, disk_gb: disk_gb,
+            baseline: source ? source.baseline : true, protected: source ? source.protected : true,
+            script_id: source.try(&.script_id), notes: notes
+          )
+          VMs::Repository.new(Hotdish.db.writer).insert(row)
         end
         Hotdish.db.writer.exec(Schedule::INSERT_SQL, vm_id)
         username = source.try(&.username).presence || VMs::Images.find?(image_id).try { |image| VMs::Images.username_for(image) } || Settings.string("vm.username")

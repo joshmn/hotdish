@@ -1,3 +1,4 @@
+require "./repository"
 require "../mac_address"
 require "./errors"
 require "./names"
@@ -342,10 +343,13 @@ module Hotdish
           v6_only = params.ip_version == "ipv6"
           row_id, provider_mac = v6_only ? {nil, nil} : IpPool.pick(conn, host.id, params.address, exclude: params.extras4)
           new_mac = provider_mac || unique_mac(conn)
-          id = conn.exec(<<-SQL, host.id, name, new_mac, image.id, scripts.first?.try(&.id), params.baseline ? 1 : 0, params.protected ? 1 : 0, params.vcpus, params.ram_mb, params.disk_gb, Images.username_for(image)).last_insert_id
-            INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, username)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 'provisioning', ?)
-            SQL
+          row = Repository::NewVM.new(
+            host_id: host.id, name: name, mac: new_mac, image_id: image.id,
+            vcpus: params.vcpus, ram_mb: params.ram_mb, disk_gb: params.disk_gb,
+            baseline: params.baseline, protected: params.protected,
+            username: Images.username_for(image), script_id: scripts.first?.try(&.id)
+          )
+          id = Repository.new(conn).insert(row)
           CreatedWith.record(conn, id)
           Limits.store(conn, id, Limits.defaults)
           Scripts.assign(conn, id, scripts)
