@@ -87,9 +87,10 @@ describe "the protect tab restore points" do
   end
 
   it "notes a weekly backup and when it stops being kept, and a retry after a failed run" do
-    first_try = stored(3_i64, now - 4 * 86_400, "failed").copy_with(error: "upload timed out")
-    second_try = stored(4_i64, now - 4 * 86_400 + 1200)
-    weekly = stored(5_i64, now - 10 * 86_400)
+    retry_day = Time.local.at_beginning_of_day.shift(days: -4) + 12.hours
+    first_try = stored(3_i64, retry_day.to_unix, "failed").copy_with(error: "upload timed out")
+    second_try = stored(4_i64, first_try.started_at + 1200)
+    weekly = stored(5_i64, retry_day.shift(weeks: -1).to_unix)
     html = WebSpec.render_protect(protect_page(WebSpec.vm, [second_try, first_try, weekly]))
     html.should_not contain("restore_point_backup_3")
     row_html(html, "restore_point_backup_4").should contain(%(<span class="text-warning-emphasis">second try, the #{Presenter.time_label(first_try.started_at)} run timed out</span>))
