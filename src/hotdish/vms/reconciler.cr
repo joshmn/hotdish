@@ -70,6 +70,12 @@ module Hotdish
             settle_added_ip(vm, job, reporter)
           when "vm.remove_ip"
             settle_removed_ip(vm, job, reporter)
+          when "vm.dns"
+            Service.settle_dns(vm, job, reporter)
+          when "vm.take_network"
+            Service.settle_take_network(vm, job, reporter)
+          when "vm.restart"
+            Service.settle_restart(vm, job, reporter)
           when "private_network.join"
             PrivateNetworks::Service.settle_join(vm, job, reporter)
           when "vm.move"

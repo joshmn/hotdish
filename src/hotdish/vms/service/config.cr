@@ -125,7 +125,7 @@ module Hotdish
         list = VmDns.parse(entries)
         wanted = list.empty? ? nil : list
         details = {"dns" => wanted.try(&.join(",")) || "address range"}
-        guarded(vm, actor, "vm.dns", details) do |current|
+        guarded(vm, actor, "vm.dns_requested", details) do |current|
           raise ValidationError.new("#{current.name} already uses those DNS servers, so there's nothing to change") if wanted == VmDns.for(current.id)
           GuestNetwork.require!(current, "change its DNS servers")
           profile = GuestOs.require!(current, "change its DNS servers")
@@ -151,11 +151,25 @@ module Hotdish
           Hotdish.db.writer.exec("UPDATE vms SET dns = ?, updated_at = unixepoch() WHERE id = ?", wanted.try(&.join(",")), vm.id)
           reporter.log(wanted ? "#{vm.name} now uses #{servers.join(", ")} for DNS" : "#{vm.name} is back on its address range's DNS servers: #{servers.join(", ")}")
           Repo.publish_state(vm.id)
+          Audit.record("vm.dns", actor, vm.name, {"dns" => wanted.try(&.join(",")) || "address range"})
         rescue error
           restore_network(host, vm, addresses, reporter)
           Audit.record("vm.dns", actor, vm.name, {"error" => error.message.to_s}, Audit::Result::Failed)
           raise error
         end
+      end
+
+      def self.settle_dns(vm : VM, job : Jobs::Job, reporter : Jobs::Reporter) : Nil
+        return unless Jobs.phases(job.id).any?
+        return unless GuestNetwork.managed?(vm.id) && GuestOs.profile_for(vm)
+        host = Hosts.get(job.host_id)
+        unless host.domain(vm.name).try(&.state.up?) && host.agent_ping(vm.name)
+          reporter.log("#{vm.name} isn't running or its guest agent isn't answering, so its DNS servers may not match what Hot Dish has on record. Set them again once it's running")
+          return
+        end
+        restore_network(host, vm, IpPool.addresses_for(vm.id), reporter)
+      rescue error : Host::Error
+        reporter.log("couldn't check #{vm.name}'s network settings: #{error.message}")
       end
 
       def self.restart(vm : VM, actor : Audit::Actor, reason : String = "pending changes", extra : Hash(String, String) = {} of String => String) : Int64

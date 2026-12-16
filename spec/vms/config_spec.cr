@@ -340,6 +340,8 @@ describe "per-VM DNS servers" do
     addresses = Hotdish::VMs::IpPool.addresses_for(vm.id)
     Hotdish::VMs::Networking.network_spec_for(vm.id, vm.mac, "br0").not_nil!.dns.should eq(["9.9.9.9"])
     Hotdish::VMs::VmDns.effective(addresses, Hotdish::VMs::VmDns.for(vm.id)).should eq(["9.9.9.9"])
+    actions = Hotdish.db.reader.query_all("SELECT action FROM audit_log WHERE action LIKE 'vm.dns%' ORDER BY id", as: String)
+    actions.should eq(["vm.dns_requested", "vm.dns"])
   end
 
   it "goes back to the address range's servers with an empty list" do

@@ -18,6 +18,16 @@ module Hotdish
           mv "$1.hotdish-backup" "$1"
           SH
 
+        PUT_BACK = <<-'SH'
+          set -e
+          if [ -e "$1.hotdish-backup" ]; then
+            rm -rf "$1"
+            mv "$1.hotdish-backup" "$1"
+            rm -f /etc/cloud/cloud.cfg.d/99-hotdish-network.cfg
+            echo restored
+          fi
+          SH
+
         DISABLE_CLOUD_INIT = <<-'SH'
           if [ -d /etc/cloud/cloud.cfg.d ]; then printf 'network: {config: disabled}\n' > /etc/cloud/cloud.cfg.d/99-hotdish-network.cfg; fi
           SH
