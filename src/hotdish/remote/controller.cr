@@ -299,7 +299,7 @@ module Hotdish
       end
 
       def self.host_name(host_id : Int64) : String?
-        Hotdish.db.reader.query_one?("SELECT name FROM hosts WHERE id = ?", host_id, as: String)
+        Hosts::Repo.name?(host_id)
       end
 
       def self.came_online(host_id : Int64, registry : SessionRegistry = @@registry) : Nil

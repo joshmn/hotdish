@@ -20,7 +20,7 @@ module Hotdish
       end
 
       def self.set(host_id : Int64, on : Bool, actor : Audit::Actor) : String
-        name = Hotdish.db.reader.query_one?("SELECT name FROM hosts WHERE id = ?", host_id, as: String) || raise NotFoundError.new("that host doesn't exist")
+        name = Hosts::Repo.name?(host_id) || raise NotFoundError.new("that host doesn't exist")
         Hotdish.db.writer.exec("UPDATE hosts SET accepts_new_vms = ? WHERE id = ?", on ? 1 : 0, host_id)
         Audit.record("host.accepts_vms", actor, target: "host:#{name}", details: {"on" => on ? "on" : "off"})
         name

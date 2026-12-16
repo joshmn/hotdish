@@ -1,3 +1,4 @@
+require "./hosts/repo"
 require "./host"
 
 module Hotdish

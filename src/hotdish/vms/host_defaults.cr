@@ -39,7 +39,7 @@ module Hotdish
       end
 
       private def self.host_name!(host_id : Int64) : String
-        Hotdish.db.reader.query_one?("SELECT name FROM hosts WHERE id = ?", host_id, as: String) || raise NotFoundError.new("that host doesn't exist")
+        Hosts::Repo.name?(host_id) || raise NotFoundError.new("that host doesn't exist")
       end
     end
   end

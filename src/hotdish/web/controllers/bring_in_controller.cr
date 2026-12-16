@@ -65,7 +65,7 @@ module Hotdish
 
         def page(error : String? = nil) : String
           id = request.matched_route.params["id"].to_i64?
-          name = id && Hotdish.db.reader.query_one?("SELECT name FROM hosts WHERE id = ?", id, as: String)
+          name = id && Hosts::Repo.name?(id)
           return Pages.not_found(context, "hosts", "Host not found", "That host doesn't exist.", "/hosts", "Back to hosts") unless id && name
           host_name = name
           host_id = id

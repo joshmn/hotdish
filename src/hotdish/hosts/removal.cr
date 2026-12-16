@@ -2,7 +2,7 @@ module Hotdish
   module Hosts
     module Removal
       def self.delete(id : Int64) : Nil
-        name = Hotdish.db.reader.query_one?("SELECT name FROM hosts WHERE id = ?", id, as: String)
+        name = Hosts::Repo.name?(id)
         Hotdish.db.transaction do |conn|
           name.try { |value| conn.exec("DELETE FROM enrollment_tokens WHERE host_name = ?", value) }
           conn.exec("DELETE FROM remote_applied_events WHERE host_id = ?", id)

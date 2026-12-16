@@ -13,7 +13,7 @@ require "./disk"
 require "./qemu_img"
 require "./netplan"
 require "./restore_network"
-require "./mac"
+require "../mac_address"
 require "./hooks"
 require "./checkpoints"
 require "../local_host/traffic_control"
@@ -586,7 +586,7 @@ module Hotdish
           fetch_data_disks(request, downloader, reporter)
           reporter.phase("creating the drill vm")
           interface = DomainXml::Interface.new("network", DRILL_NETWORK)
-          define_and_start(request, client, Mac.random, interface, false, reporter)
+          define_and_start(request, client, MacAddress.random, interface, false, reporter)
           maybe_wait_for_agent(request, name, reporter)
           reporter.log(request.wait_for_agent ? "drill VM #{name} booted and the guest agent answered" : "drill VM #{name} started")
         ensure
