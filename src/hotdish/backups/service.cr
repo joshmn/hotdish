@@ -743,7 +743,7 @@ module Hotdish
       private def self.fresh_mac : String
         loop do
           mac = Mac.random
-          return mac unless Hotdish.db.reader.query_one("SELECT COUNT(*) FROM vms WHERE mac = ?", mac, as: Int64) > 0
+          return mac unless Hotdish.db.reader.query_one("SELECT (SELECT COUNT(*) FROM vms WHERE lower(mac) = ?) + (SELECT COUNT(*) FROM private_network_members WHERE lower(mac) = ?)", mac, mac, as: Int64) > 0
         end
       end
     end
