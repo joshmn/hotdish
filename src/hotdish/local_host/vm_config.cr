@@ -1,3 +1,4 @@
+require "./domain_document"
 require "xml"
 require "../host"
 require "./tuning"
@@ -11,7 +12,7 @@ module Hotdish
       KEEP_CPU_PARTS  = {"topology", "numa", "cache"}
 
       def self.read(xml : String) : HostTypes::VmSetup
-        document = parse(xml)
+        document = DomainDocument.parse(xml)
         flags = Tuning.flags(xml)
         cpu = document.xpath_node("/domain/cpu")
         HostTypes::VmSetup.new(
@@ -49,7 +50,7 @@ module Hotdish
 
       def self.with_numa(xml : String, pin : HostTypes::NumaPin, nodes : Array(HostTypes::NumaNode)) : String
         node = pin.node.try { |id| nodes.find(&.id.==(id)) || raise Host::Error.new("this host has no NUMA node #{id}") }
-        document = parse(xml)
+        document = DomainDocument.parse(xml)
         vcpu = document.xpath_node("/domain/vcpu") || raise Host::Error.new("the VM's definition has no vcpu count to pin")
         vcpu["placement"] = "static"
         if node
@@ -80,12 +81,12 @@ module Hotdish
       end
 
       def self.kvm?(xml : String) : Bool
-        parse(xml).root.try(&.[]?("type")) == "kvm"
+        DomainDocument.parse(xml).root.try(&.[]?("type")) == "kvm"
       end
 
       def self.with_cpu_mode(xml : String, mode : String) : String
         raise Host::Error.new("the cpu mode has to be #{VirtInstall::CPU_MODES.join(" or ")}") unless VirtInstall::CPU_MODES.includes?(mode)
-        document = parse(xml)
+        document = DomainDocument.parse(xml)
         raise Host::Error.new("the cpu mode can only be changed on a host with KVM") unless document.root.try(&.[]?("type")) == "kvm"
         attributes = mode == "host-passthrough" ? {"mode" => "host-passthrough", "check" => "none", "migratable" => "on"} : {"mode" => "host-model", "check" => "partial"}
         cpu = document.xpath_node("/domain/cpu")
@@ -102,7 +103,7 @@ module Hotdish
       end
 
       def self.with_watchdog(xml : String, on : Bool) : String
-        document = parse(xml)
+        document = DomainDocument.parse(xml)
         raise Host::Error.new("the VM's definition has no devices section") unless document.xpath_node("/domain/devices")
         existing = document.xpath_nodes("/domain/devices/watchdog")
         if on
@@ -116,7 +117,7 @@ module Hotdish
       end
 
       def self.with_return_memory(xml : String, on : Bool) : String
-        document = parse(xml)
+        document = DomainDocument.parse(xml)
         raise Host::Error.new("the VM's definition has no devices section") unless document.xpath_node("/domain/devices")
         balloon = Tuning.balloon(document)
         unless balloon
@@ -162,17 +163,8 @@ module Hotdish
       end
 
       private def self.checked(text : String) : String
-        parse(text)
+        DomainDocument.parse(text)
         text
-      end
-
-      private def self.parse(xml : String) : XML::Node
-        document = XML.parse(xml, XML::ParserOptions::NONET)
-        root = document.root
-        raise Host::Error.new("the VM's definition isn't readable") unless root && root.name == "domain"
-        document
-      rescue error : XML::Error
-        raise Host::Error.new("the VM's definition isn't readable: #{error.message}")
       end
     end
   end

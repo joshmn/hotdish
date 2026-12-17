@@ -248,13 +248,7 @@ module Hotdish
     end
 
     private def iso_helper(args : Array(String), failure : String) : String
-      command, full = privileged(args)
-      result = Shell.run(command, full, timeout: ISO_HELPER_TIMEOUT)
-      unless result.success?
-        reason = result.stderr.strip.lines.last?.try(&.lchop("hotdish-helper: ")).presence
-        raise Error.new(reason ? "#{failure}: #{reason}" : failure)
-      end
-      result.stdout.strip.lines.last?.try(&.strip) || ""
+      helper_command.call(args, failure, ISO_HELPER_TIMEOUT, prefix_error: true).lines.last?.try(&.strip) || ""
     end
 
     private def place_iso(folder : String, staged : String, name : String) : Int64

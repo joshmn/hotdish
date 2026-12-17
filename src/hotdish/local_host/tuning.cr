@@ -1,3 +1,4 @@
+require "./domain_document"
 require "xml"
 require "../host"
 
@@ -15,7 +16,7 @@ module Hotdish
       end
 
       def self.flags(xml : String) : Flags
-        document = parse(xml)
+        document = DomainDocument.parse(xml)
         driver = primary_disk(document).try(&.xpath_node("driver"))
         rng = document.xpath_nodes("/domain/devices/rng").any? { |node| node["model"]? == "virtio" }
         shares = document.xpath_node("/domain/cputune/shares").try(&.content.strip.to_i?)
@@ -32,7 +33,7 @@ module Hotdish
       end
 
       def self.upgrade(xml : String) : String
-        document = parse(xml)
+        document = DomainDocument.parse(xml)
         disk = primary_disk(document) || raise Host::Error.new("this VM has no disk to change")
         driver = disk.xpath_node("driver") || raise Host::Error.new("this VM's disk has no driver settings to change")
         driver["discard"] = DISCARD
@@ -70,7 +71,7 @@ module Hotdish
         return xml if devices.empty?
         index = xml.rindex("</devices>") || raise Host::Error.new("this VM's definition has no devices section")
         result = xml.insert(index, devices.join("\n") + "\n")
-        parse(result)
+        DomainDocument.parse(result)
         result
       end
 
@@ -82,21 +83,12 @@ module Hotdish
       end
 
       def self.vcpus(xml : String) : Int32
-        node = parse(xml).xpath_node("/domain/vcpu") || return 1
+        node = DomainDocument.parse(xml).xpath_node("/domain/vcpu") || return 1
         node["current"]?.try(&.to_i?) || node.content.strip.to_i? || 1
       end
 
       def self.primary_disk(document : XML::Node) : XML::Node?
         document.xpath_nodes("/domain/devices/disk").find { |disk| (disk["device"]? || "disk") == "disk" }
-      end
-
-      private def self.parse(xml : String) : XML::Node
-        document = XML.parse(xml, XML::ParserOptions::NONET)
-        root = document.root
-        raise Host::Error.new("the VM's definition isn't readable") unless root && root.name == "domain"
-        document
-      rescue error : XML::Error
-        raise Host::Error.new("the VM's definition isn't readable: #{error.message}")
       end
     end
   end

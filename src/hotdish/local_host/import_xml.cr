@@ -1,3 +1,4 @@
+require "./domain_document"
 require "xml"
 require "html"
 require "../host"
@@ -10,7 +11,7 @@ module Hotdish
       SPICE_ONLY    = ["/domain/devices/channel[@type='spicevmc']", "/domain/devices/redirdev[@type='spicevmc']", "/domain/devices/audio[@type='spice']", "/domain/devices/smartcard"]
 
       def self.convert(xml : String, disks : Array(HostTypes::ImportDiskSpec), console_log : String, watchdog : Bool, return_memory : Bool = true) : String
-        document = parse(xml)
+        document = DomainDocument.parse(xml, XML::ParserOptions::NONET | XML::ParserOptions::NOBLANKS)
         point_disks(document, disks)
         document.xpath_nodes("/domain/devices/disk/driver").each do |driver|
           next unless (driver.parent.try(&.[]?("device")) || "disk") == "disk"
@@ -31,7 +32,7 @@ module Hotdish
       end
 
       def self.repoint(xml : String, disks : Array(HostTypes::ImportDiskSpec)) : String
-        document = parse(xml)
+        document = DomainDocument.parse(xml, XML::ParserOptions::NONET | XML::ParserOptions::NOBLANKS)
         point_disks(document, disks)
         document.to_xml
       end
@@ -41,7 +42,7 @@ module Hotdish
       end
 
       def self.follow_disks(xml : String, current : String, folder : String) : String
-        moved = parse(current).xpath_nodes("/domain/devices/disk").compact_map do |node|
+        moved = DomainDocument.parse(current, XML::ParserOptions::NONET | XML::ParserOptions::NOBLANKS).xpath_nodes("/domain/devices/disk").compact_map do |node|
           target = node.xpath_node("target").try(&.["dev"]?) || next
           path = node.xpath_node("source").try(&.["file"]?) || next
           HostTypes::ImportDiskSpec.new(target, path, 0_i64) if File.dirname(path) == folder
@@ -74,15 +75,6 @@ module Hotdish
 
       private def self.agent_channel?(document : XML::Node) : Bool
         document.xpath_nodes("/domain/devices/channel/target").any? { |target| target["name"]? == AGENT_CHANNEL }
-      end
-
-      private def self.parse(xml : String) : XML::Node
-        document = XML.parse(xml, XML::ParserOptions::NONET | XML::ParserOptions::NOBLANKS)
-        root = document.root
-        raise Host::Error.new("the VM's definition isn't readable") unless root && root.name == "domain"
-        document
-      rescue error : XML::Error
-        raise Host::Error.new("the VM's definition isn't readable: #{error.message}")
       end
     end
   end

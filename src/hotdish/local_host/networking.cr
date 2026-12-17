@@ -51,10 +51,7 @@ module Hotdish
         return if routed.empty?
         raise Error.new("#{bridge} isn't a valid bridge name") unless bridge.matches?(BRIDGE_NAME)
         routed.each { |address| raise Error.new("#{address} isn't a valid IPv6 address") unless Socket::IPAddress.valid_v6?(address) }
-        command, args = @helper.command(["ipv6-routed", bridge] + routed)
-        result = Shell.run(command, args, timeout: HELPER_TIMEOUT)
-        return if result.success?
-        raise Error.new(result.stderr.strip.lines.last?.try(&.lchop("hotdish-helper: ")).presence || "couldn't set up routed IPv6 on #{bridge}")
+        @helper.call(["ipv6-routed", bridge] + routed, "couldn't set up routed IPv6 on #{bridge}", HELPER_TIMEOUT)
       end
 
       private def rebase_firewall(filter : String, base : String, addresses : Array(String)) : Nil
@@ -121,10 +118,7 @@ module Hotdish
                  ["vm6-firewall", "clear", name]
                end
         return unless args
-        command, argv = @helper.command(args)
-        result = Shell.run(command, argv, timeout: HELPER_TIMEOUT)
-        return if result.success?
-        raise Error.new(result.stderr.strip.lines.last?.try(&.lchop("hotdish-helper: ")).presence || "couldn't set the IPv6 firewall for #{name}")
+        @helper.call(args, "couldn't set the IPv6 firewall for #{name}", HELPER_TIMEOUT)
       end
 
       def remove_firewall_filter(name : String) : Nil
@@ -218,19 +212,15 @@ module Hotdish
       def ensure_vlan_bridge(bridge : String, vlan : Int32) : String
         raise Error.new("VLAN #{vlan} is out of range, use 1 to 4094") unless VLAN_RANGE.includes?(vlan)
         raise Error.new("#{bridge} isn't a valid bridge name") unless bridge.matches?(BRIDGE_NAME)
-        command, args = @helper.command(["vlan-bridge", bridge, vlan.to_s])
-        result = Shell.run(command, args, timeout: VLAN_TIMEOUT)
-        raise Error.new(result.stderr.strip.lines.last?.try(&.lchop("hotdish-helper: ")).presence || "couldn't set up VLAN #{vlan}") unless result.success?
-        name = result.stdout.strip.lines.last?.try(&.strip) || ""
+        output = @helper.call(["vlan-bridge", bridge, vlan.to_s], "couldn't set up VLAN #{vlan}", VLAN_TIMEOUT)
+        name = output.lines.last?.try(&.strip) || ""
         raise Error.new("the helper didn't say which bridge VLAN #{vlan} uses") unless name.matches?(/\Ahdbr\d{1,4}\z/)
         name
       end
 
       def remove_vlan_bridge(vlan : Int32) : Nil
         raise Error.new("VLAN #{vlan} is out of range, use 1 to 4094") unless VLAN_RANGE.includes?(vlan)
-        command, args = @helper.command(["vlan-bridge-remove", vlan.to_s])
-        result = Shell.run(command, args, timeout: VLAN_TIMEOUT)
-        raise Error.new(result.stderr.strip.lines.last?.try(&.lchop("hotdish-helper: ")).presence || "couldn't remove VLAN #{vlan}") unless result.success?
+        @helper.call(["vlan-bridge-remove", vlan.to_s], "couldn't remove VLAN #{vlan}", VLAN_TIMEOUT)
       end
 
       private def private_bridge(key : String) : String
