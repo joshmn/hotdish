@@ -1,7 +1,7 @@
 require "./support/helpers"
 
 private def firing_subjects(rule_key : String) : Array(String)
-  Hotdish::Monitoring::Alerts.firing_for(rule_key).map(&.subject).sort
+  Hotdish::Monitoring::Alerts.firing_for(rule_key).map(&.subject).sort!
 end
 
 private def sample(host : MonitoringSpec::StubHost, clock : MonitoringSpec::TestClock) : Nil
@@ -55,6 +55,39 @@ describe Hotdish::Monitoring::Engine do
       clock.advance(600)
       Hotdish::Monitoring::Engine.run
       firing_subjects("host_disk").should eq ["host:local:/"]
+    end
+
+    it "clears alerts only for hosts with a fresh sample" do
+      Hotdish.db.writer.exec("INSERT INTO hosts (id, name, kind, status) VALUES (2, 'rack2', 'remote', 'online')")
+      remote = MonitoringSpec::StubHost.new(2_i64, "rack2")
+      Hotdish::Hosts.register(remote)
+      Hotdish::Monitoring::Alerts.fire("host_disk", "host:local:/", "full", host.id)
+      Hotdish::Monitoring::Alerts.fire("host_disk", "host:rack2:/", "full", remote.id)
+      sample(remote, clock)
+      clock.advance(Hotdish::Monitoring::Engine.fresh_seconds + 1)
+      sample(host, clock)
+      Hotdish::Monitoring::Engine.run
+      firing_subjects("host_disk").should eq ["host:rack2:/"]
+      sample(remote, clock)
+      Hotdish::Monitoring::Engine.run
+      firing_subjects("host_disk").should be_empty
+    end
+
+    it "starts the clear count over when the rule is disabled and re-enabled" do
+      Hotdish::Monitoring::Engine.clear_after = 2
+      sample(host, clock)
+      Hotdish::Monitoring::Alerts.fire("host_disk", "host:local:/", "full", host.id)
+      Hotdish::Monitoring::Engine.run
+      firing_subjects("host_disk").size.should eq 1
+      MonitoringSpec.set_rule("host_disk", enabled: false)
+      Hotdish::Monitoring::Engine.run
+      firing_subjects("host_disk").should be_empty
+      MonitoringSpec.set_rule("host_disk")
+      Hotdish::Monitoring::Alerts.fire("host_disk", "host:local:/", "full again", host.id)
+      Hotdish::Monitoring::Engine.run
+      firing_subjects("host_disk").size.should eq 1
+      Hotdish::Monitoring::Engine.run
+      firing_subjects("host_disk").should be_empty
     end
 
     it "resolves alerts and stops evaluating when the rule is disabled" do
@@ -265,7 +298,8 @@ describe Hotdish::Monitoring::Engine do
       Hotdish::Monitoring::Sampler.check_agents(host, clock.now)
       Hotdish::Monitoring::Engine.run
       firing_subjects("vm_disk").should be_empty
-      Hotdish::Monitoring.store.guest_disks(host.id, "old01").not_nil!.filesystems.should be_nil
+      disks = Hotdish::Monitoring.store.guest_disks(host.id, "old01").should_not be_nil
+      disks.filesystems.should be_nil
     end
 
     it "keeps what each vm takes on the host" do
@@ -274,7 +308,7 @@ describe Hotdish::Monitoring::Engine do
       host.disk_usage = [Hotdish::HostTypes::VmDiskUsage.new("web01", 4096_i64)]
       sample(host, clock)
       Hotdish::Monitoring::Sampler.check_agents(host, clock.now)
-      Hotdish::Monitoring.store.host_disk(host.id, "web01").not_nil!.bytes.should eq 4096_i64
+      Hotdish::Monitoring.store.host_disk(host.id, "web01").try(&.bytes).should eq 4096_i64
       host.disk_usage = [] of Hotdish::HostTypes::VmDiskUsage
       Hotdish::Monitoring::Sampler.check_agents(host, clock.now)
       Hotdish::Monitoring.store.host_disk(host.id, "web01").should be_nil
@@ -461,6 +495,17 @@ describe Hotdish::Monitoring::Engine do
   end
 
   describe "evaluating at a given time" do
+    it "distinguishes rules that cover all hosts from rules with no observed hosts" do
+      {"host_offline", "check_failing", "vm_crashed"}.each do |key|
+        rule = Hotdish::Monitoring::Rules.find(key).should_not be_nil
+        Hotdish::Monitoring::Engine.evaluate(rule, clock.now).scope.should be_nil
+      end
+      {"host_disk", "smart_failure", "backup_failed"}.each do |key|
+        rule = Hotdish::Monitoring::Rules.find(key).should_not be_nil
+        Hotdish::Monitoring::Engine.evaluate(rule, clock.now).scope.should eq Set(Int64).new
+      end
+    end
+
     it "judges host disks, libvirtd and raid arrays by the time it was given, not the wall clock" do
       host.stats = MonitoringSpec.host_stats(
         disks: [Hotdish::HostTypes::DiskUsage.new("/", "/dev/sda1", 100_i64, 99_i64)],
@@ -470,7 +515,7 @@ describe Hotdish::Monitoring::Engine do
       sample(host, clock)
       later = clock.now + 3600
       {"host_disk", "libvirtd_down", "mdraid_degraded"}.each do |key|
-        rule = Hotdish::Monitoring::Rules.find(key).not_nil!
+        rule = Hotdish::Monitoring::Rules.find(key).should_not be_nil
         Hotdish::Monitoring::Engine.evaluate(rule, clock.now).bad.should_not be_empty
         Hotdish::Monitoring::Engine.evaluate(rule, later).bad.should be_empty
       end
