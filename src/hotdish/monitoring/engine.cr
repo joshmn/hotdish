@@ -9,18 +9,16 @@ module Hotdish
     module Engine
       DEFAULT_VM_DISK = Conditions::VmDisk::DEFAULT_VM_DISK
 
-      @@reconciler = AlertReconciler.new
-
       def self.clear_after : Int32
-        @@reconciler.clear_after
+        Monitoring.services.reconciler.clear_after
       end
 
       def self.clear_after=(count : Int32) : Int32
-        @@reconciler.clear_after = count
+        Monitoring.services.reconciler.clear_after = count
       end
 
       def self.reset! : Nil
-        @@reconciler = AlertReconciler.new
+        Monitoring.services.reconciler = AlertReconciler.new
       end
 
       def self.run_loops : Nil
@@ -37,9 +35,9 @@ module Hotdish
         now = Monitoring.now_unix
         Rules.all.each do |rule|
           if !rule.enabled
-            @@reconciler.disable(rule.key)
+            Monitoring.services.reconciler.disable(rule.key)
           elsif findings = evaluate?(rule, now)
-            @@reconciler.reconcile(rule.key, findings)
+            Monitoring.services.reconciler.reconcile(rule.key, findings)
           end
         rescue error
           Log.warn(exception: error) { "couldn't evaluate rule #{rule.key}" }

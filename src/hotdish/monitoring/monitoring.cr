@@ -15,8 +15,21 @@ module Hotdish
     class ValidationError < Error
     end
 
-    class_property clock : Proc(Time) = -> { Time.utc }
-    class_getter store : Store = Store.new
+    def self.services : Services
+      Hotdish.application.monitoring
+    end
+
+    def self.clock : Proc(Time)
+      services.clock
+    end
+
+    def self.clock=(clock : Proc(Time)) : Proc(Time)
+      services.clock = clock
+    end
+
+    def self.store : Store
+      services.store
+    end
 
     def self.now : Time
       clock.call
@@ -28,8 +41,8 @@ module Hotdish
 
     def self.reset! : Nil
       store.clear
-      @@in_flight.clear
-      @@clock = -> { Time.utc }
+      services.timed_calls.clear
+      services.clock = -> { Time.utc }
     end
 
     def self.latest_host(host_id : Int64) : HostTypes::HostStats?
@@ -40,35 +53,12 @@ module Hotdish
       store.latest_vm(name).try(&.stats)
     end
 
-    @@in_flight = Set(String).new
-
     def self.in_flight?(key : String) : Bool
-      @@in_flight.includes?(key)
+      services.timed_calls.in_flight?(key)
     end
 
     def self.with_timeout(span : Time::Span, key : String? = nil, &block : -> T) : T? forall T
-      if key
-        return nil if @@in_flight.includes?(key)
-        @@in_flight << key
-      end
-      channel = Channel(T?).new(1)
-      spawn(name: "monitoring-timeout") do
-        begin
-          channel.send(block.call)
-        rescue error
-          Log.warn(exception: error) { "a background call failed" }
-          channel.send(nil)
-        ensure
-          @@in_flight.delete(key) if key
-        end
-      end
-      select
-      when result = channel.receive
-        result
-      when timeout(span)
-        Log.warn { "a background call gave up after #{span.total_seconds.to_i}s" }
-        nil
-      end
+      services.timed_calls.call(span, key, &block)
     end
 
     def self.bytes_text(value : Int64) : String
@@ -87,11 +77,8 @@ module Hotdish
       value == value.to_i64 ? value.to_i64.to_s : value.round(1).to_s
     end
 
-    @@started = false
-
     def self.start : Nil
-      return if @@started
-      @@started = true
+      return if services.started.swap(true)
       Sampler.run_loops
       Rollup.run_loops
       Engine.run_loops

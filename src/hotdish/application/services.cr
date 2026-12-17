@@ -4,6 +4,7 @@ module Hotdish
   class Application
     getter agent = Remote::Agent::RuntimeState.new
     getter realtime = Realtime::Services.new
+    getter monitoring = Monitoring::Services.new
     getter move_gates = VMs::Move::Gates.new
     getter network_reservations = PrivateNetworks::Reservations.new
     getter scratch = Backups::ScratchSpace::Claims.new

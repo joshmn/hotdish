@@ -3,56 +3,56 @@ require "./monitoring"
 
 module Hotdish
   module Monitoring
-    module DeadMan
+    class DeadMan
       TIMEOUT      = 10.seconds
       MIN_INTERVAL = 10
 
-      @@last_ping : Int64 = 0
-      @@holding : Array(String) = [] of String
+      @last_ping : Int64 = 0
+      @holding : Array(String) = [] of String
 
-      def self.configured? : Bool
+      def configured? : Bool
         Webhook.valid_url?(Settings.string("deadman.url"))
       end
 
-      def self.start : Nil
+      def start : Nil
         Runtime.every(5.seconds, "monitoring-deadman") { tick }
       end
 
-      def self.quiet_hosts(now : Int64 = Monitoring.now_unix) : Array(String)
+      def quiet_hosts(now : Int64 = Monitoring.now_unix) : Array(String)
         Engine.quiet_hosts(now).map { |(_id, name, _silent)| name }
       end
 
-      def self.healthy?(now : Int64 = Monitoring.now_unix) : Bool
+      def healthy?(now : Int64 = Monitoring.now_unix) : Bool
         quiet_hosts(now).empty?
       end
 
-      def self.tick(now : Int64 = Monitoring.now_unix) : Bool
+      def tick(now : Int64 = Monitoring.now_unix) : Bool
         return false unless configured?
         interval = {Settings.int("deadman.interval_seconds"), MIN_INTERVAL}.max
-        return false if now - @@last_ping < interval
+        return false if now - @last_ping < interval
         quiet = quiet_hosts(now)
         unless quiet.empty?
-          Log.warn { "dead man's switch is holding its pings, #{quiet.join(", ")} stopped checking in" } unless quiet == @@holding
-          @@holding = quiet
+          Log.warn { "dead man's switch is holding its pings, #{quiet.join(", ")} stopped checking in" } unless quiet == @holding
+          @holding = quiet
           return false
         end
-        Log.info { "dead man's switch pinging again, all hosts are checking in" } unless @@holding.empty?
-        @@holding = [] of String
-        @@last_ping = now
+        Log.info { "dead man's switch pinging again, all hosts are checking in" } unless @holding.empty?
+        @holding = [] of String
+        @last_ping = now
         ping
       end
 
-      def self.reset! : Nil
-        @@last_ping = 0
-        @@holding = [] of String
+      def reset! : Nil
+        @last_ping = 0
+        @holding = [] of String
       end
 
-      def self.ping : Bool
+      def ping : Bool
         return false unless configured?
         ping(Settings.string("deadman.url"))
       end
 
-      def self.ping(url : String) : Bool
+      def ping(url : String) : Bool
         return false unless Webhook.valid_url?(url)
         uri = URI.parse(url.strip)
         client = HTTP::Client.new(uri)
@@ -73,6 +73,38 @@ module Hotdish
       rescue error
         Log.warn { "dead man's switch ping failed: #{error.message}" }
         false
+      end
+
+      def self.configured? : Bool
+        Monitoring.services.dead_man.configured?
+      end
+
+      def self.start : Nil
+        Monitoring.services.dead_man.start
+      end
+
+      def self.quiet_hosts(now : Int64 = Monitoring.now_unix) : Array(String)
+        Monitoring.services.dead_man.quiet_hosts(now)
+      end
+
+      def self.healthy?(now : Int64 = Monitoring.now_unix) : Bool
+        Monitoring.services.dead_man.healthy?(now)
+      end
+
+      def self.tick(now : Int64 = Monitoring.now_unix) : Bool
+        Monitoring.services.dead_man.tick(now)
+      end
+
+      def self.reset! : Nil
+        Monitoring.services.dead_man.reset!
+      end
+
+      def self.ping : Bool
+        Monitoring.services.dead_man.ping
+      end
+
+      def self.ping(url : String) : Bool
+        Monitoring.services.dead_man.ping(url)
       end
     end
   end
