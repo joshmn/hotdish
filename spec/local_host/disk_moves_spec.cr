@@ -8,6 +8,7 @@ private class InPlaceRig
   property saved : String
   property live : String
   property up : Bool = true
+  property delete_fails : Bool = false
   property take_fails : Bool = false
   property stat_row : String = "1|regular file\n"
   property devices : String = "64\n64\n"
@@ -58,6 +59,9 @@ private class InPlaceRig
   private def script : Nil
     @harness.runner.handle do |command, args, input|
       next unless command == "virsh"
+      if @events.includes?("undefine") && args[2]?.in?("destroy", "domblklist", "undefine")
+        next SpecSupport::ScriptedRunner.result("", "Domain not found", 1)
+      end
       case args[2]?
       when "dominfo"
         SpecSupport::ScriptedRunner.result(SpecSupport.fixture("local_host/dominfo_running.txt").gsub("hdl-t3", "web-01").gsub(/^State:(\s+)running/m, "State:\\1#{state}"))
@@ -113,7 +117,10 @@ private class InPlaceRig
       index = args.index("outside-vm-disk")
       next unless index
       @events << args[index + 1]
-      File.delete(args[index + 3]) if args[index + 1] == "delete"
+      if args[index + 1] == "delete"
+        next SpecSupport::ScriptedRunner.result("", "hotdish-helper: disk is busy", 1) if @delete_fails
+        File.delete(args[index + 3])
+      end
       SpecSupport::ScriptedRunner.result
     end
     @harness.runner.handle do |command, args, _|
@@ -291,6 +298,26 @@ describe "bringing a VM in with its disk in place" do
     rig.host.remove_domain("web-01")
     rig.events.last(2).should eq(["undefine", "delete"])
     File.exists?(rig.source).should be_false
+    Hotdish::DiskPlaces.for("web-01").should be_empty
+  end
+
+  it "reports undeleted disks and refuses to delete a path it can no longer verify" do
+    rig = InPlaceRig.new
+    rig.devices = "64\n65\n"
+    rig.delete_fails = true
+    rig.import
+    error = expect_raises(Hotdish::Host::Error, /disk is busy/) { rig.host.remove_domain("web-01") }
+    error.message.to_s.should contain(rig.source)
+    Hotdish::DiskPlaces.for("web-01").map(&.source).should eq([rig.source])
+
+    rig.delete_fails = false
+    File.write(rig.source, "another disk")
+    expect_raises(Hotdish::Host::Error, /can't verify/) { rig.host.remove_domain("web-01") }
+    File.read(rig.source).should eq("another disk")
+    rig.events.count("delete").should eq(1)
+
+    File.delete(rig.source)
+    rig.host.remove_domain("web-01")
     Hotdish::DiskPlaces.for("web-01").should be_empty
   end
 
