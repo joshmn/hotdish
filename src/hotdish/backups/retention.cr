@@ -20,17 +20,7 @@ module Hotdish
       end
 
       def self.keep(entries : Array(Entry), keep_daily : Int32, keep_weekly : Int32, location : Time::Location = Time::Location.local, keep_monthly : Int32 = 0) : Set(Int64)
-        kept = Set(Int64).new
-        newest_first = entries.sort_by { |entry| {-entry.at.to_unix, -entry.id} }
-        return kept if newest_first.empty?
-        kept << newest_first.first.id
-        pick(newest_first, keep_daily, kept) { |at| at.in(location).to_s("%Y-%m-%d") }
-        pick(newest_first, keep_weekly, kept) do |at|
-          year, week = at.in(location).calendar_week
-          "#{year}-#{week}"
-        end
-        pick(newest_first, keep_monthly, kept) { |at| at.in(location).to_s("%Y-%m") }
-        kept
+        buckets(entries, keep_daily, keep_weekly, location, keep_monthly).keys.to_set
       end
 
       def self.buckets(entries : Array(Entry), keep_daily : Int32, keep_weekly : Int32, location : Time::Location = Time::Location.local, keep_monthly : Int32 = 0) : Hash(Int64, Array(String))
@@ -100,18 +90,6 @@ module Hotdish
           ids << entry.id
         end
         ids
-      end
-
-      private def self.pick(newest_first : Array(Entry), count : Int32, kept : Set(Int64), & : Time -> String) : Nil
-        return if count <= 0
-        seen = Set(String).new
-        newest_first.each do |entry|
-          bucket = yield entry.at
-          next if seen.includes?(bucket)
-          break if seen.size >= count
-          seen << bucket
-          kept << entry.id
-        end
       end
     end
   end
