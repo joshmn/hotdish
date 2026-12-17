@@ -1,17 +1,15 @@
 module Hotdish
   module Runtime
-    @@stopping = Atomic(Bool).new(false)
-
     def self.stopping? : Bool
-      @@stopping.get
+      Hotdish.application.stopping.get
     end
 
     def self.stop! : Nil
-      @@stopping.set(true)
+      Hotdish.application.stopping.set(true)
     end
 
     def self.reset! : Nil
-      @@stopping.set(false)
+      Hotdish.application.stopping.set(false)
     end
 
     def self.every(interval : Time::Span, name : String, &block : ->) : Nil

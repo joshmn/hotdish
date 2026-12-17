@@ -1,0 +1,38 @@
+require "./spec_helper"
+require "../src/hotdish/application"
+
+describe Hotdish::Application do
+  it "shares locks and move gates between callers in one application" do
+    app = Hotdish.application
+    Hotdish::VMs::Service.create_lock.should be(app.capacity_lock)
+    Hotdish::VMs::Move::Gate.for(7_i64).should be(app.move_gates.for(7_i64))
+    Hotdish::Jobs.vm_lock(7_i64, "web").should be(app.jobs.vm_lock(7_i64, "web"))
+    app.vlan_locks.for(7_i64).should be(app.vlan_locks.for(7_i64))
+    app.vlan_locks.for(7_i64).should_not be(app.vlan_locks.for(8_i64))
+    app.firewall_locks.for(7_i64).should_not be(app.vlan_locks.for(7_i64))
+    lock = app.firewall_locks.for(7_i64)
+    lock.synchronize { lock.synchronize { true } }.should be_true
+  end
+
+  it "keeps hosts, reservations and tickets local to each application" do
+    left = Hotdish::Application.new
+    right = Hotdish::Application.new
+    host = Hotdish::FakeHost.new(7_i64, "first")
+    left.hosts.register(host)
+    left.hosts.get(7_i64).should be(host)
+    right.hosts.get?(7_i64).should be_nil
+    left.vm_locks.claim(7_i64, "web")
+    right.vm_locks.busy?(7_i64, "web").should be_false
+    left.move_gates.for(7_i64).should_not be(right.move_gates.for(7_i64))
+    ticket = left.tickets.issue(1_i64, 7_i64)
+    right.tickets.claim(ticket, 1_i64, 7_i64).should be_false
+    left.tickets.claim(ticket, 1_i64, 7_i64).should be_true
+  end
+
+  it "runs shutdown once per application" do
+    app = Hotdish::Application.new
+    calls = 0
+    2.times { app.shutdown { calls += 1 } }
+    calls.should eq 1
+  end
+end

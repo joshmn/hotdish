@@ -1,3 +1,4 @@
+require "./move/gates"
 require "./move/destinations"
 require "./move/preflight"
 require "./move/links"
@@ -201,11 +202,8 @@ module Hotdish
       end
 
       class Gate
-        @@gates = {} of Int64 => Gate
-        @@mutex = Mutex.new
-
         def self.for(host_id : Int64) : Gate
-          @@mutex.synchronize { @@gates[host_id] ||= new }
+          Hotdish.application.move_gates.for(host_id)
         end
 
         def initialize

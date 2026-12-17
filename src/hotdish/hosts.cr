@@ -1,34 +1,31 @@
+require "./hosts/registry"
 require "./hosts/repo"
 require "./host"
 
 module Hotdish
   module Hosts
-    @@hosts = {} of Int64 => Host
-    @@mutex = Mutex.new
-
     def self.register(host : Host) : Host
-      @@mutex.synchronize { @@hosts[host.id] = host }
-      host
+      Hotdish.application.hosts.register(host)
     end
 
     def self.unregister(id : Int64) : Nil
-      @@mutex.synchronize { @@hosts.delete(id) }
+      Hotdish.application.hosts.unregister(id)
     end
 
     def self.get(id : Int64) : Host
-      @@mutex.synchronize { @@hosts[id]? } || raise Host::NotFound.new("host #{id} isn't connected")
+      Hotdish.application.hosts.get(id)
     end
 
     def self.get?(id : Int64) : Host?
-      @@mutex.synchronize { @@hosts[id]? }
+      Hotdish.application.hosts.get?(id)
     end
 
     def self.all : Array(Host)
-      @@mutex.synchronize { @@hosts.values }
+      Hotdish.application.hosts.all
     end
 
     def self.clear : Nil
-      @@mutex.synchronize { @@hosts.clear }
+      Hotdish.application.hosts.clear
     end
   end
 end

@@ -86,6 +86,27 @@ module Hotdish
     end
   end
 
-  class_property! db : Database
-  class_property! agent_db : Database
+  def self.db : Database
+    application.db
+  end
+
+  def self.db? : Database?
+    application.db?
+  end
+
+  def self.db=(value : Database?) : Database?
+    application.db = value
+  end
+
+  def self.agent_db : Database
+    application.agent_db
+  end
+
+  def self.agent_db? : Database?
+    application.agent_db?
+  end
+
+  def self.agent_db=(value : Database?) : Database?
+    application.agent_db = value
+  end
 end

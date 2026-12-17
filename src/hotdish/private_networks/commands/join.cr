@@ -23,7 +23,7 @@ module Hotdish
             vm = VMs::Repo.find?(vm.id) || raise NotFoundError.new("#{vm.name} was deleted")
             host = Hosts.get(network.host_id)
             JoinRequirements.new.check_joinable!(host, network, vm)
-            address, mac = Reservations.new.reserve(network)
+            address, mac = Hotdish.application.network_reservations.reserve(network)
             details["address"] = address
             attached = false
             written = false
@@ -48,7 +48,7 @@ module Hotdish
               Repo.remove_member(network.id, vm.id)
               raise error
             ensure
-              Reservations.new.release(network, address, mac)
+              Hotdish.application.network_reservations.release(network, address, mac)
             end
           end
         end
