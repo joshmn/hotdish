@@ -1,3 +1,5 @@
+require "./session_watchdog"
+require "./session_journal"
 require "json"
 require "../audit"
 require "../host"
@@ -85,6 +87,7 @@ module Hotdish
       end
 
       class Session
+        include SessionWatchdog
         include Connection
 
         getter web_session_id : Int64?
@@ -146,22 +149,6 @@ module Hotdish
           end
         end
 
-        def check_idle : Bool
-          return false unless @guard.expired?
-          close("idle too long")
-          true
-        end
-
-        def tick : Nil
-          return if closed?
-          return shutdown("signed out") unless @alive.call
-          check_idle
-        end
-
-        def shutdown(reason : String) : Nil
-          close(reason, CloseCode::GOING_AWAY)
-        end
-
         def close(reason : String, code : Int32 = CloseCode::NORMAL) : Nil
           return unless @close_flag.compare_and_set(false, true).last
           @closed = true
@@ -171,7 +158,7 @@ module Hotdish
           @backend = nil
           backend.try(&.close)
           @cast.try(&.close)
-          finish_recording
+          SessionJournal.finish(@id)
           audit_close(reason, (@clock.call - @started).total_seconds.to_i)
           @sink.close(code, reason)
         end
@@ -188,12 +175,6 @@ module Hotdish
         rescue error : IO::Error
           Log.warn { "couldn't open the recording for host #{@host.name}: #{error.message}" }
           nil
-        end
-
-        private def finish_recording : Nil
-          Recordings.finish(@id) if @id > 0
-        rescue error
-          Log.error(exception: error) { "couldn't record the end of session #{@id}" }
         end
 
         private def audit_close(reason : String, duration : Int32) : Nil
@@ -235,18 +216,6 @@ module Hotdish
             close("the shell exited with code #{code}")
           else
             close("session ended")
-          end
-        end
-
-        private def watch : Nil
-          loop do
-            select
-            when @done.receive?
-              break
-            when timeout(@check_interval)
-              break if Runtime.stopping?
-              tick
-            end
           end
         end
       end
