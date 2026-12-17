@@ -1,3 +1,4 @@
+require "./session_watchdog"
 require "../audit"
 require "../host"
 require "../runtime"
@@ -16,6 +17,7 @@ module Hotdish
       alias Opener = Proc(IO)
 
       class Session
+        include SessionWatchdog
         include Connection
 
         getter web_session_id : Int64?
@@ -60,22 +62,6 @@ module Hotdish
           close("the VM closed its console", CloseCode::ERROR)
         end
 
-        def check_idle : Bool
-          return false unless @guard.expired?
-          close("idle too long")
-          true
-        end
-
-        def tick : Nil
-          return if closed?
-          return shutdown("signed out") unless @alive.call
-          check_idle
-        end
-
-        def shutdown(reason : String) : Nil
-          close(reason, CloseCode::GOING_AWAY)
-        end
-
         def close(reason : String, code : Int32 = CloseCode::NORMAL) : Nil
           return unless @close_flag.compare_and_set(false, true).last
           @closed = true
@@ -118,18 +104,6 @@ module Hotdish
           close("console session ended")
         rescue IO::Error
           close("lost the connection to the console", CloseCode::ERROR)
-        end
-
-        private def watch : Nil
-          loop do
-            select
-            when @done.receive?
-              break
-            when timeout(@check_interval)
-              break if Runtime.stopping?
-              tick
-            end
-          end
         end
       end
     end
