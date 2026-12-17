@@ -1,3 +1,5 @@
+require "./power"
+require "./guest_password"
 require "socket"
 require "file_utils"
 require "../host"
@@ -190,7 +192,7 @@ module Hotdish
     getter disk_storage : DiskStorage
 
     def grow_disk(name : String, disk_gb : Int64) : Nil
-      settle_disks(name)
+      disk_settler.settle_disks(name)
       disk_storage.grow_disk(name, disk_gb)
     end
 
@@ -203,12 +205,12 @@ module Hotdish
     end
 
     def remove_domain(name : String) : Nil
-      settle_before_removal(name)
+      disk_settler.settle_before_removal(name)
       disk_storage.remove_domain(name)
     end
 
     def remove_domain_keeping_data_disks(name : String) : Nil
-      settle_before_removal(name)
+      disk_settler.settle_before_removal(name)
       disk_storage.remove_domain_keeping_data_disks(name)
     end
 
@@ -232,6 +234,7 @@ module Hotdish
       helper_command.command(subcommand)
     end
 
+    getter disk_settler : DiskSettler
     getter disk_inventory : DiskInventory = DiskInventory.new
 
     def vm_disk_usage : Array(HostTypes::VmDiskUsage)
@@ -505,13 +508,14 @@ module Hotdish
     def initialize(id : Int64, name : String)
       super(id, name)
       @inventory = Inventory.new(name, @disk_inventory)
+      @disk_settler = DiskSettler.new(@inventory, @disk_inventory, @helper_command)
       @networking = Networking.new(name, @helper_command, @inventory)
       @console = Console.new(@helper_command)
       @administration = Administration.new(@helper_command)
       @image_store = ImageStore.new(name)
       @vm_resources = VMResources.new(name, @inventory)
       @guest_commands = GuestCommands.new(@agent)
-      @disk_storage = DiskStorage.new(@inventory, @disk_inventory, @networking, @agent, @guest_commands, @guest_timing, ->(vm_name : String) { reclaim_disks(vm_name) })
+      @disk_storage = DiskStorage.new(@inventory, @disk_inventory, @networking, @agent, @guest_commands, @guest_timing, @disk_settler)
       @provisioner = Provisioner.new(name, @inventory, @disk_inventory, @vm_resources, @image_store, @networking, @console, @agent, @guest_commands, @guest_timing)
     end
 
@@ -520,19 +524,7 @@ module Hotdish
     end
 
     def power(name : String, action : HostTypes::PowerAction) : Nil
-      case action
-      in .start?
-        settle_disks(name)
-        result = Virsh.run(["start", name])
-        raise Virsh.failure(result) unless result.success? || result.stderr.includes?("Domain is already active")
-        spawn { run_pending_growth(name) } if growth_pending?(name)
-      in .shutdown?
-        ignoring_not_running(Virsh.run(["shutdown", name]))
-      in .force_off?
-        ignoring_not_running(Virsh.run(["destroy", name]))
-      in .reboot?
-        Virsh.run!(["reboot", name])
-      end
+      Power.new(self).call(name, action)
     end
 
     def agent_ping(name : String) : Bool
@@ -556,15 +548,7 @@ module Hotdish
     end
 
     def set_user_password(name : String, user : String, password_hash : String?) : Nil
-      raise Error.new("#{user} isn't a valid username") unless CloudInit::USERNAME_PATTERN.matches?(user)
-      if hash = password_hash
-        raise Error.new("that password hash isn't in crypt format") unless CloudInit::PASSWORD_HASH_PATTERN.matches?(hash)
-        agent.set_user_password(name, user, hash)
-      else
-        result = agent.exec(name, ["usermod", "-p", "!", user], timeout: 30.seconds)
-        return if result.success?
-        raise Error.new("couldn't lock the password for #{user} on #{name}: #{result.stderr.strip.presence || "exit #{result.exit_code}"}")
-      end
+      GuestPassword.new(self).set_user_password(name, user, password_hash)
     end
 
     def guest_interfaces(name : String) : Array(HostTypes::GuestInterface)
@@ -582,13 +566,13 @@ module Hotdish
     end
 
     def backup(request : HostTypes::BackupRequest, reporter : Jobs::Reporter) : HostTypes::BackupResult
-      settle_disks(request.vm_name)
+      disk_settler.settle_disks(request.vm_name)
       backup_pipeline.call(request, reporter)
     end
 
     def restore(request : HostTypes::RestoreRequest, reporter : Jobs::Reporter) : Nil
       if request.mode.in_place?
-        need_home!(request.target_vm_name)
+        disk_settler.need_home!(request.target_vm_name)
         drop_snapshots_before_restore(request, reporter)
       end
       restore_pipeline.call(request, reporter)
@@ -603,11 +587,6 @@ module Hotdish
     private def drop_snapshots_before_restore(request : HostTypes::RestoreRequest, reporter : Jobs::Reporter) : Nil
       delete_all_snapshots(request.target_vm_name, reporter)
     rescue NotFound
-    end
-
-    private def ignoring_not_running(result : Shell::Result) : Nil
-      return if result.success? || result.stderr.includes?("not running") || result.stderr.includes?("not valid")
-      raise Virsh.failure(result)
     end
   end
 end

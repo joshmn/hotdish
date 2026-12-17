@@ -1,3 +1,4 @@
+require "./domain_removal"
 require "../host"
 require "file_utils"
 require "./inventory"
@@ -18,7 +19,7 @@ module Hotdish
       @pending_growth = Set(String).new
       @growth_mutex = Mutex.new
 
-      def initialize(@inventory : Inventory, @disks : DiskInventory, @networking : Networking, @agent : GuestAgent, @guest : GuestCommands, @timing : GuestTiming, @reclaim_snapshots : Proc(String, Nil))
+      def initialize(@inventory : Inventory, @disks : DiskInventory, @networking : Networking, @agent : GuestAgent, @guest : GuestCommands, @timing : GuestTiming, @settler : DiskSettler)
       end
 
       def grow_disk(name : String, disk_gb : Int64) : Nil
@@ -26,7 +27,7 @@ module Hotdish
         place = DiskPlaces.for(name).find { |found| found.source == path }
         raise Error.new("#{name} has no disk at #{path}") unless File.exists?(path)
         up = @inventory.domain_up?(name)
-        @reclaim_snapshots.call(name) unless up
+        @settler.reclaim_disks(name) unless up
         wanted = disk_gb * GIB
         current = place ? @disks.current_size(name, place.target) : @disks.virtual_size(path, force: true)
         raise Error.new("disks can only grow, #{name} is #{current // GIB} GB and you asked for #{disk_gb} GB") if wanted < current
@@ -77,50 +78,8 @@ module Hotdish
       end
 
       private def remove_domain_and_disks(name : String, keep_data_disks : Bool) : Nil
-        ignoring_missing(Virsh.run(["destroy", name]))
-        sources = @disks.disk_sources(name)
-        outside = DiskPlaces.for(name).select { |place| sources.any? { |source| source == place.source || source.starts_with?("#{place.path}.hd-") } }
-        result = Virsh.run(["undefine", name, "--nvram", "--managed-save", "--snapshots-metadata", "--checkpoints-metadata"])
-        unless result.success?
-          if Virsh.not_found?(result.stderr)
-          elsif result.stderr.includes?("nvram") || result.stderr.includes?("unsupported") || result.stderr.includes?("invalid argument")
-            fallback = Virsh.run(["undefine", name, "--managed-save", "--snapshots-metadata", "--checkpoints-metadata"])
-            raise Virsh.failure(fallback) unless fallback.success? || Virsh.not_found?(fallback.stderr)
-          else
-            raise Virsh.failure(result)
-          end
-        end
-        @networking.remove_firewall_filter(name)
-        Backups::Checkpoints.forget(name)
-        data = @disks.data_disk_files(name)
-        owned = ([Paths.disk(name)] + sources + data).uniq
-        owned.reject! { |source| data.includes?(source) || @disks.data_disk_file?(name, source) } if keep_data_disks
-        kept, dropped = outside.partition { |place| keep_data_disks && place.path != Paths.disk(name) }
-        dropped.each { |place| delete_outside(name, place.source) }
-        DiskPlaces.save(name, kept)
-        owned.each do |source|
-          next if outside.any? { |place| place.source == source }
-          if @disks.inside_disks?(source)
-            File.delete?(source)
-            @disks.invalidate(source)
-          else
-            Log.warn { "not deleting #{source} for #{name}, it's outside #{Paths.disks}" }
-          end
-        end
-        begin
-          File.delete?(Paths.console_log(name))
-        rescue error : File::Error
-          Log.info { "couldn't delete the console log for #{name}, libvirt owns it: #{error.message}" }
-        end
-        FileUtils.rm_rf(File.join(Paths.seeds, name))
-        FileUtils.rm_rf(RescueState.dir(name))
+        DomainRemoval.new(@disks, @networking).call(name, keep_data_disks)
         @growth_mutex.synchronize { @pending_growth.delete(name) }
-      end
-
-      private def delete_outside(name : String, source : String) : Nil
-        DiskOwner.delete_outside(name, source)
-      rescue error : DiskOwner::Error
-        Log.warn { "#{name} is gone but its disk is still there: #{error.message}" }
       end
 
       private def grow_guest_filesystem(name : String) : Nil
@@ -140,11 +99,6 @@ module Hotdish
 
       private def mark_growth_pending(name : String) : Nil
         @growth_mutex.synchronize { @pending_growth << name }
-      end
-
-      private def ignoring_missing(result : Shell::Result) : Nil
-        return if result.success? || result.stderr.includes?("not running") || Virsh.not_found?(result.stderr)
-        raise Virsh.failure(result)
       end
     end
   end
