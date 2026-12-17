@@ -23,13 +23,13 @@ module Hotdish
         end
         Jobs::Slots.register("drill") do |job|
           drill_id = number(job, "drill_id") || raise Error.new("job #{job.id} has no drill id")
-          name = params_for(job)["drill_vm"]? || raise Error.new("job #{job.id} has no drill name")
+          name = job.text_params["drill_vm"]? || raise Error.new("job #{job.id} has no drill name")
           vm_id = job.vm_id
           actor = job.audit_actor
           ->(reporter : Jobs::DatabaseReporter) { Service.run_drill_job(drill_id, vm_id, name, actor, reporter) }
         end
         Jobs::Slots.register("restore") do |job|
-          params = params_for(job)
+          params = job.text_params
           backup_id = number(job, "backup_id") || raise Error.new("job #{job.id} has no backup id")
           name = job.vm_name || raise Error.new("job #{job.id} has no VM name")
           vm_id = job.vm_id
@@ -45,7 +45,7 @@ module Hotdish
       end
 
       private def self.number(job : Jobs::Job, key : String) : Int64?
-        params_for(job)[key]?.try(&.to_i64?)
+        job.text_params[key]?.try(&.to_i64?)
       end
 
       def self.resume_backup(job : Jobs::Job, reporter : Jobs::Reporter, outcome : Jobs::Resume::Outcome) : Nil
@@ -59,7 +59,7 @@ module Hotdish
       end
 
       def self.resume_restore(job : Jobs::Job, reporter : Jobs::Reporter, outcome : Jobs::Resume::Outcome) : Nil
-        params = params_for(job)
+        params = job.text_params
         backup_id = params["backup_id"]?.try(&.to_i64?) || 0_i64
         vm_id = job.vm_id || raise Error.new("the VM for this restore no longer exists")
         name = job.vm_name || raise Error.new("the VM for this restore no longer exists")
@@ -80,16 +80,9 @@ module Hotdish
       end
 
       private def self.restore_lost(job : Jobs::Job) : Nil
-        return unless params_for(job)["mode"]? == "new"
+        return unless job.text_params["mode"]? == "new"
         vm_id = job.vm_id || return
         Hotdish.db.writer.exec("UPDATE vms SET status = 'failed', updated_at = unixepoch() WHERE id = ? AND status = 'provisioning'", vm_id)
-      end
-
-      private def self.params_for(job : Jobs::Job) : Hash(String, String)
-        parsed = JSON.parse(job.params).as_h? || return {} of String => String
-        parsed.compact_map { |key, value| value.as_s?.try { |text| {key, text} } }.to_h
-      rescue JSON::ParseException
-        {} of String => String
       end
     end
   end
