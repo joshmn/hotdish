@@ -84,7 +84,7 @@ module Hotdish
         RESTARTED = Protocol::AGENT_RESTARTED
 
         SECRET_PREFIX  = "enc1:"
-        SECRET_METHODS = Set{"exec"}
+        SECRET_METHODS = Protocol::COMMANDS.values.select(&.secret).map(&.name).to_set
 
         def initialize(@db : Database, @box : SecretBox? = nil)
         end

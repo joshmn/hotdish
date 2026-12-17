@@ -14,7 +14,15 @@ describe "the agent command contract" do
     routes = File.read_lines("src/hotdish/remote/agent/dispatcher.cr").compact_map do |line|
       line.match(/^\s*when "(\w+)"/).try(&.[1])
     end
+    Hotdish::Remote::Protocol::COMMANDS.keys.sort!.should eq(names)
     (routes << "renew").sort!.should eq(names)
+  end
+
+  it "keeps the event name when a command shares a job kind" do
+    aliases = {"import_domain" => "import", "provision_iso" => "provision", "restore_urls" => "restore", "restore_chain" => "restore"}
+    Hotdish::Remote::Protocol::LONG.each do |name|
+      Hotdish::Remote::Protocol.job_kind(name).should eq(aliases.fetch(name, name))
+    end
   end
 
   it "preserves the defaults for a command from a newer release" do
