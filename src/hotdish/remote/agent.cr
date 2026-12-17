@@ -14,37 +14,39 @@ require "./agent/dispatcher"
 require "./agent/stream_pump"
 require "./agent/upgrade"
 require "./agent/client"
+require "./agent/runtime_state"
 require "../backups/agent_scheduler"
 require "../local_host/local_host"
 
 module Hotdish
   module Remote
     module Agent
-      @@client : Client? = nil
-      @@configs : ConfigStore? = nil
+      private def self.runtime_state : RuntimeState
+        Hotdish.application.agent
+      end
 
       def self.config : AgentConfig?
-        @@configs.try(&.load)
+        runtime_state.configs.try(&.load)
       end
 
       def self.client : Client?
-        @@client
+        runtime_state.client
       end
 
       def self.running? : Bool
-        !@@client.nil?
+        !runtime_state.client.nil?
       end
 
       def self.emit_alert(op : String, rule_key : String, subject : String, message : String = "") : Nil
-        @@client.try(&.emit("alert", Protocol::AlertEvent.new(op, rule_key, subject, message)))
+        runtime_state.client.try(&.emit("alert", Protocol::AlertEvent.new(op, rule_key, subject, message)))
       end
 
       def self.emit_audit(action : String, actor : String, target : String? = nil, details : Hash(String, String) = {} of String => String, result : String = "ok") : Nil
-        @@client.try(&.emit("audit", Protocol::AuditEvent.new(action, actor, target, details, result)))
+        runtime_state.client.try(&.emit("audit", Protocol::AuditEvent.new(action, actor, target, details, result)))
       end
 
       def self.job_reporter(kind : String, vm_name : String? = nil) : JobReporter
-        client = @@client || raise Error.new("the agent isn't running on this machine")
+        client = runtime_state.client || raise Error.new("the agent isn't running on this machine")
         JobReporter.new(nil, kind, vm_name, ->(event : Protocol::JobEvent) { client.emit_live("job", event) }, ->(event : Protocol::JobEvent) { client.emit("job", event); nil })
       end
 
@@ -67,15 +69,12 @@ module Hotdish
         watch.emit_alert = ->(event : Protocol::AlertEvent) { client.emit("alert", event); nil }
         client.dispatcher.upgrade = ->(version : String) { schedule_upgrade(version) }
         client.dispatcher.repoint = ->(url : String) { repoint(url) }
-        @@configs = configs
+        runtime_state.configs = configs
         client
       end
 
-      @@connector : TLSConnector? = nil
-      @@configured_url : String? = nil
-
       def self.release_source : Upgrade::Source
-        if connector = @@connector
+        if connector = runtime_state.connector
           Upgrade::PanelSource.new(connector.current_url, connector.context)
         else
           Upgrade::GitHubSource.new
@@ -83,10 +82,10 @@ module Hotdish
       end
 
       def self.connector=(value : TLSConnector?) : Nil
-        @@connector = value
+        runtime_state.connector = value
       end
 
-      def self.repoint(text : String, connector : TLSConnector? = @@connector, configured : String? = @@configured_url) : Link
+      def self.repoint(text : String, connector : TLSConnector? = runtime_state.connector, configured : String? = runtime_state.configured_url) : Link
         url = Remote.public_url_for(text)
         link = Files.load_link || raise Error.new("this host isn't enrolled with a panel yet")
         updated = link.repoint(url, connector.try(&.current_url))
@@ -99,14 +98,12 @@ module Hotdish
 
       UPGRADE_BUSY = Protocol::UPGRADE_BUSY
 
-      @@upgrading = Atomic(Bool).new(false)
-
       def self.upgrading? : Bool
-        @@upgrading.get
+        runtime_state.upgrading.get
       end
 
       def self.schedule_upgrade(version : String, source : Upgrade::Source? = nil) : Nil
-        _, claimed = @@upgrading.compare_and_set(false, true)
+        _, claimed = runtime_state.upgrading.compare_and_set(false, true)
         raise Error.new(UPGRADE_BUSY) unless claimed
         handed_off = false
         begin
@@ -125,12 +122,12 @@ module Hotdish
               Log.error { "upgrade to #{version} didn't finish: #{error.message}" }
               emit_audit("upgrade.failed", "agent", nil, {"version" => version, "error" => (error.message || "unknown")[0, 400]}, "failed")
             ensure
-              @@upgrading.set(false)
+              runtime_state.upgrading.set(false)
             end
           end
           handed_off = true
         ensure
-          @@upgrading.set(false) unless handed_off
+          runtime_state.upgrading.set(false) unless handed_off
         end
       end
 
@@ -145,10 +142,10 @@ module Hotdish
         host.crash_watch.start
         urls = link.dial_urls(config.panel_url)
         connector = TLSConnector.new(urls)
-        @@connector = connector
-        @@configured_url = config.panel_url
+        runtime_state.connector = connector
+        runtime_state.configured_url = config.panel_url
         client = build(host, link, database, box, connector)
-        @@client = client
+        runtime_state.client = client
         client.commands.interrupt_pending
         sampler = Sampler.new(host, ->(sample : Protocol::MetricLive) { client.emit_live("metric", sample) }, ->(minute : Protocol::MetricMinute) { client.emit("metric", minute); nil }, ->(stats : HostTypes::HostStats) { client.watch.evaluate(stats) }, -> { client.sample_interval })
         sampler.start
@@ -161,7 +158,7 @@ module Hotdish
         Log.info { "agent for #{link.host_name} is up, dialing #{urls.join(", then ")}" }
         client.run
       ensure
-        @@client = nil
+        runtime_state.client = nil
       end
     end
   end

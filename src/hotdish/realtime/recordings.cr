@@ -7,8 +7,6 @@ require "./realtime"
 module Hotdish
   module Realtime
     module Recordings
-      @@pruning = false
-
       COLUMNS = "id, vm_name, actor, mode, recording_path, started_at, ended_at, host_id"
 
       record Row, id : Int64, vm_name : String, actor : String, mode : String, recording_path : String?, started_at : Int64, ended_at : Int64?, host_id : Int64? = nil do
@@ -113,8 +111,7 @@ module Hotdish
       end
 
       def self.start_pruning : Nil
-        return if @@pruning
-        @@pruning = true
+        return if Hotdish.application.realtime.pruning.swap(true)
         Runtime.every(24.hours, "recordings-prune") do
           removed = prune
           Log.info { "deleted #{removed} old terminal recordings" } if removed > 0
