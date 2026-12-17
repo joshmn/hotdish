@@ -16,6 +16,16 @@ module MoveSpec
     end
   end
 
+  class EditedMidMove < Hotdish::FakeHost
+    property edit : Proc(Nil)? = nil
+
+    def set_firewall(name : String, mac : String, addresses : Array(String), rules : Array(Hotdish::HostTypes::FirewallRule)?) : Nil
+      super
+      edit.try(&.call)
+      @edit = nil
+    end
+  end
+
   def self.pem(text : String) : String
     "-----BEGIN CERTIFICATE-----\n#{Base64.strict_encode(text)}\n-----END CERTIFICATE-----\n"
   end
@@ -274,6 +284,18 @@ describe Hotdish::VMs::Move do
       MoveSpec.audit("vm.moved").map(&.[0]).should eq(["ok"])
       notified.sort.should eq([1_i64, 2_i64])
       job.log.should contain("matches on both hosts")
+    end
+
+    it "applies firewall changes made while the move was copying on the new host" do
+      target = MoveSpec::EditedMidMove.new(2_i64, "rack", 0.0, 2)
+      _, target = MoveSpec.setup(target: target)
+      firewall = Hotdish::Firewalls::Service.create("movers", [Hotdish::Firewalls::RuleInput.new("tcp", "443", "any")], VMSpec.actor)
+      vm = MoveSpec.vm(firewall_ids: [firewall.id])
+      target.as(MoveSpec::EditedMidMove).edit = -> { Hotdish.db.writer.exec("UPDATE firewall_rules SET port_from = 8443, port_to = 8443 WHERE firewall_id = ?", firewall.id); nil }
+      job = MoveSpec.job(Hotdish::VMs::Move.start(vm, 2_i64, nil, false, "app1", VMSpec.actor))
+      job.status.should eq("succeeded"), job.log
+      target.firewall_rules("app1").not_nil!.map(&.port_from).should eq([8443])
+      Hotdish::Firewalls::Service.status(vm.id)[0].applied?.should be_true
     end
 
     it "takes the extra addresses along and frees the old ones" do
