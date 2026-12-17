@@ -7,7 +7,7 @@ module Hotdish
     @image_files_seeded = false
 
     def list_images : Array(HostTypes::ImageFile)
-      @mutex.synchronize do
+      @fake.mutex.synchronize do
         seed_image_files
         @image_files.values.sort_by(&.file)
       end
@@ -29,7 +29,7 @@ module Hotdish
     end
 
     def delete_image(file : String) : Nil
-      @mutex.synchronize do
+      @fake.mutex.synchronize do
         seed_image_files
         raise NotFound.new("there is no image called #{file} on #{@name}") unless @image_files.delete(file)
       end
@@ -46,7 +46,7 @@ module Hotdish
         published: Time.utc.to_s("%a, %d %b %Y 00:00:00 GMT"),
         downloaded_at: now
       )
-      @mutex.synchronize do
+      @fake.mutex.synchronize do
         seed_image_files
         @image_files[entry.file] = entry
       end

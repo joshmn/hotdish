@@ -10,7 +10,7 @@ module Hotdish
 
     def list_snapshots(name : String) : Array(HostTypes::SnapshotInfo)
       domain = fetch(name)
-      @mutex.synchronize { domain.snapshots.dup }
+      @fake.mutex.synchronize { domain.snapshots.dup }
     end
 
     def create_snapshot(name : String, snapshot : String, description : String) : HostTypes::SnapshotInfo
@@ -21,7 +21,7 @@ module Hotdish
       forget_checkpoint(name)
       nap(0.3)
       info = HostTypes::SnapshotInfo.new(snapshot, description, Time.utc.to_unix, domain.up? ? "running" : "shutoff", 0_i64)
-      @mutex.synchronize do
+      @fake.mutex.synchronize do
         raise Error.new("#{name} already has a snapshot called #{snapshot}") if domain.snapshots.any? { |existing| existing.name == snapshot }
         domain.snapshots << info
         @snapshot_calls << "create #{name} #{snapshot}"
@@ -43,7 +43,7 @@ module Hotdish
       reporter.phase("putting the disk back")
       nap(0.5)
       reporter.check_cancelled!
-      @mutex.synchronize do
+      @fake.mutex.synchronize do
         domain.snapshots.delete_at((index + 1)..)
         @snapshot_calls << "revert #{name} #{snapshot}"
       end
@@ -63,7 +63,7 @@ module Hotdish
       reporter.phase("merging #{snapshot} into the disk")
       nap(0.4)
       reporter.progress("merging", 100.0)
-      @mutex.synchronize do
+      @fake.mutex.synchronize do
         removed = domain.snapshots.delete_at(index)
         if index > 0
           below = domain.snapshots[index - 1]
@@ -75,13 +75,13 @@ module Hotdish
     end
 
     def snapshots(name : String) : Array(HostTypes::SnapshotInfo)
-      @mutex.synchronize { @domains[name]?.try(&.snapshots.dup) || [] of HostTypes::SnapshotInfo }
+      @fake.mutex.synchronize { @fake.domains[name]?.try(&.snapshots.dup) || [] of HostTypes::SnapshotInfo }
     end
 
     def add_snapshot(name : String, snapshot : String, description : String = "", created_at : Int64 = Time.utc.to_unix, disk_bytes : Int64 = 0_i64) : HostTypes::SnapshotInfo
       domain = fetch(name)
       info = HostTypes::SnapshotInfo.new(snapshot, description, created_at, domain.up? ? "running" : "shutoff", disk_bytes)
-      @mutex.synchronize { domain.snapshots << info }
+      @fake.mutex.synchronize { domain.snapshots << info }
       info
     end
 
@@ -92,7 +92,7 @@ module Hotdish
 
     private def snapshot_index(domain : FakeDomain, name : String, snapshot : String) : Int32
       raise Error.new("#{snapshot} isn't a snapshot name Hot Dish makes") unless SNAPSHOT_NAME.matches?(snapshot)
-      @mutex.synchronize { domain.snapshots.index { |existing| existing.name == snapshot } } || raise NotFound.new("#{name} has no snapshot called #{snapshot}")
+      @fake.mutex.synchronize { domain.snapshots.index { |existing| existing.name == snapshot } } || raise NotFound.new("#{name} has no snapshot called #{snapshot}")
     end
   end
 end
