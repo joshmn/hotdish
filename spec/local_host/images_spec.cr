@@ -140,6 +140,12 @@ describe "Hotdish::LocalHost images" do
     File.exists?(File.join(dir, ".free.img.json")).should be_false
     expect_raises(Hotdish::Host::Error) { harness.host.delete_image("../etc/passwd") }
     expect_raises(Hotdish::Host::NotFound) { harness.host.delete_image("gone.img") }
+    File.write(File.join(dir, "fetching.img"), "x")
+    harness.host.image_store.with_image_lock(File.join(dir, "fetching.img")) do
+      expect_raises(Hotdish::Host::Error, /fetching.img is downloading/) { harness.host.delete_image("fetching.img") }
+    end
+    harness.host.delete_image("fetching.img")
+    File.exists?(File.join(dir, "fetching.img")).should be_false
   end
 
   it "waits for another download of the same image before refreshing it" do

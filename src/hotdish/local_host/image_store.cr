@@ -15,6 +15,7 @@ module Hotdish
       @osinfo_ids : Set(String)? = nil
       @image_locks = {} of String => Mutex
       @image_locks_mutex = Mutex.new
+      @images_downloading = Set(String).new
 
       def initialize(@name : String)
       end
@@ -54,8 +55,13 @@ module Hotdish
         if user = image_user(path)
           raise Error.new("#{user} still uses #{file} as a backing file, so it can't be deleted")
         end
-        File.delete(path)
-        File.delete?(ImageFetcher.manifest_path(path))
+        if @image_locks_mutex.synchronize { @images_downloading.includes?(path) }
+          raise Error.new("#{file} is downloading on #{@name} right now, so delete it once that finishes")
+        end
+        with_image_lock(path) do
+          File.delete(path)
+          File.delete?(ImageFetcher.manifest_path(path))
+        end
       rescue error : File::Error
         raise Error.new("couldn't delete #{file}: #{error.message}")
       end
@@ -73,7 +79,14 @@ module Hotdish
 
       def with_image_lock(path : String, & : -> T) : T forall T
         lock = @image_locks_mutex.synchronize { @image_locks[path] ||= Mutex.new }
-        lock.synchronize { yield }
+        lock.synchronize do
+          @image_locks_mutex.synchronize { @images_downloading << path }
+          begin
+            yield
+          ensure
+            @image_locks_mutex.synchronize { @images_downloading.delete(path) }
+          end
+        end
       end
 
       private def literal_checksum(image : HostTypes::ImageSpec) : Parsers::Checksums::Found
