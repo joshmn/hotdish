@@ -63,6 +63,19 @@ describe Hotdish::Application do
     app.panel_node.should_not be(other.panel_node)
   end
 
+  it "only hands off streams and fake transfers inside the same application" do
+    left = Hotdish::Application.new
+    right = Hotdish::Application.new
+    token, pending = left.remote.streams.expect(7_i64)
+    right.remote.streams.claim(token, 7_i64).should be_nil
+    left.remote.streams.claim(token, 7_i64).should be(pending)
+    lane = left.fake_move_lanes.for(token)
+    left.fake_move_lanes.for(token).should be(lane)
+    right.fake_move_lanes.for(token).should_not be(lane)
+    left.fake_move_lanes.drop(token)
+    left.fake_move_lanes.for(token).should_not be(lane)
+  end
+
   it "runs shutdown once per application" do
     app = Hotdish::Application.new
     calls = 0
