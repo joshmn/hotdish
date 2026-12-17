@@ -1,3 +1,11 @@
+require "./params/references"
+require "./params/address_input"
+require "./params/create_vm_input"
+require "./params/reinstall_input"
+require "./params/resize_input"
+require "./params/limits_input"
+require "./params/password_input"
+
 require "./framework"
 require "json"
 require "../vms/service"
@@ -190,189 +198,67 @@ module Hotdish
       end
 
       def self.host_id(fields : Fields) : Int64?
-        raw = text(fields, "host_id", "host")
-        return unless raw
-        return raw.to_i64 if raw.to_i64?
-        Hotdish.db.reader.query_one?("SELECT id FROM hosts WHERE name = ?", raw, as: Int64) || raise Hotdish::VMs::ValidationError.new("no host named #{raw}")
+        References.new.host_id(fields)
       end
 
       def self.existing_host_id(fields : Fields) : Int64
-        id = host_id(fields)
-        found = id && Hotdish.db.reader.query_one?("SELECT id FROM hosts WHERE id = ?", id, as: Int64)
-        found || raise Hotdish::VMs::ValidationError.new("pick a host to move it to")
+        References.new.existing_host_id(fields)
       end
 
       def self.image_id(fields : Fields) : Int64?
-        raw = text(fields, "image_id", "image")
-        return unless raw
-        return raw.to_i64 if raw.to_i64?
-        Hotdish::VMs::Images.find_by_name?(raw).try(&.id) || raise Hotdish::VMs::ValidationError.new("no image named #{raw}")
+        References.new.image_id(fields)
       end
 
       def self.script_ids(fields : Fields) : Array(Int64)
-        items = list(fields, "script_ids") || list(fields, "scripts") || [text(fields, "script_id", "script")].compact
-        items = items.reject { |item| item.downcase == "none" }
-        return [] of Int64 if items.empty?
-        scripts = Hotdish::VMs::Scripts.all
-        items.map do |raw|
-          next raw.to_i64 if raw.to_i64?
-          scripts.find { |script| script.name == raw }.try(&.id) || raise Hotdish::VMs::ValidationError.new("no startup script named #{raw}")
-        end.uniq
+        References.new.script_ids(fields)
       end
 
       def self.firewall_ids(fields : Fields) : Array(Int64)
-        items = list(fields, "firewall_ids") || list(fields, "firewalls") || [] of String
-        items = items.reject { |item| item.downcase == "none" }
-        return [] of Int64 if items.empty?
-        firewalls = Hotdish::Firewalls::Repo.all
-        items.map do |raw|
-          next raw.to_i64 if raw.to_i64?
-          firewalls.find { |firewall| firewall.name.compare(raw, case_insensitive: true) == 0 }.try(&.id) || raise Hotdish::VMs::ValidationError.new("no firewall named #{raw}")
-        end.uniq
+        References.new.firewall_ids(fields)
       end
 
       def self.address(fields : Fields) : String?
-        mode = text(fields, "address_mode")
-        return if mode == "auto"
-        value = text(fields, "address", "ip")
-        value = nil if value.try(&.downcase) == "auto"
-        raise Hotdish::VMs::ValidationError.new("pick an address, or choose the next free one") if mode == "pick" && value.nil?
-        value
+        AddressInput.new.address(fields)
       end
 
       def self.family(fields : Fields) : Int32?
-        case text(fields, "family").try(&.downcase)
-        when nil         then nil
-        when "6", "ipv6" then 6
-        when "4", "ipv4" then 4
-        else                  raise Hotdish::VMs::ValidationError.new("family must be 4 or 6")
-        end
+        AddressInput.new.family(fields)
       end
 
       def self.ip_version(fields : Fields) : String
-        value = text(fields, "ip_version", "addresses").try(&.downcase) || "both"
-        case value
-        when "both", "ipv4", "ipv6" then value
-        when "4"                    then "ipv4"
-        when "6"                    then "ipv6"
-        else                             raise Hotdish::VMs::ValidationError.new("ip_version must be both, ipv4 or ipv6")
-        end
+        AddressInput.new.ip_version(fields)
       end
 
       def self.ssh_key_ids(fields : Fields) : Array(Int64)?
-        items = list(fields, "ssh_key_ids") || list(fields, "ssh_keys")
-        if items.nil?
-          return text(fields, "ssh_keys_sent") ? [] of Int64 : nil
-        end
-        return [] of Int64 if items.empty?
-        keys = Hotdish::SSHKeys.all
-        items.map do |raw|
-          next raw.to_i64 if raw.to_i64?
-          keys.find { |key| key.name.compare(raw, case_insensitive: true) == 0 }.try(&.id) || raise Hotdish::VMs::ValidationError.new("no SSH key named #{raw}")
-        end.uniq
+        References.new.ssh_key_ids(fields)
       end
 
       def self.secret(fields : Fields, key : String) : String?
-        value = fields[key]?
-        value.is_a?(String) && !value.empty? ? value : nil
+        PasswordInput.new.secret(fields, key)
       end
 
       def self.password_choice(fields : Fields) : PasswordChoice
-        mode = text(fields, "password_mode")
-        return PasswordChoice.new if mode == "none"
-        password = secret(fields, "password")
-        password_hash = text(fields, "password_hash")
-        generate = bool(text(fields, "generate_password"), false)
-        if generate && mode.nil? && (password || password_hash)
-          raise Hotdish::VMs::ValidationError.new("send only one of password, password_hash and generate_password")
-        end
-        if mode == "generate" || generate
-          generated = Hotdish::VMs::Password.generate
-          return PasswordChoice.new(password: generated, generated: generated)
-        end
-        if mode == "set"
-          raise Hotdish::VMs::ValidationError.new("type a password") unless password
-          if fields.has_key?("password_confirm") && secret(fields, "password_confirm") != password
-            raise Hotdish::VMs::ValidationError.new("the two passwords don't match")
-          end
-        end
-        PasswordChoice.new(password: password, password_hash: password_hash)
+        PasswordInput.new.password_choice(fields)
       end
 
       def self.create(fields : Fields, choice : PasswordChoice = password_choice(fields)) : Hotdish::VMs::Service::CreateParams
-        Hotdish::VMs::Service::CreateParams.new(
-          name: text(fields, "name") || "",
-          host_id: host_id(fields),
-          image_id: image_id(fields),
-          vcpus: int32(text(fields, "vcpus", "cpu", "cpus"), "vCPUs") || Hotdish::Settings.int("vm.vcpus"),
-          ram_mb: ram_mb(text(fields, "ram_mb", "ram")) || Hotdish::Settings.int("vm.ram_mb").to_i64,
-          disk_gb: disk_gb(text(fields, "disk_gb", "disk")) || Hotdish::Settings.int("vm.disk_gb").to_i64,
-          address: address(fields),
-          ssh_key_ids: ssh_key_ids(fields),
-          script_ids: script_ids(fields),
-          baseline: bool(text(fields, "baseline"), Hotdish::Settings.bool("vm.baseline_default")),
-          protected: bool(text(fields, "protected"), true),
-          private_network_ids: private_network_ids(fields),
-          firewall_ids: firewall_ids(fields),
-          password: choice.password,
-          password_hash: choice.password_hash,
-          ssh_password: bool(text(fields, "ssh_password"), false),
-          ip_version: ip_version(fields),
-          address6: text(fields, "address6", "ipv6"),
-          os: text(fields, "os"),
-          extra_ipv4: int32(text(fields, "extra_ipv4"), "Extra IPv4 addresses") || 0,
-          extra_ipv6: int32(text(fields, "extra_ipv6"), "Extra IPv6 addresses") || 0,
-          extra_addresses: words(fields, "extra_addresses")
-        )
+        CreateVmInput.new.create(fields, choice)
       end
 
       def self.reinstall(fields : Fields) : Hotdish::VMs::Service::ReinstallParams
-        sent_scripts = fields.has_key?("script_ids") || fields.has_key?("script_id") || fields.has_key?("script") || !text(fields, "scripts_sent").nil?
-        baseline = text(fields, "baseline")
-        Hotdish::VMs::Service::ReinstallParams.new(
-          image_id: image_id(fields),
-          os: text(fields, "os"),
-          script_ids: sent_scripts ? script_ids(fields) : nil,
-          baseline: baseline ? bool(baseline, true) : nil,
-          ssh_key_ids: ssh_key_ids(fields),
-          delete_disks: bool(text(fields, "delete_disks", "delete_extra_disks"), false)
-        )
+        ReinstallInput.new.reinstall(fields)
       end
 
       def self.private_network_ids(fields : Fields) : Array(Int64)
-        items = list(fields, "private_network_ids") || list(fields, "private_networks") || [] of String
-        return [] of Int64 if items.empty?
-        networks = Hotdish::PrivateNetworks::Repo.all
-        wanted_host = host_id(fields)
-        items.map do |raw|
-          next raw.to_i64 if raw.to_i64?
-          found = networks.select { |network| network.name == raw && (wanted_host.nil? || network.host_id == wanted_host) }
-          raise Hotdish::VMs::ValidationError.new("no private network named #{raw}") if found.empty?
-          raise Hotdish::VMs::ValidationError.new("more than one host has a private network named #{raw}, name the host too") if found.size > 1
-          found.first.id
-        end.uniq
+        References.new.private_network_ids(fields)
       end
 
       def self.resize(fields : Fields) : Resize
-        Resize.new(
-          vcpus: int32(text(fields, "vcpus", "cpu", "cpus"), "vCPUs"),
-          ram_mb: ram_mb(text(fields, "ram_mb", "ram")),
-          disk_gb: disk_gb(text(fields, "disk_gb", "disk")),
-          restart: bool(text(fields, "restart"), false)
-        )
+        ResizeInput.new.resize(fields)
       end
 
       def self.limits(fields : Fields, current : Hotdish::HostTypes::VmLimits) : Hotdish::HostTypes::VmLimits
-        return Hotdish::HostTypes::VmLimits.new if bool(text(fields, "none"), false)
-        values = Hotdish::VMs::Limits.to_hash(current)
-        Hotdish::VMs::Limits::FIELDS.each do |field|
-          next unless fields.has_key?(field.key)
-          value = int(text(fields, field.key), field.label) || 0_i64
-          raise Hotdish::VMs::ValidationError.new("#{field.label} can be at most #{field.max} #{field.unit}") if value > field.max
-          raise Hotdish::VMs::ValidationError.new("#{field.label} can't be negative") if value < 0
-          values[field.key] = value.to_i32
-        end
-        Hotdish::VMs::Limits.validate!(Hotdish::VMs::Limits.from_hash(values))
+        LimitsInput.new.limits(fields, current)
       end
 
       def self.confirm_name(fields : Fields) : String
