@@ -52,7 +52,9 @@ describe Hotdish::Remote::Agent do
       controller = rig.connect
       SpecSupport.read_frame(controller)
       controller.send(AProtocol.request("bogus", nil, "r1"))
-      SpecSupport.read_frame(controller).as(AProtocol::ErrorFrame).message.should contain("unknown method")
+      error = SpecSupport.read_frame(controller).as(AProtocol::ErrorFrame)
+      error.code.should eq "error"
+      error.message.should eq "unknown method bogus"
       controller.send(AProtocol.request("power", {name: "ghost", action: Hotdish::HostTypes::PowerAction::Start}, "r2"))
       error = SpecSupport.read_frame(controller).as(AProtocol::ErrorFrame)
       error.code.should eq("not_found")
