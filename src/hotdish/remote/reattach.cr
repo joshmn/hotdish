@@ -124,7 +124,7 @@ module Hotdish
       end
 
       private def self.host_name(host_id : Int64) : String
-        Hotdish.db.reader.query_one?("SELECT name FROM hosts WHERE id = ?", host_id, as: String) || "host #{host_id}"
+        Hosts::Repo.name?(host_id) || "host #{host_id}"
       end
     end
   end

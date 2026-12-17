@@ -1,3 +1,4 @@
+require "../mac_address"
 require "../vms/vm"
 require "./errors"
 require "./repo"
@@ -256,7 +257,7 @@ module Hotdish
           address = (FIRST_HOST..LAST_HOST).map { |host| "#{network.base}.#{host}" }.find { |candidate| !used.includes?(candidate) }
           raise RefusedError.new("#{network.name} has no free addresses left") unless address
           mac = loop do
-            candidate = random_mac
+            candidate = MacAddress.random
             break candidate unless @@reserved_macs.includes?(candidate) || Repo.mac_taken?(candidate)
           end
           held << address
@@ -273,12 +274,8 @@ module Hotdish
         end
       end
 
-      private def self.random_mac : String
-        "52:54:00:" + Random::Secure.random_bytes(3).map { |byte| byte.to_s(16).rjust(2, '0') }.join(":")
-      end
-
       private def self.host_name_for(host_id : Int64) : String
-        Hotdish.db.reader.query_one?("SELECT name FROM hosts WHERE id = ?", host_id, as: String) || raise NotFoundError.new("that host doesn't exist")
+        Hosts::Repo.name?(host_id) || raise NotFoundError.new("that host doesn't exist")
       end
 
       private def self.audited(action : String, actor : Audit::Actor, target : String, details : Hash(String, String), & : ->) : Nil

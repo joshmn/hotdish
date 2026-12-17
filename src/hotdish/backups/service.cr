@@ -12,7 +12,7 @@ require "./scratch_space"
 require "./qemu_img"
 require "./netplan"
 require "../os_profiles"
-require "./mac"
+require "../mac_address"
 require "./pruner"
 require "./chain"
 require "../vms/vlans"
@@ -644,7 +644,7 @@ module Hotdish
       end
 
       private def self.host_name?(host_id : Int64) : String?
-        Hotdish.db.reader.query_one?("SELECT name FROM hosts WHERE id = ?", host_id, as: String)
+        Hosts::Repo.name?(host_id)
       end
 
       private def self.check_arch(backup : Backup, image_id : Int64?, source_host : String, host : Host) : Nil
@@ -742,8 +742,8 @@ module Hotdish
 
       private def self.fresh_mac : String
         loop do
-          mac = Mac.random
-          return mac unless Hotdish.db.reader.query_one("SELECT (SELECT COUNT(*) FROM vms WHERE lower(mac) = ?) + (SELECT COUNT(*) FROM private_network_members WHERE lower(mac) = ?)", mac, mac, as: Int64) > 0
+          mac = MacAddress.random
+          return mac unless MacAddress.taken?(Hotdish.db.reader, mac)
         end
       end
     end

@@ -60,7 +60,7 @@ module Hotdish
       end
 
       def self.host_name(id : Int64) : String
-        Hotdish.db.reader.query_one?("SELECT name FROM hosts WHERE id = ?", id, as: String) || "host #{id}"
+        Hosts::Repo.name?(id) || "host #{id}"
       end
 
       def self.vm_name_for(id : Int64) : String?

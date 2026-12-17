@@ -134,7 +134,7 @@ module Hotdish
       end
 
       def self.notification_for(alert : Alert, kind : String) : Notification
-        host = alert.host_id.try { |id| Hotdish.db.reader.query_one?("SELECT name FROM hosts WHERE id = ?", id, as: String) }
+        host = alert.host_id.try { |id| Hosts::Repo.name?(id) }
         status = kind == "resolved" ? "resolved" : "firing"
         Notification.new(kind, alert.rule_key, Rules.name_for(alert.rule_key), alert.subject, status, alert.message, host, alert.started_at, alert.resolved_at, alert.id)
       end
