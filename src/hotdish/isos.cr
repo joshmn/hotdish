@@ -145,17 +145,7 @@ module Hotdish
       previous = folder_for(host.id)
       wanted = checked || default_folder
       if wanted != previous
-        busy = Hotdish.db.reader.query_all(<<-SQL, host.id, as: String)
-          SELECT v.name FROM vm_iso_installs i JOIN vms v ON v.id = i.vm_id
-          WHERE v.host_id = ? AND i.ejected_at IS NULL ORDER BY v.name
-          SQL
-        unless busy.empty?
-          raise Error.new("#{busy.join(", ")} still #{busy.size == 1 ? "has an ISO" : "have ISOs"} in the CD drive from #{previous}. Eject #{busy.size == 1 ? "it" : "them"} before moving the ISO folder")
-        end
-        arriving = Hotdish.db.reader.query_all("SELECT name FROM isos WHERE host_id = ? AND status IN ('uploading', 'downloading') ORDER BY name", host.id, as: String)
-        unless arriving.empty?
-          raise Error.new("#{arriving.join(", ")} #{arriving.size == 1 ? "is" : "are"} still on the way into #{previous}. Let #{arriving.size == 1 ? "it" : "them"} finish or cancel #{arriving.size == 1 ? "it" : "them"} before moving the ISO folder")
-        end
+        refuse_busy_folder!(host.id, previous, "")
         raise Error.new(host.iso_refusal) unless host.supports?("isos")
         begin
           host.prepare_iso_folder(wanted)
@@ -172,8 +162,39 @@ module Hotdish
     def self.set_default_folder(raw : String, actor : Audit::Actor) : Nil
       folder = raw.strip.presence
       checked = folder.try { |value| check_folder!(value) }
+      refuse_busy_default!(checked || IsoRules::DEFAULT_FOLDER)
       Settings.set(FOLDER_SETTING, checked || "")
       Audit.record("settings.iso_folder", actor, nil, {"folder" => checked || IsoRules::DEFAULT_FOLDER})
+    end
+
+    def self.default_folder_problem(raw : String) : String?
+      wanted = raw.strip.presence.try { |value| IsoRules.check_folder!(value) } || IsoRules::DEFAULT_FOLDER
+      refuse_busy_default!(wanted)
+      nil
+    rescue IsoRules::Refused
+      nil
+    rescue error : Error
+      error.message
+    end
+
+    private def self.refuse_busy_default!(wanted : String) : Nil
+      previous = default_folder
+      return if wanted == previous
+      following = Hotdish.db.reader.query_all("SELECT id, name FROM hosts WHERE iso_folder IS NULL OR iso_folder = '' ORDER BY name", as: {Int64, String})
+      following.each { |(id, name)| refuse_busy_folder!(id, previous, " on #{name}") }
+    end
+
+    private def self.refuse_busy_folder!(host_id : Int64, previous : String, where : String) : Nil
+      busy = Hotdish.db.reader.query_all(<<-SQL, host_id, as: String)
+        SELECT v.name FROM vm_iso_installs i JOIN vms v ON v.id = i.vm_id
+        WHERE v.host_id = ? AND i.ejected_at IS NULL ORDER BY v.name
+        SQL
+      unless busy.empty?
+        raise Error.new("#{busy.join(", ")} still #{busy.size == 1 ? "has an ISO" : "have ISOs"} in the CD drive from #{previous}#{where}. Eject #{busy.size == 1 ? "it" : "them"} before moving the ISO folder")
+      end
+      arriving = Hotdish.db.reader.query_all("SELECT name FROM isos WHERE host_id = ? AND status IN ('uploading', 'downloading') ORDER BY name", host_id, as: String)
+      return if arriving.empty?
+      raise Error.new("#{arriving.join(", ")} #{arriving.size == 1 ? "is" : "are"} still on the way into #{previous}#{where}. Let #{arriving.size == 1 ? "it" : "them"} finish or cancel #{arriving.size == 1 ? "it" : "them"} before moving the ISO folder")
     end
 
     def self.listing(host : Host) : Listing
