@@ -5,6 +5,8 @@ module Hotdish
     getter agent = Remote::Agent::RuntimeState.new
     getter realtime = Realtime::Services.new
     getter monitoring = Monitoring::Services.new
+    getter panel_node = Tailscale::PanelNode.new
+    getter tailscale = Tailscale::ClientCache.new
     getter move_gates = VMs::Move::Gates.new
     getter network_reservations = PrivateNetworks::Reservations.new
     getter scratch = Backups::ScratchSpace::Claims.new
