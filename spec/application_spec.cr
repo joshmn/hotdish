@@ -40,6 +40,19 @@ describe Hotdish::Application do
     right.realtime.started.get.should be_false
   end
 
+  it "isolates the monitoring store, clock and alert history" do
+    left = Hotdish::Application.new.monitoring
+    right = Hotdish::Application.new.monitoring
+    left.store.should_not be(right.store)
+    left.clock = -> { Time.unix(1) }
+    right.clock = -> { Time.unix(2) }
+    left.clock.call.should eq(Time.unix(1))
+    left.reconciler.clear_after = 7
+    right.reconciler.clear_after.should eq(3)
+    left.pending_notifications << 12_i64
+    right.pending_notifications.should be_empty
+  end
+
   it "runs shutdown once per application" do
     app = Hotdish::Application.new
     calls = 0

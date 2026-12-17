@@ -13,9 +13,6 @@ module Hotdish
       class_property agent_timeout : Time::Span = 5.seconds
       class_property disk_timeout : Time::Span = 30.seconds
 
-      @@inflight = Set(Int64).new
-      @@agent_inflight = Set(Int64).new
-
       def self.start : Nil
         Monitoring.start
       end
@@ -66,19 +63,16 @@ module Hotdish
         nil
       end
 
-      @@hardware_known = Set(Int64).new
-      @@hardware_mutex = Mutex.new
-
       def self.hardware_known?(host_id : Int64) : Bool
-        @@hardware_mutex.synchronize { @@hardware_known.includes?(host_id) }
+        Monitoring.services.hardware_mutex.synchronize { Monitoring.services.hardware_known.includes?(host_id) }
       end
 
       def self.forget_hardware(host_id : Int64) : Nil
-        @@hardware_mutex.synchronize { @@hardware_known.delete(host_id) }
+        Monitoring.services.hardware_mutex.synchronize { Monitoring.services.hardware_known.delete(host_id) }
       end
 
       def self.sample_hardware(host : Host) : HostTypes::Hardware?
-        @@hardware_mutex.synchronize { @@hardware_known << host.id }
+        Monitoring.services.hardware_mutex.synchronize { Monitoring.services.hardware_known << host.id }
         hardware = host.hardware
         store_hardware(host.id, hardware) if hardware
         hardware
@@ -101,15 +95,15 @@ module Hotdish
 
       def self.tick : Nil
         Hosts.all.each do |host|
-          next if @@inflight.includes?(host.id)
-          @@inflight << host.id
+          next if Monitoring.services.sampling.includes?(host.id)
+          Monitoring.services.sampling << host.id
           spawn(name: "monitoring-sample-#{host.id}") do
             begin
               sample(host)
             rescue error
               Log.warn(exception: error) { "couldn't sample host #{host.id}" }
             ensure
-              @@inflight.delete(host.id)
+              Monitoring.services.sampling.delete(host.id)
             end
           end
         end
@@ -171,15 +165,15 @@ module Hotdish
 
       def self.check_agents_everywhere : Nil
         Hosts.all.each do |host|
-          next if @@agent_inflight.includes?(host.id)
-          @@agent_inflight << host.id
+          next if Monitoring.services.checking_agents.includes?(host.id)
+          Monitoring.services.checking_agents << host.id
           spawn(name: "monitoring-agents-#{host.id}") do
             begin
               check_agents(host)
             rescue error
               Log.warn(exception: error) { "couldn't run the guest agent checks on host #{host.id}" }
             ensure
-              @@agent_inflight.delete(host.id)
+              Monitoring.services.checking_agents.delete(host.id)
             end
           end
         end

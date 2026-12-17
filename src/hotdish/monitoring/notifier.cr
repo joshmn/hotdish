@@ -7,24 +7,22 @@ module Hotdish
 
       record Delivery, channel : AlertChannel, ok : Bool, detail : String
 
-      @@pending = Set(Int64).new
-
       class_property sink : Proc(Notification, Nil) = ->(notification : Notification) { Notifier.default_sink(notification) }
 
       def self.pending?(alert_id : Int64) : Bool
-        @@pending.includes?(alert_id)
+        Monitoring.services.pending_notifications.includes?(alert_id)
       end
 
       def self.dispatch(notification : Notification) : Nil
         id = notification.alert_id
-        @@pending << id if id && notification.kind != "resolved"
+        Monitoring.services.pending_notifications << id if id && notification.kind != "resolved"
         sink.call(notification)
       end
 
       def self.finish(notification : Notification, delivered : Bool) : Nil
         id = notification.alert_id
         return unless id
-        @@pending.delete(id)
+        Monitoring.services.pending_notifications.delete(id)
         Alerts.mark_notified(id) if delivered && notification.kind.in?("firing", "reminder")
       end
 
@@ -71,7 +69,7 @@ module Hotdish
       end
 
       def self.reset! : Nil
-        @@pending.clear
+        Monitoring.services.pending_notifications.clear
         @@sink = ->(notification : Notification) { Notifier.default_sink(notification) }
       end
     end
