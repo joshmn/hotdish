@@ -98,6 +98,25 @@ module Hotdish
         end
       end
 
+      def self.settle_restart(vm : VM, job : Jobs::Job, reporter : Jobs::Reporter) : Nil
+        last = Jobs.phases(job.id).last?.try(&.phase) || return
+        stopping = last == "shutting down #{vm.name}" || last == "waiting for #{vm.name} to finish shutting down"
+        return unless stopping || last == "starting #{vm.name}"
+        host = Hosts.get(job.host_id)
+        info = host.domain(vm.name) || return
+        if info.state.up?
+          return unless stopping
+          enqueue_restart(host, vm, job.audit_actor, "a restart the panel restart cut off")
+          reporter.log("#{vm.name} was shutting down for a restart, so Hot Dish queued the restart again")
+          return
+        end
+        host.power(vm.name, HostTypes::PowerAction::Start)
+        Hotdish.db.writer.exec("UPDATE vm_disks SET pending_start = 0, updated_at = unixepoch() WHERE vm_id = ?", vm.id)
+        reporter.log("#{vm.name} was off partway through its restart, so Hot Dish started it")
+      rescue error : Host::Error
+        reporter.log("couldn't finish #{vm.name}'s restart: #{error.message}. Start it from its page")
+      end
+
       private def self.restart_domain(host : Host, vm : VM, reporter : Jobs::Reporter) : Nil
         info = host.domain(vm.name)
         unless info && info.state.up?
