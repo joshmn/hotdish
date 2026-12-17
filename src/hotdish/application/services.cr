@@ -7,6 +7,7 @@ module Hotdish
     getter monitoring = Monitoring::Services.new
     getter panel_node = Tailscale::PanelNode.new
     getter tailscale = Tailscale::ClientCache.new
+    getter fake_move_lanes = FakeHost::MoveLanes.new
     getter move_gates = VMs::Move::Gates.new
     getter network_reservations = PrivateNetworks::Reservations.new
     getter scratch = Backups::ScratchSpace::Claims.new

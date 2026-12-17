@@ -14,9 +14,6 @@ module Hotdish
       getter ack = Channel(Nil).new(1)
     end
 
-    @@move_lanes = {} of String => MoveLane
-    @@move_lock = Mutex.new
-
     property move_failure : String? = nil
     property move_failure_message : String = "the fake host was set to fail this step"
     property? move_reachable : Bool = true
@@ -35,11 +32,11 @@ module Hotdish
     end
 
     def self.move_lane(token : String) : MoveLane
-      @@move_lock.synchronize { @@move_lanes[token] ||= MoveLane.new }
+      Hotdish.application.fake_move_lanes.for(token)
     end
 
     def self.drop_move_lane(token : String) : Nil
-      @@move_lock.synchronize { @@move_lanes.delete(token) }
+      Hotdish.application.fake_move_lanes.drop(token)
     end
 
     def staged?(name : String) : Bool
