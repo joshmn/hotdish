@@ -1,3 +1,6 @@
+require "../recovery/provisioned_vm"
+require "../recovery/resume_create"
+require "../recovery/resume_reinstall"
 require "../service"
 require "./reinstall"
 require "./guest"
@@ -20,40 +23,15 @@ module Hotdish
       end
 
       def self.resume_create(job : Jobs::Job, reporter : Jobs::Reporter, outcome : Jobs::Resume::Outcome) : Nil
-        vm = resumed_vm(job)
-        params = job.text_params
-        actor = job.audit_actor
-        address = IpPool.address_for(vm.id)
-        complete_create(vm.id, vm.name, address.try(&.id), address.try(&.address) || params["address"]? || "", actor, reporter) do
-          uuid = provisioned_uuid(outcome, vm)
-          host = host_for(vm)
-          Networking.network_spec_for(vm.id, vm.mac, bridge_for(host)).try { |network| after_provision(host, vm.id, network, reporter) }
-          uuid
-        end
-        networks = (params["private_network_ids"]? || "").split(',').compact_map(&.to_i64?).compact_map { |id| PrivateNetworks::Repo.find?(id) }
-        join_private_networks(vm.id, networks, actor, reporter)
+        Recovery::ResumeCreate.new(job, reporter, outcome).call
       end
 
       def self.resume_reinstall(job : Jobs::Job, reporter : Jobs::Reporter, outcome : Jobs::Resume::Outcome) : Nil
-        vm = resumed_vm(job)
-        params = job.text_params
-        actor = job.audit_actor
-        complete_reinstall(host_for(vm), vm, params["image"]? || "", params["address"]? || IpPool.address_for(vm.id).try(&.address) || "", actor, reporter) do
-          provisioned_uuid(outcome, vm)
-        end
+        Recovery::ResumeReinstall.new(job, reporter, outcome).call
       end
 
       def self.status_before_reinstall(job : Jobs::Job) : String
         job.text_params["was"]? == "failed" ? "failed" : "ready"
-      end
-
-      private def self.resumed_vm(job : Jobs::Job) : VM
-        vm_id = job.vm_id || raise Error.new("the VM for this job no longer exists")
-        Repo.find?(vm_id) || raise Error.new("the VM for this job no longer exists")
-      end
-
-      private def self.provisioned_uuid(outcome : Jobs::Resume::Outcome, vm : VM) : String
-        outcome.value!.as_s? || raise Error.new("the host sent back something unexpected for #{vm.name}")
       end
     end
   end
