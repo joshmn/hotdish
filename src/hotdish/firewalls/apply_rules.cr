@@ -1,9 +1,6 @@
 module Hotdish
   module Firewalls
     class ApplyRules
-      @@host_locks = {} of Int64 => Mutex
-      @@mutex = Mutex.new
-
       def initialize(@vm : VMs::VM, @reporter : Jobs::Reporter, @force : Bool = false)
       end
 
@@ -61,7 +58,7 @@ module Hotdish
       end
 
       private def lock_for(host_id : Int64) : Mutex
-        @@mutex.synchronize { @@host_locks[host_id] ||= Mutex.new(:reentrant) }
+        Hotdish.application.firewall_locks.for(host_id)
       end
     end
   end

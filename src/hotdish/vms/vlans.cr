@@ -20,9 +20,6 @@ module Hotdish
         WHERE v.host_id = ? AND i.state IN ('reserved', 'used') AND s.vlan IS NOT NULL
         SQL
 
-      @@locks = {} of Int64 => Mutex
-      @@mutex = Mutex.new
-
       def self.network_for(host : Host, network : HostTypes::NetworkSpec, vlan : Int32?, reporter : Jobs::Reporter) : HostTypes::NetworkSpec
         return network unless vlan
         reporter.phase("setting up vlan #{vlan} on #{host.name}")
@@ -96,7 +93,7 @@ module Hotdish
       end
 
       private def self.lock(host_id : Int64) : Mutex
-        @@mutex.synchronize { @@locks[host_id] ||= Mutex.new }
+        Hotdish.application.vlan_locks.for(host_id)
       end
     end
   end

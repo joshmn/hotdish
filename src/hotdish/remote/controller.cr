@@ -1,3 +1,4 @@
+require "./controller_state"
 require "./controller/agent_upgrade"
 
 require "socket"
@@ -267,33 +268,28 @@ module Hotdish
     end
 
     module Controller
-      @@registry = SessionRegistry.new
-      @@liveness = Liveness.new
-      @@listener : Listener? = nil
-      @@wired = false
-
       def self.registry : SessionRegistry
-        @@registry
+        Hotdish.application.remote.registry
       end
 
       def self.liveness : Liveness
-        @@liveness
+        Hotdish.application.remote.liveness
       end
 
-      def self.reconnecting?(host_id : Int64, liveness : Liveness = @@liveness, registry : SessionRegistry = @@registry) : Bool
+      def self.reconnecting?(host_id : Int64, liveness : Liveness = Hotdish.application.remote.liveness, registry : SessionRegistry = Hotdish.application.remote.registry) : Bool
         return false unless liveness.state(host_id) == Liveness::State::Online
         !(registry.remote?(host_id).try(&.online?) || false)
       end
 
       def self.listener : Listener?
-        @@listener
+        Hotdish.application.remote.listener
       end
 
       def self.host_for_fingerprint(fingerprint : String?) : {Int64, String}?
         Remote.host_for_fingerprint(fingerprint)
       end
 
-      def self.wire(liveness : Liveness = @@liveness) : Nil
+      def self.wire(liveness : Liveness = Hotdish.application.remote.liveness) : Nil
         liveness.on_online = ->(host_id : Int64) { came_online(host_id) }
         liveness.on_offline = ->(host_id : Int64) { went_offline(host_id, liveness) }
         liveness.on_alert = ->(host_id : Int64) { raise_offline_alert(host_id, liveness) }
@@ -304,7 +300,7 @@ module Hotdish
         Hosts::Repo.name?(host_id)
       end
 
-      def self.came_online(host_id : Int64, registry : SessionRegistry = @@registry) : Nil
+      def self.came_online(host_id : Int64, registry : SessionRegistry = Hotdish.application.remote.registry) : Nil
         session = registry.get?(host_id)
         return unless session && !session.outdated?
         Hosts.register(session.remote)
@@ -313,7 +309,7 @@ module Hotdish
         Remote.announce_vms(host_id, nil)
       end
 
-      def self.went_offline(host_id : Int64, liveness : Liveness = @@liveness, registry : SessionRegistry = @@registry) : Nil
+      def self.went_offline(host_id : Int64, liveness : Liveness = Hotdish.application.remote.liveness, registry : SessionRegistry = Hotdish.application.remote.registry) : Nil
         return if liveness.state(host_id) == Liveness::State::Online
         Hotdish.db.writer.exec("UPDATE hosts SET status = 'offline' WHERE id = ? AND kind = 'remote'", host_id)
         current = Hosts.get?(host_id)
@@ -324,7 +320,7 @@ module Hotdish
         Log.warn { "#{host_name(host_id)} went offline" }
       end
 
-      def self.raise_offline_alert(host_id : Int64, liveness : Liveness = @@liveness) : Nil
+      def self.raise_offline_alert(host_id : Int64, liveness : Liveness = Hotdish.application.remote.liveness) : Nil
         name = host_name(host_id) || return
         Monitoring::Alerts.fire("host_offline", "host:#{name}", "#{name} hasn't checked in for #{Checkins.span_words(liveness.alert_after.call)}.", host_id)
       end
@@ -336,47 +332,47 @@ module Hotdish
 
       def self.start : Nil
         PKI.ensure_server(Settings.list("agent.tls_names"))
-        wire unless @@wired
-        @@wired = true
+        wire unless Hotdish.application.remote.wired
+        Hotdish.application.remote.wired = true
         Hotdish.db.writer.exec("UPDATE hosts SET status = 'offline' WHERE kind = 'remote'")
-        Hotdish.db.reader.query_each("SELECT id FROM hosts WHERE kind = 'remote'") { |rs| @@liveness.track(rs.read(Int64)) }
+        Hotdish.db.reader.query_each("SELECT id FROM hosts WHERE kind = 'remote'") { |rs| Hotdish.application.remote.liveness.track(rs.read(Int64)) }
         host, port = Remote.split_address(Remote.listen_address)
         context = TLS.server(PKI.server_cert_path, PKI.server_key_path, PKI.ca_path)
-        @@listener = Listener.new(host, port, context, @@registry, @@liveness).start
+        Hotdish.application.remote.listener = Listener.new(host, port, context, Hotdish.application.remote.registry, Hotdish.application.remote.liveness).start
         Remote.listener_restart = -> { restart_listener }
         Remote.checkins_changed = -> { apply_checkins }
-        Runtime.every(5.seconds, "remote-liveness") { @@liveness.tick }
+        Runtime.every(5.seconds, "remote-liveness") { Hotdish.application.remote.liveness.tick }
         Runtime.every(5.minutes, "remote-config-sync") { push_config_all }
       end
 
       def self.stop : Nil
-        @@listener.try(&.close)
-        @@listener = nil
+        Hotdish.application.remote.listener.try(&.close)
+        Hotdish.application.remote.listener = nil
       end
 
       def self.restart_listener : String?
-        current = @@listener
+        current = Hotdish.application.remote.listener
         return nil unless current
         host, port = Remote.split_address(Remote.listen_address)
         return nil if current.host == host && current.bind_port == port
         context = TLS.server(PKI.server_cert_path, PKI.server_key_path, PKI.ca_path)
         current.close
         begin
-          @@listener = Listener.new(host, port, context, @@registry, @@liveness).start
+          Hotdish.application.remote.listener = Listener.new(host, port, context, Hotdish.application.remote.registry, Hotdish.application.remote.liveness).start
         rescue error : Socket::Error
-          @@listener = Listener.new(current.host, current.bind_port, context, @@registry, @@liveness).start
+          Hotdish.application.remote.listener = Listener.new(current.host, current.bind_port, context, Hotdish.application.remote.registry, Hotdish.application.remote.liveness).start
           raise Error.new("couldn't listen for hosts on #{host}:#{port} (#{error.message}), still listening on #{current.host}:#{current.bind_port}")
         end
         "#{host}:#{port}"
       end
 
       def self.push_config_all : Nil
-        @@registry.sessions.values.each do |session|
+        Hotdish.application.remote.registry.sessions.values.each do |session|
           spawn(name: "remote-config-#{session.host_id}") { session.push_config }
         end
       end
 
-      def self.apply_checkins(registry : SessionRegistry = @@registry) : Nil
+      def self.apply_checkins(registry : SessionRegistry = Hotdish.application.remote.registry) : Nil
         sessions = registry.all
         sessions.each(&.wake)
         sessions.each do |session|
@@ -385,7 +381,7 @@ module Hotdish
       end
 
       def self.push_config(host_id : Int64) : Nil
-        @@registry.get?(host_id).try(&.push_config)
+        Hotdish.application.remote.registry.get?(host_id).try(&.push_config)
       end
 
       UPGRADE_WAIT      = 5.minutes
@@ -410,9 +406,9 @@ module Hotdish
 
       def self.reset! : Nil
         stop
-        @@registry = SessionRegistry.new
-        @@liveness = Liveness.new
-        @@wired = false
+        Hotdish.application.remote.registry = SessionRegistry.new
+        Hotdish.application.remote.liveness = Liveness.new
+        Hotdish.application.remote.wired = false
       end
     end
   end

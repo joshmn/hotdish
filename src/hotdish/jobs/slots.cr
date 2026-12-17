@@ -1,3 +1,5 @@
+require "./slots/registry"
+
 module Hotdish
   module Jobs
     module Slots
@@ -18,9 +20,6 @@ module Hotdish
 
       class_property poll : Time::Span = 1.second
 
-      @@rebuilds = {} of String => Rebuild
-      @@mutex = Mutex.new
-
       def self.limit : Int32
         clamp(Settings.string(SETTING).to_i?)
       end
@@ -30,15 +29,15 @@ module Hotdish
       end
 
       def self.register(kind : String, &rebuild : Job -> Proc(DatabaseReporter, Nil)) : Nil
-        @@rebuilds[kind] = rebuild
+        Hotdish.application.slots.register(kind, &rebuild)
       end
 
       def self.unregister(kind : String) : Nil
-        @@rebuilds.delete(kind)
+        Hotdish.application.slots.unregister(kind)
       end
 
       def self.rebuild?(kind : String) : Rebuild?
-        @@rebuilds[kind]?
+        Hotdish.application.slots.rebuild?(kind)
       end
 
       def self.claim(conn : DB::Connection, job_id : Int64, host_ids : Array(Int64)) : Nil
@@ -50,7 +49,7 @@ module Hotdish
       end
 
       def self.admit(job_id : Int64) : Bool
-        @@mutex.synchronize do
+        Hotdish.application.slots.synchronize do
           next false if blocked?(job_id)
           Hotdish.db.writer.exec("UPDATE jobs SET status = 'running', started_at = unixepoch() WHERE id = ? AND status = 'waiting'", job_id).rows_affected > 0
         end

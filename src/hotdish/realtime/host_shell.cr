@@ -1,3 +1,4 @@
+require "./host_shell/tickets/store"
 require "./session_watchdog"
 require "./session_journal"
 require "json"
@@ -57,32 +58,20 @@ module Hotdish
 
         record Entry, session_id : Int64, host_id : Int64, expires : Time::Span
 
-        @@entries = {} of String => Entry
-        @@mutex = Mutex.new
-
         def self.issue(session_id : Int64, host_id : Int64, clock : Clock = Realtime.clock) : String
-          ticket = Random::Secure.urlsafe_base64(24)
-          now = clock.call
-          @@mutex.synchronize do
-            @@entries.reject! { |_key, entry| entry.expires < now }
-            @@entries[ticket] = Entry.new(session_id, host_id, now + TTL)
-          end
-          ticket
+          Hotdish.application.tickets.issue(session_id, host_id, clock)
         end
 
         def self.claim(ticket : String, session_id : Int64?, host_id : Int64, clock : Clock = Realtime.clock) : Bool
-          return false if ticket.empty? || session_id.nil?
-          entry = @@mutex.synchronize { @@entries.delete(ticket) }
-          return false unless entry
-          entry.session_id == session_id && entry.host_id == host_id && entry.expires >= clock.call
+          Hotdish.application.tickets.claim(ticket, session_id, host_id, clock)
         end
 
         def self.size : Int32
-          @@mutex.synchronize { @@entries.size }
+          Hotdish.application.tickets.size
         end
 
         def self.reset! : Nil
-          @@mutex.synchronize { @@entries.clear }
+          Hotdish.application.tickets.reset!
         end
       end
 

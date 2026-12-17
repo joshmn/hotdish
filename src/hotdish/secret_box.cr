@@ -69,5 +69,15 @@ module Hotdish
     end
   end
 
-  class_property! secret_box : SecretBox
+  def self.secret_box : SecretBox
+    application.secret_box
+  end
+
+  def self.secret_box? : SecretBox?
+    application.secret_box?
+  end
+
+  def self.secret_box=(value : SecretBox?) : SecretBox?
+    application.secret_box = value
+  end
 end

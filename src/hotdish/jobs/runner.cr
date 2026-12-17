@@ -168,26 +168,24 @@ module Hotdish
       end
     end
 
-    @@runner = Runner.new
-
     def self.vm_lock(host_id : Int64, vm_name : String) : Mutex
-      @@runner.vm_lock(host_id, vm_name)
+      Hotdish.application.jobs.vm_lock(host_id, vm_name)
     end
 
     def self.with_vm_lock(host_id : Int64, vm_name : String, & : -> T) : T forall T
-      @@runner.with_vm_lock(host_id, vm_name) { yield }
+      Hotdish.application.jobs.with_vm_lock(host_id, vm_name) { yield }
     end
 
     def self.enqueue(kind : String, *, host_id : Int64, actor : Audit::Actor | String, vm_id : Int64? = nil, vm_name : String? = nil, params = {} of String => String, command_id : String? = nil, subject : Subject? = nil, slots : Array(Int64)? = nil, &block : DatabaseReporter -> Nil) : Int64
-      @@runner.enqueue(kind, host_id: host_id, actor: actor, vm_id: vm_id, vm_name: vm_name, params: params, command_id: command_id, subject: subject, slots: slots, &block)
+      Hotdish.application.jobs.enqueue(kind, host_id: host_id, actor: actor, vm_id: vm_id, vm_name: vm_name, params: params, command_id: command_id, subject: subject, slots: slots, &block)
     end
 
     def self.adopt_waiting(job : Job, &block : DatabaseReporter -> Nil) : Nil
-      @@runner.adopt_waiting(job, &block)
+      Hotdish.application.jobs.adopt_waiting(job, &block)
     end
 
     def self.resume(job : Job, handler : Resume::Handler, &block : DatabaseReporter -> Nil) : Nil
-      @@runner.resume(job, handler, &block)
+      Hotdish.application.jobs.resume(job, handler, &block)
     end
 
     def self.remember_call(job_id : Int64, call_id : String, method : String) : Nil
@@ -199,11 +197,11 @@ module Hotdish
     end
 
     def self.cancel_all : Nil
-      @@runner.cancel_all
+      Hotdish.application.jobs.cancel_all
     end
 
     def self.cancel(id : Int64) : Bool
-      @@runner.cancel(id)
+      Hotdish.application.jobs.cancel(id)
     end
 
     def self.find(id : Int64) : Job?
@@ -241,15 +239,15 @@ module Hotdish
     end
 
     def self.running_count : Int32
-      @@runner.running_count
+      Hotdish.application.jobs.running_count
     end
 
     def self.waiting_count : Int32
-      @@runner.waiting_count
+      Hotdish.application.jobs.waiting_count
     end
 
     def self.wait_for_idle(timeout : Time::Span, waiting : Bool = true) : Bool
-      @@runner.wait_for_idle(timeout, waiting)
+      Hotdish.application.jobs.wait_for_idle(timeout, waiting)
     end
 
     def self.orphaned : Array(Job)

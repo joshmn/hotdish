@@ -1,3 +1,4 @@
+require "./resume/registry"
 require "json"
 
 module Hotdish
@@ -27,47 +28,44 @@ module Hotdish
         release : Proc(Job, Nil)? = nil,
         lost : Proc(Job, Nil)? = nil
 
-      @@handlers = {} of String => Handler
-      @@held = Set(Int64).new
-      @@mutex = Mutex.new
+      def self.fallback : Proc(Job, Nil)
+        Hotdish.application.resumers.fallback
+      end
 
-      class_property fallback : Proc(Job, Nil) = ->(job : Job) { Jobs.finish(job.id, "failed", INTERRUPTED); nil }
+      def self.fallback=(handler : Proc(Job, Nil)) : Proc(Job, Nil)
+        Hotdish.application.resumers.fallback = handler
+      end
 
       def self.register(kind : String, handler : Handler) : Nil
-        @@mutex.synchronize { @@handlers[kind] = handler }
+        Hotdish.application.resumers.register(kind, handler)
       end
 
       def self.unregister(kind : String) : Nil
-        @@mutex.synchronize { @@handlers.delete(kind) }
+        Hotdish.application.resumers.unregister(kind)
       end
 
       def self.handler?(kind : String) : Handler?
-        @@mutex.synchronize { @@handlers[kind]? }
+        Hotdish.application.resumers.handler?(kind)
       end
 
       def self.holding?(job_id : Int64?) : Bool
-        return false unless job_id
-        @@mutex.synchronize { @@held.includes?(job_id) }
+        Hotdish.application.resumers.holding?(job_id)
       end
 
       def self.held : Array(Int64)
-        @@mutex.synchronize { @@held.to_a }
+        Hotdish.application.resumers.held
       end
 
       def self.hold(job_id : Int64) : Nil
-        @@mutex.synchronize { @@held << job_id }
+        Hotdish.application.resumers.hold(job_id)
       end
 
       def self.release(job_id : Int64) : Nil
-        @@mutex.synchronize { @@held.delete(job_id) }
+        Hotdish.application.resumers.release(job_id)
       end
 
       def self.reset! : Nil
-        @@mutex.synchronize do
-          @@handlers.clear
-          @@held.clear
-        end
-        @@fallback = ->(job : Job) { Jobs.finish(job.id, "failed", INTERRUPTED); nil }
+        Hotdish.application.resumers.reset!
       end
     end
   end

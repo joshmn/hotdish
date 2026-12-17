@@ -5,10 +5,8 @@ module Hotdish
     module Capacity
       GIB = 1024_i64 * 1024 * 1024
 
-      @@lock = Mutex.new
-
       def self.lock : Mutex
-        @@lock
+        Hotdish.application.capacity_lock
       end
 
       def self.check(host : Host, vcpus : Int32, ram_mb : Int64, disk_gb : Int64, scratch_bytes : Int64 = 0_i64) : Array(String)
