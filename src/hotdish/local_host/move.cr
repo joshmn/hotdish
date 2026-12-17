@@ -25,7 +25,7 @@ module Hotdish
 
     def move_source(name : String) : HostTypes::MoveSource
       check_move_name!(name)
-      settle_disks(name)
+      disk_settler.settle_disks(name)
       xml = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
       disk = begin
         Backups::DomainXml.primary_disk(xml, Paths.disk(name))
@@ -35,12 +35,12 @@ module Hotdish
       path = disk.source || raise Error.new("#{name}'s disk has no file behind it, so it can't be copied")
       raise Error.new("#{name}'s disk #{path} is missing") unless File.exists?(path)
       up = domain_up?(name)
-      reclaim_disks(name) unless up
+      disk_settler.reclaim_disks(name) unless up
       foreign = move_foreign_snapshots(name)
       unless foreign.empty?
         raise Error.new("#{name} has snapshots Hot Dish didn't make (#{foreign.join(", ")}), so it can't move, delete them with virsh on #{@name} first")
       end
-      entries = snapshot_entries(name)
+      entries = SnapshotStore.new.snapshot_entries(name)
       files = move_files(name, xml, disk, entries, up)
       snapshots = entries.map { |entry| HostTypes::MoveSnapshot.new(entry.name, Virsh.run!(["snapshot-dumpxml", name, entry.name], timeout: Virsh::QUICK).stdout) }
       main = files.select { |file| file.drive == disk.target }
@@ -59,7 +59,7 @@ module Hotdish
       files = [] of HostTypes::MoveFile
       drives.each do |target, top|
         overlays = entries.compact_map(&.disks[target]?)
-        base = DiskPlaces.path(name, snapshot_base(entries, target) || top)
+        base = DiskPlaces.path(name, SnapshotStore.new.snapshot_base(entries, target) || top)
         if !overlays.empty? && DiskPlaces.outside?(name, base)
           raise Error.new("#{name}'s disk #{target} lives outside Hot Dish's folder, so delete its snapshots before moving it")
         end
@@ -152,7 +152,7 @@ module Hotdish
             end
           end
         end
-        reclaim_disks(name)
+        disk_settler.reclaim_disks(name)
       end
       MoveWire.send(request, reporter)
     end
@@ -328,7 +328,7 @@ module Hotdish
         args << "--current" if index == snapshots.size - 1
         Virsh.run!(args, input: xml, timeout: Virsh::QUICK)
       end
-      have = snapshot_entries(name).map(&.name)
+      have = SnapshotStore.new.snapshot_entries(name).map(&.name)
       wanted = snapshots.map(&.name)
       unless have == wanted
         raise Error.new("libvirt on #{@name} lists #{name}'s snapshots as #{have.join(", ").presence || "none"} after setting them up, expected #{wanted.join(", ")}")

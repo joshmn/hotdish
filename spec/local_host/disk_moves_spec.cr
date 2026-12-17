@@ -2,12 +2,6 @@ require "../spec_helper"
 require "xml"
 require "./support/harness"
 
-class Hotdish::LocalHost
-  def restore_check(name : String) : Nil
-    need_home!(name)
-  end
-end
-
 private class InPlaceRig
   getter harness : SpecSupport::Harness
   getter source : String
@@ -255,10 +249,10 @@ describe "bringing a VM in with its disk in place" do
   it "won't restore over a disk outside its folder" do
     rig = InPlaceRig.new
     rig.import
-    expect_raises(Hotdish::Host::Error, /Shut web-01 down/) { rig.host.restore_check("web-01") }
+    expect_raises(Hotdish::Host::Error, /Shut web-01 down/) { rig.host.disk_settler.need_home!("web-01") }
     rig.devices = "64\n65\n"
     rig.shut_off
-    expect_raises(Hotdish::Host::Error, /Restore it as a new VM/) { rig.host.restore_check("web-01") }
+    expect_raises(Hotdish::Host::Error, /Restore it as a new VM/) { rig.host.disk_settler.need_home!("web-01") }
   end
 
   it "describes the disk for a move to another host under the name Hot Dish uses" do

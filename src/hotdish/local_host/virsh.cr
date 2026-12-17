@@ -11,6 +11,11 @@ module Hotdish
       PROMPT          = "virsh # "
       NAME_PATTERN    = /\A[a-z][a-z0-9-]{0,62}\z/
 
+      def self.ignoring_not_running(result : Shell::Result) : Nil
+        return if result.success? || result.stderr.includes?("not running") || result.stderr.includes?("not valid")
+        raise Virsh.failure(result)
+      end
+
       def self.run(args : Array(String), input : String? = nil, redact : Enumerable(String) = [] of String, timeout : Time::Span = DEFAULT_TIMEOUT) : Shell::Result
         Shell.run("virsh", ["-c", CONNECT_URI] + args, input: input, env: ENVIRONMENT, redact: redact, timeout: timeout)
       end
