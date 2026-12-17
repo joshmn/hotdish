@@ -1,6 +1,14 @@
 module Hotdish
   module Backups
     class DrillRepository
+      def reservations(host_id : Int64) : Array({Int64, Int64?, String?})
+        Hotdish.db.reader.query_all(<<-SQL, host_id, as: {Int64, Int64?, String?})
+          SELECT d.vm_id, d.backup_id, CASE WHEN json_valid(j.params) THEN json_extract(j.params, '$.drill_vm') END
+          FROM drills d JOIN vms v ON v.id = d.vm_id LEFT JOIN jobs j ON j.id = d.job_id
+          WHERE d.status = 'running' AND v.host_id = ?
+          SQL
+      end
+
       def running_drills? : Bool
         Hotdish.db.reader.query_one("SELECT COUNT(*) FROM drills WHERE status = 'running'", as: Int64) > 0
       end

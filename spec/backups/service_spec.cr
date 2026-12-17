@@ -325,6 +325,46 @@ describe Hotdish::Backups::Service do
   end
 
   describe "drills" do
+    it "reserves a waiting drill's trimmed resources and extra disks until the drill finishes" do
+      host = setup_env
+      Hotdish::Settings.set("jobs.heavy_per_host", "1")
+      vm_id = BackupSpecSupport.add_vm("web01")
+      backup_id = make_backup(vm_id)
+      Hotdish.db.writer.exec("UPDATE vms SET vcpus = 8, ram_mb = 8192 WHERE id = ?", vm_id)
+      disk = Hotdish::Backups::Manifest::DiskEntry.new("data", "vdb", "data.age", 40_i64, "0" * 64, 3_i64 * Hotdish::VMs::Capacity::GIB, 80_i64)
+      Hotdish.db.writer.exec("UPDATE backups SET manifest = json_set(manifest, '$.disks', json_array(json(?))) WHERE id = ?", disk.to_json, backup_id)
+      held = SpecSupport.hold_slots(host.id)
+      begin
+        job_id = Hotdish::Backups::Service.run_drill(Hotdish::VMs::Repo.find!(vm_id)).not_nil!
+        Hotdish::Jobs.find(job_id).not_nil!.status.should eq("waiting")
+        Hotdish::VMs::Capacity.pending(host.id).should eq(Hotdish::VMs::Capacity::Pending.new(2, 2048_i64, 23_i64))
+        Hotdish::VMs::Capacity.pending(2_i64).vcpus.should eq(0)
+        limit = Hotdish::VMs::Capacity.ram_limit_mb(host.capacity)
+        Hotdish::VMs::Capacity.check(host, 1, limit - 1024, 1_i64).first.should contain("RAM")
+      ensure
+        SpecSupport.free_slots(held)
+        BackupSpecSupport.wait_idle
+      end
+      Hotdish::VMs::Capacity.pending(host.id).ram_mb.should eq(0)
+    end
+
+    it "counts the drill only once after it appears in the host's capacity" do
+      host = setup_env
+      vm_id = BackupSpecSupport.add_vm("web01")
+      make_backup(vm_id)
+      host.after_restore = ->(request : Hotdish::HostTypes::RestoreRequest) do
+        host.domains << host.domain(request.target_vm_name).not_nil!
+        host.capacity_value = host.capacity_value.copy_with(memory_allocated_mb: request.ram_mb.to_i64)
+        available = Hotdish::VMs::Capacity.ram_limit_mb(host.capacity) - request.ram_mb
+        Hotdish::VMs::Capacity.check(host, 1, available, 1_i64).should be_empty
+        Hotdish::VMs::Capacity.check(host, 1, available + 1, 1_i64).first.should contain("RAM")
+        nil
+      end
+      Hotdish::Backups::Service.run_drill(Hotdish::VMs::Repo.find!(vm_id)).should_not be_nil
+      BackupSpecSupport.wait_idle
+      Hotdish::Backups::Service.drills(vm_id).first.status.should eq("passed")
+    end
+
     it "still runs on a host that isn't taking new VMs" do
       host = setup_env
       vm_id = BackupSpecSupport.add_vm("web01")
