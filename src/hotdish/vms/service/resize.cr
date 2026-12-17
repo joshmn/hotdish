@@ -1,3 +1,4 @@
+require "../shutdown_wait"
 require "../service"
 require "../../backups/chain_reset"
 require "../pending"
@@ -79,7 +80,7 @@ module Hotdish
       def self.enqueue_restart(host : Host, vm : VM, actor : Audit::Actor, reason : String, extra : Hash(String, String) = {} of String => String) : Int64
         details = {"reason" => reason}.merge(extra)
         enqueue_claimed("vm.restart", host, vm.id, vm.name, actor, details) do |reporter|
-          begin
+          Audit.track("vm.restart", actor, vm.name, details) do
             current = Repo.find!(vm.id)
             if fallback = import_fallback(vm.id)
               finish_import(host, current, fallback, reporter)
@@ -90,10 +91,6 @@ module Hotdish
             if state = Pending.refresh(current)
               reporter.log(state.waiting? ? "#{vm.name} still has #{state.changes.size} #{state.changes.size == 1 ? "change" : "changes"} waiting: #{state.changes.map(&.label).join(", ")}" : "#{vm.name} runs with all its saved settings")
             end
-            Audit.record("vm.restart", actor, vm.name, details)
-          rescue error
-            Audit.record("vm.restart", actor, vm.name, details.merge({"error" => error.message.to_s}), Audit::Result::Failed)
-            raise error
           end
         end
       end
@@ -148,13 +145,7 @@ module Hotdish
       end
 
       private def self.wait_for_shut_off(host : Host, name : String, timeout : Time::Span) : Bool
-        deadline = Time.instant + timeout
-        loop do
-          info = host.domain(name)
-          return true if info.nil? || info.state.shut_off?
-          return false if Time.instant >= deadline
-          sleep poll_interval
-        end
+        ShutdownWait.new(host, name, timeout).call { sleep poll_interval }
       end
     end
   end

@@ -89,7 +89,7 @@ module Hotdish
 
       private def self.perform_join(network : Network, vm : VMs::VM, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
         details = {"id" => network.id.to_s, "vm" => vm.name}
-        audited("private_network.join", actor, network.name, details) do
+        Audit.track("private_network.join", actor, network.name, details) do
           Repo.find!(network.id)
           vm = VMs::Repo.find?(vm.id) || raise NotFoundError.new("#{vm.name} was deleted")
           host = Hosts.get(network.host_id)
@@ -144,7 +144,7 @@ module Hotdish
 
       private def self.perform_leave(network : Network, vm : VMs::VM, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
         details = {"id" => network.id.to_s, "vm" => vm.name}
-        audited("private_network.leave", actor, network.name, details) do
+        Audit.track("private_network.leave", actor, network.name, details) do
           member = Repo.member?(network.id, vm.id) || raise NotFoundError.new("#{vm.name} isn't on #{network.name}")
           host = Hosts.get(network.host_id)
           details["address"] = member.address
@@ -158,7 +158,7 @@ module Hotdish
 
       private def self.perform_delete(network : Network, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
         details = {"id" => network.id.to_s}
-        audited("private_network.delete", actor, network.name, details) do
+        Audit.track("private_network.delete", actor, network.name, details) do
           host = Hosts.get(network.host_id)
           stuck = [] of String
           Repo.members(network.id).each do |member|
@@ -276,14 +276,6 @@ module Hotdish
 
       private def self.host_name_for(host_id : Int64) : String
         Hosts::Repo.name?(host_id) || raise NotFoundError.new("that host doesn't exist")
-      end
-
-      private def self.audited(action : String, actor : Audit::Actor, target : String, details : Hash(String, String), & : ->) : Nil
-        yield
-        Audit.record(action, actor, target, details)
-      rescue error
-        Audit.record(action, actor, target, details.merge({"error" => error.message.to_s}), Audit::Result::Failed)
-        raise error
       end
     end
   end

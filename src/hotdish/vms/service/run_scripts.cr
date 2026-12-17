@@ -28,16 +28,12 @@ module Hotdish
 
       private def self.run_saved_scripts(host : Host, vm : VM, scripts : Array(Script), actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
         details = {"scripts" => scripts.map(&.name).join(", ")}
-        begin
+        Audit.track("vm.ran_scripts", actor, vm.name, details) do
           scripts.each_with_index do |script, index|
             reporter.check_cancelled!
             run_saved_script(host, vm, script, index + 1, scripts.size, reporter)
           end
           reporter.log("all #{scripts.size == 1 ? "1 script" : "#{scripts.size} scripts"} finished on #{vm.name}")
-          Audit.record("vm.ran_scripts", actor, vm.name, details)
-        rescue error
-          Audit.record("vm.ran_scripts", actor, vm.name, details.merge({"error" => error.message.to_s}), Audit::Result::Failed)
-          raise error
         end
       end
 

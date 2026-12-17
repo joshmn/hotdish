@@ -1,3 +1,4 @@
+require "../shutdown_wait"
 require "../move"
 require "../limits"
 require "../service/config"
@@ -187,11 +188,7 @@ module Hotdish
         end
 
         private def wait_off(limit : Time::Span) : Bool
-          deadline = Time.instant + limit
-          loop do
-            info = @source.domain(name)
-            return true if info.nil? || info.state.shut_off?
-            return false if Time.instant >= deadline
+          ShutdownWait.new(@source, name, limit).call do
             @reporter.check_cancelled!
             sleep Move.poll_interval
           end
