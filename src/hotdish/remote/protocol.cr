@@ -1,3 +1,4 @@
+require "./protocol/rpc"
 require "./remote"
 require "../host_hardening/choices"
 
@@ -97,109 +98,10 @@ module Hotdish
         Request.new(id, method, JSON.parse(params.to_json))
       end
 
-      UNSTORED = Set{
-        "list_domains", "domain", "agent_ping", "guest_interfaces", "host_stats", "domain_stats",
-        "capacity", "console_log", "console_read", "pending_updates", "smart", "hardening",
-        "journal", "adopt_info", "cancel_job", "replay", "config_sync", "stream_open", "renew",
-        "list_snapshots", "tailscale_ssh", "call_status", "hardening_with", "restore_urls_ready", "prepare_ipv6",
-        "move_info", "move_source",
-        "vm_passwords_ready", "backup_chains_ready", "data_disks_ready",
-        "vm_features", "vm_limits_ready", "vm_shaping", "vm_config",
-        "features", "iso_folder", "iso_upload_chunk", "list_images", "import_survey",
-        "guest_filesystems", "vm_disk_usage", "vm_firewalls",
-        "start_panel_bundle", "panel_bundle_chunk", "abort_panel_bundle",
-      }
-
       AGENT_FEATURES = %w(os_profiles isos move_disks reinstall_keeps_disks iso_ipv6 images import disk_usage vm_firewall_switch network_extras panel_move backup_stream)
 
       AGENT_RESTARTED = "agent_restarted"
       UPGRADE_BUSY    = "an update is already in progress on this host"
-
-      LONG = Set{"provision", "download_iso", "provision_iso", "backup", "restore", "restore_urls", "restore_chain", "refresh_image", "fetch_image", "apt_upgrade", "revert_snapshot", "delete_snapshot", "delete_all_snapshots", "move_receive", "move_send", "rescue_enter", "rescue_boot", "rescue_leave", "import_domain"}
-
-      TIMEOUTS = {
-        "provision"            => 4.hours,
-        "import_domain"        => 48.hours,
-        "import_survey"        => 5.minutes,
-        "import_revert"        => 5.minutes,
-        "backup"               => 24.hours,
-        "restore"              => 24.hours,
-        "restore_urls"         => 24.hours,
-        "move_info"            => 30.seconds,
-        "move_source"          => 2.minutes,
-        "move_receive"         => 48.hours,
-        "move_send"            => 48.hours,
-        "move_place"           => 30.minutes,
-        "move_discard"         => 5.minutes,
-        "restore_chain"        => 24.hours,
-        "refresh_image"        => 2.hours,
-        "fetch_image"          => 2.hours,
-        "list_images"          => 1.minute,
-        "delete_image"         => 5.minutes,
-        "apt_upgrade"          => 2.hours,
-        "exec"                 => 10.minutes,
-        "write_file"           => 2.minutes,
-        "power"                => 3.minutes,
-        "remove_domain"        => 5.minutes,
-        "remove_domain_keep"   => 5.minutes,
-        "grow_disk"            => 10.minutes,
-        "list_snapshots"       => 1.minute,
-        "create_snapshot"      => 10.minutes,
-        "revert_snapshot"      => 2.hours,
-        "delete_snapshot"      => 8.hours,
-        "delete_all_snapshots" => 24.hours,
-        "rescue_enter"         => 2.hours,
-        "rescue_boot"          => 2.hours,
-        "rescue_leave"         => 30.minutes,
-        "add_data_disk"        => 3.minutes,
-        "grow_data_disk"       => 10.minutes,
-        "remove_data_disk"     => 3.minutes,
-        "set_resources"        => 2.minutes,
-        "journal"              => 1.minute,
-        "smart"                => 1.minute,
-        "hardening"            => 1.minute,
-        "tailscale_ssh"        => 1.minute,
-        "harden"               => 12.minutes,
-        "harden_with"          => 12.minutes,
-        "hardening_with"       => 1.minute,
-        "set_tailscale_ssh"    => 1.minute,
-        "vm_firewalls"         => 1.minute,
-        "set_vm_firewalls"     => 1.minute,
-        "ensure_vlan_bridge"   => 4.minutes,
-        "remove_vlan_bridge"   => 4.minutes,
-        "prepare_ipv6"         => 2.minutes,
-        "set_firewall"         => 1.minute,
-        "set_user_password"    => 1.minute,
-        "vm_features"          => 1.minute,
-        "enable_vm_features"   => 2.minutes,
-        "set_vm_limits"        => 1.minute,
-        "vm_config"            => 1.minute,
-        "change_vm_config"     => 2.minutes,
-        "pending_updates"      => 1.minute,
-        "replay"               => 30.minutes,
-        "self_upgrade"         => 20.minutes,
-        "host_stats"           => 15.seconds,
-        "domain_stats"         => 15.seconds,
-        "agent_ping"           => 20.seconds,
-        "guest_filesystems"    => 20.seconds,
-        "vm_disk_usage"        => 1.minute,
-        "stream_open"          => 20.seconds,
-        "cancel_job"           => 10.seconds,
-        "config_sync"          => 30.seconds,
-        "download_iso"         => 12.hours,
-        "provision_iso"        => 30.minutes,
-        "prepare_iso_folder"   => 2.minutes,
-        "start_iso_upload"     => 2.minutes,
-        "iso_upload_chunk"     => 2.minutes,
-        "finish_iso_upload"    => 45.minutes,
-        "delete_iso"           => 5.minutes,
-        "eject_iso"            => 1.minute,
-        "start_panel_bundle"   => 1.minute,
-        "panel_bundle_chunk"   => 2.minutes,
-        "install_panel"        => 10.minutes,
-        "abort_panel_bundle"   => 1.minute,
-        "remove_panel"         => 3.minutes,
-      }
 
       DEFAULT_TIMEOUT = 30.seconds
 

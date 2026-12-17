@@ -1,3 +1,4 @@
+require "./job_runner"
 require "base64"
 require "../remote"
 require "../protocol"
@@ -15,10 +16,8 @@ module Hotdish
         property call_status : Proc(String, Protocol::CallState) = ->(_id : String) { Protocol::CallState.new("unknown") }
         property repoint : Proc(String, Link) = ->(_url : String) { raise Host::Error.new("this agent can't be pointed at a new panel address"); Link.new("", 0_i64, "") }
 
-        @jobs = {} of Int64 => JobReporter
-        @mutex = Mutex.new
-
-        def initialize(@host : Host, @live : Proc(Protocol::JobEvent, Nil), @persist : Proc(Protocol::JobEvent, Nil))
+        def initialize(@host : Host, live : Proc(Protocol::JobEvent, Nil), persist : Proc(Protocol::JobEvent, Nil))
+          @runner = JobRunner.new(live, persist)
         end
 
         def handle(request : Protocol::Request) : Protocol::Response | Protocol::ErrorFrame
@@ -46,7 +45,7 @@ module Hotdish
           when "domain"       then @host.domain(params(request, Protocol::Params::Name)[:name]).to_json
           when "provision"
             p = params(request, Protocol::Params::Provision)
-            job(p[:job_id], "provision", p[:spec].name) { |reporter| @host.provision(p[:spec], reporter) }.to_json
+            @runner.job(p[:job_id], Protocol.job_kind(request.method), p[:spec].name) { |reporter| @host.provision(p[:spec], reporter) }.to_json
           when "power"
             p = params(request, Protocol::Params::Power)
             @host.power(p[:name], p[:action])
@@ -94,26 +93,26 @@ module Hotdish
             @host.create_snapshot(p[:name], p[:snapshot], p[:description]).to_json
           when "revert_snapshot"
             p = params(request, Protocol::Params::SnapshotJob)
-            job(p[:job_id], "revert_snapshot", p[:name]) { |reporter| @host.revert_snapshot(p[:name], p[:snapshot], reporter) }
+            @runner.job(p[:job_id], Protocol.job_kind(request.method), p[:name]) { |reporter| @host.revert_snapshot(p[:name], p[:snapshot], reporter) }
             "null"
           when "delete_snapshot"
             p = params(request, Protocol::Params::SnapshotJob)
-            job(p[:job_id], "delete_snapshot", p[:name]) { |reporter| @host.delete_snapshot(p[:name], p[:snapshot], reporter) }
+            @runner.job(p[:job_id], Protocol.job_kind(request.method), p[:name]) { |reporter| @host.delete_snapshot(p[:name], p[:snapshot], reporter) }
             "null"
           when "delete_all_snapshots"
             p = params(request, Protocol::Params::SnapshotsJob)
-            job(p[:job_id], "delete_all_snapshots", p[:name]) { |reporter| @host.delete_all_snapshots(p[:name], reporter) }
+            @runner.job(p[:job_id], Protocol.job_kind(request.method), p[:name]) { |reporter| @host.delete_all_snapshots(p[:name], reporter) }
             "null"
           when "rescue_enter"
             p = params(request, Protocol::Params::Rescue)
-            job(p[:job_id], "rescue_enter", p[:name]) { |reporter| @host.rescue_enter(p[:name], p[:spec], reporter) }.to_json
+            @runner.job(p[:job_id], Protocol.job_kind(request.method), p[:name]) { |reporter| @host.rescue_enter(p[:name], p[:spec], reporter) }.to_json
           when "rescue_boot"
             p = params(request, Protocol::Params::Rescue)
-            job(p[:job_id], "rescue_boot", p[:name]) { |reporter| @host.rescue_boot(p[:name], p[:spec], reporter) }
+            @runner.job(p[:job_id], Protocol.job_kind(request.method), p[:name]) { |reporter| @host.rescue_boot(p[:name], p[:spec], reporter) }
             "null"
           when "rescue_leave"
             p = params(request, Protocol::Params::RescueLeave)
-            job(p[:job_id], "rescue_leave", p[:name]) { |reporter| @host.rescue_leave(p[:name], p[:domain_xml], p[:start], reporter) }
+            @runner.job(p[:job_id], Protocol.job_kind(request.method), p[:name]) { |reporter| @host.rescue_leave(p[:name], p[:domain_xml], p[:start], reporter) }
             "null"
           when "adopt_info"    then @host.adopt_info(params(request, Protocol::Params::Name)[:name]).to_json
           when "import_survey" then @host.import_survey(params(request, Protocol::Params::ImportSurvey)[:names]).to_json
@@ -123,7 +122,7 @@ module Hotdish
             "null"
           when "import_domain"
             p = params(request, Protocol::Params::ImportDomain)
-            job(p[:job_id], "import", p[:spec].name) { |reporter| @host.import_domain(p[:spec], reporter) }.to_json
+            @runner.job(p[:job_id], Protocol.job_kind(request.method), p[:spec].name) { |reporter| @host.import_domain(p[:spec], reporter) }.to_json
           when "agent_ping" then @host.agent_ping(params(request, Protocol::Params::Name)[:name]).to_json
           when "exec"
             p = params(request, Protocol::Params::Exec)
@@ -141,21 +140,21 @@ module Hotdish
           when "hardware"          then @host.hardware.to_json
           when "backup"
             p = params(request, Protocol::Params::Backup)
-            job(p[:job_id], "backup", p[:request].vm_name) { |reporter| @host.backup(p[:request], reporter) }.to_json
+            @runner.job(p[:job_id], Protocol.job_kind(request.method), p[:request].vm_name) { |reporter| @host.backup(p[:request], reporter) }.to_json
           when "restore"
             p = params(request, Protocol::Params::Restore)
-            job(p[:job_id], "restore", p[:request].target_vm_name) { |reporter| @host.restore(p[:request], reporter) }
+            @runner.job(p[:job_id], Protocol.job_kind(request.method), p[:request].target_vm_name) { |reporter| @host.restore(p[:request], reporter) }
             "null"
           when "restore_urls"
             p = params(request, Protocol::Params::Restore)
             raise Host::Error.new("the panel sent this restore without download links") unless p[:request].urls && p[:request].s3.nil?
-            job(p[:job_id], "restore", p[:request].target_vm_name) { |reporter| @host.restore(p[:request], reporter) }
+            @runner.job(p[:job_id], Protocol.job_kind(request.method), p[:request].target_vm_name) { |reporter| @host.restore(p[:request], reporter) }
             "null"
           when "restore_chain"
             p = params(request, Protocol::Params::Restore)
             raise Host::Error.new("the panel sent this restore without the earlier backups it builds on") unless p[:request].incremental?
             raise Host::Error.new("the panel sent this restore without S3 keys or download links") unless p[:request].urls || p[:request].s3
-            job(p[:job_id], "restore", p[:request].target_vm_name) { |reporter| @host.restore(p[:request], reporter) }
+            @runner.job(p[:job_id], Protocol.job_kind(request.method), p[:request].target_vm_name) { |reporter| @host.restore(p[:request], reporter) }
             "null"
           when "restore_urls_ready" then "true"
           when "move_info"          then @host.move_info.to_json
@@ -163,10 +162,10 @@ module Hotdish
             @host.move_source(params(request, Protocol::Params::Name)[:name]).to_json
           when "move_receive"
             p = params(request, Protocol::Params::MoveReceive)
-            move_step(p[:job_id], "move_receive", p[:request].vm_name, p[:request].probe?) { |reporter| @host.move_receive(p[:request], reporter) }.to_json
+            @runner.move_step(p[:job_id], Protocol.job_kind(request.method), p[:request].vm_name, p[:request].probe?) { |reporter| @host.move_receive(p[:request], reporter) }.to_json
           when "move_send"
             p = params(request, Protocol::Params::MoveSend)
-            move_step(p[:job_id], "move_send", p[:request].vm_name, p[:request].probe?) { |reporter| @host.move_send(p[:request], reporter) }.to_json
+            @runner.move_step(p[:job_id], Protocol.job_kind(request.method), p[:request].vm_name, p[:request].probe?) { |reporter| @host.move_send(p[:request], reporter) }.to_json
           when "move_place"
             @host.move_place(params(request, Protocol::Params::MovePlace)[:request]).to_json
           when "move_discard"
@@ -195,7 +194,7 @@ module Hotdish
           when "prepare_iso_folder" then @host.prepare_iso_folder(params(request, Protocol::Params::IsoFolder)[:folder]).to_json
           when "download_iso"
             p = params(request, Protocol::Params::DownloadIso)
-            job(p[:job_id], "download_iso", nil) { |reporter| @host.download_iso(p[:request], reporter) }.to_json
+            @runner.job(p[:job_id], Protocol.job_kind(request.method), nil) { |reporter| @host.download_iso(p[:request], reporter) }.to_json
           when "start_iso_upload" then @host.start_iso_upload(params(request, Protocol::Params::IsoUploadStart)[:upload]).to_json
           when "iso_upload_chunk"
             p = params(request, Protocol::Params::IsoUploadChunk)
@@ -227,18 +226,18 @@ module Hotdish
             "null"
           when "provision_iso"
             p = params(request, Protocol::Params::ProvisionIso)
-            job(p[:job_id], "provision", p[:spec].name) { |reporter| @host.provision_iso(p[:spec], reporter) }.to_json
+            @runner.job(p[:job_id], Protocol.job_kind(request.method), p[:spec].name) { |reporter| @host.provision_iso(p[:spec], reporter) }.to_json
           when "eject_iso" then @host.eject_iso(params(request, Protocol::Params::Name)[:name]).to_json
           when "cancel_domain_job"
             @host.cancel_domain_job(params(request, Protocol::Params::Name)[:name])
             "null"
           when "refresh_image"
             p = params(request, Protocol::Params::RefreshImage)
-            job(p[:job_id], "refresh_image", nil) { |reporter| @host.refresh_image(p[:image], p[:source_url], p[:checksum_url], reporter) }.to_json
+            @runner.job(p[:job_id], Protocol.job_kind(request.method), nil) { |reporter| @host.refresh_image(p[:image], p[:source_url], p[:checksum_url], reporter) }.to_json
           when "list_images" then @host.list_images.to_json
           when "fetch_image"
             p = params(request, Protocol::Params::FetchImage)
-            job(p[:job_id], "fetch_image", nil) { |reporter| @host.fetch_image(p[:image], reporter) }.to_json
+            @runner.job(p[:job_id], Protocol.job_kind(request.method), nil) { |reporter| @host.fetch_image(p[:image], reporter) }.to_json
           when "delete_image"
             @host.delete_image(params(request, Protocol::Params::DeleteImage)[:file])
             "null"
@@ -254,7 +253,7 @@ module Hotdish
           when "pending_updates" then @host.pending_updates.to_json
           when "apt_upgrade"
             p = params(request, Protocol::Params::AptUpgrade)
-            job(p[:job_id], "apt_upgrade", nil) { |reporter| @host.apt_upgrade(reporter) }
+            @runner.job(p[:job_id], Protocol.job_kind(request.method), nil) { |reporter| @host.apt_upgrade(reporter) }
             "null"
           when "reboot_host"
             @host.reboot_host
@@ -333,54 +332,15 @@ module Hotdish
         end
 
         def cancel(job_id : Int64) : Bool
-          reporter = @mutex.synchronize { @jobs[job_id]? }
-          return false unless reporter
-          reporter.cancelled = true
-          reporter.log("cancel requested")
-          true
+          @runner.cancel(job_id)
         end
 
         def running_jobs : Int32
-          @mutex.synchronize { @jobs.size }
+          @runner.running_jobs
         end
 
         def running_job_names : Array(String)
-          @mutex.synchronize do
-            @jobs.map do |job_id, reporter|
-              [reporter.kind, reporter.vm_name, "job #{job_id}"].compact.join(" ")
-            end
-          end
-        end
-
-        private def move_step(job_id : Int64, kind : String, vm_name : String, probe : Bool, & : JobReporter -> T) : T forall T
-          quiet = ->(_event : Protocol::JobEvent) { }
-          return yield JobReporter.new(nil, kind, vm_name, quiet, quiet) if probe || job_id <= 0
-          reporter = JobReporter.new(job_id, kind, vm_name, @live, quiet)
-          @mutex.synchronize { @jobs[job_id] = reporter }
-          begin
-            yield reporter
-          ensure
-            @mutex.synchronize { @jobs.delete(job_id) if @jobs[job_id]?.same?(reporter) }
-            @persist.call(Protocol::JobEvent.new("lines", job_id, ref: reporter.ref, lines: reporter.entries.to_a)) unless reporter.entries.empty?
-          end
-        end
-
-        private def job(job_id : Int64, kind : String, vm_name : String?, & : JobReporter -> T) : T forall T
-          reporter = JobReporter.new(job_id, kind, vm_name, @live, @persist)
-          @mutex.synchronize { @jobs[job_id] = reporter }
-          begin
-            result = yield reporter
-            reporter.finish("succeeded", result: Dispatcher.result_json(result))
-            result
-          rescue error : Jobs::Cancelled
-            reporter.finish("cancelled")
-            raise error
-          rescue error
-            reporter.finish("failed", error.message)
-            raise error
-          ensure
-            @mutex.synchronize { @jobs.delete(job_id) }
-          end
+          @runner.running_job_names
         end
       end
     end
