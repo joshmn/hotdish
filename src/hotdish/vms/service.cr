@@ -1,3 +1,12 @@
+require "./commands/create"
+require "./commands/power"
+require "./commands/remove"
+require "./commands/set_protected"
+require "./commands/update_notes"
+require "./create_reservation"
+require "./guest_cleanup"
+require "./provision_spec"
+require "./provisioning"
 require "./finish_create"
 require "./repository"
 require "../mac_address"
@@ -93,65 +102,39 @@ module Hotdish
       class_property netplan_timeout : Time::Span = 15.seconds
 
       def self.create(params : CreateParams, actor : Audit::Actor) : {VM, Int64}
-        create_checked(params, actor)
-      rescue error : Error
-        Audit.record("vm.create", actor, params.name, {"error" => error.message.to_s}, Audit::Result::Failed)
-        raise error
-      rescue error : Host::Error
-        Audit.record("vm.create", actor, params.name, {"error" => error.message.to_s}, Audit::Result::Failed)
-        raise Error.new("couldn't reach the host: #{error.message}")
+        Commands::Create.new(params, actor).call
       end
 
       def self.start(vm : VM, actor : Audit::Actor) : Nil
-        power(vm, actor, "vm.start", HostTypes::PowerAction::Start, "running", false)
+        Commands::Power.new.start(vm, actor)
       end
 
       def self.stop(vm : VM, actor : Audit::Actor) : Nil
-        power(vm, actor, "vm.stop", HostTypes::PowerAction::Shutdown, "stopped", true)
+        Commands::Power.new.stop(vm, actor)
       end
 
       def self.force_off(vm : VM, actor : Audit::Actor) : Nil
-        power(vm, actor, "vm.force_off", HostTypes::PowerAction::ForceOff, "stopped", true)
+        Commands::Power.new.force_off(vm, actor)
       end
 
       def self.reboot(vm : VM, actor : Audit::Actor) : Nil
-        power(vm, actor, "vm.reboot", HostTypes::PowerAction::Reboot, nil, false)
+        Commands::Power.new.reboot(vm, actor)
       end
 
       def self.set_protected(vm : VM, on : Bool, typed_name : String?, actor : Audit::Actor) : Nil
-        guarded(vm, actor, on ? "vm.protect" : "vm.unprotect", ready: false) do |current|
-          if !on && typed_name != current.name
-            raise ValidationError.new("type #{current.name} to turn protection off")
-          end
-          Hotdish.db.writer.exec("UPDATE vms SET protected = ?, updated_at = unixepoch() WHERE id = ?", on ? 1 : 0, current.id)
-          Repo.publish_state(current.id)
-        end
+        Commands::SetProtected.new(vm, on, typed_name, actor).call
       end
 
       def self.delete(vm : VM, typed_name : String, actor : Audit::Actor) : Int64
-        guarded(vm, actor, "vm.delete", ready: false) do |current|
-          raise ValidationError.new("type #{current.name} to confirm the delete") unless typed_name == current.name
-          raise ProtectedError.new("#{current.name} is protected, so it can't be deleted. Turn protection off first") if current.protected?
-          raise Error.new("#{current.name} is still being created. Let it finish or fail, then clean it up") if current.provisioning?
-          raise Error.new("#{current.name} is already being deleted") if current.deleting?
-          raise Error.new("#{current.name} is in rescue mode. Leave rescue mode first, then delete it") if current.rescue?
-          begin_removal(current, actor, "vm.delete", "vm.deleted")
-        end
+        Commands::Remove.new.delete(vm, typed_name, actor)
       end
 
       def self.cleanup(vm : VM, typed_name : String, actor : Audit::Actor) : Int64
-        guarded(vm, actor, "vm.cleanup", ready: false) do |current|
-          raise ValidationError.new("type #{current.name} to confirm the cleanup") unless typed_name == current.name
-          raise Error.new("#{current.name} didn't fail, so there's nothing to clean up") unless current.failed?
-          begin_removal(current, actor, "vm.cleanup", "vm.cleaned")
-        end
+        Commands::Remove.new.cleanup(vm, typed_name, actor)
       end
 
       def self.update_notes(vm : VM, notes : String, actor : Audit::Actor) : Nil
-        raise ValidationError.new("notes can't be longer than #{MAX_NOTES} characters") if notes.size > MAX_NOTES
-        guarded(vm, actor, "vm.notes", {"length" => notes.size.to_s}, ready: false) do |current|
-          Hotdish.db.writer.exec("UPDATE vms SET notes = ?, updated_at = unixepoch() WHERE id = ?", notes, current.id)
-        end
+        Commands::UpdateNotes.new(vm, notes, actor).call
       end
 
       def self.unique_mac(conn : DB::Connection) : String
@@ -208,270 +191,12 @@ module Hotdish
         end
       end
 
-      private def self.power(vm : VM, actor : Audit::Actor, action : String, power_action : HostTypes::PowerAction, desired : String?, needs_unprotected : Bool) : Nil
-        guarded(vm, actor, action) do |current|
-          if needs_unprotected && current.protected?
-            raise ProtectedError.new("#{current.name} is protected, so it can't be #{action == "vm.stop" ? "stopped" : "forced off"}. Turn protection off first")
-          end
-          previous = current.desired_state
-          Repo.set_desired_state(current.id, desired) if desired
-          begin
-            host_for(current).power(current.name, power_action)
-          rescue error
-            Repo.set_desired_state(current.id, previous) if desired
-            raise error
-          end
-          Hotdish.db.writer.exec("UPDATE vm_disks SET pending_start = 0 WHERE vm_id = ?", current.id) if power_action.start?
-          Pending.refresh(current) if power_action.start? || power_action.force_off?
-        end
-      end
-
-      private def self.create_checked(params : CreateParams, actor : Audit::Actor) : {VM, Int64}
-        name = params.name.strip
-        raise ValidationError.new(Names::RULES) unless Names.valid?(name)
-        raise ValidationError.new("there's already a VM named #{name}") if Repo.find_by_name?(name)
-        validate_sizes(params)
-        scripts = startup_scripts(params)
-        keys = resolve_keys(params.ssh_key_ids)
-        networks = private_networks_for(params)
-        if params.host_id.nil? && (first = networks.first?)
-          params = params.copy_with(host_id: first.host_id)
-        end
-        firewalls = Firewalls::Service.resolve(params.firewall_ids)
-        password_hash = create_password_hash(params)
-        check_ip_version!(params)
-        placement = params.placement_requirements
-
-        host, image, vm_id, address, mac, skipped_v6 = create_lock.synchronize do
-          chosen = Placement.select!(Hosts.all, placement)
-          raise ValidationError.new("#{chosen.name} already has a VM named #{name} that Hot Dish doesn't manage. Adopt it from Settings, Drift instead") if chosen.domain(name)
-          chosen_image = resolve_image(params.image_id, chosen, params.os)
-          v6_note = Placement.ipv6_note(chosen, placement)
-          wanted = v6_note ? params.copy_with(ip_version: "ipv4", address6: nil) : params
-          new_id, reserved, new_mac = insert_vm(name, wanted, chosen, chosen_image, scripts, firewalls, keys)
-          {chosen, chosen_image, new_id, reserved, new_mac, v6_note}
-        end
-
-        begin
-          raise ValidationError.new(host.passwords_too_old) if password_hash && !host.sets_vm_passwords?
-          network = Networking.network_spec_for(vm_id, mac, bridge_for(host)) || raise Error.new("the addresses reserved for #{name} went missing")
-          spec = build_spec(name, params, host, image, network, keys, scripts, firewalls)
-          spec = spec.copy_with(password_hash: password_hash, ssh_password: params.ssh_password) if password_hash
-          Passwords.record(vm_id, "set", params.ssh_password) if password_hash
-          job_id = enqueue_create(host, vm_id, spec, address, networks, actor, skipped_v6)
-        rescue error
-          abort_create(vm_id)
-          raise error
-        end
-
-        Audit.record("vm.create", actor, name, {
-          "host"      => host.name,
-          "image"     => image.name,
-          "address"   => address.address,
-          "ipv6"      => IpPool.ipv6_for(vm_id).try(&.address) || "",
-          "extra"     => (Networking.split(IpPool.addresses_for(vm_id)).try(&.[2]) || [] of IpPool::Address).map(&.address).join(", "),
-          "vcpus"     => params.vcpus.to_s,
-          "ram_mb"    => params.ram_mb.to_s,
-          "disk_gb"   => params.disk_gb.to_s,
-          "protected" => params.protected.to_s,
-          "baseline"  => params.baseline.to_s,
-          "scripts"   => scripts.map(&.name).join(", "),
-          "firewalls" => firewalls.map(&.name).join(", "),
-          "job_id"    => job_id.to_s,
-        }.merge(create_extras(address, networks)).merge(password_details(password_hash, params.ssh_password)))
-        {Repo.find!(vm_id), job_id}
-      end
-
-      private def self.create_password_hash(params : CreateParams) : String?
-        hash = Passwords.hash_from(params.password, params.password_hash)
-        if params.ssh_password && hash.nil?
-          raise ValidationError.new("SSH password login is on but no password is set. Set one, or turn SSH password login off")
-        end
-        hash
-      end
-
-      private def self.password_details(password_hash : String?, ssh_password : Bool) : Hash(String, String)
-        return {} of String => String unless password_hash
-        details = {"password" => "set"}
-        details["ssh_password"] = "on" if ssh_password
-        details
-      end
-
-      private def self.private_networks_for(params : CreateParams) : Array(PrivateNetworks::Network)
-        networks = params.private_network_ids.uniq.map do |id|
-          PrivateNetworks::Repo.find?(id) || raise ValidationError.new("private network #{id} doesn't exist")
-        end
-        return networks if networks.empty?
-        if wanted = params.host_id
-          if stray = networks.find { |network| network.host_id != wanted }
-            raise ValidationError.new("private network #{stray.name} is on a different host. A VM can only join private networks on its own host")
-          end
-        elsif networks.map(&.host_id).uniq.size > 1
-          raise ValidationError.new("those private networks live on different hosts. A VM can only join private networks on its own host")
-        end
-        networks
-      end
-
-      private def self.create_extras(address : IpPool::Address, networks : Array(PrivateNetworks::Network)) : Hash(String, String)
-        extras = {} of String => String
-        address.vlan.try { |vlan| extras["vlan"] = vlan.to_s }
-        extras["private_networks"] = networks.map(&.name).join(", ") unless networks.empty?
-        extras
-      end
-
-      private def self.join_private_networks(vm_id : Int64, networks : Array(PrivateNetworks::Network), actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
-        return if networks.empty?
-        vm = Repo.find?(vm_id)
-        return unless vm
-        networks.each do |network|
-          begin
-            job_id = PrivateNetworks::Service.join(network, vm, actor)
-            reporter.log("started job #{job_id} to add #{vm.name} to the private network #{network.name}")
-          rescue error : Error | Host::Error
-            reporter.log("couldn't add #{vm.name} to the private network #{network.name}. #{error.message}")
-          end
-        end
-      end
-
-      private def self.startup_scripts(params : CreateParams) : Array(Script)
-        scripts = Scripts.ordered(params.script_ids)
-        params.baseline ? scripts.reject(&.builtin?) : scripts
-      end
-
-      private def self.insert_vm(name : String, params : CreateParams, host : Host, image : Image, scripts : Array(Script), firewalls : Array(Firewalls::Firewall), keys : Array(SSHKeys::Key) = [] of SSHKeys::Key) : {Int64, IpPool::Address, String}
-        Hotdish.db.transaction do |conn|
-          raise ValidationError.new("there's already a VM named #{name}") if conn.query_one?("SELECT 1 FROM vms WHERE name = ?", name, as: Int32)
-          v6_only = params.ip_version == "ipv6"
-          row_id, provider_mac = v6_only ? {nil, nil} : IpPool.pick(conn, host.id, params.address, exclude: params.extras4)
-          new_mac = provider_mac || unique_mac(conn)
-          row = Repository::NewVM.new(
-            host_id: host.id, name: name, mac: new_mac, image_id: image.id,
-            vcpus: params.vcpus, ram_mb: params.ram_mb, disk_gb: params.disk_gb,
-            baseline: params.baseline, protected: params.protected,
-            username: Images.username_for(image), script_id: scripts.first?.try(&.id)
-          )
-          id = Repository.new(conn).insert(row)
-          CreatedWith.record(conn, id)
-          Limits.store(conn, id, Limits.defaults)
-          Scripts.assign(conn, id, scripts)
-          Firewalls::Repo.assign(conn, id, firewalls.map(&.id))
-          SSHKeys.record_for_vm(conn, id, keys)
-          reserved = if row_id
-                       IpPool.assign(conn, row_id, id, true)
-                     else
-                       IpPool.reserve_ipv6_in(conn, host.id, id, params.address6, IpPool::VlanMatch.any, true)
-                     end
-          same_vlan = IpPool::VlanMatch.only(reserved.vlan)
-          if !v6_only && params.ip_version == "both" && (params.address6.presence || params.count6 > 0 || IpPool.ipv6_block_in?(conn, host.id, same_vlan))
-            IpPool.reserve_ipv6_in(conn, host.id, id, params.address6, same_vlan)
-          end
-          reserve_extras(conn, host, id, new_mac, params, same_vlan, v6_only)
-          conn.exec(Backups::Schedule::INSERT_SQL, id)
-          {id, reserved, new_mac}
-        end
-      rescue error : SQLite3::Exception
-        raise ValidationError.new("there's already a VM named #{name}") if VMs.unique_violation?(error) && error.message.to_s.includes?("vms.name")
-        raise error
-      end
-
-      private def self.reserve_extras(conn : DB::Connection, host : Host, vm_id : Int64, mac : String, params : CreateParams, same_vlan : IpPool::VlanMatch, v6_only : Bool) : Nil
-        specific6 = params.extras6
-        unless v6_only
-          params.extras4.each { |text| IpPool.reserve_in(conn, host.id, vm_id, text, false, mac, same_vlan) }
-          (params.count4 - params.extras4.size).times { IpPool.reserve_in(conn, host.id, vm_id, nil, false, mac, same_vlan) }
-        end
-        specific6.each { |text| IpPool.reserve_ipv6_in(conn, host.id, vm_id, text, same_vlan) }
-        (params.count6 - specific6.size).times { IpPool.reserve_ipv6_in(conn, host.id, vm_id, nil, same_vlan) }
-      end
-
-      private def self.validate_sizes(params : CreateParams) : Nil
-        raise ValidationError.new("vCPUs must be between 1 and #{MAX_VCPUS}") unless params.vcpus >= 1 && params.vcpus <= MAX_VCPUS
-        raise ValidationError.new("RAM must be at least #{MIN_RAM_MB} MB") if params.ram_mb < MIN_RAM_MB
-        raise ValidationError.new("disk must be at least #{MIN_DISK_GB} GB") if params.disk_gb < MIN_DISK_GB
-      end
-
-      private def self.resolve_keys(ids : Array(Int64)?) : Array(SSHKeys::Key)
-        all = SSHKeys.all
-        return all unless ids
-        ids.uniq.map { |id| all.find { |key| key.id == id } || raise ValidationError.new("SSH key #{id} doesn't exist") }
-      end
-
-      private def self.resolve_image(image_id : Int64?, host : Host, os : String? = nil, keep : Int64? = nil) : Image
-        arch = Images.arch_for(host)
-        image = if os_id = os.try(&.strip.presence)
-                  choice = Systems.find?(os_id) || raise ValidationError.new("there's no operating system called #{os_id}. List them with GET /api/v1/os")
-                  found = Images.for_os_any?(choice.id, arch) || raise ValidationError.new("#{choice.label} isn't available for #{arch} hosts like #{host.name}")
-                  check_turned_on!(found, keep)
-                  found
-                elsif image_id
-                  found = Images.find?(image_id) || raise ValidationError.new("there's no image with that id")
-                  check_turned_on!(found, keep)
-                  found
-                else
-                  Images.default_for(arch) || raise ValidationError.new("there's no enabled #{arch} image to create the VM from")
-                end
-        check_os_support!(host, image)
-        image
-      end
-
       def self.check_turned_on!(image : Image, keep : Int64? = nil) : Nil
-        return if image.enabled? || image.id == keep
-        raise ValidationError.new("#{Images.label_for(image)} is turned off. Turn it on under Images or pick a different system")
+        ProvisionSpec.new.check_turned_on!(image, keep)
       end
 
       def self.check_os_support!(host : Host, image : Image) : Nil
-        label = Images.label_for(image)
-        if image.custom? && !host.supports?("images")
-          raise ValidationError.new("update #{host.name} first, its agent is too old to download your own images like #{label}")
-        end
-        return if image.family == "ubuntu"
-        return if host.supports?("os_profiles")
-        raise ValidationError.new("update #{host.name} first, its agent is too old to make anything but Ubuntu VMs, so it can't use #{label}")
-      end
-
-      private def self.check_ip_version!(params : CreateParams) : Nil
-        unless IP_VERSIONS.includes?(params.ip_version)
-          raise ValidationError.new("ip_version must be both, ipv4 or ipv6")
-        end
-        if params.ip_version == "ipv6" && params.address.presence
-          raise ValidationError.new("IPv6-only VMs don't get an IPv4 address, so leave it empty")
-        end
-        if params.ip_version == "ipv4" && params.address6.presence
-          raise ValidationError.new("IPv4-only VMs don't get an IPv6 address, so leave it empty")
-        end
-        if (wanted = params.address6.presence) && !IPv6.valid?(wanted)
-          raise ValidationError.new("#{wanted.strip} isn't an IPv6 address")
-        end
-        check_extras!(params)
-      end
-
-      private def self.check_extras!(params : CreateParams) : Nil
-        raise ValidationError.new("the number of extra IPv4 addresses can't be negative") if params.extra_ipv4 < 0
-        raise ValidationError.new("the number of extra IPv6 addresses can't be negative") if params.extra_ipv6 < 0
-        params.extra_addresses.each do |text|
-          raise ValidationError.new("#{text.strip.inspect} isn't an IP address") unless IPv6.normalize_any(text)
-        end
-        if params.extra_addresses.compact_map { |text| IPv6.normalize_any(text) }.uniq.size != params.extra_addresses.size
-          raise ValidationError.new("each extra address can only be listed once")
-        end
-        if params.ip_version == "ipv6" && params.count4 > 0
-          raise ValidationError.new("IPv6-only VMs don't get IPv4 addresses at first. Pick both, or add IPv4 addresses once the VM is running")
-        end
-        if params.ip_version == "ipv4" && params.count6 > 0
-          raise ValidationError.new("IPv4-only VMs don't get IPv6 addresses. Pick both to give it extra IPv6 addresses")
-        end
-        main4 = params.address.presence.try { |text| IPv6.normalize_any(text) }
-        if main4 && params.extras4.includes?(main4)
-          raise ValidationError.new("#{main4} is already the main address, so it can't be an extra one too")
-        end
-        main6 = params.address6.presence.try { |text| IPv6.normalize_any(text) }
-        if main6 && params.extras6.includes?(main6)
-          raise ValidationError.new("#{main6} is already the IPv6 address, so it can't be an extra one too")
-        end
-        total = (params.ip_version == "both" ? 2 : 1) + params.count4 + params.count6
-        if total > Networking::MAX_ADDRESSES
-          raise ValidationError.new("a VM can have at most #{Networking::MAX_ADDRESSES} addresses")
-        end
+        ProvisionSpec.new.check_os_support!(host, image)
       end
 
       def self.bridge_for(host : Host) : String
@@ -485,56 +210,6 @@ module Hotdish
 
       def self.prepare_ipv6(host : Host, network : HostTypes::NetworkSpec, reporter : Jobs::Reporter) : Nil
         Networking.prepare_ipv6(host, network, reporter)
-      end
-
-      private def self.build_spec(name : String, params : CreateParams, host : Host, image : Image, network : HostTypes::NetworkSpec, keys : Array(SSHKeys::Key), chosen : Array(Script), firewalls : Array(Firewalls::Firewall)) : HostTypes::ProvisionSpec
-        scripts = [] of HostTypes::StartupScript
-        if params.baseline
-          baseline = Scripts.baseline
-          scripts << HostTypes::StartupScript.new(baseline.name, baseline.body)
-        end
-        chosen.each { |script| scripts << HostTypes::StartupScript.new(script.name, script.body) }
-        image_spec = Images.to_spec(image)
-        limits = Limits.for_name(name)
-        Limits.check_host!(host, limits)
-        HostTypes::ProvisionSpec.new(
-          name: name,
-          vcpus: params.vcpus,
-          ram_mb: params.ram_mb,
-          disk_gb: params.disk_gb,
-          image: image_spec,
-          network: network,
-          username: image_spec.username,
-          ssh_keys: keys.map(&.public_key),
-          hotdish_public_key: Keys.ssh_public_key,
-          tailscale_auth_key: nil,
-          startup_scripts: scripts,
-          virt_type: Settings.string("host.virt_type"),
-          firewall_rules: Firewalls::Repo.rules_for(firewalls.map(&.id)).try { |rules| rules.map(&.to_host).uniq },
-          limits: limits.none? ? nil : limits,
-          watchdog: Settings.bool("vm.watchdog"),
-          cpu_mode: HostDefaults.cpu_mode(host.id),
-          return_memory: HostDefaults.return_memory?(host.id)
-        )
-      end
-
-      private def self.abort_create(vm_id : Int64) : Nil
-        Hotdish.db.transaction do |conn|
-          IpPool.release_in(conn, vm_id)
-          conn.exec("DELETE FROM vms WHERE id = ?", vm_id)
-        end
-      end
-
-      private def self.enqueue_create(host : Host, vm_id : Int64, spec : HostTypes::ProvisionSpec, address : IpPool::Address, networks : Array(PrivateNetworks::Network), actor : Audit::Actor, note : String? = nil) : Int64
-        params = {"image" => spec.image.name, "address" => address.address, "vcpus" => spec.vcpus.to_s, "ram_mb" => spec.ram_mb.to_s, "disk_gb" => spec.disk_gb.to_s}
-        spec.network.ipv6.try { |extra| params["ipv6"] = extra.address }
-        params["extra_addresses"] = spec.network.extra.map(&.address).join(",") unless spec.network.extra.empty?
-        params["private_network_ids"] = networks.map(&.id).join(",") unless networks.empty?
-        enqueue_claimed("vm.create", host, vm_id, spec.name, actor, params.merge(create_extras(address, networks))) do |reporter|
-          note.try { |text| reporter.log(text) }
-          run_create(host, vm_id, spec, address, actor, reporter)
-          join_private_networks(vm_id, networks, actor, reporter)
-        end
       end
 
       def self.enqueue_claimed(kind : String, host : Host, vm_id : Int64, name : String, actor : Audit::Actor, params : Hash(String, String), slots : Array(Int64)? = nil, &block : Jobs::DatabaseReporter -> Nil) : Int64
@@ -553,112 +228,8 @@ module Hotdish
         end
       end
 
-      private def self.run_create(host : Host, vm_id : Int64, spec : HostTypes::ProvisionSpec, address : IpPool::Address, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
-        complete_create(vm_id, spec.name, address.id, address.address, actor, reporter) do
-          key = Tailscale.auth_key_for(spec.name)
-          reporter.log("no Tailscale key is set, so #{spec.name} won't join the tailnet") unless key
-          network = Vlans.network_for(host, spec.network, address.vlan, reporter)
-          prepare_ipv6(host, network, reporter)
-          final_spec = spec.copy_with(tailscale_auth_key: key, network: network)
-          uuid = host.provision(final_spec, reporter)
-          after_provision(host, vm_id, network, reporter)
-          uuid
-        end
-      end
-
-      private def self.after_provision(host : Host, vm_id : Int64, network : HostTypes::NetworkSpec, reporter : Jobs::Reporter) : Nil
-        created = Repo.find?(vm_id) || return
-        CachedImages.note_image_id(host.id, created.image_id)
-        finish_extras(host, created, network, reporter, true)
-      end
-
       def self.complete_create(vm_id : Int64, name : String, address_id : Int64?, address : String, actor : Audit::Actor, reporter : Jobs::Reporter, & : -> String) : Nil
         FinishCreate.new(vm_id, name, address_id, address, actor, reporter).call { yield }
-      end
-
-      private def self.begin_removal(vm : VM, actor : Audit::Actor, kind : String, done_action : String) : Int64
-        host = host_for(vm)
-        previous = vm.status
-        Repo.set_status(vm.id, "deleting")
-        begin
-          enqueue_removal(vm, host, actor, kind, done_action)
-        rescue error
-          Repo.set_status(vm.id, previous)
-          raise error
-        end
-      end
-
-      private def self.enqueue_removal(vm : VM, host : Host, actor : Audit::Actor, kind : String, done_action : String) : Int64
-        enqueue_claimed(kind, host, vm.id, vm.name, actor, {} of String => String) do |reporter|
-          run_removal(vm, host, actor, done_action, reporter)
-        end
-      end
-
-      private def self.run_removal(vm : VM, host : Host, actor : Audit::Actor, done_action : String, reporter : Jobs::Reporter) : Nil
-        begin
-          drop_snapshots(host, vm, reporter)
-          reporter.phase("removing the VM and its disk")
-          begin
-            host.remove_domain(vm.name)
-          rescue Host::NotFound
-            reporter.log("#{vm.name} isn't on the host anymore, nothing to remove there")
-          end
-          remove_tailscale_device(vm, reporter)
-          forget_known_hosts(vm, reporter)
-          reporter.phase("releasing its address")
-          Hotdish.db.transaction do |conn|
-            IpPool.release_in(conn, vm.id)
-            conn.exec("DELETE FROM vms WHERE id = ?", vm.id)
-          end
-          Events.publish("vm:#{vm.name}", "deleted", {name: vm.name})
-          Audit.record(done_action, actor, vm.name, {"host" => host.name})
-          Vlans.cleanup_unused(host.id, actor)
-        rescue error
-          Repo.set_status(vm.id, "failed")
-          Audit.record(done_action, actor, vm.name, {"error" => error.message.to_s}, Audit::Result::Failed)
-          raise error
-        end
-      end
-
-      private def self.drop_snapshots(host : Host, vm : VM, reporter : Jobs::Reporter) : Nil
-        host.delete_all_snapshots(vm.name, reporter)
-      rescue Host::NotFound
-      rescue error
-        Log.warn { "couldn't delete #{vm.name}'s snapshots before removing it: #{error.message}" }
-        reporter.log("couldn't delete #{vm.name}'s snapshots, carrying on: #{error.message}")
-      end
-
-      private def self.remove_tailscale_device(vm : VM, reporter : Jobs::Reporter) : Nil
-        client = Tailscale.client?
-        return unless client
-        if device_id = vm.tailscale_device_id
-          client.delete_device(device_id)
-          reporter.log("deleted #{vm.name}'s Tailscale device")
-          return
-        end
-        tailscale_ip = vm.tailscale_ip
-        device = client.find_by_hostname(vm.name)
-        if device && tailscale_ip && device.addresses.includes?(tailscale_ip)
-          client.delete_device(device.id)
-          reporter.log("deleted #{vm.name}'s Tailscale device")
-        elsif device
-          reporter.log("there's a Tailscale device named #{vm.name} but it doesn't have this VM's address, so it was left alone")
-        else
-          reporter.log("no Tailscale device named #{vm.name} to delete")
-        end
-      rescue error
-        reporter.log("couldn't delete #{vm.name}'s Tailscale device: #{error.message}")
-      end
-
-      private def self.forget_known_hosts(vm : VM, reporter : Jobs::Reporter) : Nil
-        path = Keys.known_hosts_path
-        return unless File.exists?(path)
-        ([vm.tailscale_ip] + Repo.addresses(vm.id).map(&.address)).compact.uniq.each do |address|
-          Shell.run("ssh-keygen", ["-R", address, "-f", path])
-        end
-        File.delete?("#{path}.old")
-      rescue error
-        reporter.log("couldn't clean #{vm.name} out of known_hosts: #{error.message}")
       end
     end
   end
