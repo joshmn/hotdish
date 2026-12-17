@@ -1,3 +1,4 @@
+require "./repository"
 require "./service"
 require "./guest_os"
 require "./iso_agent"
@@ -220,10 +221,12 @@ module Hotdish
           raise ValidationError.new("a VM named #{name} already exists") if conn.query_one?("SELECT 1 FROM vms WHERE name = ?", name, as: Int32)
           row_id, provider_mac = IpPool.pick(conn, host.id, params.address)
           new_mac = provider_mac || Service.unique_mac(conn)
-          id = conn.exec(<<-SQL, host.id, name, new_mac, image.id, params.protected ? 1 : 0, params.vcpus, params.ram_mb, params.disk_gb).last_insert_id
-            INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, username)
-            VALUES (?, ?, ?, ?, NULL, 0, ?, ?, ?, ?, 'running', 'provisioning', '')
-            SQL
+          row = Repository::NewVM.new(
+            host_id: host.id, name: name, mac: new_mac, image_id: image.id,
+            vcpus: params.vcpus, ram_mb: params.ram_mb, disk_gb: params.disk_gb,
+            baseline: false, protected: params.protected
+          )
+          id = Repository.new(conn).insert(row)
           CreatedWith.record(conn, id)
           Limits.store(conn, id, limits)
           conn.exec(<<-SQL, id, iso.id, iso.name, drivers.try(&.id), drivers.try(&.name), firmware, system.windows ? 1 : 0, tpm ? 1 : 0, system.osinfo)
