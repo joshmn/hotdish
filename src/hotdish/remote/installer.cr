@@ -1,3 +1,4 @@
+require "./install_command"
 require "process"
 require "./remote"
 require "./enrollment"
@@ -222,13 +223,7 @@ module Hotdish
       end
 
       def self.choice_flags : Array(String)
-        flags = [] of String
-        flags << "--no-tailscale-ssh" unless HostHardening::Policy.tailscale_ssh?
-        choices = HostHardening::Policy.panel_choices
-        flags << "--no-auto-updates" unless choices.updates
-        flags << "--no-time-sync" unless choices.time_sync
-        flags << "--no-libvirt-guests" unless choices.libvirt_guests
-        flags
+        InstallCommand.new.choice_flags
       end
 
       def stage(ssh : Ssh) : Nil
@@ -247,8 +242,7 @@ module Hotdish
       end
 
       def self.as_root(username : String, argv : Array(String)) : String
-        command = argv.map { |part| Process.quote_posix(part) }.join(" ")
-        username == "root" ? command : "sudo -n #{command}"
+        InstallCommand.new.as_root(username, argv)
       end
 
       def put_file(ssh : Ssh, path : String, content : String) : Nil
@@ -336,26 +330,11 @@ module Hotdish
       end
 
       def self.env_file(lines : Array(String)) : String
-        lines.map do |line|
-          key, _, value = line.partition('=')
-          "#{key}=#{Process.quote_posix(value)}\n"
-        end.join
+        InstallCommand.new.env_file(lines)
       end
 
       def self.install_command(stage : String, username : String, panel_url : String, bridge : String, flags : Array(String) = [] of String) : String
-        script = "set -a; . \"$1\"; set +a; shift; exec bash \"$@\""
-        parts = [
-          "bash", "-c", script, "hotdish-install",
-          "#{stage}/env", "#{stage}/deploy/install.sh",
-          "--role", "agent",
-          "--binary", "#{stage}/hotdish",
-          "--deploy-dir", "#{stage}/deploy",
-          "--panel", panel_url,
-          "--bridge", bridge,
-          "--no-harden",
-        ] + flags
-        quoted = parts.map { |part| Process.quote_posix(part) }.join(" ")
-        username == "root" ? quoted : "sudo -n #{quoted}"
+        InstallCommand.new.install_command(stage, username, panel_url, bridge, flags)
       end
 
       def run_install(ssh : Ssh, bridge : String, secrets : Array(String)) : Nil
