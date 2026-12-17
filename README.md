@@ -141,7 +141,7 @@ Your hosts then get installed with `--role agent`. On the panel's Hosts page, Ad
 
 Hot Dish also...
 
-* Backs VMs up to any S3-compatible bucket encrypted on the host. Between full copies it only uploads what changed and it runs a restore drill every 30 days by default so you find out a backup is bad before you need it. Under the covers it's libvirt's own backup API (`virsh backup-begin` with checkpoints, so QEMU tracks which blocks changed), compressed with zstd and encrypted with age before anything leaves the host.
+* Backs VMs up to any S3-compatible bucket encrypted on the host. Between full copies it only uploads what changed, and you can turn on restore drills for a VM so you find out a backup is bad before you need it. Under the covers it's libvirt's own backup API (`virsh backup-begin` with checkpoints, so QEMU tracks which blocks changed), compressed with zstd and encrypted with age before anything leaves the host.
 * Restores as a new VM or over the old one, on the same host or a different one
 * Takes snapshots, by click or on a schedule, for a quick rollback on the same host
 * Moves VMs between your hosts, snapshots and all

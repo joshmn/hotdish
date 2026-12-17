@@ -93,7 +93,7 @@ module Hotdish
             INSERT INTO vms (host_id, name, uuid, mac, image_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, username, origin)
             VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?, 0, ?, 'ready', ?, 'adopted')
             SQL
-          conn.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", id)
+          conn.exec(Backups::Schedule::INSERT_SQL, id)
           id
         end
       end

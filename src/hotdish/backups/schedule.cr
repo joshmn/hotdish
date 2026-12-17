@@ -28,8 +28,12 @@ module Hotdish
       WEEKDAYS       = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
       GROUPS         = ["timing", "retention", "size_limit", "full_every", "copy"]
 
+      DRILL_DAYS = 0
+
+      INSERT_SQL = "INSERT INTO backup_schedules (vm_id, drill_interval_days) VALUES (?, #{DRILL_DAYS})"
+
       def self.default(vm_id : Int64) : Schedule
-        new(vm_id, "daily", 3, 0, 7, 4, 30, nil, 0, nil, nil, false, false, false).resolved
+        new(vm_id, "daily", 3, 0, 7, 4, DRILL_DAYS, nil, 0, nil, nil, false, false, false).resolved
       end
 
       def self.from_rs(rs : DB::ResultSet) : Schedule

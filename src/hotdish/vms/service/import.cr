@@ -221,7 +221,7 @@ module Hotdish
             SQL
           CreatedWith.record(conn, id)
           Limits.store(conn, id, HostTypes::VmLimits.new)
-          conn.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", id)
+          conn.exec(Backups::Schedule::INSERT_SQL, id)
           look.disks.skip(1).each do |disk|
             conn.exec("INSERT INTO vm_disks (vm_id, name, target, size_gb, formatted) VALUES (?, ?, ?, ?, 1)", id, data_disk_name(disk), disk.target, gigabytes(disk.bytes))
           end

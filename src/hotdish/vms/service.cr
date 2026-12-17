@@ -363,7 +363,7 @@ module Hotdish
             IpPool.reserve_ipv6_in(conn, host.id, id, params.address6, same_vlan)
           end
           reserve_extras(conn, host, id, new_mac, params, same_vlan, v6_only)
-          conn.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", id)
+          conn.exec(Backups::Schedule::INSERT_SQL, id)
           {id, reserved, new_mac}
         end
       rescue error : SQLite3::Exception

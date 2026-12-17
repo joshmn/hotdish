@@ -262,6 +262,7 @@ describe "backups presenter" do
     schedule = Hotdish::Backups::Schedule.new(1_i64, "weekly", 3, 1, 7, 4, 30)
     Hotdish::Web::Presenters::BackupsPresenter.retention_text(Hotdish::Backups::Schedule.new(1_i64, "daily", 3, 1, 1, 0, 0, nil, 1, 30)).should eq("Keeps the newest backup, plus the newest from each of the last 1 day and 1 month that have one. Anything older than 30 days is deleted, except the newest.")
     Hotdish::Web::Presenters::BackupsPresenter.size_text(Hotdish::Backups::Schedule.new(1_i64, "daily", 3, 1, 7, 4, 0, nil, 0, nil, 100), 5_i64 * Hotdish::Backups::GIB).should eq("Capped at 100 GB in S3. Using 5 GB now.")
-    Hotdish::Web::Presenters::BackupsPresenter.drill_text(Hotdish::Backups::Schedule.default(1_i64)).should eq("Restore drills run every 30 days.")
+    Hotdish::Web::Presenters::BackupsPresenter.drill_text(Hotdish::Backups::Schedule.default(1_i64)).should eq("Restore drills are off.")
+    Hotdish::Web::Presenters::BackupsPresenter.drill_text(Hotdish::Backups::Schedule.default(1_i64).copy_with(drill_interval_days: 30)).should eq("Restore drills run every 30 days.")
   end
 end

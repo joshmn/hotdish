@@ -420,7 +420,7 @@ describe Hotdish::Backups::Service do
       schedule.hour.should eq(3)
       schedule.keep_daily.should eq(7)
       schedule.keep_weekly.should eq(4)
-      schedule.drill_interval_days.should eq(30)
+      schedule.drill_interval_days.should eq(0)
       updated = Hotdish::Backups::Schedules.update(vm_id, "weekly", 5, 2, 10, 6, 14, actor)
       updated.summary.should eq("Tuesdays at 05:00")
       Hotdish::Backups::Schedules.for_vm(vm_id).keep_daily.should eq(10)

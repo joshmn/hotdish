@@ -513,7 +513,7 @@ module Hotdish
           INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, notes)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 'provisioning', ?)
           SQL
-        Hotdish.db.writer.exec("INSERT INTO backup_schedules (vm_id) VALUES (?)", vm_id)
+        Hotdish.db.writer.exec(Schedule::INSERT_SQL, vm_id)
         username = source.try(&.username).presence || VMs::Images.find?(image_id).try { |image| VMs::Images.username_for(image) } || Settings.string("vm.username")
         Hotdish.db.writer.exec("UPDATE vms SET username = ? WHERE id = ?", username, vm_id)
         Hotdish.db.writer.exec("UPDATE vms SET created_with = ? WHERE id = ?", VMs::CreatedWith.snapshot(host_id), vm_id)
