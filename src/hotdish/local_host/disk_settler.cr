@@ -71,7 +71,9 @@ module Hotdish
 
       def settle_before_removal(name : String) : Nil
         return if DiskPlaces.for(name).empty?
-        Virsh.ignoring_not_running(Virsh.run(["destroy", name]))
+        result = Virsh.run(["destroy", name])
+        return if Virsh.not_found?(result.stderr)
+        Virsh.ignoring_not_running(result)
         settle_disks(name)
       end
 
