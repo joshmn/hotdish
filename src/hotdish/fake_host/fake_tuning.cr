@@ -42,7 +42,7 @@ module Hotdish
     end
 
     def with_crashes(stats : Array(HostTypes::DomainStats)) : Array(HostTypes::DomainStats)
-      crashes = @mutex.synchronize { @domains.transform_values(&.crash) }
+      crashes = @fake.mutex.synchronize { @fake.domains.transform_values(&.crash) }
       stats.map do |entry|
         found = crashes[entry.name]?
         found ? entry.copy_with(crash_at: found[0], crash_kind: found[1]) : entry
@@ -77,7 +77,7 @@ module Hotdish
     end
 
     def fake_saved_setup(name : String, domain : FakeDomain) : HostTypes::VmSetup
-      targets = @mutex.synchronize { @data_disks[name]?.try(&.values.map(&.target)) || [] of String }
+      targets = @fake.mutex.synchronize { @fake.data_disks[name]?.try(&.values.map(&.target)) || [] of String }
       domain.saved_setup(targets, numa_nodes)
     end
 

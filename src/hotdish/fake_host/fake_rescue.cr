@@ -10,8 +10,8 @@ module Hotdish
       raise Error.new("#{name} is still running. shut it down before booting the rescue system") if domain.up?
       raise Error.new("the rescue system boots from the #{spec.image.name} image, and that image isn't on #{@name} yet. Refresh images on #{@name}, then try again") if spec.image.path.empty?
       LocalHost::RescueSeed.render(name, spec, "0a1b2c")
-      original = @mutex.synchronize { @rescues[name]? } || "<domain type='kvm'><name>#{name}</name></domain>"
-      @mutex.synchronize { @rescues[name] = original }
+      original = @fake.mutex.synchronize { @rescues[name]? } || "<domain type='kvm'><name>#{name}</name></domain>"
+      @fake.mutex.synchronize { @rescues[name] = original }
       reporter.phase("preparing the rescue system")
       nap(0.5)
       reporter.phase("switching #{name} to the rescue system")
@@ -37,7 +37,7 @@ module Hotdish
         domain.state = HostTypes::DomainState::ShutOff
         domain.console << "[   99.000000] reboot: Power down\r\n"
       end
-      @mutex.synchronize { @rescues.delete(name) }
+      @fake.mutex.synchronize { @rescues.delete(name) }
       reporter.log("removed the rescue system. #{name} boots from its own disk again")
       if start
         reporter.phase("starting #{name}")
@@ -46,7 +46,7 @@ module Hotdish
     end
 
     def rescue?(name : String) : Bool
-      @mutex.synchronize { @rescues.has_key?(name) }
+      @fake.mutex.synchronize { @rescues.has_key?(name) }
     end
 
     private def boot_fake_rescue(name : String, domain : FakeDomain, reporter : Jobs::Reporter) : Nil

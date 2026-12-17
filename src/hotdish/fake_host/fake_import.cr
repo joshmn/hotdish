@@ -4,7 +4,7 @@ module Hotdish
   class FakeHost < Host
     def import_survey(names : Array(String)) : HostTypes::ImportSurvey
       looks = names.compact_map do |name|
-        found = @mutex.synchronize { @domains[name]? }
+        found = @fake.mutex.synchronize { @fake.domains[name]? }
         next unless found
         info = found.to_info
         up = info.state.up?
@@ -26,7 +26,7 @@ module Hotdish
     end
 
     def import_domain(spec : HostTypes::ImportSpec, reporter : Jobs::Reporter) : String
-      found = @mutex.synchronize { @domains[spec.name]? } || raise NotFound.new("no VM named #{spec.name} on #{@name}")
+      found = @fake.mutex.synchronize { @fake.domains[spec.name]? } || raise NotFound.new("no VM named #{spec.name} on #{@name}")
       raise Error.new("#{spec.name} changed since you looked at it, look again") unless found.uuid == spec.uuid
       spec.disks.reject(&.source).each do |disk|
         label = "copying #{disk.target} while #{spec.name} keeps running"
@@ -38,12 +38,12 @@ module Hotdish
         end
         reporter.log("#{disk.target} is copied, switching #{spec.name} over to the copy")
       end
-      @mutex.synchronize { found.autostart = true }
+      @fake.mutex.synchronize { found.autostart = true }
       "<domain type='kvm'><name>#{spec.name}</name><uuid>#{spec.uuid}</uuid></domain>"
     end
 
     def import_revert(name : String, xml : String) : Nil
-      @mutex.synchronize { @domains[name]? } || raise NotFound.new("no VM named #{name} on #{@name}")
+      @fake.mutex.synchronize { @fake.domains[name]? } || raise NotFound.new("no VM named #{name} on #{@name}")
     end
   end
 end

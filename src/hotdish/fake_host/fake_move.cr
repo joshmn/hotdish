@@ -43,7 +43,7 @@ module Hotdish
     end
 
     def staged?(name : String) : Bool
-      @mutex.synchronize { @staged.has_key?(name) }
+      @fake.mutex.synchronize { @staged.has_key?(name) }
     end
 
     def move_info : HostTypes::MoveInfo
@@ -55,13 +55,13 @@ module Hotdish
       raise Error.new(move_too_old) unless move_ready
       domain = fetch(name)
       files = fake_files(domain)
-      snapshots = @mutex.synchronize { domain.snapshots.map { |info| HostTypes::MoveSnapshot.new(info.name, "<domainsnapshot><name>#{info.name}</name><creationTime>#{info.created_at}</creationTime></domainsnapshot>") } }
+      snapshots = @fake.mutex.synchronize { domain.snapshots.map { |info| HostTypes::MoveSnapshot.new(info.name, "<domainsnapshot><name>#{info.name}</name><creationTime>#{info.created_at}</creationTime></domainsnapshot>") } }
       main = files.select { |file| file.drive == "vda" }.last
       HostTypes::MoveSource.new(fake_xml(domain), main.path, "qcow2", main.bytes, domain.disk_gb * GIB_BYTES, nil, files, snapshots)
     end
 
     def fake_files(domain : FakeDomain) : Array(HostTypes::MoveFile)
-      snapshots = @mutex.synchronize { domain.snapshots.map(&.name) }
+      snapshots = @fake.mutex.synchronize { domain.snapshots.map(&.name) }
       drives = [{"vda", "#{domain.name}.qcow2", fake_bytes(domain), domain.disk_gb * GIB_BYTES}]
       data_disks(domain.name).to_a.sort_by { |(_, disk)| disk.target }.each do |disk_name, disk|
         drives << {disk.target, "#{domain.name}_#{disk_name}.qcow2", {disk.size_gb * GIB_BYTES // 16, 1024_i64 * 1024}.max, disk.size_gb * GIB_BYTES}
@@ -105,7 +105,7 @@ module Hotdish
           file.name == move_corrupt ? file.copy_with(sha256: Digest::SHA256.hexdigest("corrupt #{file.name}")) : file
         end
         if copied = payload.domain
-          @mutex.synchronize do
+          @fake.mutex.synchronize do
             @staged[request.vm_name] = copied
             @staged_disks[request.vm_name] = payload.data_disks
           end
@@ -142,7 +142,7 @@ module Hotdish
                   request.files.each do |file|
                     raise Error.new("#{file.path} isn't one of #{request.vm_name}'s disk files, refusing to send it") unless known.includes?(file.name)
                   end
-                  @mutex.synchronize { @sent_files << request.files.map(&.name) }
+                  @fake.mutex.synchronize { @sent_files << request.files.map(&.name) }
                   files = request.files.map { |file| HostTypes::MoveFileTransfer.new(file.name, file.bytes, Digest::SHA256.hexdigest("#{file.name}:#{file.bytes}")) }
                 end
                 files.empty? ? fake_bytes(domain) : files.sum(0_i64, &.bytes)
@@ -173,8 +173,8 @@ module Hotdish
       fail_move!("place")
       name = request.vm_name
       raise Error.new("#{@name} already has a VM named #{name}") if domain(name)
-      staged = @mutex.synchronize { @staged.delete(name) } || raise Error.new("the copy of #{name}'s disk isn't on #{@name}, so there is nothing to set up")
-      staged_disks = @mutex.synchronize { @staged_disks.delete(name) } || {} of String => FakeDataDisk
+      staged = @fake.mutex.synchronize { @staged.delete(name) } || raise Error.new("the copy of #{name}'s disk isn't on #{@name}, so there is nothing to set up")
+      staged_disks = @fake.mutex.synchronize { @staged_disks.delete(name) } || {} of String => FakeDataDisk
       unless request.files.empty?
         drives = request.files.map(&.drive).uniq
         wanted = staged_disks.values.map(&.target)
@@ -192,9 +192,9 @@ module Hotdish
         created = snapshot.xml.match(/<creationTime>(\d+)<\/creationTime>/).try(&.[1].to_i64) || 0_i64
         placed.snapshots << HostTypes::SnapshotInfo.new(snapshot.name, "", created, "shutoff", 0_i64)
       end
-      @mutex.synchronize do
-        @data_disks[name] = staged_disks.transform_values(&.copy_with(live: false)) unless staged_disks.empty?
-        @domains[name] = placed
+      @fake.mutex.synchronize do
+        @fake.data_disks[name] = staged_disks.transform_values(&.copy_with(live: false)) unless staged_disks.empty?
+        @fake.domains[name] = placed
         @bridges[name] = network.bridge
       end
       placed.uuid
@@ -203,14 +203,14 @@ module Hotdish
     def move_discard(name : String, domain : Bool, files : Array(String)? = nil) : Nil
       raise Error.new(move_too_old) unless move_ready
       fail_move!("discard")
-      @mutex.synchronize do
+      @fake.mutex.synchronize do
         @discarded << {name, domain}
         files.try { |list| @discarded_files.concat(list) }
         @staged.delete(name)
         @staged_disks.delete(name)
         if domain
-          @domains.delete(name)
-          @data_disks.delete(name)
+          @fake.domains.delete(name)
+          @fake.data_disks.delete(name)
         end
       end
     end
