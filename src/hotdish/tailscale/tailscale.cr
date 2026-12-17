@@ -5,10 +5,6 @@ module Hotdish
   module Tailscale
     Log = ::Log.for("tailscale")
 
-    @@client : Client? = nil
-    @@signature : String? = nil
-    @@mutex = Mutex.new
-
     class_property client_override : Client? = nil
 
     def self.oauth_configured? : Bool
@@ -24,14 +20,7 @@ module Hotdish
       return if client_id.empty? || client_secret.empty?
       tailnet = Settings.string("tailscale.tailnet")
       tailnet = "-" if tailnet.empty?
-      signature = "#{client_id}\n#{client_secret}\n#{tailnet}"
-      @@mutex.synchronize do
-        unless @@signature == signature && @@client
-          @@client = Client.new(client_id, client_secret, tailnet)
-          @@signature = signature
-        end
-        @@client
-      end
+      Hotdish.application.tailscale.fetch(client_id, client_secret, tailnet)
     end
 
     def self.auth_key_for(vm_name : String) : String?

@@ -53,6 +53,16 @@ describe Hotdish::Application do
     right.pending_notifications.should be_empty
   end
 
+  it "shares Tailscale clients within an application and refreshes them on credential changes" do
+    app = Hotdish::Application.new
+    other = Hotdish::Application.new
+    first = app.tailscale.fetch("id", "secret", "-")
+    app.tailscale.fetch("id", "secret", "-").should be(first)
+    app.tailscale.fetch("id", "new", "-").should_not be(first)
+    other.tailscale.fetch("id", "secret", "-").should_not be(first)
+    app.panel_node.should_not be(other.panel_node)
+  end
+
   it "runs shutdown once per application" do
     app = Hotdish::Application.new
     calls = 0
