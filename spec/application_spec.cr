@@ -29,6 +29,17 @@ describe Hotdish::Application do
     left.tickets.claim(ticket, 1_i64, 7_i64).should be_true
   end
 
+  it "keeps agent upgrades and console readers local to each application" do
+    left = Hotdish::Application.new
+    right = Hotdish::Application.new
+    left.agent.upgrading.set(true)
+    right.agent.upgrading.get.should be_false
+    left.realtime.consoles.should be(left.realtime.consoles)
+    left.realtime.consoles.should_not be(right.realtime.consoles)
+    left.realtime.started.swap(true).should be_false
+    right.realtime.started.get.should be_false
+  end
+
   it "runs shutdown once per application" do
     app = Hotdish::Application.new
     calls = 0

@@ -12,19 +12,13 @@ module Hotdish
     class NotFound < Error
     end
 
-    @@started = false
-
     def self.start : Nil
-      return if @@started
-      @@started = true
+      return if Hotdish.application.realtime.started.swap(true)
       Recordings.close_orphans
       Recordings.start_pruning
     end
 
     module Directory
-      @@consoles : ConsoleTails? = nil
-      @@spawner : Terminal::Spawner? = nil
-
       def self.target(name : String) : Target
         vm = VMs::Repo.find_by_name?(name) || raise NotFound.new("no VM named #{name}")
         host = Hosts.get?(vm.host_id) || raise NotFound.new("the host for #{name} isn't connected")
@@ -45,11 +39,11 @@ module Hotdish
       end
 
       def self.consoles : ConsoleTails
-        @@consoles ||= ConsoleTails.new(->(name : String) { console_reader(name) })
+        Hotdish.application.realtime.consoles
       end
 
       def self.spawner : Terminal::Spawner
-        @@spawner ||= Terminal::DefaultSpawner.new(Keys.ssh_private_key_path, Keys.known_hosts_path)
+        Hotdish.application.realtime.spawner
       end
 
       def self.vnc_opener(target : Target) : Vnc::Opener
