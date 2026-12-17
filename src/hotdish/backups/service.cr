@@ -496,7 +496,8 @@ module Hotdish
         known_image = source.try(&.image_id) || manifest.image.try { |image| Hotdish.db.reader.query_one?("SELECT id FROM images WHERE name = ?", image, as: Int64) }
         image_id = known_image || Hotdish.db.reader.query_one("SELECT id FROM images ORDER BY id LIMIT 1", as: Int64)
         check_arch(backup, known_image, source_host, host) unless host_id == backup.host_id
-        reasons = VMs::Capacity.check(host, vcpus, ram_mb, disk_gb + manifest_disks(backup).sum(0_i64) { |entry| gb_for(entry.virtual_size) })
+        wanted_gb = disk_gb + manifest_disks(backup).sum(0_i64) { |entry| gb_for(entry.virtual_size) }
+        reasons = VMs::Capacity.check(host, vcpus, ram_mb, wanted_gb)
         raise CapacityError.new(reasons.join(", ")) unless reasons.empty?
         cross = host_id != backup.host_id
         if cross && !host.restores_from_urls?
@@ -509,10 +510,14 @@ module Hotdish
         end
         mac = fresh_mac
         notes = "restored from #{backup.vm_name} backup #{Naming.timestamp(backup.started_time)}"
-        vm_id = Hotdish.db.writer.exec(<<-SQL, host_id, name, mac, image_id, source.try(&.script_id), source.try { |vm| vm.baseline ? 1 : 0 } || 1, source.try { |vm| vm.protected ? 1 : 0 } || 1, vcpus, ram_mb, disk_gb, notes).last_insert_id
-          INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, notes)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 'provisioning', ?)
-          SQL
+        vm_id = VMs::Capacity.lock.synchronize do
+          reasons = VMs::Capacity.check(host, vcpus, ram_mb, wanted_gb)
+          raise CapacityError.new(reasons.join(", ")) unless reasons.empty?
+          Hotdish.db.writer.exec(<<-SQL, host_id, name, mac, image_id, source.try(&.script_id), source.try { |vm| vm.baseline ? 1 : 0 } || 1, source.try { |vm| vm.protected ? 1 : 0 } || 1, vcpus, ram_mb, disk_gb, notes).last_insert_id
+            INSERT INTO vms (host_id, name, mac, image_id, script_id, baseline, protected, vcpus, ram_mb, disk_gb, desired_state, status, notes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 'provisioning', ?)
+            SQL
+        end
         Hotdish.db.writer.exec(Schedule::INSERT_SQL, vm_id)
         username = source.try(&.username).presence || VMs::Images.find?(image_id).try { |image| VMs::Images.username_for(image) } || Settings.string("vm.username")
         Hotdish.db.writer.exec("UPDATE vms SET username = ? WHERE id = ?", username, vm_id)

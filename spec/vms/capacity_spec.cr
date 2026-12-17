@@ -84,6 +84,40 @@ describe Hotdish::VMs::Capacity do
     Hotdish::VMs::Capacity.check(host, 1, 4400_i64, 5_i64).first.should contain("RAM")
   end
 
+  it "counts a VM still moving into the host until it has switched over" do
+    VMSpec.setup
+    Hotdish.db.writer.exec("INSERT INTO hosts (id, name, kind, status, address) VALUES (2, 'rack', 'remote', 'online', '198.51.100.20')")
+    Hotdish.db.writer.exec("INSERT INTO vms (host_id, name, mac, image_id, vcpus, ram_mb, disk_gb, status) VALUES (2, 'mover', '52:54:00:00:00:04', 1, 4, 8000, 50, 'ready')")
+    vm_id = Hotdish.db.reader.query_one("SELECT id FROM vms WHERE name = 'mover'", as: Int64)
+    Hotdish.db.writer.exec("INSERT INTO vm_disks (vm_id, name, target, size_gb) VALUES (?, 'data', 'vdb', 30)", vm_id)
+    Hotdish.db.writer.exec("INSERT INTO vm_moves (vm_id, vm_name, source_host_id, target_host_id) VALUES (?, 'mover', 2, 1)", vm_id)
+    pending = Hotdish::VMs::Capacity.pending(1_i64)
+    {pending.vcpus, pending.ram_mb, pending.disk_gb}.should eq({4, 8000_i64, 80_i64})
+    Hotdish::VMs::Capacity.pending(2_i64).vcpus.should eq(0)
+    host = VMSpec::StubHost.new(total_mb: 16384_i64)
+    Hotdish::VMs::Capacity.check(host, 1, 7000_i64, 5_i64).first.should contain("RAM")
+    Hotdish.db.writer.exec("UPDATE vm_moves SET state = 'failed'")
+    Hotdish::VMs::Capacity.check(host, 1, 7000_i64, 5_i64).should be_empty
+  end
+
+  it "makes a resize wait while another change holds the host's room" do
+    host = VMSpec.setup
+    VMSpec.seed_pool
+    vm, _ = Hotdish::VMs::Service.create(VMSpec.params("web01", protect: false), VMSpec.actor)
+    VMSpec.wait_idle
+    done = Channel(Nil).new
+    Hotdish::VMs::Capacity.lock.synchronize do
+      spawn do
+        Hotdish::VMs::Service.resize(Hotdish::VMs::Repo.find!(vm.id), 4, nil, nil, false, VMSpec.actor)
+        done.send(nil)
+      end
+      sleep 50.milliseconds
+      host.resources.should be_empty
+    end
+    done.receive
+    host.resources.should eq([{"web01", 4, nil}])
+  end
+
   it "reads capacity from the host" do
     host = VMSpec::StubHost.new(total_mb: 4096_i64)
     Hotdish::VMs::Capacity.check(host, 1, 1024_i64, 10_i64).should be_empty
