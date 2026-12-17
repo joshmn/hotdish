@@ -1,3 +1,4 @@
+require "./finish_create"
 require "./repository"
 require "../mac_address"
 require "./errors"
@@ -572,19 +573,7 @@ module Hotdish
       end
 
       def self.complete_create(vm_id : Int64, name : String, address_id : Int64?, address : String, actor : Audit::Actor, reporter : Jobs::Reporter, & : -> String) : Nil
-        uuid = yield
-        Hotdish.db.writer.exec("UPDATE vms SET uuid = ?, updated_at = unixepoch() WHERE id = ?", uuid, vm_id)
-        address_id.try { |id| IpPool.mark_used(id) }
-        IpPool.mark_reserved_used(vm_id)
-        reporter.phase("reading the VM's network info")
-        Repo.find?(vm_id).try { |created| refresh_guest_info(created) }
-        Repo.set_status(vm_id, "ready")
-        Firewalls::Service.after_create(vm_id, reporter)
-        Audit.record("vm.created", actor, name, {"uuid" => uuid, "address" => address})
-      rescue error
-        Repo.set_status(vm_id, "failed")
-        Audit.record("vm.created", actor, name, {"error" => error.message.to_s}, Audit::Result::Failed)
-        raise error
+        FinishCreate.new(vm_id, name, address_id, address, actor, reporter).call { yield }
       end
 
       private def self.begin_removal(vm : VM, actor : Audit::Actor, kind : String, done_action : String) : Int64
