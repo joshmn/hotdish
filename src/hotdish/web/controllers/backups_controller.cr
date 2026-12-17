@@ -7,7 +7,7 @@ require "../controller"
 require "../error_pages"
 require "../../backups/service"
 require "../../backups/scheduler"
-require "../../backups/pruner"
+require "../../backups/commands/delete"
 require "../presenters/backups_presenter"
 require "../presenters/backup_usage"
 require "../presenters/job_text"
@@ -221,7 +221,7 @@ module Hotdish
           return not_found unless backup && backup.kind != "database"
           back = safe_return(RequestData.form(context)["return"]?, Presenter.vm_tab_path(backup.vm_name))
           begin
-            delete_backup(backup, actor(context))
+            BK::Commands::Delete.new(backup, actor(context)).call
             redirect_with(context, back, "success", "Deleting the backup from #{timestamp(backup.started_at)}.")
           rescue ex : BK::Error
             redirect_with(context, back, "danger", Presenter.sentence(ex.message, "The backup wasn't deleted"))
@@ -362,20 +362,6 @@ module Hotdish
 
         alias BK = ::Hotdish::Backups
         alias Presenter = ::Hotdish::Web::Presenters::BackupsPresenter
-
-        private def delete_backup(backup : BK::Backup, actor : ::Hotdish::Audit::Actor) : Int64
-          raise BK::Error.new("only successful backups can be deleted") unless backup.restorable?
-          raise BK::Error.new("a restore, a drill or another delete is using this backup, wait for it to finish") if Presenter.in_use?(backup.id)
-          dependents = BK::Store.dependents(backup.id)
-          unless dependents.empty?
-            raise BK::Error.new("#{dependents.size} later #{dependents.size == 1 ? "backup builds" : "backups build"} on this one and can't be restored without it, so delete #{dependents.size == 1 ? "that one" : "those"} first")
-          end
-          target = BK::S3Targets.for_host(backup.host_id)
-          ::Hotdish::Audit.record("backup.delete", actor, target: "vm:#{backup.vm_name}", details: {"backup_id" => backup.id.to_s, "prefix" => backup.object_prefix})
-          ::Hotdish::Jobs.enqueue("backup_delete", host_id: backup.host_id, actor: actor, vm_id: backup.vm_id, params: {"backup_id" => backup.id.to_s}, subject: ::Hotdish::Jobs::Subject.backup(backup.id, backup.vm_name, backup.started_at)) do |reporter|
-            BK::Pruner.delete(::Hotdish::S3::Client.new(target), backup, reporter)
-          end
-        end
 
         private def missing_text(readiness : Presenter::Readiness) : String
           missing = [] of String

@@ -120,6 +120,15 @@ module Hotdish
           SQL
       end
 
+      def self.in_use?(backup_id : Int64) : Bool
+        jobs = Hotdish.db.reader.query_one(
+          "SELECT COUNT(*) FROM jobs WHERE kind IN ('restore', 'backup_delete') AND status IN ('queued', 'waiting', 'running') AND json_extract(params, '$.backup_id') = ?",
+          backup_id.to_s, as: Int64
+        )
+        drills = Hotdish.db.reader.query_one("SELECT COUNT(*) FROM drills WHERE backup_id = ? AND status = 'running'", backup_id, as: Int64)
+        jobs + drills > 0
+      end
+
       def self.deleting?(backup_id : Int64) : Bool
         Hotdish.db.reader.query_one("SELECT COUNT(*) FROM jobs WHERE kind = 'backup_delete' AND status IN ('queued', 'waiting', 'running') AND json_extract(params, '$.backup_id') = ?", backup_id.to_s, as: Int64) > 0
       end
