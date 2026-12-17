@@ -151,9 +151,10 @@ module Hotdish
       end
 
       private def self.candidate_for(host : Host, params : Requirements, source : CapacitySource) : Candidate?
+        queued = Capacity.pending(host.id, source == LIVE_CAPACITY ? host : nil)
         cap = source.call(host) || return
-        free = Capacity.free_ram_mb(cap) - Capacity.pending(host.id).ram_mb
-        Candidate.new(host, free, Capacity.evaluate(cap, params.vcpus, params.ram_mb, params.disk_gb, 0_i64, host.id), cap)
+        free = Capacity.free_ram_mb(cap) - queued.ram_mb
+        Candidate.new(host, free, Capacity.evaluate(cap, params.vcpus, params.ram_mb, params.disk_gb, queued: queued), cap)
       rescue Host::Error
         nil
       end
