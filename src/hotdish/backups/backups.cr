@@ -1,3 +1,4 @@
+require "../byte_size"
 require "log"
 require "../core"
 require "../s3/s3"
@@ -16,14 +17,7 @@ module Hotdish
     GIB = 1024_i64 * 1024 * 1024
 
     def self.human_bytes(value : Int) : String
-      units = ["B", "KiB", "MiB", "GiB", "TiB"]
-      size = value.to_f
-      unit = 0
-      while size >= 1024 && unit < units.size - 1
-        size /= 1024
-        unit += 1
-      end
-      unit == 0 ? "#{size.to_i} B" : "#{size.round(1)} #{units[unit]}"
+      ByteSize.binary(value)
     end
 
     def self.resolve_virt_type(virt_type : String) : String

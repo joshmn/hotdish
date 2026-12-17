@@ -1,3 +1,5 @@
+require "../byte_size"
+require "../duration_text"
 require "log"
 require "./ring_buffer"
 require "./store"
@@ -70,14 +72,7 @@ module Hotdish
     end
 
     def self.bytes_text(value : Int64) : String
-      units = ["B", "KB", "MB", "GB", "TB", "PB"]
-      size = value.to_f
-      unit = 0
-      while size >= 1024 && unit < units.size - 1
-        size /= 1024
-        unit += 1
-      end
-      unit == 0 ? "#{value} B" : "#{size.round(size < 10 ? 1 : 0).to_s.chomp(".0")} #{units[unit]}"
+      ByteSize.new(value).compact
     end
 
     def self.finite?(*values : Float64) : Bool
@@ -85,12 +80,7 @@ module Hotdish
     end
 
     def self.span_text(seconds : Int | Float) : String
-      total = seconds.to_i64
-      return "#{total}s" if total < 60
-      return "#{total // 60}m" if total < 3600
-      hours = total // 3600
-      minutes = (total % 3600) // 60
-      minutes == 0 ? "#{hours}h" : "#{hours}h #{minutes}m"
+      DurationText.new(seconds).short
     end
 
     def self.number_text(value : Float64) : String

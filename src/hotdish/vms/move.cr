@@ -1,3 +1,4 @@
+require "../byte_size"
 require "./guest_network"
 require "json"
 require "./service"
@@ -532,14 +533,7 @@ module Hotdish
       end
 
       def self.human_bytes(value : Int) : String
-        units = ["B", "KB", "MB", "GB", "TB"]
-        size = value.to_f
-        unit = 0
-        while size >= 1024 && unit < units.size - 1
-          size /= 1024
-          unit += 1
-        end
-        unit == 0 ? "#{value} B" : "#{size.round(size < 10 ? 1 : 0)} #{units[unit]}"
+        ByteSize.new(value, 4).transfer
       end
 
       def self.rate_words(rate : Int64) : String
