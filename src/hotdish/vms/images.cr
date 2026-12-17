@@ -169,7 +169,15 @@ module Hotdish
 
       def self.due?(now : Time) : Bool
         return false if @@last_run_on == now.to_s("%Y-%m-%d")
-        now.day_of_week.value % 7 == Settings.int("images.refresh_weekday") && now.hour == Settings.int("images.refresh_hour")
+        return false unless now.day_of_week.value % 7 == Settings.int("images.refresh_weekday") && now.hour == Settings.int("images.refresh_hour")
+        !ran_on?(now)
+      end
+
+      private def self.ran_on?(day : Time) : Bool
+        !Hotdish.db.reader.query_one?(
+          "SELECT 1 FROM jobs WHERE kind = 'image.refresh' AND actor = ? AND created_at >= ? AND created_at <= ? LIMIT 1",
+          Audit::Actor.system.name, day.at_beginning_of_day.to_unix, day.at_end_of_day.to_unix, as: Int64
+        ).nil?
       end
 
       def self.reset! : Nil
