@@ -31,7 +31,7 @@ module Hotdish
           raise ValidationError.new("#{pick.name} can't come in yet: #{candidate.blockers.first}") unless candidate.ready?
           {candidate, pick.username.strip}
         end
-        Import.add_pools(host.id, Import.pools(host.id, survey.candidates, chosen.map(&.[0].name)), actor)
+        added = Import.add_pools(host.id, Import.pools(host.id, survey.candidates, chosen.map(&.[0].name)), actor)
         rows = [] of {Import::Candidate, Int64}
         begin
           chosen.each { |candidate, username| rows << {candidate, insert_import(host, candidate, username)} }
@@ -40,8 +40,13 @@ module Hotdish
           begin
             params = {"vms" => names.join(", ")}
             restart_at.try { |at| params["restart_at"] = at.to_unix.to_s }
+            params["pools"] = added.join(",") unless added.empty?
             Jobs.enqueue("vm.import", host_id: host.id, actor: actor, params: params, subject: Jobs::Subject.host(host.id, host.name)) do |reporter|
-              run_imports(host, rows, actor, restart_at, reporter)
+              begin
+                run_imports(host, rows, actor, restart_at, reporter)
+              ensure
+                drop_import_pools(added, actor, reporter)
+              end
             ensure
               names.each { |name| Locks.release(host.id, name) }
             end
@@ -51,6 +56,7 @@ module Hotdish
           end
         rescue error
           rows.each { |entry| abort_create(entry[1]) }
+          Import.drop_unused_pools(added, actor)
           Audit.record("vm.import", actor, host.name, {"vms" => picks.map(&.name).join(", "), "error" => error.message.to_s}, Audit::Result::Failed)
           raise error
         end
@@ -127,6 +133,8 @@ module Hotdish
           Audit.record("vm.imported", job.audit_actor, vm.name, {"error" => "the panel restarted", "job_id" => job.id.to_s}, Audit::Result::Failed)
           vm.name
         end
+        pools = (job_params(job)["pools"]? || "").split(',').compact_map(&.to_i64?)
+        drop_import_pools(pools, job.audit_actor, reporter)
         unless names.empty?
           reporter.log("#{names.join(", ")} didn't make it into Hot Dish, so bring #{names.size == 1 ? "it" : "them"} in again. If the host says a disk file already exists, check which files the VM uses before you delete anything")
         end
@@ -141,6 +149,11 @@ module Hotdish
           SQL
         ids.each { |id| abort_create(id) }
         Log.info { "cleared #{ids.size} unfinished #{ids.size == 1 ? "import" : "imports"}, look at the host again to bring them in" } unless ids.empty?
+      end
+
+      private def self.drop_import_pools(ids : Array(Int64), actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
+        dropped = Import.drop_unused_pools(ids, actor)
+        reporter.log("removed the address #{dropped.size == 1 ? "pool" : "pools"} #{dropped.join(", ")} that no VM ended up using") unless dropped.empty?
       end
 
       private def self.unfinished_imports(job : Jobs::Job) : Array(VM)
