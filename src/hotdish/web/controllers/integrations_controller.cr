@@ -40,16 +40,28 @@ module Hotdish
         DESTINATIONS = "/system/integrations/destinations"
 
         private def destinations_page : String
+          context.response.headers["Cache-Control"] = "no-store"
+          if test_id = request.query_params["speed_status"]?.try(&.to_i64?)
+            speed = Hotdish.application.speed_tests.result(test_id)
+            return render "system/_speed_status.ecr", layout: false
+          end
           title = "Backup destinations"
           nav = "integrations"
           choices = Backups::Destinations.choices
+          speeds = choices.to_h { |choice| {choice.id, Hotdish.application.speed_tests.result(choice.id)} }
+          context.page.scripts = "js/system.js"
           application_layout = Presenters::ApplicationLayout.load(context)
           render "system/destinations.ecr"
         end
 
         private def save_destinations : String?
-          message = Forms::BackupDestinations.apply(RequestData.form(context), actor(context))
-          redirect_with(context, DESTINATIONS, "success", message)
+          form = RequestData.form(context)
+          message = Forms::BackupDestinations.apply(form, actor(context))
+          location = DESTINATIONS
+          if {"speed_test", "cancel_speed_test"}.includes?(form["operation"]?)
+            location += "#speed-#{form["id"].to_i64}"
+          end
+          redirect_with(context, location, "success", message)
         rescue ex : Backups::Error | S3::Error | URI::Error | IO::Error
           redirect_with(context, DESTINATIONS, "danger", ex.message || "Couldn't update the destination.")
         end

@@ -6,10 +6,17 @@ module Hotdish
       alias Outcome = S3::Upload | ::Exception
       getter stores : Array(Storage)
       @failed = Set(Int64).new
+      @unavailable = Set(Int64).new
 
       def initialize(targets : Array(HostTypes::BackupTarget), @reporter : Jobs::Reporter)
         @stores = targets.map { |target| Storage.new(target) }
         raise Error.new("no backup destinations") if @stores.empty?
+        @stores.each do |store|
+          store.client.as?(SftpClient).try(&.check_rclone!)
+        rescue ex : Error
+          @unavailable << store.target.id
+          failed(store, ex)
+        end
       end
 
       def copies : Array(HostTypes::BackupCopy)
@@ -50,6 +57,7 @@ module Hotdish
 
       def discard(prefix : String, all : Bool = false) : Nil
         stores.each do |store|
+          next if @unavailable.includes?(store.target.id)
           next unless all || @failed.includes?(store.target.id)
           store.delete_prefix(prefix)
         rescue ex

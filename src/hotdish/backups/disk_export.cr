@@ -1,35 +1,51 @@
-require "digest/sha1"
 require "file_utils"
 require "json"
 require "system/group"
+require "system/user"
 require "./backups"
+require "./domain_xml"
+require "./virsh"
 require "./nbd_client"
 require "./qcow2_stream"
 
 module Hotdish
   module Backups
-    module DiskExport
+    class DiskExport
       GROUP         = "kvm"
-      FOLDER_PREFIX = "nbd-"
+      FOLDER_PREFIX = "nbd-libvirt-"
       MAP_TIMEOUT   = 30.minutes
 
-      def self.folder(vm : String) : String
-        File.join(Paths.scratch, "#{FOLDER_PREFIX}#{Digest::SHA1.hexdigest(vm)[0, 12]}")
+      def self.folder?(entry : String) : Bool
+        entry.matches?(/\Anbd-[0-9a-f]{12}\z/) || (entry.starts_with?(FOLDER_PREFIX) && entry.lchop(FOLDER_PREFIX).matches?(DomainXml::UUID))
       end
 
-      def self.prepare(vm : String) : String
-        path = folder(vm)
-        FileUtils.rm_rf(path)
-        Dir.mkdir(path, 0o700)
-        System::Group.find_by?(name: GROUP).try { |group| File.chown(path, gid: group.id.to_i) }
-        File.chmod(path, 0o770)
-        File.join(path, "s")
-      rescue ex : File::Error
-        raise Error.new("couldn't make a folder for the disk export: #{ex.message}")
+      def initialize(domain_xml : String)
+        uuid = DomainXml.parse(domain_xml).xpath_node("/domain/uuid").try(&.content.strip)
+        raise Virsh::BeginFailed.new("missing or invalid domain UUID") unless uuid && uuid.matches?(DomainXml::UUID)
+        @folder = File.join(Paths.scratch, "#{FOLDER_PREFIX}#{uuid.downcase}")
       end
 
-      def self.remove(vm : String) : Nil
-        FileUtils.rm_rf(folder(vm))
+      def socket : String
+        File.join(@folder, "s")
+      end
+
+      def prepare : Nil
+        remove
+        Dir.mkdir(@folder, 0o700)
+        if qemu = System::User.find_by?(name: "libvirt-qemu")
+          owner = File.info(@folder).owner_id
+          acl = "u:#{qemu.id}:rwx,d:u:#{owner}:rw-,d:g::---,d:o::---"
+          Shell.run!("setfacl", ["-m", acl, @folder], timeout: 10.seconds)
+        elsif group = System::Group.find_by?(name: GROUP)
+          File.chown(@folder, gid: group.id.to_i)
+          File.chmod(@folder, 0o770)
+        end
+      rescue ex : File::Error | Shell::Error
+        raise Virsh::BeginFailed.new("couldn't prepare the disk export socket: #{ex.message}")
+      end
+
+      def remove : Nil
+        FileUtils.rm_rf(@folder)
       rescue File::Error
       end
 

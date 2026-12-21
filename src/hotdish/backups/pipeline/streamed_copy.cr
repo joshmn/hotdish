@@ -4,8 +4,17 @@ module Hotdish
       class StreamedCopy
         record Streamed, upload : S3::Upload, virtual_size : Int64, source_bytes : Int64
 
-        def begin_stream(vm : String, domain_xml : String, disk : DomainXml::Disk, copies : Hash(String, String), socket : String, reporter : Jobs::Reporter, incremental : String?, checkpoint : String?) : Nil
-          Pipeline::CopyJob.new.begin_job(vm, BackupXml.pull(DomainXml.disks(domain_xml), copies, socket, incremental), domain_xml, disk, copies.keys, checkpoint, reporter)
+        @export : DiskExport?
+
+        def begin_stream(vm : String, domain_xml : String, disk : DomainXml::Disk, copies : Hash(String, String), reporter : Jobs::Reporter, incremental : String?, checkpoint : String?) : Nil
+          export = @export = DiskExport.new(domain_xml)
+          export.prepare
+          Pipeline::CopyJob.new.begin_job(vm, BackupXml.pull(DomainXml.disks(domain_xml), copies, export.socket, incremental), domain_xml, disk, copies.keys, checkpoint, reporter)
+        end
+
+        def close : Nil
+          @export.try(&.remove)
+          @export = nil
         end
 
         def send(client : S3::Client | Mirrors, request : HostTypes::BackupRequest, disk : DomainXml::Disk, data_disks : Array(DomainXml::DataDisk), parent : HostTypes::ChainParent?, reporter : Jobs::Reporter) : {Streamed, Array(Manifest::DiskEntry)}
@@ -27,7 +36,7 @@ module Hotdish
         end
 
         private def stream_disk(client : S3::Client | Mirrors, vm : String, target : String, key : String, recipient : String, reporter : Jobs::Reporter, earlier_size : Int64?, changes : Bool) : Streamed
-          socket = File.join(DiskExport.folder(vm), "s")
+          socket = @export.try(&.socket) || raise Error.new("no disk export socket for #{vm}")
           reporter.phase("reading the block list of #{target}")
           extents = DiskExport.extents(socket, target, changes)
           guard = -> do

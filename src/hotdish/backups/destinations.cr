@@ -106,14 +106,14 @@ module Hotdish
       end
 
       def self.rotate(id : Int64, access : String, secret : String, host_key : String, actor : Audit::Actor) : Nil
-        raise ValidationError.new("Enter the new credentials.") if secret.empty? || id == 0
+        raise ValidationError.new("Enter the new credentials.") if id == 0 || (secret.empty? && host_key.empty?)
         target = resolve(id)
         config = if s3 = target.s3
-                   raise ValidationError.new("Enter both keys.") if access.empty?
+                   raise ValidationError.new("Enter both keys.") if access.empty? || secret.empty?
                    s3.copy_with(access_key: access, secret_key: secret)
                  else
                    ssh = target.ssh
-                   updated = ssh.copy_with(private_key: secret.gsub("\r\n", "\n"), host_key: host_key.presence || ssh.host_key)
+                   updated = ssh.copy_with(private_key: secret.gsub("\r\n", "\n").presence || ssh.private_key, host_key: host_key.presence || ssh.host_key)
                    SftpClient.validate(updated)
                    updated
                  end

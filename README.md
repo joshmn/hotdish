@@ -137,11 +137,13 @@ Port 8040 is the panel and on loopback only. Port 8041 is where your hosts' agen
 
 Your hosts then get installed with `--role agent`. On the panel's Hosts page, Add a host has a Paste a command on the host tab that hands you the exact command to run.
 
+For rsync.net and SFTP, the panel runs destination checks and speed tests, and each VM host uploads its own backups. Both need `rclone`. On an older Ubuntu host you can check with `sudo -u hotdish rclone version` and install it with `sudo apt install rclone` if it's missing.
+
 ## Some more exhaustive things that I have added because I have needed them once and was like oh you might need them too
 
 Hot Dish also...
 
-* Encrypts VM disks on the host and backs them up to one or more rsync.net accounts, SFTP servers or S3-compatible buckets. You can tune concurrency and cap upload and download speeds per destination. Between full copies it only uploads what changed, and you can turn on restore drills for a VM so you find out a backup is bad before you need it. Under the covers it's libvirt's own backup API (`virsh backup-begin` with checkpoints, so QEMU tracks which blocks changed), compressed with zstd and encrypted with age before anything leaves the host.
+* Encrypts VM disks on the host and backs them up to one or more rsync.net accounts, SFTP servers or S3-compatible buckets. You can tune concurrency, cap upload and download speeds, and run a speed test from the panel for each destination. Between full copies it only uploads what changed, and you can turn on restore drills for a VM so you find out a backup is bad before you need it. Under the covers it's libvirt's own backup API (`virsh backup-begin` with checkpoints, so QEMU tracks which blocks changed), compressed with zstd and encrypted with age before anything leaves the host.
 * Restores as a new VM or over the old one, on the same host or a different one
 * Takes snapshots, by click or on a schedule, for a quick rollback on the same host
 * Moves VMs between your hosts, snapshots and all

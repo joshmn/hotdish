@@ -67,6 +67,7 @@ module StreamSpec
 
     private def script : Nil
       @runner.passthrough("qemu-img")
+      @runner.on("setfacl")
       @runner.handle("df") { |_| {"Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/vda1 103081248 21312512 #{@free_kb} 22% /x\n", 0} }
       @runner.handle("du") { |args| (size = @used) ? {args[2..].map { |path| "#{size}\t#{path}\n" }.join, 0} : {"", 1} }
       @runner.on("virsh", ["dumpxml"], stdout: VM_XML)
@@ -98,6 +99,7 @@ module StreamSpec
         return {"", 0}
       end
       socket = xml.xpath_node("//server").not_nil!["socket"]
+      socket.should eq(File.join(Hotdish::Paths.scratch, "nbd-libvirt-5f1c3a8e-2d7b-4c19-9a66-0e4d1b7a9c21", "s"))
       options = ["-r", "-t", "-e", "4", "-f", "qcow2", "-x", "vda", "-k", socket]
       options.concat(["-B", "backup-vda"]) if incremental
       @server = Process.new("qemu-nbd", options + [@disk])

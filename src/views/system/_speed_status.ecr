@@ -1,0 +1,44 @@
+<div data-speed-state="<%= speed.try(&.running) ? "running" : "idle" %>">
+  <% if speed %>
+    <div class="d-flex gap-2 align-items-center flex-wrap">
+      <% if speed.running %>
+        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+        <strong><%= h(speed.phase) %></strong>
+      <% elsif speed.error %>
+        <span class="text-danger">Test failed</span>
+      <% elsif speed.phase == "Complete" %>
+        <span class="text-success">Verified and deleted</span>
+      <% else %>
+        <span>Test cancelled</span>
+      <% end %>
+      <span class="small text-body-secondary"><%= speed.size_mib %> MiB &middot; <%= h(timestamp(speed.started_at)) %></span>
+      <% if speed.running && speed.phase.in?("Uploading", "Downloading") %>
+      <form class="ms-auto" method="post" action="/system/integrations/destinations">
+        <%= csrf_field(context) %>
+        <input type="hidden" name="id" value="<%= test_id %>">
+        <input type="hidden" name="token" value="<%= h(speed.token) %>">
+        <button class="btn btn-sm btn-outline-secondary" name="operation" value="cancel_speed_test">Cancel test</button>
+      </form>
+      <% end %>
+    </div>
+    <% if message = speed.error %>
+      <p class="text-danger small mt-2 mb-0"><%= h(message) %></p>
+    <% else %>
+      <% if speed.upload || speed.download %>
+        <dl class="d-flex flex-wrap gap-4 my-2">
+          <% {"Upload" => speed.upload, "Download" => speed.download}.each do |direction, rate| %>
+            <% if rate %>
+            <div>
+              <dt class="small text-body-secondary"><%= h(direction) %></dt>
+              <dd class="mb-0"><strong><%= h(Hotdish::ByteSize.binary(rate)) %>/s</strong> <span class="small text-body-secondary">(<%= (rate * 8.0 / 1_000_000).round(2) %> Mbps)</span></dd>
+            </div>
+            <% end %>
+          <% end %>
+        </dl>
+      <% end %>
+      <% if speed.transfer.upload_kib > 0 || speed.transfer.download_kib > 0 %>
+        <p class="form-text my-1">Limits during this test &middot; Upload <%= speed.transfer.upload_kib > 0 ? "#{speed.transfer.upload_kib} KiB/s" : "unlimited" %> &middot; Download <%= speed.transfer.download_kib > 0 ? "#{speed.transfer.download_kib} KiB/s" : "unlimited" %></p>
+      <% end %>
+    <% end %>
+  <% end %>
+</div>

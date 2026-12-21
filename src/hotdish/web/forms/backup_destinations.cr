@@ -18,6 +18,12 @@ module Hotdish
           when "test"
             Backups::Destinations.test(id(form), actor)
             "Wrote, read and deleted a test file."
+          when "speed_test"
+            Hotdish.application.speed_tests.start(id(form), number(form, "size_mib"), actor)
+            "Started a speed test from the panel."
+          when "cancel_speed_test"
+            Hotdish.application.speed_tests.cancel(id(form), value(form, "token"))
+            "Stopping the speed test."
           when "remove"
             Backups::Destinations.remove(id(form), value(form, "confirm"), actor)
             "Removed the destination."

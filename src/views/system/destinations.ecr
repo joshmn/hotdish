@@ -24,6 +24,8 @@
         </div>
         <span class="text-body-secondary"><%= h(choice.kind == "rsync.net" ? choice.kind : choice.kind.upcase) %></span>
         <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" data-bs-toggle="collapse" data-bs-target="#transfer-<%= choice.id %>" aria-expanded="false" aria-controls="transfer-<%= choice.id %>">Transfer settings</button>
+        <% speed = speeds[choice.id] %>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#speed-<%= choice.id %>" aria-expanded="<%= !speed.nil? %>" aria-controls="speed-<%= choice.id %>">Speed test</button>
         <% if choice.id == 0 %>
         <a class="btn btn-sm btn-outline-secondary" href="/system/integrations/s3">S3 settings</a>
         <% else %>
@@ -36,6 +38,32 @@
         <% end %>
       </div>
       <%= render partial: "system/_transfer_settings.ecr" %>
+      <% test_id = choice.id %>
+      <div class="collapse<%= " show" if speed %>" id="speed-<%= test_id %>" data-speed-test="<%= test_id %>">
+        <div class="mt-3 rounded bg-body-tertiary p-3">
+          <h3 class="h6">Speed test from the panel</h3>
+          <p class="small text-body-secondary">The panel uploads random data, downloads it, checks it and deletes the file. Rates include connection time and use the saved transfer settings. Tests run for up to ten minutes. Your provider may charge for the download.</p>
+          <% if choice.kind == "s3" && choice.transfer.workers > 1 %>
+          <p class="form-text">Choose more than <%= choice.transfer.part_mib %> MiB to use multiple upload parts.</p>
+          <% end %>
+          <div data-speed-result aria-live="polite">
+            <%= render partial: "system/_speed_status.ecr" %>
+          </div>
+          <form class="mt-2" method="post" action="/system/integrations/destinations" data-speed-start<%= " hidden" if speed.try(&.running) %>>
+            <%= csrf_field(context) %>
+            <input type="hidden" name="id" value="<%= test_id %>">
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+              <label class="small" for="speed-size-<%= test_id %>">File size</label>
+              <select class="form-select form-select-sm w-auto" name="size_mib" id="speed-size-<%= test_id %>">
+                <% Hotdish::Backups::SpeedTests::SIZES.each do |size| %>
+                <option value="<%= size %>"<%= selected(size == (speed.try(&.size_mib) || 16)) %>><%= size %> MiB</option>
+                <% end %>
+              </select>
+              <button class="btn btn-sm btn-primary" name="operation" value="speed_test">Run speed test</button>
+            </div>
+          </form>
+        </div>
+      </div>
       <% if choice.id != 0 %>
       <div class="collapse" id="manage-<%= choice.id %>">
         <form class="mt-3" method="post" action="/system/integrations/destinations">
@@ -45,8 +73,9 @@
           <label class="form-label d-block">New access key<input class="form-control" type="password" name="access_key" autocomplete="new-password" required></label>
           <label class="form-label d-block">New secret key<input class="form-control" type="password" name="secret" autocomplete="new-password" required></label>
           <% else %>
-          <label class="form-label d-block">New SSH private key<textarea class="form-control" name="secret" rows="3" spellcheck="false" autocomplete="off" required></textarea></label>
-          <label class="form-label d-block">New host public key, if it changed<input class="form-control" name="host_key" spellcheck="false"></label>
+          <label class="form-label d-block">New SSH private key<textarea class="form-control" name="secret" rows="3" spellcheck="false" autocomplete="off"></textarea></label>
+          <label class="form-label d-block">New host public key<input class="form-control" name="host_key" spellcheck="false"></label>
+          <p class="form-text">Leave either field blank to keep its current key. Verify the server fingerprint before changing the host key.</p>
           <% end %>
           <button class="btn btn-outline-secondary" name="operation" value="rotate">Update credentials</button>
           <button type="button" class="btn btn-link text-danger" data-bs-toggle="modal" data-bs-target="#remove-<%= choice.id %>">Remove</button>
@@ -107,7 +136,7 @@
               <label class="form-label d-block">Username<input class="form-control" name="user" autocomplete="off" required></label>
               <label class="form-label d-block">Folder relative to the home directory<input class="form-control" name="prefix" value="hotdish" required></label>
               <label class="form-label d-block">Server host public key<input class="form-control font-monospace" name="host_key" placeholder="ssh-ed25519 AAAA…" spellcheck="false" required></label>
-              <p class="form-text">Verify the fingerprint with your provider. Paste the key type and public key from the server’s known_hosts entry.</p>
+              <p class="form-text">Verify the fingerprint with <% if kind == "rsync.net" %><a href="https://www.rsync.net/resources/fingerprints.txt">rsync.net</a><% else %>your provider<% end %>. Paste the key type and public key from the server's known_hosts entry.</p>
               <label class="form-label d-block">SSH private key<textarea class="form-control font-monospace" name="secret" rows="4" autocomplete="off" spellcheck="false" required></textarea></label>
               <p class="form-text">Use a key without a passphrase. Hot Dish encrypts it and sends it to hosts that back up to this destination.</p>
               <% end %>

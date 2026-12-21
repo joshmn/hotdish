@@ -2,6 +2,7 @@ require "../spec_helper"
 require "../../src/hotdish/backups/**"
 require "../auth/route_support"
 require "./support/fake_s3"
+require "./support/runner"
 require "./support/stubs"
 require "./support/tools"
 
@@ -35,6 +36,16 @@ private module DestinationSupport
 end
 
 describe Hotdish::Backups::Destinations do
+  it "can replace the verified host key without replacing the login key" do
+    BackupSpecSupport.reset
+    id = DestinationSupport.add
+    browser = signed_in_browser
+    host_key = "ecdsa-sha2-nistp256 AAAA"
+    form = {"_csrf" => browser.csrf, "operation" => "rotate", "id" => id.to_s, "host_key" => host_key}
+    browser.post("/system/integrations/destinations", form).status.should eq(302)
+    Hotdish::Backups::Destinations.resolve(id).ssh.should eq(DestinationSupport.sftp.copy_with(host_key: host_key))
+  end
+
   it "stores encrypted keys, supports overrides and never echoes credentials" do
     BackupSpecSupport.reset
     browser = signed_in_browser
@@ -101,7 +112,78 @@ describe Hotdish::Backups::Destinations do
   end
 end
 
+describe Hotdish::Backups::SftpClient do
+  it "requests the pinned host key type and still verifies the exact key" do
+    previous = Hotdish::Shell.runner
+    runner = ScriptedRunner.new
+    Hotdish::Shell.runner = runner
+    runner.on("rclone", ["help", "backend", "sftp"], "--sftp-host-key-algorithms")
+    {"ssh-ed25519" => "ssh-ed25519", "ecdsa-sha2-nistp256" => "ecdsa-sha2-nistp256", "ssh-rsa" => "rsa-sha2-512 rsa-sha2-256"}.each do |type, algorithms|
+      target = DestinationSupport.sftp.copy_with(host_key: "#{type} AAAA")
+      runner.handle("rclone", ["lsjson"]) do |args|
+        args[args.index!("--sftp-host-key-algorithms") + 1].should eq(algorithms)
+        path = args[args.index!("--sftp-known-hosts-file") + 1]
+        File.read(path).strip.should eq("#{target.host} #{target.host_key}")
+        {"{\"IsDir\":false,\"Size\":42}", 0}
+      end
+      client = Hotdish::Backups::SftpClient.new(target)
+      2.times { client.head("hotdish/file").should eq(42) }
+    end
+    runner.count("rclone", "help").should eq(3)
+  ensure
+    Hotdish::Shell.runner = previous if previous
+  end
+
+  it "keeps verification on and explains a mismatch with older rclone" do
+    previous = Hotdish::Shell.runner
+    runner = ScriptedRunner.new
+    Hotdish::Shell.runner = runner
+    runner.on("rclone", ["help"], "--sftp-known-hosts-file")
+    runner.on("rclone", ["lsjson"], stderr: "knownhosts: key mismatch", exit_code: 1)
+    client = Hotdish::Backups::SftpClient.new(DestinationSupport.sftp)
+    expect_raises(Hotdish::Backups::Error, /Upgrade to rclone/) { client.head("hotdish/file") }
+    runner.calls.last.args.should contain("--sftp-known-hosts-file")
+    runner.calls.last.args.should_not contain("--sftp-host-key-algorithms")
+  ensure
+    Hotdish::Shell.runner = previous if previous
+  end
+end
+
 describe Hotdish::Backups::Mirrors do
+  it "stops before touching the VM or purging a prefix when the host lacks rclone" do
+    previous = Hotdish::Shell.runner
+    runner = ScriptedRunner.new
+    runner.on("rclone", ["help", "backend", "sftp"], exit_code: 127)
+    Hotdish::Shell.runner = runner
+    target = Hotdish::HostTypes::BackupTarget.new(1_i64, "Offsite", sftp: DestinationSupport.sftp)
+    request = Hotdish::HostTypes::BackupRequest.new("web01", "web01/20261201T030405Z-1/", nil, "age1recipient", {} of String => String, stream: true, destinations: [target])
+    expect_raises(Hotdish::Backups::Error, /sudo apt install rclone/) do
+      Hotdish::Backups::LocalPipeline.backup(request, Hotdish::Jobs::MemoryReporter.new)
+    end
+    runner.calls.map(&.command).should eq(["rclone"])
+    runner.ran?("rclone", "help", "backend", "sftp").should be_true
+  ensure
+    Hotdish::Shell.runner = previous if previous
+  end
+
+  it "still uploads to S3 and skips cleanup on the unavailable SFTP destination" do
+    previous = Hotdish::Shell.runner
+    runner = ScriptedRunner.new
+    runner.on("rclone", ["help"], exit_code: 127)
+    Hotdish::Shell.runner = runner
+    fake = FakeS3.new
+    target = Hotdish::HostTypes::BackupTarget.new(1_i64, "Offsite", sftp: DestinationSupport.sftp)
+    mirrors = Hotdish::Backups::Mirrors.new([target, Hotdish::HostTypes::BackupTarget.legacy(fake.target)], Hotdish::Jobs::MemoryReporter.new)
+    mirrors.upload_stream("key", IO::Memory.new("healthy")) { }
+    mirrors.discard("web01/20261201T030405Z-1/")
+    mirrors.copies.map(&.success).should eq([false, true])
+    fake.objects["key"].should eq("healthy".to_slice)
+    runner.calls.map(&.command).should eq(["rclone"])
+  ensure
+    Hotdish::Shell.runner = previous if previous
+    fake.try(&.close)
+  end
+
   it "streams identical data, counts both copies, restores from the remaining one and prunes both" do
     BackupSpecSupport.reset
     DestinationSupport.with_stores do |one, two, targets|

@@ -2,6 +2,31 @@
   const origin = document.querySelector("[data-panel-origin]");
   if (origin) origin.textContent = location.origin;
 
+  document.querySelectorAll("[data-speed-test]").forEach(panel => {
+    const result = panel.querySelector("[data-speed-result]");
+    const start = panel.querySelector("[data-speed-start]");
+    const url = new URL(start.action);
+    url.searchParams.set("speed_status", panel.dataset.speedTest);
+    const refresh = async () => {
+      try {
+        const response = await fetch(url, { cache: "no-store" });
+        if (!response.ok) throw new Error();
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        const status = page.querySelector("[data-speed-state]");
+        if (!status) throw new Error();
+        if (result.firstElementChild.outerHTML !== status.outerHTML) result.replaceChildren(status);
+        start.hidden = status.dataset.speedState === "running";
+        if (start.hidden) setTimeout(refresh, 1000);
+      } catch {
+        const message = document.createElement("p");
+        message.className = "text-danger small";
+        message.textContent = "Couldn't refresh the speed test. Reload this page to check its status.";
+        result.append(message);
+      }
+    };
+    if (start.hidden) setTimeout(refresh, 1000);
+  });
+
   const toggleSecret = (field, editing) => {
     const shown = field.querySelector("[data-secret-set]");
     const edit = field.querySelector("[data-secret-edit]");

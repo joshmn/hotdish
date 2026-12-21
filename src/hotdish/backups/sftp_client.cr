@@ -4,6 +4,9 @@ require "./hashing_writer"
 module Hotdish
   module Backups
     class SftpClient
+      HOST_KEY_FLAG = "--sftp-host-key-algorithms"
+      @host_key_args : Array(String)?
+
       def self.validate(target : HostTypes::SftpTarget) : Nil
         raise ValidationError.new("Enter an SSH hostname and a port from 1 to 65535.") unless target.host.matches?(/\A[a-zA-Z0-9][a-zA-Z0-9.-]*\z/) && target.port.in?(1..65535)
         raise ValidationError.new("Enter the SSH username.") unless target.user.matches?(/\A[a-zA-Z0-9_][a-zA-Z0-9_.@-]*\z/)
@@ -28,6 +31,36 @@ module Hotdish
         ":sftp:#{path}"
       end
 
+      def check_rclone! : Nil
+        host_key_args
+      end
+
+      private def host_key_args : Array(String)
+        @host_key_args ||= begin
+          help = Shell.run!("rclone", ["help", "backend", "sftp"], timeout: 10.seconds)
+          if help.stdout.includes?(HOST_KEY_FLAG)
+            type = @target.host_key.split(' ', 2).first
+            [HOST_KEY_FLAG, type == "ssh-rsa" ? "rsa-sha2-512 rsa-sha2-256" : type]
+          else
+            [] of String
+          end
+        end
+      rescue ex : Shell::Error
+        if ex.result.exit_code == 127
+          raise Error.new("couldn't start rclone on #{System.hostname}. Run sudo apt install rclone on that machine and try again.")
+        end
+        raise Error.new("couldn't check rclone's SFTP support: #{ex.message}")
+      end
+
+      private def transfer_error(error : Error) : Error
+        return error unless error.message.to_s.includes?("knownhosts: key mismatch")
+        message = "The SSH host key for #{@target.host} didn't match the saved key. Verify the fingerprint with your provider before changing it."
+        if host_key_args.empty?
+          message += " This version of rclone may pick a different key type. Upgrade to rclone 1.63 or later to request the saved type."
+        end
+        Error.new(message)
+      end
+
       private def with_args(args : Array(String), &)
         key = File.tempfile("hotdish-key", ".pem")
         hosts = File.tempfile("hotdish-hosts", ".txt")
@@ -38,7 +71,7 @@ module Hotdish
         hosts.flush
         rate = args.first == "rcat" ? @transfer.upload_kib : @transfer.download_kib
         args += ["--bwlimit", "#{rate}K"] if rate > 0 && {"rcat", "cat"}.includes?(args.first)
-        yield args + ["--sftp-concurrency", @transfer.requests.to_s, "--config", "/dev/null", "--sftp-host", @target.host, "--sftp-user", @target.user, "--sftp-port", @target.port.to_s, "--sftp-key-file", key.path, "--sftp-known-hosts-file", hosts.path, "--sftp-shell-type", "none", "--sftp-disable-hashcheck", "--retries", "1", "--timeout", "2m"]
+        yield args + host_key_args + ["--sftp-concurrency", @transfer.requests.to_s, "--config", "/dev/null", "--sftp-host", @target.host, "--sftp-user", @target.user, "--sftp-port", @target.port.to_s, "--sftp-key-file", key.path, "--sftp-known-hosts-file", hosts.path, "--sftp-shell-type", "none", "--sftp-disable-hashcheck", "--retries", "1", "--timeout", "2m"]
       ensure
         key.try(&.close)
         key.try(&.delete)
@@ -50,7 +83,7 @@ module Hotdish
         result = with_args(args) { |full| Shell.run("rclone", full, timeout: 3.minutes) }
         return result.stdout if result.success?
         return if missing && {3, 4}.includes?(result.exit_code)
-        raise Error.new("rclone #{args.first} failed: #{result.stderr.strip[0, 500]}")
+        raise transfer_error(Error.new("rclone #{args.first} failed: #{result.stderr.strip[0, 500]}"))
       end
 
       def head(key : String) : Int64?
@@ -90,17 +123,14 @@ module Hotdish
         partial = "#{key}.#{Random::Secure.hex(8)}.partial"
         upload = with_args(["rcat", remote(partial)]) do |args|
           child = Child.new("rclone", "rclone", args, Process::Redirect::Pipe, Process::Redirect::Close)
-          begin
+          with_cancellation(child, cancel) do
             writer = HashingWriter.new(child.process.input)
             pump(io, writer, cancel) { |sent| progress.call(sent) }
             child.process.input.close
             if failure = child.failure
-              raise failure
+              raise transfer_error(failure)
             end
             S3::Upload.new(writer.bytes, writer.hexdigest, 1)
-          ensure
-            child.terminate
-            child.close
           end
         end
         cancel.try(&.call)
@@ -119,18 +149,45 @@ module Hotdish
         total = count || head(key) || raise Error.new("no file at #{key}")
         with_args(["cat", "--offset", offset.to_s, "--count", total.to_s, remote(key)]) do |args|
           child = Child.new("rclone", "rclone", args, Process::Redirect::Close, Process::Redirect::Pipe)
-          begin
+          with_cancellation(child, cancel) do
             done = pump(child.output, io, cancel) { |bytes| yield bytes, total }
             if failure = child.failure
-              raise failure
+              raise transfer_error(failure)
             end
             raise Error.new("incomplete download of #{key}") unless done == total
             done
-          ensure
-            child.terminate
-            child.close
           end
         end
+      end
+
+      private def with_cancellation(child : Child, cancel : Proc(Nil)?, &)
+        finished = Channel(Nil).new
+        interrupted = nil.as(::Exception?)
+        if cancel
+          spawn(name: "sftp-cancellation") do
+            loop do
+              select
+              when finished.receive?
+                break
+              when timeout(250.milliseconds)
+                cancel.call
+              end
+            end
+          rescue ex
+            interrupted = ex
+            child.terminate
+          end
+        end
+        yield
+      rescue error
+        if reason = interrupted
+          raise reason
+        end
+        raise error
+      ensure
+        finished.try(&.close)
+        child.terminate
+        child.close
       end
 
       private def pump(input : IO, output : IO, cancel : Proc(Nil)?, & : Int64 ->) : Int64

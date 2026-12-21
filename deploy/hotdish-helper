@@ -1201,11 +1201,16 @@ CONVERGE_STEPS=(
   005-swtpm
   006-virt-aa-helper-disks
   007-vm-firewall-opt-in
+  008-rclone
+  009-backup-socket
 )
 
 VIRT_AA_PROFILE=/etc/apparmor.d/usr.lib.libvirt.virt-aa-helper
 VIRT_AA_LOCAL=/etc/apparmor.d/local/usr.lib.libvirt.virt-aa-helper
 VIRT_AA_RULE="  $DISKS_DIR/* r,"
+QEMU_AA_PROFILE=/etc/apparmor.d/abstractions/libvirt-qemu
+QEMU_AA_LOCAL=/etc/apparmor.d/local/abstractions/libvirt-qemu
+QEMU_AA_SOCKET="  owner $SCRATCH_DIR/nbd-@{profile_name}/s rw,"
 
 step_001-tailscale-ssh() {
   command -v tailscale >/dev/null 2>&1 || return 0
@@ -1333,6 +1338,29 @@ step_006-virt-aa-helper-disks() {
     apparmor_parser -r "$VIRT_AA_PROFILE" || return 1
   fi
   echo "let libvirt read VM disks after snapshots, so VMs start again after a rollback"
+}
+
+step_008-rclone() {
+  command -v rclone >/dev/null 2>&1 && return 0
+  local -a apt=(apt-get -o DPkg::Lock::Timeout=30 -qq)
+  if "${apt[@]}" update && "${apt[@]}" install -y --no-install-recommends rclone &&
+    command -v rclone >/dev/null 2>&1; then
+    echo "installed rclone for rsync.net and SFTP backups"
+    return 0
+  fi
+  echo "couldn't install rclone for rsync.net and SFTP backups. run sudo apt install rclone on this host" >&2
+  return 1
+}
+
+step_009-backup-socket() {
+  [ -f "$QEMU_AA_PROFILE" ] || return 0
+  grep -qF 'local/abstractions/libvirt-qemu' "$QEMU_AA_PROFILE" || return 0
+  grep -qxF "$QEMU_AA_SOCKET" "$QEMU_AA_LOCAL" 2>/dev/null && return 0
+  printf 'profile hotdish-backup-check {\n%s\n}\n' "$QEMU_AA_SOCKET" |
+    apparmor_parser --skip-kernel-load --skip-read-cache || return 1
+  mkdir -p "${QEMU_AA_LOCAL%/*}" || return 1
+  printf '\n%s\n' "$QEMU_AA_SOCKET" >>"$QEMU_AA_LOCAL" || return 1
+  echo "allowed each VM to create its own backup socket when libvirt loads its profile"
 }
 
 IPV6_SYSCTL=/etc/sysctl.d/92-hotdish-ipv6.conf

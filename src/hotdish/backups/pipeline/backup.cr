@@ -13,9 +13,10 @@ module Hotdish
           prefix = @request.object_prefix
           raise Error.new("#{prefix.inspect} isn't a valid backup prefix, not backing up") unless Naming.valid_prefix?(prefix)
           raise Error.new(RescueState.refusal(vm, "backing it up")) if RescueState.active?(vm)
+          @reporter.phase("preparing")
+          client = Mirrors.new(@request.targets, @reporter)
           prepare_scratch
           clean_stale_scratch(vm)
-          client = Mirrors.new(@request.targets, @reporter)
           created_at = Time.utc
           scratch = Naming.scratch_file(vm, created_at)
           made = nil.as(String?)
@@ -23,7 +24,6 @@ module Hotdish
           decided = false
           extra_scratch = {} of String => String
           begin
-            @reporter.phase("preparing")
             live = Virsh.live?(vm)
             domain_xml = Virsh.dumpxml(vm)
             disk = DomainXml.primary_disk(domain_xml, Paths.disk(vm))
@@ -51,8 +51,7 @@ module Hotdish
               loop do
                 begin
                   if streaming
-                    socket = DiskExport.prepare(vm)
-                    stream.begin_stream(vm, domain_xml, disk, copies, socket, @reporter, parent.try(&.checkpoint), made)
+                    stream.begin_stream(vm, domain_xml, disk, copies, @reporter, parent.try(&.checkpoint), made)
                   else
                     copy.copy_live(vm, domain_xml, disk, scratch, @reporter, extra_scratch, parent.try(&.checkpoint), made)
                   end
@@ -62,7 +61,7 @@ module Hotdish
                   if streaming
                     @reporter.log("libvirt couldn't start a streamed backup (#{ex.message}), copying on the host first instead")
                     streaming = false
-                    DiskExport.remove(vm)
+                    stream.close
                     copy.claim_copy(vm, domain_xml, virtual, parent, copies, @reporter)
                     next
                   end
@@ -96,7 +95,6 @@ module Hotdish
                 raise ex
               ensure
                 Virsh.job_abort(vm)
-                DiskExport.remove(vm)
               end
               uploaded = sent.upload
               virtual_size = sent.virtual_size
@@ -139,6 +137,7 @@ module Hotdish
             forget_checkpoint(vm, decided, made, copied, @reporter)
             raise ex
           ensure
+            stream.try(&.close)
             File.delete?(scratch)
             extra_scratch.each_value { |path| File.delete?(path) }
             ScratchSpace.release(vm)

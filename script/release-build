@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+arch=$1
+case "$arch/$(uname -m)" in
+  amd64/x86_64|arm64/aarch64) ;;
+  *) echo "expected a native $arch runner"; exit 1 ;;
+esac
+
+compiler=crystallang/crystal:1.22.3-alpine
+mkdir -p tmp/cache tmp/output dist
+docker pull "$compiler" &
+pull=$!
+
+prepare_runtime() {
+  docker buildx create --name native --driver docker-container
+  docker buildx build --builder native --platform "linux/$arch" \
+    --cache-from type=registry,ref=ghcr.io/joshmn/hotdish:latest \
+    --target runtime-base --output type=cacheonly - < Dockerfile
+}
+prepare_runtime &
+runtime=$!
+
+if [ -s tmp/previous/cache.tar.zst ]; then
+  if ! tar --zstd -xf tmp/previous/cache.tar.zst -C tmp/cache; then
+    echo "couldn't unpack the compiler cache, starting fresh"
+    mv tmp/cache tmp/incomplete-cache
+    mkdir tmp/cache
+  fi
+fi
+
+mkdir -p tmp/cache/lib tmp/cache/crystal
+wait "$pull"
+docker run --rm -v "$(pwd):/src" -v "$(pwd)/tmp/cache/lib:/src/lib" \
+  -v "$(pwd)/tmp/cache/crystal:/root/.cache/crystal" -w /src "$compiler" sh -ec '
+  apk add --no-cache sqlite-static openssl-dev openssl-libs-static zlib-static yaml-static
+  shards build hotdish --production -O3 --static --no-debug --stats
+'
+cp bin/hotdish "dist/hotdish-linux-$arch"
+file "dist/hotdish-linux-$arch"
+
+save_cache() {
+  tar -C tmp/cache --exclude='lib/amber/benchmarks' --exclude='lib/beryl/spec' \
+    -cf - crystal lib | zstd -1 -T2 -o tmp/cache.tar.zst
+}
+save_cache &
+cache=$!
+zstd -1 "dist/hotdish-linux-$arch" -o "tmp/output/hotdish-linux-$arch.zst"
+wait "$runtime"
+docker buildx build --builder native --platform "linux/$arch" \
+  --target prebuilt --cache-to type=inline --provenance=mode=min \
+  --output "type=oci,tar=false,dest=tmp/output/image-$arch" .
+if ! wait "$cache"; then
+  echo "couldn't save the compiler cache"
+  if [ -f tmp/cache.tar.zst ]; then mv tmp/cache.tar.zst tmp/incomplete.tar.zst; fi
+fi

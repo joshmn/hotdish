@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 repo=joshmn/hotdish
 context=release/check
+started=$(date +%s)
 
 current=$(awk '/^version:/ { print $2; exit }' shard.yml)
 if [ $# -gt 0 ]; then
@@ -44,8 +45,8 @@ status() {
 
 id=""
 until [ -n "$id" ]; do
-  sleep 3
-  id=$(gh run list -R "$repo" --workflow release.yml --branch "v$next" -L 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)
+  id=$(gh run list -R "$repo" --workflow release.yml --branch "v$next" --commit "$sha" -L 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)
+  if [ -z "$id" ]; then sleep 2; fi
 done
 
 if [ -n "$check_pid" ]; then
@@ -64,9 +65,12 @@ else
   echo "check skipped, like you asked"
 fi
 
-gh run watch -R "$repo" "$id" --exit-status --interval 5 >/dev/null 2>&1 || true
-conclusion=$(gh run view -R "$repo" "$id" --json conclusion -q .conclusion)
-echo "release build finished: $conclusion"
+if gh run watch -R "$repo" "$id" --exit-status --interval 2 >/dev/null 2>&1; then
+  conclusion=success
+else
+  conclusion=$(gh run view -R "$repo" "$id" --json conclusion -q .conclusion)
+fi
+echo "release build finished in $(( $(date +%s) - started ))s with $conclusion"
 [ "$conclusion" = success ] || exit 1
 
 deploy=${HOTDISH_DEPLOY:-$HOME/.config/hotdish-release/deploy.sh}

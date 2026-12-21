@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+image=ghcr.io/joshmn/hotdish
+version=$(awk '/^version:/ {print $2; exit}' shard.yml)
+
+push_platform() {
+  local arch=$1 layout="tmp/build/image-$1" digest
+  digest=$(jq -er '.manifests | select(length == 1) | .[0].digest' "$layout/index.json")
+  skopeo --override-arch "$arch" inspect --config "oci:$layout" | \
+    jq -e --arg arch "$arch" '.os == "linux" and .architecture == $arch'
+  skopeo copy --all --preserve-digests --dest-authfile ~/.docker/config.json \
+    "oci:$layout" "docker://$image@$digest"
+  printf '%s\n' "$image@$digest" > "tmp/$arch.ref"
+}
+
+push_platform amd64 &
+amd64=$!
+push_platform arm64 &
+arm64=$!
+wait "$amd64"
+wait "$arm64"
+docker buildx imagetools create --tag "$image:v$version" --tag "$image:latest" \
+  "$(cat tmp/amd64.ref)" "$(cat tmp/arm64.ref)"

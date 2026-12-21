@@ -25,9 +25,20 @@ jobs:
         run: |
           version=$(awk '/^version:/ {print $2}' shard.yml)
           test "v$version" = "$GITHUB_REF_NAME"
+      - name: prepare the signing tools
+        run: |
+          sudo apt-get update -qq
+          mkdir signing-tools
+          cd signing-tools
+          apt-get download minisign libsodium23
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signing-tools
+          path: signing-tools/*.deb
+          retention-days: 7
+          if-no-files-found: error
 
   gate:
-    needs: guard
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -47,7 +58,6 @@ jobs:
           done
 
   build:
-    needs: guard
     strategy:
       matrix:
         include:
@@ -57,42 +67,85 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     permissions:
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: build a static binary
-        run: |
-          docker run --rm -v "$PWD:/src" -w /src crystallang/crystal:1.22.3-alpine sh -ec '
-            apk add --no-cache sqlite-static openssl-dev openssl-libs-static zlib-static yaml-static
-            shards install --production
-            shards build hotdish --production -O3 --static --no-debug
-          '
-          mkdir -p dist
-          cp bin/hotdish dist/hotdish-linux-${{ matrix.arch }}
-          file dist/hotdish-linux-${{ matrix.arch }}
+      - name: find a compatible cache from a successful release
+        id: cache
+        continue-on-error: true
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        with:
+          script: |
+            const name = 'compiler-${{ matrix.arch }}-${{ hashFiles('script/release-build', 'shard.lock') }}'
+            core.setOutput('name', name)
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              ...context.repo, workflow_id: 'release.yml', event: 'push', status: 'success', per_page: 5
+            })
+            for (const run of data.workflow_runs) {
+              if (run.head_repository?.id !== context.payload.repository.id || !/^v[0-9]/.test(run.head_branch)) continue
+              const { data: artifacts } = await github.rest.actions.listWorkflowRunArtifacts({
+                ...context.repo, run_id: run.id, name
+              })
+              if (artifacts.artifacts.some(a => a.name === name && !a.expired)) {
+                core.setOutput('run', run.id)
+                break
+              }
+            }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: steps.cache.outputs.run
+        continue-on-error: true
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.cache.outputs.run }}
+          name: ${{ steps.cache.outputs.name }}
+          path: tmp/previous
+      - name: build the static binary and native image
+        run: script/release-build ${{ matrix.arch }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: hotdish-linux-${{ matrix.arch }}
-          path: dist/hotdish-linux-${{ matrix.arch }}
+          path: tmp/output/
+          compression-level: 0
+          retention-days: 7
           if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: steps.cache.outputs.name
+        continue-on-error: true
+        with:
+          name: ${{ steps.cache.outputs.name }}
+          path: tmp/cache.tar.zst
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
 
   publish:
-    needs: [build, gate]
+    needs: [guard, build, gate]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      packages: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          path: dist
+          pattern: hotdish-linux-*
+          path: tmp/build
           merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: signing-tools
+          path: signing-tools
+      - name: install the signing tools
+        run: sudo dpkg -i signing-tools/*.deb
       - name: bundle the deploy files
         run: |
+          mkdir -p dist
+          zstd -d tmp/build/*.zst --output-dir-flat dist
           tar -czf dist/hotdish-deploy.tar.gz -C deploy hotdish-helper hotdish.service sudoers libvirt-guests config.yml
           cp deploy/install.sh dist/install.sh
       - name: sign
@@ -100,8 +153,6 @@ jobs:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y minisign
           umask 077
           version="${GITHUB_REF_NAME#v}"
           key_file="$RUNNER_TEMP/minisign.key"
@@ -120,7 +171,7 @@ jobs:
           key=$(sed -n 's/^MINISIGN_PUBLIC_KEY="\(.*\)"$/\1/p' deploy/hotdish-helper)
           check() {
             output=$(minisign -V -m "$1" -x "$1.minisig" -P "$key")
-            printf '%s\n' "$output" | grep -qx "Trusted comment: $2"
+            grep -Fqx "Trusted comment: $2" <<< "$output"
           }
           for file in dist/hotdish-linux-amd64 dist/hotdish-linux-arm64; do
             check "$file" "hotdish $version ${file##*-}"
@@ -130,44 +181,22 @@ jobs:
         working-directory: dist
         run: |
           sha256sum hotdish-linux-amd64 hotdish-linux-arm64 hotdish-deploy.tar.gz > SHA256SUMS
-      - name: upload to the release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" --clobber dist/hotdish-linux-amd64 dist/hotdish-linux-amd64.minisig dist/hotdish-linux-arm64 dist/hotdish-linux-arm64.minisig dist/hotdish-deploy.tar.gz dist/hotdish-deploy.tar.gz.minisig dist/SHA256SUMS dist/install.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: dist
-          path: dist
-
-  image:
-    needs: [build, gate]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          path: dist
-          merge-multiple: true
-      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+      - name: publish the signed release and container image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          script/release-image &
+          image_pid=$!
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" --clobber dist/hotdish-linux-amd64 dist/hotdish-linux-amd64.minisig dist/hotdish-linux-arm64 dist/hotdish-linux-arm64.minisig dist/hotdish-deploy.tar.gz dist/hotdish-deploy.tar.gz.minisig dist/SHA256SUMS dist/install.sh
+          wait "$image_pid"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          context: .
-          target: prebuilt
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ghcr.io/joshmn/hotdish:${{ github.ref_name }}
-            ghcr.io/joshmn/hotdish:latest
+          name: dist
+          path: dist
+          compression-level: 1

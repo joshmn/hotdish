@@ -1,6 +1,7 @@
 require "file_utils"
 require "./restore_downloader"
 require "./backups"
+require "./disk_export"
 require "./naming"
 require "./manifest"
 require "./store"
@@ -42,7 +43,7 @@ module Hotdish
         [Paths.scratch].each do |directory|
           next unless Dir.exists?(directory)
           Dir.each_child(directory) do |entry|
-            if entry.matches?(/\Anbd-[0-9a-f]{12}\z/)
+            if DiskExport.folder?(entry)
               FileUtils.rm_rf(File.join(directory, entry))
               removed += 1
               next
