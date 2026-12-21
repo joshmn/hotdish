@@ -48,6 +48,7 @@ module Hotdish
           title = "Backup destinations"
           nav = "integrations"
           choices = Backups::Destinations.choices
+          speed_test_sizes = Backups::SpeedTests::SIZES
           speeds = choices.to_h { |choice| {choice.id, Hotdish.application.speed_tests.result(choice.id)} }
           context.page.scripts = "js/system.js"
           application_layout = Presenters::ApplicationLayout.load(context)

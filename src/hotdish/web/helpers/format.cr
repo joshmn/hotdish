@@ -2,7 +2,7 @@ module Hotdish
   module Web
     module Helpers
       module Format
-        def bytes(value : Int | Float | Nil) : String
+        def bytes(value : Int | Float?) : String
           value ? ByteSize.new(value).compact : "-"
         end
 
@@ -13,7 +13,7 @@ module Hotdish
           right.ends_with?(" #{unit}") ? "#{number} of #{right}" : "#{left} of #{right}"
         end
 
-        def since_words(unix : Int64 | Int32 | Nil, now : Int64 = Time.utc.to_unix) : String
+        def since_words(unix : Int64 | Int32?, now : Int64 = Time.utc.to_unix) : String
           return "ever" unless unix
           delta = (now - unix.to_i64).clamp(0_i64, Int64::MAX)
           count, unit = if delta < 60
@@ -28,15 +28,19 @@ module Hotdish
           "#{count} #{count == 1 ? unit : "#{unit}s"}"
         end
 
-        def rate(value : Int | Float | Nil) : String
+        def rate(value : Int | Float?) : String
           value ? "#{bytes(value)}/s" : "-"
         end
 
-        def percent(value : Float | Int | Nil) : String
+        def binary_rate(value : Int) : String
+          "#{ByteSize.binary(value)}/s"
+        end
+
+        def percent(value : Float | Int?) : String
           value ? "#{value.to_f.round(:ties_away).to_i}%" : "-"
         end
 
-        def time_ago(unix : Int64 | Int32 | Nil) : String
+        def time_ago(unix : Int64 | Int32?) : String
           return "never" unless unix
           delta = Time.utc.to_unix - unix.to_i64
           future = delta < 0
@@ -54,12 +58,12 @@ module Hotdish
           future ? "in #{text}" : "#{text} ago"
         end
 
-        def timestamp(unix : Int64 | Int32 | Nil) : String
+        def timestamp(unix : Int64 | Int32?) : String
           return "-" unless unix
           Time.unix(unix.to_i64).to_local.to_s("%b %-d, %Y %l:%M %P").gsub("  ", " ")
         end
 
-        def duration(seconds : Int | Float | Nil) : String
+        def duration(seconds : Int | Float?) : String
           seconds ? DurationText.new(seconds).spaced : "-"
         end
       end

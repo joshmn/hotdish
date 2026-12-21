@@ -30,7 +30,7 @@
             <% if rate %>
             <div>
               <dt class="small text-body-secondary"><%= h(direction) %></dt>
-              <dd class="mb-0"><strong><%= h(Hotdish::ByteSize.binary(rate)) %>/s</strong> <span class="small text-body-secondary">(<%= (rate * 8.0 / 1_000_000).round(2) %> Mbps)</span></dd>
+              <dd class="mb-0"><strong><%= h(binary_rate(rate)) %></strong> <span class="small text-body-secondary">(<%= (rate * 8.0 / 1_000_000).round(2) %> Mbps)</span></dd>
             </div>
             <% end %>
           <% end %>

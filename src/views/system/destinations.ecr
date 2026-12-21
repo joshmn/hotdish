@@ -55,7 +55,7 @@
             <div class="d-flex flex-wrap gap-2 align-items-center">
               <label class="small" for="speed-size-<%= test_id %>">File size</label>
               <select class="form-select form-select-sm w-auto" name="size_mib" id="speed-size-<%= test_id %>">
-                <% Hotdish::Backups::SpeedTests::SIZES.each do |size| %>
+                <% speed_test_sizes.each do |size| %>
                 <option value="<%= size %>"<%= selected(size == (speed.try(&.size_mib) || 16)) %>><%= size %> MiB</option>
                 <% end %>
               </select>
