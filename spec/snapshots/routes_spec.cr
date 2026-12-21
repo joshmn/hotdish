@@ -14,7 +14,7 @@ describe "snapshot routes" do
       SnapshotSpec.sampled("web01", Hotdish::HostTypes::DomainState::Running)
       host.add_snapshot("web01", SnapshotSpec::FIRST, "before the upgrade <b>", 1_796_126_400_i64, 2_097_152_i64)
       body = WebBrowser.session.get("/vms/web01/protect").body
-      body.should contain("roll back in seconds. Backups are encrypted copies in your bucket")
+      body.should contain("roll back in seconds. Backups store encrypted copies of your disks off the host.")
       body.should contain(SnapshotSpec::FIRST)
       body.should contain("before the upgrade &lt;b&gt;")
       body.should contain("2 MB")
