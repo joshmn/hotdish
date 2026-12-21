@@ -55,7 +55,7 @@ module Hotdish
 
         BACKUP_COPY_OPTIONS = [
           Forms::SettingsForm::Option.new("host", "Copy on the host first"),
-          Forms::SettingsForm::Option.new("stream", "Stream straight to S3"),
+          Forms::SettingsForm::Option.new("stream", "Stream directly to storage"),
         ]
 
         def backups_card : Forms::SettingsForm::Card

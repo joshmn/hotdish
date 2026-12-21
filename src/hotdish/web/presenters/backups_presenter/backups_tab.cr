@@ -11,13 +11,13 @@ module Hotdish
             rates = available.to_h { |host| {host.id, RestoreEstimates.new.host_rate(host.id)} }
             Tab.new(
               vm, readiness(vm.host_id), items(vm.id), BK::Schedules.for_vm(vm.id), next_at,
-              BK::Store.last_drill(vm.id), hosts, vm.host_id, addresses, truncated, RestoreOptions.new.restore_name(vm.name), BK::Store.stored_bytes(vm.id), rates
+              BK::Store.last_drill(vm.id), hosts, vm.host_id, addresses, truncated, RestoreOptions.new.restore_name(vm.name), BK::Store.stored_bytes(vm.id), rates, BK::Destinations.choices, BK::Destinations.override_ids(vm.id), BK::Copies.labels(vm.id)
             )
           end
 
           def readiness(host_id : Int64? = nil) : Readiness
             s3, unreadable = begin
-              {host_id ? BK::S3Targets.configured?(host_id) : !::Hotdish::S3.target?.nil?, false}
+              {BK::Destinations.choices.any? { |choice| choice.id != 0 || !host_id || BK::S3Targets.configured?(host_id) }, false}
             rescue BK::Unavailable
               {false, true}
             end

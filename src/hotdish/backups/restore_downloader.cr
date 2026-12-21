@@ -8,7 +8,7 @@ require "./qemu_img"
 module Hotdish
   module Backups
     class RestoreDownloader
-      alias Source = S3::Client | S3::UrlReader
+      alias Source = S3::Client | S3::UrlReader | Storage
 
       def self.source_for(request : HostTypes::RestoreRequest, reporter : Jobs::Reporter) : Source
         if urls = request.urls
@@ -21,6 +21,8 @@ module Hotdish
           raise Error.new("the panel didn't send download links for #{unsent} earlier #{unsent == 1 ? "backup" : "backups"} in the chain") unless unsent == 0
           reporter.log("downloading through links from the panel, good until #{Time.unix(urls.expires_at).to_s("%Y-%m-%d %H:%M UTC")}")
           S3::UrlReader.new(urls, request.object_prefix)
+        elsif destination = request.destination
+          Storage.new(destination)
         elsif target = request.s3
           S3::Client.new(target)
         else
@@ -173,12 +175,12 @@ module Hotdish
         end
       end
 
-      private def piece_reader(prefix : String, object : String) : S3::Client | S3::UrlReader
+      private def piece_reader(prefix : String, object : String) : S3::Client | S3::UrlReader | Storage
         urls = @request.urls
         return @source unless urls
         url = object == Naming::DISK_OBJECT ? urls.pieces[prefix]? : urls.piece_objects[prefix]?.try(&.[object]?)
         link = url || raise Error.new("the panel didn't send a download link for #{object} in the earlier backup at #{prefix}")
-        S3::UrlReader.new(HostTypes::RestoreUrls.new({object => link}, urls.expires_at), prefix)
+        S3::UrlReader.new(HostTypes::RestoreUrls.new({object => link}, urls.expires_at, download_kib: urls.download_kib), prefix)
       end
     end
   end

@@ -31,6 +31,7 @@ module Hotdish
       def self.parent_for(vm : VMs::VM, days : Int32, now : Time) : HostTypes::ChainParent?
         latest = Store.latest_success(vm.id) || return nil
         return nil unless latest.host_id == vm.host_id
+        return nil unless Copies.ids(latest.id, "succeeded") == Destinations.selected(vm.id)
         checkpoint = latest.checkpoint || return nil
         return nil unless checkpoint == Naming.checkpoint_name(latest.object_prefix)
         if reset = reset_at(vm.id)

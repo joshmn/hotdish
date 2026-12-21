@@ -99,9 +99,9 @@ usage: install.sh [options]
   --zfs pool|dataset            put vm storage on this zfs pool (as pool/hotdish) or dataset
                                 without it, a host with one zfs pool uses that pool (it asks first at a terminal)
   --no-zfs                      leave vm storage where it is, even if the host has a zfs pool
-  --import file                 panel: restore a hotdish export
+  --import file                 panel: restore an export or a database file with --recovery-kit
   --import-from-s3              panel: restore the latest nightly database backup
-  --recovery-kit file           recovery kit for --import-from-s3
+  --recovery-kit file           recovery kit for a local or S3 database backup
   --panel url                   agent: the panel's agent address, like https://panel.ts.net:8041
   --listen address              panel listen address, default 127.0.0.1
   --port number                 panel port, default 8040
@@ -177,6 +177,9 @@ parse_args() {
     *) die "role has to be all, panel or agent" ;;
   esac
   [[ "$PORT" =~ ^[0-9]+$ ]] || die "port has to be a number"
+  if [ "$IMPORT_S3" -eq 1 ] && [ -n "$IMPORT_FILE" ]; then
+    die "choose either --import or --import-from-s3"
+  fi
   if [ "$IMPORT_S3" -eq 1 ] && [ -z "$RECOVERY_KIT" ]; then
     die "--import-from-s3 needs --recovery-kit too"
   fi
@@ -246,7 +249,7 @@ package_installed() {
 }
 
 install_packages() {
-  local -a wanted=(ca-certificates curl jq openssh-client openssh-server tar zstd age minisign acl nftables util-linux gpgv)
+  local -a wanted=(ca-certificates curl jq openssh-client openssh-server tar zstd age rclone minisign acl nftables util-linux gpgv)
   local -a missing=()
   local package
   if runs_host; then
@@ -863,7 +866,16 @@ import_state() {
   fi
   staged=$(runuser -u hotdish -- mktemp "$CONTROLLER_DIR/import.XXXXXX")
   runuser -u hotdish -- tee "$staged" <"$source" >/dev/null || { runuser -u hotdish -- rm -f "$staged"; die "couldn't copy $source into place"; }
-  if [ -n "$IMPORT_FILE" ]; then
+  if [ -n "$IMPORT_FILE" ] && [ -n "$RECOVERY_KIT" ]; then
+    local staged_kit
+    staged_kit=$(runuser -u hotdish -- mktemp "$CONTROLLER_DIR/kit.XXXXXX")
+    if ! runuser -u hotdish -- tee "$staged_kit" <"$RECOVERY_KIT" >/dev/null ||
+       ! printf '%s\n' "$passphrase" | run_as_hotdish "$BIN_PATH" import "$staged" --recovery-kit "$staged_kit" --passphrase-stdin; then
+      runuser -u hotdish -- rm "$staged" "$staged_kit"
+      die "the import failed, check the database backup, recovery kit and passphrase"
+    fi
+    runuser -u hotdish -- rm "$staged_kit"
+  elif [ -n "$IMPORT_FILE" ]; then
     printf '%s\n' "$passphrase" | run_as_hotdish "$BIN_PATH" import "$staged" --passphrase-stdin || { runuser -u hotdish -- rm -f "$staged"; die "the import failed, check the passphrase and the file, then run this again"; }
   else
     local var

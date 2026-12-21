@@ -6,13 +6,13 @@ module Hotdish
         end
 
         def call : Int64
-          target = begin
+          targets = begin
             preflight(@vm)
           rescue ex : Error
             record_refusal(@vm, @kind, ex.message || "refused") if @kind == "scheduled"
             raise ex
           end
-          backup_id, prefix = Store.begin_backup(@vm.host_id, @vm.id, @vm.name, @kind, target.prefix, Time.utc) || raise Error.new("#{@vm.name} already has a backup running or waiting to start")
+          backup_id, prefix = Store.begin_backup(@vm.host_id, @vm.id, @vm.name, @kind, Destinations.prefix(targets), Time.utc, targets) || raise Error.new("#{@vm.name} already has a backup running or waiting to start")
           begin
             Audit.record("backup.start", @actor, target: "vm:#{@vm.name}", details: {"backup_id" => backup_id.to_s, "kind" => @kind, "prefix" => prefix})
             vm_id = @vm.id
@@ -31,13 +31,14 @@ module Hotdish
           Store.backup(backup_id).try { |row| Jobs::Subject.backup(row.id, row.vm_name, row.started_at) } || Jobs::Subject.backup(backup_id, vm_name, Time.utc.to_unix)
         end
 
-        private def preflight(vm : VMs::VM) : HostTypes::S3Target
+        private def preflight(vm : VMs::VM) : Array(HostTypes::BackupTarget)
           raise Error.new("#{vm.name} is moving to another host, back it up once the move finishes") if VMs::Moving.active?(vm.id)
           raise Error.new("#{vm.name} is in rescue mode, so backups are paused, leave rescue mode first") if BackupRequirements.new.in_rescue?(vm.id)
-          target = S3Targets.for_host(vm.host_id)
+          targets = Destinations.for_vm(vm.id, vm.host_id)
           host = BackupRequirements.new.online_host(vm.host_id)
+          Destinations.check_host(host, targets)
           check_capacity(host, vm)
-          target
+          targets
         end
 
         private def check_capacity(host : Host, vm : VMs::VM) : Nil

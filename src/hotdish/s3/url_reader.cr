@@ -62,6 +62,7 @@ module Hotdish
         done = 0_i64
         expected = nil.as(Int64?)
         failures = 0
+        limit = RateLimit.new(urls.download_kib, cancel)
         loop do
           cancel.try &.call
           before = done
@@ -78,10 +79,11 @@ module Hotdish
               end
               expected ||= total_size(response)
               body = response.body_io
-              buffer = Bytes.new(BUFFER)
+              buffer = Bytes.new({BUFFER, limit.chunk_size}.min)
               while (read = body.read(buffer)) > 0
                 cancel.try &.call
                 begin
+                  limit.consume(read)
                   io.write(buffer[0, read])
                 rescue ex : IO::Error
                   raise Error.new("couldn't pass the downloaded data to the next stage: #{ex.message}")
@@ -132,7 +134,13 @@ module Hotdish
       end
 
       private def open(uri : URI, headers : Hash(String, String) = {} of String => String, &)
-        client = HTTP::Client.new(uri)
+        client = if uri.scheme == "hotdish"
+                   connector = Hotdish.application.agent.connector || raise Error.new("the agent has no connection to the panel")
+                   host, port = Remote::TLS.parse_url(connector.current_url)
+                   HTTP::Client.new(host, port, tls: connector.context)
+                 else
+                   HTTP::Client.new(uri)
+                 end
         client.connect_timeout = 30.seconds
         client.read_timeout = @read_timeout
         client.compress = false

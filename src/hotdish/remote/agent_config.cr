@@ -13,7 +13,8 @@ module Hotdish
       keep_weekly : Int32,
       drill_interval_days : Int32,
       full_every_days : Int32 = 0,
-      stream : Bool = false do
+      stream : Bool = false,
+      destination_ids : Array(Int64) = [] of Int64 do
       include JSON::Serializable
     end
 
@@ -58,7 +59,8 @@ module Hotdish
       heartbeat_seconds : Int32 = Checkins::HEARTBEAT_DEFAULT,
       sample_seconds : Int32 = Checkins::SAMPLE_DEFAULT,
       synced_at : Int64 = Remote.now,
-      heavy_per_host : Int32 = Jobs::Slots::DEFAULT do
+      heavy_per_host : Int32 = Jobs::Slots::DEFAULT,
+      destinations : Array(HostTypes::BackupTarget) = [] of HostTypes::BackupTarget do
       include JSON::Serializable
 
       def rule(key : String) : AgentRule?
@@ -87,10 +89,16 @@ module Hotdish
         selected_channels = notify ? channels : [] of AgentChannel
         selected_smtp = selected_channels.any? { |channel| channel.kind == "email" } ? smtp : nil
         scheduled = schedules(host_id)
+        ids = scheduled.flat_map(&.destination_ids).uniq!
+        targets = ids.map { |id| Backups::Destinations.resolve(id, host_id) }
+        legacy = targets.size == 1 && targets.first.legacy?
+        if legacy
+          scheduled = scheduled.map { |entry| entry.copy_with(destination_ids: [] of Int64) }
+        end
         AgentConfig.new(
-          scheduled, scheduled.empty? ? nil : s3(host_id), scheduled.empty? ? "" : age_recipient, selected_channels, selected_smtp, deadman,
+          scheduled, legacy ? targets.first.s3 : nil, scheduled.empty? ? "" : age_recipient, selected_channels, selected_smtp, deadman,
           selected, hosts, Settings.int("backup.window_start_hour"), Settings.int("backup.window_end_hour"),
-          heartbeat_seconds: Checkins.heartbeat_seconds, sample_seconds: Checkins.sample_seconds, heavy_per_host: Jobs::Slots.limit)
+          heartbeat_seconds: Checkins.heartbeat_seconds, sample_seconds: Checkins.sample_seconds, heavy_per_host: Jobs::Slots.limit, destinations: legacy ? [] of HostTypes::BackupTarget : targets)
       end
 
       def self.age_recipient : String
@@ -114,7 +122,8 @@ module Hotdish
         rows.compact_map do |(vm_id, name)|
           schedule = Backups::Store.schedule(vm_id)
           next if schedule.off?
-          AgentSchedule.new(name, schedule.frequency, schedule.hour, schedule.weekday, schedule.keep_daily, schedule.keep_weekly, schedule.drill_interval_days, schedule.full_every, schedule.stream?)
+          ids = Backups::Destinations.selected(vm_id)
+          AgentSchedule.new(name, schedule.frequency, schedule.hour, schedule.weekday, schedule.keep_daily, schedule.keep_weekly, schedule.drill_interval_days, schedule.full_every, schedule.stream?, ids)
         end
       end
 

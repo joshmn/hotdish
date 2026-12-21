@@ -135,7 +135,7 @@ module Hotdish
 
       def self.not_ready(readiness : Presenters::BackupsPresenter::Readiness) : String
         missing = [] of String
-        missing << "S3 isn't set up" unless readiness.s3
+        missing << "no backup destination is set up" unless readiness.s3
         missing << "the backup key is missing" unless readiness.key
         "backups can't run: #{missing.join(" and ")}"
       end

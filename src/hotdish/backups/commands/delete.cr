@@ -11,9 +11,9 @@ module Hotdish
 
         def call : Int64
           check_deletable!
-          target = S3Targets.for_host(@backup.host_id)
+          Copies.source(@backup)
           record_audit
-          enqueue(target)
+          enqueue
         end
 
         private def check_deletable! : Nil
@@ -29,10 +29,10 @@ module Hotdish
           Audit.record("backup.delete", @actor, target: "vm:#{@backup.vm_name}", details: details)
         end
 
-        private def enqueue(target : HostTypes::S3Target) : Int64
+        private def enqueue : Int64
           subject = Jobs::Subject.backup(@backup.id, @backup.vm_name, @backup.started_at)
           Jobs.enqueue("backup_delete", host_id: @backup.host_id, actor: @actor, vm_id: @backup.vm_id, params: {"backup_id" => @backup.id.to_s}, subject: subject) do |reporter|
-            Pruner.delete(S3::Client.new(target), @backup, reporter)
+            Pruner.delete(nil, @backup, reporter)
           end
         end
       end

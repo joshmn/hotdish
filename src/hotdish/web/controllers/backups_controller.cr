@@ -1,4 +1,5 @@
 require "../forms/backup_schedule"
+require "../forms/backup_destinations"
 require "../presenters/backup_index_row"
 require "../presenters/backup_restore"
 require "json"
@@ -33,6 +34,7 @@ module Hotdish
             route :head, "/backups/vms/:name", BackupsController, :vm
             route :post, "/backups/vms/:name/backup", BackupsController, :create
             route :post, "/backups/vms/:name/drill", BackupsController, :drill
+            route :post, "/backups/vms/:name/destinations", BackupsController, :destinations
             route :post, "/backups/vms/:name/schedule", BackupsController, :update_schedule
             route :post, "/backups/vms/:name/schedule/defaults", BackupsController, :reset_schedule
             route :get, "/api/v1/vms/:name/backups/schedule", BackupsController, :api_schedule
@@ -141,6 +143,21 @@ module Hotdish
             end
           rescue ex : BK::Error | ::Hotdish::Keys::Error
             redirect_with(context, back, "danger", Presenter.sentence(ex.message, "The drill didn't start"))
+          end
+        end
+
+        def destinations : String?
+          vm = ::Hotdish::VMs::Repo.find_by_name?(request.matched_route.params["name"])
+          return not_found unless vm
+          back = "#{Presenter.vm_tab_path(vm.name)}#destinations"
+          form = RequestData.form(context)
+          begin
+            ids = form["defaults"]? ? [] of Int64 : Forms::BackupDestinations.ids(form)
+            raise BK::ValidationError.new("Pick at least one destination or use the defaults.") if ids.empty? && !form["defaults"]?
+            BK::Destinations.select(ids, actor(context), vm.id)
+            redirect_with(context, back, "success", "Saved the backup destinations for #{vm.name}.")
+          rescue ex : BK::Error
+            redirect_with(context, back, "danger", ex.message || "Couldn't save the destinations.")
           end
         end
 
@@ -365,7 +382,7 @@ module Hotdish
 
         private def missing_text(readiness : Presenter::Readiness) : String
           missing = [] of String
-          missing << "S3 isn't set up" unless readiness.s3
+          missing << "no backup destination is set up" unless readiness.s3
           missing << "the backup key is missing" unless readiness.key
           "Backups can't run: #{missing.join(" and ")}."
         end

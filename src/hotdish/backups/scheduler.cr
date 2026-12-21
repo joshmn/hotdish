@@ -29,7 +29,7 @@ module Hotdish
 
       def self.run_schedules(now : Time) : Nil
         ready_vms.each do |vm|
-          next unless S3Targets.configured?(vm.host_id)
+          next if Destinations.selected(vm.id).empty?
           schedule = Store.schedule(vm.id)
           next if schedule.off?
           slot = Due.latest_slot(schedule, now) || next
@@ -81,7 +81,8 @@ module Hotdish
         warn_gb = ScheduleDefaults.warn_total_gb
         total = Store.total_stored_bytes
         if warn_gb && total > warn_gb.to_i64 * GIB
-          message = "backups use #{ScheduleDefaults.gb_text(total)} in S3, over the #{ScheduleDefaults.gb_text(warn_gb.to_i64 * GIB)} warning set on Defaults"
+          where = Destinations.choices.any? { |choice| choice.id != 0 } ? "across all destinations" : "in S3"
+          message = "backups use #{ScheduleDefaults.gb_text(total)} #{where}, over the #{ScheduleDefaults.gb_text(warn_gb.to_i64 * GIB)} warning set on Defaults"
           Monitoring::Alerts.fire(STORAGE_ALERT, STORAGE_SUBJECT, message)
         else
           Monitoring::Alerts.resolve(STORAGE_ALERT, STORAGE_SUBJECT)
@@ -92,7 +93,7 @@ module Hotdish
         return if Due.in_window?(now.hour, Settings.int("backup.window_start_hour"), Settings.int("backup.window_end_hour"))
         return if Store.running_drills?
         ready_vms.each do |vm|
-          next unless S3Targets.configured?(vm.host_id)
+          next if Destinations.selected(vm.id).empty?
           schedule = Store.schedule(vm.id)
           next unless schedule.drills_enabled?
           last_run = Store.last_drill(vm.id, ["running", "passed", "failed"]).try(&.started_at)

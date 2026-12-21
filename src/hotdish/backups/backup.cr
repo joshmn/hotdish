@@ -24,7 +24,8 @@ module Hotdish
       checkpoint : String? = nil do
       include JSON::Serializable
 
-      TOTAL_BYTES_SQL = "(COALESCE(size_bytes, 0) + CASE WHEN json_valid(manifest) THEN COALESCE((SELECT SUM(json_extract(d.value, '$.size_bytes')) FROM json_each(manifest, '$.disks') d), 0) ELSE 0 END)"
+      COPIES_SQL      = "MAX(1, (SELECT COUNT(*) FROM backup_copies WHERE backup_id = backups.id AND status = 'succeeded'))"
+      TOTAL_BYTES_SQL = "#{COPIES_SQL} * (COALESCE(size_bytes, 0) + CASE WHEN json_valid(manifest) THEN COALESCE((SELECT SUM(json_extract(d.value, '$.size_bytes')) FROM json_each(manifest, '$.disks') d), 0) ELSE 0 END)"
 
       COLUMNS = "id, host_id, vm_id, vm_name, kind, object_prefix, status, size_bytes, sha256, duration_ms, manifest, error, job_id, started_at, finished_at, parent_id, incremental, checkpoint"
 

@@ -1,0 +1,37 @@
+<% options = choice.transfer %>
+<% bucket = choice.kind == "s3" %>
+<div class="collapse" id="transfer-<%= choice.id %>">
+  <form class="mt-3 bg-body-tertiary p-3 rounded" method="post" action="/system/integrations/destinations">
+    <%= csrf_field(context) %>
+    <input type="hidden" name="id" value="<%= choice.id %>">
+    <div class="row g-3">
+      <% if bucket %>
+      <label class="col-sm-6">Concurrent upload parts
+        <input type="number" class="form-control mt-1" name="concurrency" min="1" max="8" value="<%= options.workers %>" required>
+      </label>
+      <label class="col-sm-6">Part size
+        <select class="form-select mt-1" name="part_mib">
+          <% [8, 16, 32, 64].each do |size| %>
+          <option value="<%= size %>"<%= selected(options.part_mib == size) %>><%= size %> MiB</option>
+          <% end %>
+        </select>
+      </label>
+      <p class="form-text mb-0">More parallel parts can speed up uploads. The host buffers one part per worker plus one more. Large disks may need larger parts to fit within S3 limits.</p>
+      <% else %>
+      <input type="hidden" name="part_mib" value="64">
+      <label class="col-sm-6">Concurrent SFTP requests
+        <input type="number" class="form-control mt-1" name="concurrency" min="1" max="256" value="<%= options.requests %>" required>
+      </label>
+      <p class="form-text mb-0">Start with 64. More requests in flight can help on a high-latency connection and use more memory.</p>
+      <% end %>
+      <label class="col-sm-6">Max upload (KiB/s)
+        <input type="number" class="form-control mt-1" name="upload_kib" min="0" max="100000000" value="<%= options.upload_kib %>" required>
+      </label>
+      <label class="col-sm-6">Max download (KiB/s)
+        <input type="number" class="form-control mt-1" name="download_kib" min="0" max="100000000" value="<%= options.download_kib %>" required>
+      </label>
+    </div>
+    <p class="form-text">Use 0 for unlimited or 10240 for 10 MiB/s. Each job gets its own limit at this destination, shared by all its workers. Two jobs running together can use twice the bandwidth.</p>
+    <button class="btn btn-sm btn-primary" name="operation" value="tune">Save transfer settings</button>
+  </form>
+</div>

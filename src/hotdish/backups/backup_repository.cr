@@ -48,11 +48,15 @@ module Hotdish
         end
       end
 
-      def insert_backup(host_id : Int64, vm_id : Int64?, vm_name : String, kind : String, object_prefix : String) : Int64
-        Hotdish.db.writer.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status) VALUES (?, ?, ?, ?, ?, 'running')", host_id, vm_id, vm_name, kind, object_prefix).last_insert_id
+      def insert_backup(host_id : Int64, vm_id : Int64?, vm_name : String, kind : String, object_prefix : String, targets : Array(HostTypes::BackupTarget) = [] of HostTypes::BackupTarget) : Int64
+        Hotdish.db.transaction do |conn|
+          id = conn.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status) VALUES (?, ?, ?, ?, ?, 'running')", host_id, vm_id, vm_name, kind, object_prefix).last_insert_id
+          Copies.plan(conn, id, targets)
+          id
+        end
       end
 
-      def begin_backup(host_id : Int64, vm_id : Int64, vm_name : String, kind : String, base_prefix : String, now : Time) : {Int64, String}?
+      def begin_backup(host_id : Int64, vm_id : Int64, vm_name : String, kind : String, base_prefix : String, now : Time, targets : Array(HostTypes::BackupTarget) = [] of HostTypes::BackupTarget) : {Int64, String}?
         Hotdish.db.transaction do |conn|
           running = conn.query_one("SELECT COUNT(*) FROM backups WHERE vm_id = ? AND status = 'running'", vm_id, as: Int64)
           next nil if running > 0
@@ -62,6 +66,7 @@ module Hotdish
           id = conn.exec("INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status) VALUES (?, ?, ?, ?, ?, 'running')", host_id, vm_id, vm_name, kind, placeholder).last_insert_id
           prefix = Naming.object_prefix(base_prefix, vm_name, now, id)
           conn.exec("UPDATE backups SET object_prefix = ? WHERE id = ?", prefix, id)
+          Copies.plan(conn, id, targets)
           {id, prefix}.as({Int64, String}?)
         end
       end
@@ -71,12 +76,20 @@ module Hotdish
       end
 
       def succeed_backup(id : Int64, result : HostTypes::BackupResult) : Bool
-        Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = unixepoch() WHERE id = ?", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id)
+        Hotdish.db.transaction do |conn|
+          Copies.validate(conn, id, result.copies)
+          changed = conn.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = unixepoch() WHERE id = ?", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id).rows_affected == 1
+          Copies.record(conn, id, result.copies) if changed
+          changed
+        end
         ChainLink.new.link(id)
       end
 
       def fail_backup(id : Int64, status : String, error : String?) : Nil
-        Hotdish.db.writer.exec("UPDATE backups SET status = ?, error = ?, finished_at = unixepoch(), duration_ms = (unixepoch() - started_at) * 1000 WHERE id = ? AND status = 'running'", status, error, id)
+        Hotdish.db.transaction do |conn|
+          conn.exec("UPDATE backups SET status = ?, error = ?, finished_at = unixepoch(), duration_ms = (unixepoch() - started_at) * 1000 WHERE id = ? AND status = 'running'", status, error, id)
+          conn.exec("UPDATE backup_copies SET status = 'failed' WHERE backup_id = ? AND status = 'running'", id)
+        end
       end
 
       def mark_pruned(id : Int64) : Nil
@@ -96,7 +109,12 @@ module Hotdish
       end
 
       def apply_late_result(id : Int64, result : HostTypes::BackupResult) : Bool
-        applied = Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = COALESCE(finished_at, unixepoch()) WHERE id = ? AND status IN ('running', 'failed', 'cancelled')", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id).rows_affected == 1
+        applied = Hotdish.db.transaction do |conn|
+          Copies.validate(conn, id, result.copies)
+          changed = conn.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = COALESCE(finished_at, unixepoch()) WHERE id = ? AND status IN ('running', 'failed', 'cancelled')", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id).rows_affected == 1
+          Copies.record(conn, id, result.copies) if changed
+          changed
+        end
         applied && ChainLink.new.link(id)
       end
 
@@ -104,10 +122,12 @@ module Hotdish
         Hotdish.db.transaction do |conn|
           next nil if conn.query_one("SELECT COUNT(*) FROM backups WHERE job_id = ?", job_id, as: Int64) > 0
           next nil if !prefix.empty? && conn.query_one("SELECT COUNT(*) FROM backups WHERE object_prefix = ? AND kind != 'database'", prefix, as: Int64) > 0
-          conn.exec(<<-SQL, host_id, vm_id, vm_name, prefix, status, result.try(&.size_bytes), result.try(&.sha256), result.try(&.duration_ms) || (finished_at - started_at) * 1000, result.try(&.manifest), error, job_id, started_at, finished_at).last_insert_id.as(Int64?)
+          id = conn.exec(<<-SQL, host_id, vm_id, vm_name, prefix, status, result.try(&.size_bytes), result.try(&.sha256), result.try(&.duration_ms) || (finished_at - started_at) * 1000, result.try(&.manifest), error, job_id, started_at, finished_at).last_insert_id
             INSERT INTO backups (host_id, vm_id, vm_name, kind, object_prefix, status, size_bytes, sha256, duration_ms, manifest, error, job_id, started_at, finished_at)
             VALUES (?, ?, ?, 'scheduled', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             SQL
+          Copies.record(conn, id, result.copies) if result
+          id.as(Int64?)
         end
       end
 
@@ -116,7 +136,12 @@ module Hotdish
       end
 
       def recover_backup(id : Int64, result : HostTypes::BackupResult) : Bool
-        Hotdish.db.writer.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = unixepoch() WHERE id = ? AND status = 'running'", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id)
+        Hotdish.db.transaction do |conn|
+          Copies.validate(conn, id, result.copies)
+          changed = conn.exec("UPDATE backups SET status = 'succeeded', size_bytes = ?, sha256 = ?, duration_ms = ?, manifest = ?, error = NULL, finished_at = unixepoch() WHERE id = ? AND status = 'running'", result.size_bytes, result.sha256, result.duration_ms, result.manifest, id).rows_affected == 1
+          Copies.record(conn, id, result.copies) if changed
+          changed
+        end
         ChainLink.new.link(id)
       end
 

@@ -24,7 +24,8 @@ module Hotdish
         virtual_size : Int64,
         full_at : Int64,
         pieces : Array(HostTypes::ChainPiece),
-        disks : Array(DiskState) = [] of DiskState do
+        disks : Array(DiskState) = [] of DiskState,
+        destinations : Array(Int64) = [0_i64] do
         include JSON::Serializable
 
         def parent : HostTypes::ChainParent
@@ -90,7 +91,7 @@ module Hotdish
         Log.warn { "couldn't clear the checkpoints of #{vm_name}: #{ex.message}" }
       end
 
-      def self.decide(request : HostTypes::BackupRequest, live : Bool, domain_xml : String, disk : DomainXml::Disk, capacity : Int64, client : S3::Client, reporter : Jobs::Reporter, data_disks : Array(DiskState) = [] of DiskState) : Decision
+      def self.decide(request : HostTypes::BackupRequest, live : Bool, domain_xml : String, disk : DomainXml::Disk, capacity : Int64, client : S3::Client | Mirrors, reporter : Jobs::Reporter, data_disks : Array(DiskState) = [] of DiskState) : Decision
         vm = request.vm_name
         plan = request.chain
         unless plan && plan.checkpoints
@@ -128,7 +129,7 @@ module Hotdish
         nil
       end
 
-      def self.parent_problem(vm : String, parent : HostTypes::ChainParent, disk : DomainXml::Disk, capacity : Int64, client : S3::Client, data_disks : Array(DiskState) = [] of DiskState) : String?
+      def self.parent_problem(vm : String, parent : HostTypes::ChainParent, disk : DomainXml::Disk, capacity : Int64, client : S3::Client | Mirrors, data_disks : Array(DiskState) = [] of DiskState) : String?
         pieces = parent.pieces
         return "the panel sent no earlier backups to build on" if pieces.empty?
         return "the chain is already #{pieces.size} backups long" if pieces.size >= MAX_PIECES
@@ -158,7 +159,7 @@ module Hotdish
         missing = pieces.find { |piece| !stored?(client, piece) }
         return "the earlier backup at #{missing.object_prefix} isn't complete in the bucket" if missing
         nil
-      rescue ex : S3::Error
+      rescue ex : S3::Error | Error
         "couldn't check the earlier backups in the bucket: #{ex.message}"
       end
 
@@ -173,7 +174,7 @@ module Hotdish
         left.sort_by(&.name) == right.sort_by(&.name)
       end
 
-      def self.stored?(client : S3::Client, piece : HostTypes::ChainPiece) : Bool
+      def self.stored?(client : S3::Client | Mirrors | Storage, piece : HostTypes::ChainPiece) : Bool
         return false unless Naming.valid_prefix?(piece.object_prefix)
         return false unless client.head(piece.object_prefix + Naming::MANIFEST_OBJECT)
         return false unless client.head(piece.object_prefix + Naming::DISK_OBJECT) == piece.size_bytes
@@ -182,19 +183,20 @@ module Hotdish
         end
       end
 
-      def self.settle(vm : String, checkpoint : String, prefix : String, disk_path : String, piece : HostTypes::ChainPiece, parent : HostTypes::ChainParent?, created_at : Time, reporter : Jobs::Reporter, data_disks : Array(DiskState) = [] of DiskState) : Nil
+      def self.settle(vm : String, checkpoint : String, prefix : String, disk_path : String, piece : HostTypes::ChainPiece, parent : HostTypes::ChainParent?, created_at : Time, reporter : Jobs::Reporter, data_disks : Array(DiskState) = [] of DiskState, destinations : Array(Int64) = [0_i64]) : Nil
         pieces = (parent.try(&.pieces) || [] of HostTypes::ChainPiece) + [piece]
         full_at = parent.try(&.full_at) || created_at.to_unix
-        save(State.new(vm, checkpoint, prefix, disk_path, piece.virtual_size, full_at, pieces, data_disks))
+        save(State.new(vm, checkpoint, prefix, disk_path, piece.virtual_size, full_at, pieces, data_disks, destinations))
         drop_all(vm, reporter, keep: checkpoint)
       rescue ex
         reporter.log("couldn't save the checkpoint for the next backup (#{ex.message}), so the next one will be a full backup")
         drop_all(vm, reporter)
       end
 
-      def self.agent_plan(vm_name : String, full_every_days : Int32, now : Time) : HostTypes::ChainPlan
+      def self.agent_plan(vm_name : String, full_every_days : Int32, now : Time, destinations : Array(Int64) = [0_i64]) : HostTypes::ChainPlan
         return HostTypes::ChainPlan.new(false) if full_every_days <= 0
         state = load(vm_name) || return HostTypes::ChainPlan.new(true)
+        return HostTypes::ChainPlan.new(true) unless state.destinations == destinations
         return HostTypes::ChainPlan.new(true) if now.to_unix - state.full_at >= full_every_days.to_i64 * 86_400
         return HostTypes::ChainPlan.new(true) if state.pieces.size >= MAX_PIECES
         HostTypes::ChainPlan.new(true, state.parent)

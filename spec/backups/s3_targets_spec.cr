@@ -84,7 +84,7 @@ describe "panel s3 operations on a host with its own keys" do
     Hotdish::Backups::Service.backup_now(vm, actor)
     BackupSpecSupport.wait_idle
     request = host.backups.first
-    request.s3.access_key.should eq("RACKKEY")
+    request.s3.as(Hotdish::HostTypes::S3Target).access_key.should eq("RACKKEY")
     request.object_prefix.should start_with("rack-prefix/web01/")
   end
 

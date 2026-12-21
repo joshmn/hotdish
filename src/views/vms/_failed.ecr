@@ -43,7 +43,7 @@
 <section class="border-top pt-4 mt-5">
   <h2 class="h5 mb-3">Try again or clean up</h2>
   <p class="text-body-secondary">Try again rebuilds the VM from scratch with the same name, address and size. You can pick a different system, scripts or SSH keys first.</p>
-  <p class="text-body-secondary mb-0">Clean up deletes the half-built VM, its disk and any snapshots, and frees <%= vm.ip_address ? h(vm.ip_address) : "its IP address" %>. Backups in S3 stay.</p>
+  <p class="text-body-secondary mb-0">Clean up deletes the half-built VM, its disk and any snapshots, and frees <%= vm.ip_address ? h(vm.ip_address) : "its IP address" %>. Saved backups stay.</p>
 </section>
 
 <div class="modal fade" id="modal_cleanup" tabindex="-1" aria-labelledby="modal_cleanup_title" aria-hidden="true">
@@ -55,7 +55,7 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <p>Deletes the half-built VM, its disk and any snapshots, and frees <%= vm.ip_address ? h(vm.ip_address) : "its IP address" %>. Backups in S3 stay.</p>
+        <p>Deletes the half-built VM, its disk and any snapshots, and frees <%= vm.ip_address ? h(vm.ip_address) : "its IP address" %>. Saved backups stay.</p>
         <label class="form-label" for="cleanup_confirm">Type <span class="fw-medium"><%= h(vm.name) %></span> to confirm</label>
         <input class="form-control" id="cleanup_confirm" name="confirm_name" type="text" autocomplete="off" spellcheck="false">
       </div>

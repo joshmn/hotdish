@@ -7,7 +7,7 @@ module Hotdish
 
         def call : Int64?
           backup = Store.latest_success(@vm.id) || raise NotFound.new("#{@vm.name} has no successful backup to run a drill on")
-          S3Targets.for_host(backup.host_id)
+          Copies.source(backup)
           host = BackupRequirements.new.online_host(@vm.host_id)
           size = DrillSize.resources(@vm, backup)
           name = Naming.drill_name(@vm.name, Time.utc)

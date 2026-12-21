@@ -9,7 +9,7 @@ module Hotdish
       record Uploaded, upload : S3::Upload, source_bytes : Int64
       record Downloaded, bytes : Int64, sha256 : String
 
-      def self.upload_file(client : S3::Client, source : String, key : String, recipient : String, reporter : Jobs::Reporter, phase : String = "upload") : Uploaded
+      def self.upload_file(client : S3::Client | Mirrors, source : String, key : String, recipient : String, reporter : Jobs::Reporter, phase : String = "upload") : Uploaded
         file = File.open(source)
         total = file.size.to_i64
         begin
@@ -19,13 +19,13 @@ module Hotdish
         end
       end
 
-      def self.upload_stream(client : S3::Client, source : Qcow2Stream, reader : Qcow2Stream::Reader, key : String, recipient : String, reporter : Jobs::Reporter, phase : String = "upload", guard : Proc(Nil)? = nil) : Uploaded
+      def self.upload_stream(client : S3::Client | Mirrors, source : Qcow2Stream, reader : Qcow2Stream::Reader, key : String, recipient : String, reporter : Jobs::Reporter, phase : String = "upload", guard : Proc(Nil)? = nil) : Uploaded
         written = Atomic(Int64).new(0)
         feed = ->(io : IO) { source.write(io, reader) { |bytes| written.set(bytes) } }
         Uploaded.new(send(client, key, recipient, reporter, phase, source.size, Process::Redirect::Pipe, -> { written.get }, feed, guard), source.size)
       end
 
-      private def self.send(client : S3::Client, key : String, recipient : String, reporter : Jobs::Reporter, phase : String, total : Int64, input : Process::Stdio, position : Proc(Int64), feed : Proc(IO, Nil)? = nil, guard : Proc(Nil)? = nil) : S3::Upload
+      private def self.send(client : S3::Client | Mirrors, key : String, recipient : String, reporter : Jobs::Reporter, phase : String, total : Int64, input : Process::Stdio, position : Proc(Int64), feed : Proc(IO, Nil)? = nil, guard : Proc(Nil)? = nil) : S3::Upload
         zstd = Child.new("zstd", Tools.zstd, ["-T0", "-c", "-q"], input, Process::Redirect::Pipe)
         age = begin
           Child.new("age", Tools.age, ["-r", recipient], zstd.output, Process::Redirect::Pipe)
@@ -112,7 +112,7 @@ module Hotdish
         end
       end
 
-      def self.download_file(client : S3::Client | S3::UrlReader, key : String, destination : String, identity_file : String, reporter : Jobs::Reporter, phase : String = "download") : Downloaded
+      def self.download_file(client : S3::Client | S3::UrlReader | Storage, key : String, destination : String, identity_file : String, reporter : Jobs::Reporter, phase : String = "download") : Downloaded
         output = File.open(destination, "w", perm: 0o640)
         age = begin
           Child.new("age", Tools.age, ["-d", "-i", identity_file], Process::Redirect::Pipe, Process::Redirect::Pipe)

@@ -98,7 +98,7 @@ module Hotdish
         Request.new(id, method, JSON.parse(params.to_json))
       end
 
-      AGENT_FEATURES = %w(os_profiles isos move_disks reinstall_keeps_disks iso_ipv6 images import disk_usage vm_firewall_switch network_extras panel_move backup_stream)
+      AGENT_FEATURES = %w(os_profiles isos move_disks reinstall_keeps_disks iso_ipv6 images import disk_usage vm_firewall_switch network_extras panel_move backup_stream backup_destinations)
 
       AGENT_RESTARTED = "agent_restarted"
       UPGRADE_BUSY    = "an update is already in progress on this host"

@@ -653,6 +653,10 @@
   },
   {
     "method": "POST",
+    "path": "/backups/vms/:name/destinations"
+  },
+  {
+    "method": "POST",
     "path": "/backups/vms/:name/schedule"
   },
   {

@@ -165,7 +165,7 @@ module Hotdish
         kit = nil
         stdin = false
         force = false
-        banner = "import <export-file> | import --from-s3 --recovery-kit <kit-file> [--passphrase-stdin] [--force]"
+        banner = "import <export-file> | import <database-file> --recovery-kit <kit-file> | import --from-s3 --recovery-kit <kit-file> [--passphrase-stdin] [--force]"
         parsed = scan(argv, banner) do |parser|
           parser.on("--from-s3", "pull the latest database backup from s3") { from_s3 = true }
           parser.on("--recovery-kit FILE", "recovery kit file you downloaded from the old panel") { |value| kit = value }

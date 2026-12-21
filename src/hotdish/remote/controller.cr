@@ -143,6 +143,10 @@ module Hotdish
           control(ssl, tcp, request, fingerprint)
         when path.starts_with?("/agent/stream/")
           stream(ssl, tcp, request, fingerprint, path.lchop("/agent/stream/"))
+        when path.starts_with?("/agent/backup/") && request.method == "GET"
+          host = Remote.host_for_fingerprint(fingerprint) || return Listener.respond(ssl, 401, "a host certificate is required")
+          tcp.write_timeout = 5.minutes
+          Backups::RestoreProxy.serve(ssl, path.lchop("/agent/backup/"), host.first, request.headers["Range"]?)
         when path.starts_with?("/agent/release/") && request.method == "GET"
           release(ssl, tcp, path.lchop("/agent/release/"), fingerprint)
         when Join::Endpoints.join_path?(path)

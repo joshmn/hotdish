@@ -18,7 +18,7 @@ module Hotdish
             backup = drill.backup_id.try { |id| Store.backup(id) } || raise NotFound.new("the backup this drill was testing no longer exists")
             host = BackupRequirements.new.online_host(vm.host_id)
             begin
-              host.restore(RestoreRequests.new.drill_request(vm, backup, host, @name), @reporter)
+              PresignedRestore.new.run(RestoreRequests.new.drill_request(vm, backup, host, @name), backup, host, @reporter)
             rescue ex
               DrillLeftovers.remove(host, @name, @reporter)
               raise ex

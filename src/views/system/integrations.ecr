@@ -5,6 +5,13 @@
     <h2 class="h5 mb-1">Integrations</h2>
     <p class="text-body-secondary">Services outside Hot Dish that it can talk to. Every one is optional.</p>
     <ul class="list-group list-group-flush border-top">
+      <li class="list-group-item px-0 d-flex flex-wrap align-items-center gap-3">
+        <div class="flex-grow-1">
+          <a class="fw-medium" href="/system/integrations/destinations">Backup destinations</a>
+          <div class="text-body-secondary">Send copies to rsync.net, an SFTP server or several S3 buckets.</div>
+        </div>
+        <span><%= destinations_ready ? status_dot("success", "Set up") : status_dot("warning", "Not set up") %></span>
+      </li>
       <% cards.each do |(card, ready, card_path)| %>
       <li class="list-group-item px-0 d-flex flex-wrap align-items-center gap-3">
         <div class="flex-grow-1">

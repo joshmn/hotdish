@@ -599,7 +599,7 @@ describe "vm page" do
     html = WebSpec.render_vm_show(pg)
     html.should contain("Every Tuesday at 03:00.")
     html.should contain("Keeps the newest backup, plus the newest from each of the last 7 days, 4 weeks and 6 months that have one. Anything older than 400 days is deleted, except the newest.")
-    html.should contain("Capped at 100 GB in S3. Using 12 GB now.")
+    html.should contain("Capped at 100 GB across all destinations. Using 12 GB now.")
     html.scan(%(<span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">Custom</span>)).size.should eq(3)
     html.scan(%(<span class="badge bg-body-secondary text-body-secondary border">Uses defaults</span>)).size.should eq(2)
     html.should contain(%(action="/backups/vms/web01/schedule/defaults"))
@@ -621,13 +621,14 @@ describe "vm page" do
     pg.backups_tab = backups_tab(pg.vm, [Hotdish::Web::Presenters::BackupsPresenter::Item.new(backup, nil)], s3: false, key: false)
     html = WebSpec.render_vm_show(pg)
     html.should contain(%(href="/system/integrations/s3"))
-    html.should contain("S3 isn't set up")
+    html.should contain("Add a backup destination to get started.")
+    html.should contain(%(href="/system/integrations/destinations"))
     html.should contain(%(href="/backups/key"))
     html.should contain("the backup key is missing")
     html.should contain(%(<button class="btn btn-outline-secondary text-nowrap" type="submit" disabled>Back up now</button>))
     html.should contain(%(<button class="btn btn-sm btn-outline-secondary" type="button" disabled>Restore</button>))
     html.should_not contain("data-restore-open")
-    html.should contain("Restores can't run until S3 and the backup key are set up.")
+    html.should contain("Restores can't run until a destination and the backup key are set up.")
   end
 
   it "explains restoring over the vm and asks for its name when unprotected" do

@@ -1,7 +1,7 @@
 <% points_base = Hotdish::Web::Presenters::BackupsPresenter.vm_tab_path(vm.name) %>
 <% points_blocked = vm.protected? || !page.active_job.nil? %>
 <% points_empty_text = {
-     "all"       => "Nothing to restore from yet. Take a snapshot for a quick way back, or back up now to save a copy to S3.",
+     "all"       => "Nothing to restore from yet. Take a snapshot for a quick way back, or back up now to save a backup.",
      "backups"   => "No backups yet. Back up now to save a copy of this VM as it is at this moment.",
      "snapshots" => "No snapshots yet.",
    } %>
@@ -14,7 +14,7 @@
       <% end %>
     </div>
   </div>
-  <p class="text-body-secondary small mb-3">Snapshots live on <%= h(page.host_name) %> and roll back in seconds. Backups are encrypted copies in your bucket and survive losing the host.</p>
+  <p class="text-body-secondary small mb-3">Snapshots live on <%= h(page.host_name) %> and roll back in seconds. Backups store encrypted copies of your disks off the host.</p>
 
   <% points_empty_text.each do |value, text| %>
   <p class="text-body-secondary<%= listing.show == value && listing.visible.empty? ? "" : " d-none" %>" data-restore-none="<%= value %>"><%= h(text) %></p>
@@ -49,6 +49,9 @@
             <div class="text-body-secondary"><%= h(error.empty? ? error : error.sub(0, error[0].upcase)) %></div>
             <% end %>
             <% elsif stored %>
+            <% if locations = tab.copies[stored.id]? %>
+            <div class="small <%= locations.any?(&.ends_with?("(failed)")) ? "text-warning-emphasis" : "text-body-secondary" %>"><%= h(locations.join(", ")) %></div>
+            <% end %>
             <% chain = item.chain %>
             <% retry_note = retry_notes[stored.id]? %>
             <% notes = protection.notes[stored.id] %>

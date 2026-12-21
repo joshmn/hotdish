@@ -147,13 +147,13 @@ module Hotdish
             "null"
           when "restore_urls"
             p = params(request, Protocol::Params::Restore)
-            raise Host::Error.new("the panel sent this restore without download links") unless p[:request].urls && p[:request].s3.nil?
+            raise Host::Error.new("the panel sent this restore without download links") unless p[:request].urls && p[:request].s3.nil? && p[:request].destination.nil?
             @runner.job(p[:job_id], Protocol.job_kind(request.method), p[:request].target_vm_name) { |reporter| @host.restore(p[:request], reporter) }
             "null"
           when "restore_chain"
             p = params(request, Protocol::Params::Restore)
             raise Host::Error.new("the panel sent this restore without the earlier backups it builds on") unless p[:request].incremental?
-            raise Host::Error.new("the panel sent this restore without S3 keys or download links") unless p[:request].urls || p[:request].s3
+            raise Host::Error.new("the panel sent this restore without S3 keys or download links") unless p[:request].urls || p[:request].s3 || p[:request].destination
             @runner.job(p[:job_id], Protocol.job_kind(request.method), p[:request].target_vm_name) { |reporter| @host.restore(p[:request], reporter) }
             "null"
           when "restore_urls_ready" then "true"

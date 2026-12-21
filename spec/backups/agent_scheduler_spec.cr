@@ -150,7 +150,7 @@ describe Hotdish::Backups::AgentScheduler do
       request = rig.requests.first
       request.vm_name.should eq("web01")
       request.age_recipient.should eq("age1agent")
-      request.s3.bucket.should eq("bkt")
+      request.s3.as(Hotdish::HostTypes::S3Target).bucket.should eq("bkt")
       Hotdish::Backups::Naming.valid_prefix?(request.object_prefix).should be_true
       request.object_prefix.should match(/\Ahotdish\/web01\/\d{8}T\d{6}Z-1\/\z/)
       rig.events.size.should eq(1)

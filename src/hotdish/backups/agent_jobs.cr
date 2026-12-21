@@ -76,7 +76,7 @@ module Hotdish
         started = clamp_time(event.started_at, now, now)
         finished = clamp_time(event.finished_at, now, started, started)
         if status == "succeeded"
-          result = parse_result(event, host_id, vm_name)
+          result = parse_result(event, host_id, vm_name, vm_id: vm_id)
           unless result
             Store.insert_agent_backup(host_id, vm_id, vm_name, job.id, "failed", "", nil, "the panel rejected the agent's result for this backup", started, finished)
             fail_alert(host_id, vm_name, "the panel rejected the agent's result for the backup of #{vm_name}, it didn't check out")
@@ -119,7 +119,11 @@ module Hotdish
       private def self.succeeded(backup_id : Int64, vm_id : Int64, vm_name : String, host_id : Int64, job_id : Int64, actor : Audit::Actor) : Nil
         backup = Store.backup(backup_id)
         Audit.record("backup.complete", actor, target: "vm:#{vm_name}", details: {"backup_id" => backup_id.to_s, "size_bytes" => backup.try(&.size_bytes).to_s, "sha256" => backup.try(&.sha256).to_s, "job_id" => job_id.to_s})
-        Monitoring::Alerts.resolve(DEFAULT_ALERT, "vm:#{vm_name}")
+        if warning = Copies.warning(backup_id)
+          fail_alert(host_id, vm_name, warning)
+        else
+          Monitoring::Alerts.resolve(DEFAULT_ALERT, "vm:#{vm_name}")
+        end
         spawn(name: "backups-agent-prune") do
           Pruner.run(vm_id, vm_name, Jobs::MemoryReporter.new)
         rescue ex
@@ -131,13 +135,21 @@ module Hotdish
         Monitoring::Alerts.fire(DEFAULT_ALERT, "vm:#{vm_name}", message, host_id)
       end
 
-      private def self.parse_result(event : Remote::Protocol::JobEvent, host_id : Int64, vm_name : String, expected_prefix : String? = nil) : HostTypes::BackupResult?
+      private def self.parse_result(event : Remote::Protocol::JobEvent, host_id : Int64, vm_name : String, expected_prefix : String? = nil, vm_id : Int64? = nil) : HostTypes::BackupResult?
         raw = event.result || return nil
         result = HostTypes::BackupResult.from_json(raw.to_json)
         if expected_prefix
           return reject(host_id, vm_name, "the prefix doesn't match what the panel recorded") unless result.object_prefix == expected_prefix
         else
-          return reject(host_id, vm_name, "the prefix #{result.object_prefix.inspect} isn't one of this VM's backup prefixes") unless prefix_ok?(result.object_prefix, host_id, vm_name)
+          if vm_id && !result.copies.empty?
+            ids = result.copies.map(&.id).sort
+            return reject(host_id, vm_name, "unexpected destinations") unless ids == Destinations.selected(vm_id) && result.copies.any?(&.success)
+            base = ids.includes?(0_i64) ? base_prefix(host_id) : ""
+            expected = "#{S3.join(base, vm_name)}/"
+            return reject(host_id, vm_name, "unexpected backup path") unless result.object_prefix.starts_with?(expected) && result.object_prefix[expected.size..].matches?(PREFIX_TAIL)
+          else
+            return reject(host_id, vm_name, "the prefix #{result.object_prefix.inspect} isn't one of this VM's backup prefixes") unless prefix_ok?(result.object_prefix, host_id, vm_name)
+          end
         end
         return reject(host_id, vm_name, "the checksum is missing or malformed") unless SHA256.matches?(result.sha256)
         return reject(host_id, vm_name, "the size is missing or zero") unless result.size_bytes > 0

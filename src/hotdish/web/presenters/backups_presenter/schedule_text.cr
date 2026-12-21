@@ -30,7 +30,7 @@ module Hotdish
             now = stored ? " Using #{BK::ScheduleDefaults.gb_text(stored)} now." : ""
             limit = schedule.max_bytes
             return "No space limit.#{now}" unless limit
-            "Capped at #{BK::ScheduleDefaults.gb_text(limit)} in S3.#{now}"
+            "Capped at #{BK::ScheduleDefaults.gb_text(limit)} across all destinations.#{now}"
           end
 
           def schedule_groups(schedule : BK::Schedule, stored : Int64? = nil) : Array(Group)
@@ -58,7 +58,7 @@ module Hotdish
           end
 
           def copy_text(schedule : BK::Schedule) : String
-            schedule.stream? ? "Streams straight to S3." : "Copies on the host first, then uploads to S3."
+            schedule.stream? ? "Streams directly to storage." : "Copies on the host first, then uploads."
           end
 
           def drill_text(schedule : BK::Schedule) : String

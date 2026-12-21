@@ -51,7 +51,7 @@
 
   <section>
     <h2 class="h5 mb-3">Recovery kit</h2>
-    <p class="text-body-secondary">One file holding the backup key, the secrets key, the SSH keypair and the panel's certificate, sealed with a passphrase. You need it to rebuild the panel from S3 if the panel's machine is lost. Because it includes the certificate, your hosts reconnect to the rebuilt panel without being added again. Anyone with the kit and its passphrase can pose as this panel to your hosts, so treat it like a password. It's never stored in S3.</p>
+    <p class="text-body-secondary">One file holding the backup key, the secrets key, the SSH keypair and the panel's certificate, sealed with a passphrase. You need it to rebuild the panel from a database backup if the panel's machine is lost. Because it includes the certificate, your hosts reconnect to the rebuilt panel without being added again. Anyone with the kit and its passphrase can pose as this panel to your hosts, so treat it like a password. Hot Dish never uploads the kit to your backup destinations.</p>
     <form method="post" action="/backups/key/kit">
       <%= csrf_field(context) %>
       <div class="mb-3">

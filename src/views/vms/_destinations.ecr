@@ -1,0 +1,26 @@
+<section class="border-top mt-5 pt-3" id="destinations">
+  <div class="d-flex align-items-center flex-wrap gap-2">
+    <h2 class="h5 mb-0">Backup destinations</h2>
+    <a class="ms-auto small" href="/system/integrations/destinations">Manage destinations</a>
+  </div>
+  <% unless tab.destinations.empty? %>
+  <p class="form-text">Each selected destination gets a copy of manual and scheduled backups. A change starts a new full backup on the next run.</p>
+  <form method="post" action="/backups/vms/<%= h(URI.encode_path_segment(vm.name)) %>/destinations">
+    <%= csrf_field(context) %>
+    <% tab.destinations.each do |choice| %>
+    <label class="form-check mb-2">
+      <input type="checkbox" class="form-check-input" name="destinations[]" value="<%= choice.id %>"<%= checked(tab.selected_ids.empty? ? choice.default : tab.selected_ids.includes?(choice.id)) %>>
+      <%= h(choice.name) %><% if choice.default %> <span class="small text-body-secondary">Default</span><% end %>
+    </label>
+    <% end %>
+    <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
+      <button class="btn btn-sm btn-outline-secondary">Save for this VM</button>
+      <% if tab.selected_ids.empty? %>
+      <span class="small text-body-secondary">Uses the defaults</span>
+      <% else %>
+      <button class="btn btn-sm btn-link" name="defaults" value="1">Use defaults</button>
+      <% end %>
+    </div>
+  </form>
+  <% end %>
+</section>

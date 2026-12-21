@@ -8,7 +8,7 @@ Hot Dish does everything 99% of developers actually need (see: not K8S). The mos
 2. Click "New VM", set your vCPU/RAM/disk, and then "Create"
 3. Login.
 
-Out of the box: support for SSH keys, different ISOs, backups to S3, snapshots, restore, Tailscale, logs, web-based SSH/noVNC, basic monitoring and alerts via Slack-compatible endpoints and email, IP pools, private networks, firewalls, a good-enough API.
+Out of the box: support for SSH keys, different ISOs, backups to rsync.net, SFTP and S3, snapshots, restore, Tailscale, logs, web-based SSH/noVNC, basic monitoring and alerts via Slack-compatible endpoints and email, IP pools, private networks, firewalls, a good-enough API.
 
 What it doesn't support: users with different permissions (you can make more than one account, but every account can do everything), or anything that a web hosting company would want.
 
@@ -119,7 +119,7 @@ But you probably are reading this because you don't want to chill in your termin
 
 ### Go crash production
 
-You're done. That's a VM with your key on it, an address Hot Dish will remember for you, and backups waiting on you to point them at a bucket (Settings, then Integrations, then S3 backups).
+You're done. That's a VM with your key on it, an address Hot Dish will remember for you, and backups you can set up under [Settings → Integrations → Backup destinations](docs/features/backups.md#backup-destinations).
 
 ## You can, if you want, run the panel in Docker
 
@@ -141,7 +141,7 @@ Your hosts then get installed with `--role agent`. On the panel's Hosts page, Ad
 
 Hot Dish also...
 
-* Backs VMs up to any S3-compatible bucket encrypted on the host. Between full copies it only uploads what changed, and you can turn on restore drills for a VM so you find out a backup is bad before you need it. Under the covers it's libvirt's own backup API (`virsh backup-begin` with checkpoints, so QEMU tracks which blocks changed), compressed with zstd and encrypted with age before anything leaves the host.
+* Encrypts VM disks on the host and backs them up to one or more rsync.net accounts, SFTP servers or S3-compatible buckets. You can tune concurrency and cap upload and download speeds per destination. Between full copies it only uploads what changed, and you can turn on restore drills for a VM so you find out a backup is bad before you need it. Under the covers it's libvirt's own backup API (`virsh backup-begin` with checkpoints, so QEMU tracks which blocks changed), compressed with zstd and encrypted with age before anything leaves the host.
 * Restores as a new VM or over the old one, on the same host or a different one
 * Takes snapshots, by click or on a schedule, for a quick rollback on the same host
 * Moves VMs between your hosts, snapshots and all

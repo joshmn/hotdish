@@ -21,7 +21,14 @@ module Hotdish
       def after_backup(backup_id : Int64, vm_id : Int64, vm_name : String, actor : Audit::Actor, reporter : Jobs::Reporter) : Nil
         backup = Store.backup(backup_id)
         guarded("audit") { Audit.record("backup.complete", actor, target: "vm:#{vm_name}", details: {"backup_id" => backup_id.to_s, "size_bytes" => backup.try(&.size_bytes).to_s, "sha256" => backup.try(&.sha256).to_s}) }
-        guarded("alert resolve") { Monitoring::Alerts.resolve("backup_failed", "vm:#{vm_name}") }
+        guarded("alert") do
+          if warning = Copies.warning(backup_id)
+            reporter.log(warning)
+            Monitoring::Alerts.fire("backup_failed", "vm:#{vm_name}", warning, backup.try(&.host_id))
+          else
+            Monitoring::Alerts.resolve("backup_failed", "vm:#{vm_name}")
+          end
+        end
         guarded("prune") { Pruner.run(vm_id, vm_name, reporter) }
       end
 

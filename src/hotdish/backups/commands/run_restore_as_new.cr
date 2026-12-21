@@ -17,11 +17,9 @@ module Hotdish
             raise Unavailable.new("host #{host.name} is offline") unless host.online?
             backup = Store.backup(@backup_id) || raise NotFound.new("there's no backup #{@backup_id}")
             address = main || raise Error.new("the address reserved for #{@name} is gone, start the restore again")
-            links_from = host.id != backup.host_id ? S3Targets.for_host(backup.host_id) : nil
             ready = on_vlan(host, RestoreRequests.new.new_request(vm, backup, host, address, ipv6), id, @reporter)
             ready.network.try { |network| VMs::Networking.prepare_ipv6(host, network, @reporter) }
-            ready = PresignedRestore.new.with_urls(ready, links_from, ready.expected_size_bytes, @reporter) if links_from
-            PresignedRestore.new.redacting(ready) { host.restore(ready, @reporter) }
+            PresignedRestore.new.run(ready, backup, host, @reporter)
             ready.network
           end
         end

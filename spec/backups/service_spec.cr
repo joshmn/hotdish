@@ -88,7 +88,7 @@ describe Hotdish::Backups::Service do
       BackupSpecSupport.reset
       Hotdish::Hosts.register(BackupSpecSupport::StubHost.new(1_i64, "local"))
       vm = Hotdish::VMs::Repo.find?(BackupSpecSupport.add_vm("web01")).not_nil!
-      expect_raises(Hotdish::Backups::Unavailable, /S3 isn't set up/) { Hotdish::Backups::Service.backup_now(vm, actor) }
+      expect_raises(Hotdish::Backups::Unavailable, /no backup destination is set up/) { Hotdish::Backups::Service.backup_now(vm, actor) }
     end
 
     it "refuses when the host is offline" do

@@ -15,7 +15,7 @@ module Hotdish
         end
 
         private def self.last_backup : Int64?
-          return Backups::DbBackup.local_snapshot_after(0_i64) unless S3.target?
+          return Backups::DbBackup.local_snapshot_after(0_i64) if Backups::Destinations.selected.empty?
           Hotdish.db.reader.query_one("SELECT MAX(started_at) FROM backups WHERE kind = 'database' AND status = 'succeeded'", as: Int64?)
         end
       end

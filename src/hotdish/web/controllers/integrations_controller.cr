@@ -1,4 +1,5 @@
 require "../forms/integration_form"
+require "../forms/backup_destinations"
 require "../presenters/s3_fields"
 require "../forms/settings_form"
 require "../forms/external_login_form"
@@ -30,17 +31,37 @@ module Hotdish
         def list : String
           title = "Integrations"
           nav = "integrations"
+          destinations_ready = !Backups::Destinations.choices.empty?
           cards = CARDS.map { |card| {card, set_up?(card), path(card)} }
           application_layout = Presenters::ApplicationLayout.load(context)
           render "system/integrations.ecr"
         end
 
+        DESTINATIONS = "/system/integrations/destinations"
+
+        private def destinations_page : String
+          title = "Backup destinations"
+          nav = "integrations"
+          choices = Backups::Destinations.choices
+          application_layout = Presenters::ApplicationLayout.load(context)
+          render "system/destinations.ecr"
+        end
+
+        private def save_destinations : String?
+          message = Forms::BackupDestinations.apply(RequestData.form(context), actor(context))
+          redirect_with(context, DESTINATIONS, "success", message)
+        rescue ex : Backups::Error | S3::Error | URI::Error | IO::Error
+          redirect_with(context, DESTINATIONS, "danger", ex.message || "Couldn't update the destination.")
+        end
+
         def show : String?
+          return destinations_page if request.matched_route.params["card"]? == "destinations"
           card = find_card(request.matched_route.params["card"]?)
           card ? page(card) : not_found
         end
 
         def update : String?
+          return save_destinations if request.matched_route.params["card"]? == "destinations"
           card = find_card(request.matched_route.params["card"]?)
           return not_found unless card
           params = Forms::SettingsForm.params_hash(RequestData.form(context))

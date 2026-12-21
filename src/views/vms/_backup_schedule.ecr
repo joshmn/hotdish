@@ -98,7 +98,7 @@
         <div class="form-text">Blank means no limit.</div>
       </div>
       <div class="col-md-9">
-        <p class="form-text mt-md-4">If this VM's backups take up more than this in S3, Hot Dish deletes the oldest ones until they fit. It never deletes the newest backup, or one that a backup it's keeping builds on. If that isn't enough, you get an alert.</p>
+        <p class="form-text mt-md-4">If this VM's backups take up more than this across all destinations, Hot Dish deletes the oldest ones until they fit. It never deletes the newest backup, or one that a backup it's keeping builds on. If that isn't enough, you get an alert.</p>
       </div>
     </div>
   </fieldset>
@@ -120,10 +120,10 @@
     <%= render partial: "backups/_schedule_mode.ecr" %>
     <div class="row g-3" data-schedule-fields>
       <div class="col-md-6">
-        <label class="form-label" for="schedule_copy_method">How backups get to S3</label>
+        <label class="form-label" for="schedule_copy_method">Upload method</label>
         <select class="form-select" id="schedule_copy_method" name="copy_method">
           <option value="host"<%= selected(!protection.streams?) %>>Copy on the host first</option>
-          <option value="stream"<%= selected(protection.streams?) %>>Stream straight to S3</option>
+          <option value="stream"<%= selected(protection.streams?) %>>Stream directly to storage</option>
         </select>
         <div class="form-text">Copying first needs room on the host for this VM's data. Streaming needs only a few GB, but the backup stays open on the VM until the upload finishes.</div>
       </div>

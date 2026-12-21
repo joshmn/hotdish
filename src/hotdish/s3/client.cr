@@ -25,10 +25,12 @@ module Hotdish
 
       getter target : HostTypes::S3Target
       getter resolved : Resolved
+      getter transfer : HostTypes::TransferOptions
 
-      def initialize(@target : HostTypes::S3Target, @part_size : Int64 = PART_SIZE, read_timeout : Time::Span = 5.minutes, resolved : Resolved? = nil)
+      def initialize(@target : HostTypes::S3Target, @part_size : Int64 = PART_SIZE, read_timeout : Time::Span = 5.minutes, resolved : Resolved? = nil, @transfer : HostTypes::TransferOptions = HostTypes::TransferOptions.new)
         @resolved = resolved || Endpoint.resolve(@target)
-        factory = ClientFactory.new(@target.bucket, @resolved.virtual_host, read_timeout)
+        @upload_limit = RateLimit.new(transfer.upload_kib)
+        factory = ClientFactory.new(@target.bucket, @resolved.virtual_host, read_timeout, @upload_limit)
         signer = Awscr::S3::SignerFactory.get(@target.region, @target.access_key, @target.secret_key, :v4)
         @raw = Awscr::S3::Http.new(signer, @resolved.uri, factory, max_retries: 3)
         @client = Awscr::S3::Client.new(
@@ -122,11 +124,12 @@ module Hotdish
         expected = head(key) || raise Error.new("there's no object #{key} in the bucket")
         done = 0_i64
         failures = 0
+        limit = RateLimit.new(transfer.download_kib, cancel)
         while done < expected
           cancel.try &.call
           before = done
           begin
-            read_range(key, io, done, cancel) do |read|
+            read_range(key, io, done, cancel, limit) do |read|
               done += read
               yield done, expected
             end
@@ -143,7 +146,7 @@ module Hotdish
         done
       end
 
-      private def read_range(key : String, io : IO, from : Int64, cancel : Proc(Nil)?, & : Int32 ->) : Nil
+      private def read_range(key : String, io : IO, from : Int64, cancel : Proc(Nil)?, limit : RateLimit, & : Int32 ->) : Nil
         headers = {} of String => String
         headers["Range"] = "bytes=#{from}-" if from > 0
         @client.get_object(bucket, key, headers, retries: 0) do |response|
@@ -151,10 +154,11 @@ module Hotdish
             range = response.headers["Content-Range"]?
             raise Error.new("s3 ignored the range request for #{key}") unless range && range.starts_with?("bytes #{from}-")
           end
-          buffer = Bytes.new(1024 * 1024)
+          buffer = Bytes.new(limit.chunk_size)
           while (read = response.body_io.read(buffer)) > 0
             cancel.try &.call
             begin
+              limit.consume(read)
               io.write(buffer[0, read])
             rescue ex : IO::Error
               raise Error.new("couldn't pass the downloaded data to the next stage: #{ex.message}")
@@ -165,8 +169,11 @@ module Hotdish
       end
 
       def upload_stream(key : String, io : IO, size_hint : Int64? = nil, cancel : Proc(Nil)? = nil, before_complete : Proc(Nil)? = nil, &progress : Int64 ->) : Upload
+        @upload_limit.cancel = cancel
         parts = PartUploader.new(@client, bucket)
         MultipartUpload.new(self, @client, parts, @part_size).call(key, io, size_hint, cancel, before_complete, &progress)
+      ensure
+        @upload_limit.cancel = nil
       end
 
       def abort_upload(key : String, upload_id : String) : Nil

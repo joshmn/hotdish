@@ -40,7 +40,7 @@ module Hotdish
           end
         end
 
-        def define_and_start(request : HostTypes::RestoreRequest, client : S3::Client | S3::UrlReader, mac : String, interface : DomainXml::Interface, persistent : Bool, reporter : Jobs::Reporter) : Nil
+        def define_and_start(request : HostTypes::RestoreRequest, client : S3::Client | S3::UrlReader | Storage, mac : String, interface : DomainXml::Interface, persistent : Bool, reporter : Jobs::Reporter) : Nil
           name = request.target_vm_name
           source = client.get(request.object_prefix + Naming::DOMAIN_OBJECT, 1_i64 * 1024 * 1024)
           Dir.mkdir_p(Paths.console_logs)

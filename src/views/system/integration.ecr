@@ -28,6 +28,7 @@
     <form method="post" action="<%= h(card_path) %>" data-integration-form>
       <%= csrf_field(context) %>
       <% if s3 %>
+      <p><a href="/system/integrations/destinations">Choose default destinations or add another bucket or SFTP server</a></p>
       <%= render partial: "system/_s3_fields.ecr" %>
       <% else %>
       <% card.fields.each do |field| %>

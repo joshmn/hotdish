@@ -42,6 +42,8 @@ module Hotdish
           end
 
           def destination : String?
+            choices = BK::Destinations.choices
+            return choices.map(&.name).join(", ") if choices.any? { |choice| choice.id != 0 }
             target = ::Hotdish::S3.target? || return
             place = "s3://#{target.bucket}/#{target.prefix}"
             endpoint = target.endpoint.sub(/\Ahttps?:\/\//, "")

@@ -1,3 +1,5 @@
+require "./copies"
+require "./mirrors"
 require "../byte_size"
 require "log"
 require "../core"

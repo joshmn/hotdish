@@ -80,7 +80,7 @@ describe Hotdish::Web::Presenters::DashboardPresenter do
 
   it "says so when VMs exist but S3 isn't set up" do
     vm = add_vm
-    titles(attention(vms: rows_for([vm]))).should eq(["S3 isn't set up, so nothing is being backed up"])
+    titles(attention(vms: rows_for([vm]))).should eq(["No backup destination is set up"])
     attention.should be_empty
   end
 

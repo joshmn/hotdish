@@ -15,6 +15,8 @@ class FakeS3
   getter requests = [] of String
   getter hosts = [] of String
   getter credentials = [] of String
+  getter simultaneous_puts = 0
+  @active_puts = 0
   property fail_part : Int32? = nil
   property fail_next : Int32 = 0
   property flaky_part : Int32? = nil
@@ -89,7 +91,13 @@ class FakeS3
     params = request.query_params
     case request.method
     when "PUT"
-      body = request.body.try(&.getb_to_end) || Bytes.empty
+      @active_puts += 1
+      @simultaneous_puts = {@simultaneous_puts, @active_puts}.max
+      body = begin
+        request.body.try(&.getb_to_end) || Bytes.empty
+      ensure
+        @active_puts -= 1
+      end
       if sent = request.headers["Content-MD5"]?
         unless Base64.strict_encode(Digest::MD5.digest(body)) == sent
           return error(response, 400, "BadDigest", "content md5 mismatch")

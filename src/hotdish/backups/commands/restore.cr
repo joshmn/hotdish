@@ -23,7 +23,7 @@ module Hotdish
           else
             raise ValidationError.new("mode must be in_place or new")
           end
-          S3Targets.for_host(backup.host_id)
+          Copies.source(backup)
           source = backup.vm_id.try { |id| VMs::Repo.find?(id) }
           @mode == "in_place" ? Commands::RestoreInPlace.new(backup, source, @actor).call : Commands::RestoreAsNew.new(backup, source, new_name, @actor, host_id || backup.host_id, address.presence).call
         end

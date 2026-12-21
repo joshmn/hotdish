@@ -6,7 +6,7 @@
 </nav>
 <%= page_head("Backup storage") %>
 <dl class="row row-cols-2 row-cols-md-4 g-3 mb-5">
-  <div class="col"><dt class="small fw-normal text-body-secondary">In your bucket</dt><dd class="fs-5 fw-medium mb-0"><%= h(bytes(usage.total)) %></dd><dd class="small text-body-secondary mb-0"><%= usage.count %> <%= usage.count == 1 ? "backup" : "backups" %><% if destination %> in <span class="font-monospace text-break"><%= h(destination) %></span><% end %></dd></div>
+  <div class="col"><dt class="small fw-normal text-body-secondary">Across all destinations</dt><dd class="fs-5 fw-medium mb-0"><%= h(bytes(usage.total)) %></dd><dd class="small text-body-secondary mb-0"><%= usage.count %> <%= usage.count == 1 ? "backup" : "backups" %><% if destination %> in <span class="font-monospace text-break"><%= h(destination) %></span><% end %></dd></div>
   <div class="col"><dt class="small fw-normal text-body-secondary">Sent in the last 7 days</dt><dd class="fs-5 fw-medium mb-0"><%= h(bytes(usage.week)) %></dd><dd class="small text-body-secondary mb-0">Only what's still kept</dd></div>
   <div class="col"><dt class="small fw-normal text-body-secondary">Sent in the last 30 days</dt><dd class="fs-5 fw-medium mb-0"><%= h(bytes(usage.month)) %></dd><dd class="small text-body-secondary mb-0">Only what's still kept</dd></div>
   <div class="col"><dt class="small fw-normal text-body-secondary">Panel database</dt><% if usage.database_count > 0 %><dd class="fs-5 fw-medium mb-0"><%= h(bytes(usage.database)) %></dd><dd class="small text-body-secondary mb-0"><%= usage.database_count %> <%= usage.database_count == 1 ? "copy" : "copies" %></dd><% else %><dd class="fs-5 fw-medium mb-0 text-body-secondary">None yet</dd><% end %></div>

@@ -28,27 +28,34 @@ module Hotdish
         parts = [] of Awscr::S3::Response::UploadPartOutput
         failure = nil.as(::Exception?)
         uploaded = 0_i64
-        work = Channel({Int32, Bytes, Int32}).new(1)
-        free = Channel(Bytes).new(2)
-        finished = Channel(Nil).new(1)
+        workers = @owner.transfer.workers
+        work = Channel({Int32, Bytes, Int32}).new(workers)
+        free = Channel(Bytes).new(workers + 1)
+        finished = Channel(Nil).new(workers)
+        lock = Mutex.new
         joined = false
         unsigned = @secure
-        spawn(name: "s3-upload-parts") do
-          while (item = work.receive?)
-            number, buffer, size = item
-            begin
-              if failure.nil?
-                parts << @parts.upload_part(key, upload_id, number, buffer[0, size], unsigned)
-                uploaded += size
-                progress.call(uploaded)
+        workers.times do
+          spawn(name: "s3-upload-parts") do
+            while (item = work.receive?)
+              number, buffer, size = item
+              begin
+                if failure.nil?
+                  part = @parts.upload_part(key, upload_id, number, buffer[0, size], unsigned)
+                  lock.synchronize do
+                    parts << part
+                    uploaded += size
+                    progress.call(uploaded)
+                  end
+                end
+              rescue ex
+                failure ||= ex
+              ensure
+                free.send(buffer)
               end
-            rescue ex
-              failure ||= ex
-            ensure
-              free.send(buffer)
             end
+            finished.send(nil)
           end
-          finished.send(nil)
         end
         allocated = 1
         total = 0_i64
@@ -58,7 +65,7 @@ module Hotdish
           work.send({number, first, part_size})
           loop do
             raise failure.not_nil! if failure
-            buffer = if allocated < 2
+            buffer = if allocated < workers + 1
                        allocated += 1
                        Bytes.new(part_size)
                      else
@@ -73,7 +80,7 @@ module Hotdish
             break if size < part_size
           end
           work.close
-          finished.receive
+          workers.times { finished.receive }
           joined = true
           raise failure.not_nil! if failure
           cancel.try &.call
@@ -82,7 +89,7 @@ module Hotdish
           Upload.new(total, digest.hexfinal, number)
         rescue ex
           work.close unless work.closed?
-          finished.receive unless joined
+          workers.times { finished.receive } unless joined
           @owner.abort_upload(key, upload_id)
           raise ex
         end

@@ -191,7 +191,7 @@ module Hotdish
             end
           end
           if !vms.empty? && !BackupsPresenter.readiness.s3
-            items << Attention.new("warning", "S3 isn't set up, so nothing is being backed up", "Add a bucket and keys under Integrations.", "/system/integrations", "Set up S3")
+            items << Attention.new("warning", "No backup destination is set up", "Choose rsync.net, SFTP or S3 under Integrations.", "/system/integrations/destinations", "Add destination")
           end
           items
         end

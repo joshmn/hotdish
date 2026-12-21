@@ -64,7 +64,7 @@ module Hotdish
           @host.forget_checkpoint(request.vm_name)
         end
         reporter.log("backup uploaded to #{request.object_prefix}")
-        HostTypes::BackupResult.new(request.object_prefix, total, sha, (Time.instant - started).total_milliseconds.to_i64, manifest)
+        HostTypes::BackupResult.new(request.object_prefix, total, sha, (Time.instant - started).total_milliseconds.to_i64, manifest, request.targets.map { |target| HostTypes::BackupCopy.new(target.id, true) })
       end
 
       def restore(request : HostTypes::RestoreRequest, reporter : Jobs::Reporter) : Nil

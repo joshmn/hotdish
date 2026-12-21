@@ -125,7 +125,7 @@
                   <% if entry.deletable? && readiness.s3 %>
                   <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#backup-delete-modal" data-backup-action="/backups/<%= stored.id %>/delete" data-backup-label="<%= h(timestamp(stored.started_at)) %>">Delete</button>
                   <% else %>
-                  <button class="btn btn-sm btn-outline-secondary" type="button" disabled title="<%= entry.deletable? ? "Set up S3 storage first." : "Later backups build on this one. Delete those first." %>">Delete</button>
+                  <button class="btn btn-sm btn-outline-secondary" type="button" disabled title="<%= entry.deletable? ? "Set up a destination first." : "Later backups build on this one. Delete those first." %>">Delete</button>
                   <% end %>
                 </span>
               </li>
@@ -144,7 +144,7 @@
 
 <section class="mt-5">
   <h2 class="h5 mb-3">Panel database</h2>
-  <p class="text-body-secondary">The panel's database is copied every night. When S3 is set up, the copy is encrypted with the backup key and uploaded.</p>
+  <p class="text-body-secondary">The panel's database is copied every night. The panel encrypts the copy with the backup key and uploads it to each default destination.</p>
   <% if database %>
   <dl class="row row-cols-2 row-cols-md-4 g-3 mb-0">
     <div class="col">

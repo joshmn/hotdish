@@ -72,12 +72,48 @@ module Hotdish
         ["couldn't compare config.yml with the old panel's: #{error.message}"]
       end
 
-      def self.from_s3(kit_path : String, passphrase : String) : Nil
+      def self.from_database(kit_path : String, passphrase : String, file : String? = nil) : Nil
         kit = begin
           JSON.parse(String.new(Kit.open(File.open(kit_path, "rb", &.getb_to_end), passphrase)))
         rescue error : Kit::Error
           raise Failure.new(error.message || "couldn't open the recovery kit")
         end
+        work = File.join(Paths.controller, "hotdish-import-#{Random::Secure.hex(6)}")
+        Dir.mkdir(work, 0o700)
+        begin
+          identity = File.join(work, "identity")
+          write_secret(identity, kit["age_identity"].as_s)
+          encrypted = file.try { |path| File.expand_path(path) } || download_database(work)
+          compressed = File.join(work, "db.zst")
+          database = File.join(work, "hotdish.db")
+          Shell.run!("age", ["-d", "-i", identity, "-o", compressed, encrypted])
+          Shell.run!("zstd", ["-d", "-q", compressed, "-o", database])
+          unless File.open(database) { |input| input.gets(16) } == "SQLite format 3\0"
+            raise Failure.new("the backup doesn't contain a SQLite database")
+          end
+          File.chmod(database, 0o600)
+          install_keys(kit)
+          remove_database
+          File.rename(database, Paths.database)
+        ensure
+          FileUtils.rm_rf(work)
+        end
+      end
+
+      private def self.download_database(work : String) : String
+        target = s3_target
+        client = S3::Client.new(target)
+        keys = client.list(Backups::Naming.db_prefix(target.prefix)).select(&.ends_with?(".db.zst.age"))
+        keys.sort!
+        raise Failure.new("found no database backups under #{target.prefix} in bucket #{target.bucket}") if keys.empty?
+        latest = keys.last
+        puts "pulling #{latest}"
+        encrypted = File.join(work, "db.zst.age")
+        File.open(encrypted, "w", perm: 0o600) { |file| client.download_stream(latest, file) { |_done, _total| } }
+        encrypted
+      end
+
+      private def self.install_keys(kit : JSON::Any) : Nil
         Dir.mkdir_p(Paths.etc)
         Dir.mkdir_p(Paths.keys, 0o700)
         write_secret(Paths.secret_key, kit["secret_key"].as_s + "\n")
@@ -89,26 +125,6 @@ module Hotdish
           puts "kept the panel's certificate, so your hosts reconnect on their own once they can reach this panel"
         else
           puts "this recovery kit has no panel certificate, so your hosts have to be added again. if the old panel still runs, download a new recovery kit from it and import with that instead"
-        end
-        target = s3_target
-        client = S3::Client.new(target)
-        keys = client.list(Backups::Naming.db_prefix(target.prefix)).select(&.ends_with?(".db.zst.age"))
-        keys.sort!
-        raise Failure.new("found no database backups under #{target.prefix} in bucket #{target.bucket}") if keys.empty?
-        latest = keys.last
-        puts "pulling #{latest}"
-        work = File.join(Dir.tempdir, "hotdish-import-#{Random::Secure.hex(6)}")
-        Dir.mkdir_p(work, 0o700)
-        begin
-          encrypted = File.join(work, "db.zst.age")
-          compressed = File.join(work, "db.zst")
-          File.open(encrypted, "w", perm: 0o600) { |file| client.download_stream(latest, file) { |_done, _total| } }
-          Shell.run!("age", ["-d", "-i", Keys.age_identity_path, "-o", compressed, encrypted])
-          remove_database
-          Shell.run!("zstd", ["-d", "-q", "-f", compressed, "-o", Paths.database])
-          File.chmod(Paths.database, 0o600)
-        ensure
-          FileUtils.rm_rf(work)
         end
       end
 

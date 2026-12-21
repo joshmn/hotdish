@@ -13,7 +13,7 @@ module Hotdish
             vm = VMs::Repo.find?(id) || raise Error.new("#{@vm_name} was deleted before the restore started")
             backup = Store.backup(@backup_id) || raise NotFound.new("there's no backup #{@backup_id}")
             host = BackupRequirements.new.online_host(vm.host_id)
-            host.restore(RestoreRequests.new.in_place_request(vm, backup, host), @reporter)
+            PresignedRestore.new.run(RestoreRequests.new.in_place_request(vm, backup, host), backup, host, @reporter)
             {backup, host}
           end
         end

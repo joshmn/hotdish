@@ -31,7 +31,7 @@ module Hotdish
             next unless vm.status == "ready"
             host_name = hosts[vm.host_id]? || "host #{vm.host_id}"
             add = ->(at : Time, kind : String, note : String?) { found << Item.new(at, kind, vm.id, vm.name, vm.host_id, host_name, note); nil }
-            if Backups::S3Targets.configured?(vm.host_id)
+            unless Backups::Destinations.selected(vm.id).empty?
               schedule = Backups::Store.schedule(vm.id)
               backups(vm, schedule, now, limit).each { |(at, note)| add.call(at, "backup", note) }
               drill(vm, schedule, now, limit).try { |(at, note)| add.call(at, "drill", note) }

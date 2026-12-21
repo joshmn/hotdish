@@ -18,7 +18,7 @@
 
 <section class="border-top pt-4" id="delete">
   <h2 class="h5 mb-1">Delete</h2>
-  <p class="text-body-secondary">Removes the VM and all its disks and frees its IP address. Backups in S3 stay. The VM's Tailscale device stays in your device list too, unless a Tailscale OAuth client is set under Integrations.</p>
+  <p class="text-body-secondary">Removes the VM and all its disks and frees its IP address. Saved backups stay. The VM's Tailscale device stays in your device list too, unless a Tailscale OAuth client is set under Integrations.</p>
   <% if vm.protected? %>
   <button class="btn btn-outline-danger" type="button" disabled>Delete <%= h(vm.name) %></button>
   <p class="form-text mt-2">Protection is on. Turn it off on the Overview tab first.</p>
@@ -42,7 +42,7 @@
       </div>
       <div class="modal-body">
         <div data-delete-preview="/api/v1/vms/<%= h(URI.encode_path_segment(vm.name)) %>/delete-preview">
-          <p data-delete-fallback>Removes <%= h(vm.name) %> and all its disks from the host and frees its IP address. Backups in S3 stay.</p>
+          <p data-delete-fallback>Removes <%= h(vm.name) %> and all its disks from the host and frees its IP address. Saved backups stay.</p>
           <div class="d-none" data-delete-lists>
             <h3 class="h6 mb-1">Goes away</h3>
             <ul class="mb-3" data-delete-goes></ul>

@@ -86,19 +86,28 @@ module Hotdish
         return 0 if @running
         return 0 if @connected.call
         config = @config.call || return 0
-        target = config.s3 || return 0
+        available = config.destinations.to_h { |target| {target.id, target} }
         return 0 if config.age_recipient.empty?
         unreachable = (now.to_unix - @last_connected.call).seconds
-        due = config.schedules.select { |entry| self.class.due?(self.class.to_schedule(entry), now, unreachable, due_runs(entry.vm_name)) }
+        due = config.schedules.compact_map do |entry|
+          next unless self.class.due?(self.class.to_schedule(entry), now, unreachable, due_runs(entry.vm_name))
+          if entry.destination_ids.empty?
+            legacy = config.s3 || next
+            {entry, [HostTypes::BackupTarget.legacy(legacy)]}
+          else
+            next unless entry.destination_ids.all? { |id| available.has_key?(id) }
+            {entry, entry.destination_ids.map { |id| available[id] }}
+          end
+        end
         return 0 if due.empty?
         @running = true
         begin
           slots = Channel(Nil).new(Jobs::Slots.clamp(config.heavy_per_host))
           done = Channel(Nil).new(due.size)
-          due.each do |entry|
+          due.each do |entry, targets|
             slots.send(nil)
             spawn(name: "agent-backup-#{entry.vm_name}") do
-              run_one(entry.vm_name, target, config.age_recipient, now, entry.full_every_days, entry.stream)
+              run_one(entry.vm_name, targets, config.age_recipient, now, entry.full_every_days, entry.stream)
             ensure
               slots.receive
               done.send(nil)
@@ -111,15 +120,15 @@ module Hotdish
         due.size
       end
 
-      private def run_one(vm_name : String, target : HostTypes::S3Target, recipient : String, now : Time, full_every_days : Int32 = 0, stream : Bool = false) : Nil
-        prefix = Naming.object_prefix(target.prefix, vm_name, now, next_sequence)
+      private def run_one(vm_name : String, targets : Array(HostTypes::BackupTarget), recipient : String, now : Time, full_every_days : Int32 = 0, stream : Bool = false) : Nil
+        prefix = Naming.object_prefix(Destinations.prefix(targets), vm_name, now, next_sequence)
         plan = begin
-          Checkpoints.agent_plan(vm_name, full_every_days, now)
+          Checkpoints.agent_plan(vm_name, full_every_days, now, targets.map(&.id))
         rescue ex
           Log.warn { "couldn't plan a changes-only backup of #{vm_name}, taking a full one instead: #{ex.message}" }
           nil
         end
-        request = HostTypes::BackupRequest.new(vm_name, prefix, target, recipient, {"scheduled_by" => "agent"}, plan, stream)
+        request = HostTypes::BackupRequest.new(vm_name, prefix, targets.first.s3, recipient, {"scheduled_by" => "agent"}, plan, stream, targets)
         reporter = @reporters.call("backup", vm_name)
         started_at = now.to_unix
         reporter.started_at = started_at

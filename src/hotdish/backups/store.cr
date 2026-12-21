@@ -59,12 +59,12 @@ module Hotdish
         BackupRepository.new.runs_since(vm_id, since)
       end
 
-      def self.insert_backup(host_id : Int64, vm_id : Int64?, vm_name : String, kind : String, object_prefix : String) : Int64
-        BackupRepository.new.insert_backup(host_id, vm_id, vm_name, kind, object_prefix)
+      def self.insert_backup(host_id : Int64, vm_id : Int64?, vm_name : String, kind : String, object_prefix : String, targets : Array(HostTypes::BackupTarget) = [] of HostTypes::BackupTarget) : Int64
+        BackupRepository.new.insert_backup(host_id, vm_id, vm_name, kind, object_prefix, targets)
       end
 
-      def self.begin_backup(host_id : Int64, vm_id : Int64, vm_name : String, kind : String, base_prefix : String, now : Time) : {Int64, String}?
-        BackupRepository.new.begin_backup(host_id, vm_id, vm_name, kind, base_prefix, now)
+      def self.begin_backup(host_id : Int64, vm_id : Int64, vm_name : String, kind : String, base_prefix : String, now : Time, targets : Array(HostTypes::BackupTarget) = [] of HostTypes::BackupTarget) : {Int64, String}?
+        BackupRepository.new.begin_backup(host_id, vm_id, vm_name, kind, base_prefix, now, targets)
       end
 
       def self.chain_of(backup : Backup, limit : Int32 = 200) : Array(Backup)?

@@ -118,7 +118,7 @@ module Hotdish
           reporter.log("scratch space has #{Backups.human_bytes(usable)} to use, the copy needs up to #{Backups.human_bytes(needed)}")
         end
 
-        def upload_data_disk(client : S3::Client, prefix : String, data : DomainXml::DataDisk, scratch : String, recipient : String, reporter : Jobs::Reporter, before : HostTypes::ChainDisk? = nil, changes : Bool = false) : Manifest::DiskEntry
+        def upload_data_disk(client : S3::Client | Mirrors, prefix : String, data : DomainXml::DataDisk, scratch : String, recipient : String, reporter : Jobs::Reporter, before : HostTypes::ChainDisk? = nil, changes : Bool = false) : Manifest::DiskEntry
           image = QemuImg.info(scratch)
           if changes
             earlier = before || raise Error.new("the backup this one builds on has no copy of the disk #{data.name}, this backup couldn't be restored so it wasn't kept")

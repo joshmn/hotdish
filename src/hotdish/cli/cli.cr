@@ -24,7 +24,7 @@ module Hotdish
         agent repoint <panel-url>
         agent make-bridge [--existing]
         export --out hotdish.tar.age
-        import <file> | import --from-s3 --recovery-kit <file>
+        import <export-file> | import <database-file> --recovery-kit <file> | import --from-s3 --recovery-kit <file>
         setting set <key> [value]
         doctor
         upgrade [--check] [--version vX.Y.Z] [--allow-downgrade]

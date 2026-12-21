@@ -10,8 +10,9 @@ module Hotdish
       MAX_TTL   = 7.days
       SLOW_RATE = 2_i64 * 1024 * 1024
 
-      def self.ttl_for(size_bytes : Int64) : Time::Span
-        extra = ({size_bytes, 0_i64}.max // SLOW_RATE).seconds
+      def self.ttl_for(size_bytes : Int64, download_kib : Int32 = 0) : Time::Span
+        rate = download_kib > 0 ? {SLOW_RATE, download_kib * 1024_i64}.min : SLOW_RATE
+        extra = {({size_bytes, 0_i64}.max // rate), MAX_TTL.total_seconds.to_i64}.min.seconds
         {MIN_TTL + extra, MAX_TTL}.min
       end
 

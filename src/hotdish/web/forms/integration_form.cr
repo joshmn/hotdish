@@ -19,7 +19,7 @@ module Hotdish
         ACCESS_POLICIES = [Forms::SettingsForm::Option.new("allowlist", "Allow listed users"), Forms::SettingsForm::Option.new("all", "Allow all authenticated users"), Forms::SettingsForm::Option.new("block", "Block all users")]
 
         CARDS = [
-          Forms::SettingsForm::Card.new("s3", "S3 backups", "Where backups and the nightly database copy go. Any S3-compatible store works.", [
+          Forms::SettingsForm::Card.new("s3", "S3 backups", "Configure the original S3 bucket and its credentials.", [
             Forms::SettingsForm::Field.new("s3.provider", "Provider", "select", options: Hotdish::S3::Providers.options.map { |(value, label)| Forms::SettingsForm::Option.new(value, label) }, rule: "optional"),
             Forms::SettingsForm::Field.new("s3.endpoint", "Endpoint", "text", help: "Empty means AWS. Anywhere else, the full URL, like https://s3.example.com.", rule: "url"),
             Forms::SettingsForm::Field.new("s3.region", "Region", "text", rule: "required"),

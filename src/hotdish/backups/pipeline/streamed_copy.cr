@@ -8,7 +8,7 @@ module Hotdish
           Pipeline::CopyJob.new.begin_job(vm, BackupXml.pull(DomainXml.disks(domain_xml), copies, socket, incremental), domain_xml, disk, copies.keys, checkpoint, reporter)
         end
 
-        def send(client : S3::Client, request : HostTypes::BackupRequest, disk : DomainXml::Disk, data_disks : Array(DomainXml::DataDisk), parent : HostTypes::ChainParent?, reporter : Jobs::Reporter) : {Streamed, Array(Manifest::DiskEntry)}
+        def send(client : S3::Client | Mirrors, request : HostTypes::BackupRequest, disk : DomainXml::Disk, data_disks : Array(DomainXml::DataDisk), parent : HostTypes::ChainParent?, reporter : Jobs::Reporter) : {Streamed, Array(Manifest::DiskEntry)}
           vm = request.vm_name
           prefix = request.object_prefix
           sent = stream_disk(client, vm, disk.target, prefix + Naming::DISK_OBJECT, request.age_recipient, reporter, parent.try(&.virtual_size), !parent.nil?)
@@ -26,7 +26,7 @@ module Hotdish
           parent.pieces.last?.try(&.disk(data.name)) || raise Error.new("the backup this one builds on has no copy of the disk #{data.name}, this backup couldn't be restored so it wasn't kept")
         end
 
-        private def stream_disk(client : S3::Client, vm : String, target : String, key : String, recipient : String, reporter : Jobs::Reporter, earlier_size : Int64?, changes : Bool) : Streamed
+        private def stream_disk(client : S3::Client | Mirrors, vm : String, target : String, key : String, recipient : String, reporter : Jobs::Reporter, earlier_size : Int64?, changes : Bool) : Streamed
           socket = File.join(DiskExport.folder(vm), "s")
           reporter.phase("reading the block list of #{target}")
           extents = DiskExport.extents(socket, target, changes)
@@ -39,7 +39,7 @@ module Hotdish
           NbdClient.open(socket, target) do |export|
             Pipeline::CopyJob.new.check_same_size!(export.size, earlier_size)
             source = Qcow2Stream.new(export.size, extents, changes)
-            reporter.log("streaming #{Backups.human_bytes(source.size)}#{changes ? " of changes" : ""} from the #{Backups.human_bytes(export.size)} disk #{target} straight to the bucket")
+            reporter.log("streaming #{Backups.human_bytes(source.size)}#{changes ? " of changes" : ""} from the #{Backups.human_bytes(export.size)} disk #{target} directly to storage")
             reporter.phase("compress, encrypt and upload")
             reader = ->(offset : Int64, into : Bytes) { export.read(offset, into) }
             uploaded = Transfer.upload_stream(client, source, reader, key, recipient, reporter, guard: guard)

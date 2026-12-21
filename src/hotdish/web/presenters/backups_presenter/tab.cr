@@ -15,7 +15,10 @@ module Hotdish
           ip_truncated : Bool,
           restore_name : String,
           stored_bytes : Int64? = nil,
-          rates : Hash(Int64, HostRate) = {} of Int64 => HostRate do
+          rates : Hash(Int64, HostRate) = {} of Int64 => HostRate,
+          destinations : Array(BK::Destinations::Choice) = [] of BK::Destinations::Choice,
+          selected_ids : Array(Int64) = [] of Int64,
+          copies : Hash(Int64, Array(String)) = {} of Int64 => Array(String) do
           def busy? : Bool
             items.any?(&.running?)
           end

@@ -16,7 +16,7 @@ module Hotdish
         slot = slot(now)
         return false if now < slot
         runs = Store.database_runs_since(slot.to_unix)
-        if S3.target?.nil?
+        if Destinations.selected.empty?
           if snapshot = local_snapshot_after(slot.to_unix)
             runs << Due::Run.new(snapshot, nil, "succeeded")
           end
@@ -25,16 +25,16 @@ module Hotdish
       end
 
       def self.enqueue(actor : Audit::Actor = Audit::Actor.system) : Int64?
-        target = S3.target?
+        targets = Destinations.selected.map { |id| Destinations.resolve(id) }
         now = Time.utc
         host_id = Hotdish.db.reader.query_one?("SELECT id FROM hosts ORDER BY id LIMIT 1", as: Int64)
         unless host_id
           spawn(name: "db-backup") { run_unattended(actor, now) }
           return nil
         end
-        row_id = target ? Store.insert_backup(host_id, nil, "_hotdish", "database", Naming.db_key(target.prefix, now)) : nil
+        row_id = targets.empty? ? nil : Store.insert_backup(host_id, nil, "_hotdish", "database", Naming.db_key(Destinations.prefix(targets), now), targets)
         subject = row_id.try { |id| Store.backup(id) }.try { |row| Jobs::Subject.backup(row.id, row.vm_name, row.started_at) }
-        Jobs.enqueue("db_backup", host_id: host_id, actor: actor, params: {"s3" => (!target.nil?).to_s}, subject: subject) do |reporter|
+        Jobs.enqueue("db_backup", host_id: host_id, actor: actor, params: {"s3" => (!targets.empty?).to_s}, subject: subject) do |reporter|
           run(row_id, actor, reporter, now)
         end
       end
@@ -57,14 +57,18 @@ module Hotdish
           File.delete?(local)
           snapshot(local)
           prune_local(Settings.int("db_backup.keep"))
-          target = S3.target?
-          unless target
-            reporter.log("s3 isn't configured, so only the local snapshot was kept")
+          targets = (row_id ? Copies.ids(row_id) : Destinations.selected).map { |id| Destinations.resolve(id) }
+          if targets.empty?
+            reporter.log("no backup destinations are configured, so only the local snapshot was kept")
             return
           end
-          upload(row_id, target, local, now, started, reporter)
+          upload(row_id, targets, local, now, started, reporter)
           Audit.record("backup.database", actor, target: "controller", details: {"file" => File.basename(local)})
-          Monitoring::Alerts.resolve("backup_failed", "controller:db")
+          if warning = row_id.try { |id| Copies.warning(id) }
+            Monitoring::Alerts.fire("backup_failed", "controller:db", warning)
+          else
+            Monitoring::Alerts.resolve("backup_failed", "controller:db")
+          end
         rescue ex
           if row_id
             Store.fail_backup(row_id, ex.is_a?(Jobs::Cancelled) ? "cancelled" : "failed", ex.message)
@@ -105,31 +109,41 @@ module Hotdish
         end.select { |unix| unix >= since }.max?
       end
 
-      private def self.upload(row_id : Int64?, target : HostTypes::S3Target, local : String, now : Time, started : Time::Instant, reporter : Jobs::Reporter) : Nil
-        client = S3::Client.new(target)
-        key = Naming.db_key(target.prefix, now)
+      private def self.upload(row_id : Int64?, targets : Array(HostTypes::BackupTarget), local : String, now : Time, started : Time::Instant, reporter : Jobs::Reporter) : Nil
+        mirrors = Mirrors.new(targets, reporter)
+        prefix = Destinations.prefix(targets)
+        key = Naming.db_key(prefix, now)
         reporter.phase("upload")
-        uploaded = Transfer.upload_file(client, local, key, Keys.age_recipient, reporter)
-        remote = client.head(key)
-        raise Error.new("uploaded #{uploaded.upload.bytes} bytes but the bucket lists #{remote.inspect}") unless remote == uploaded.upload.bytes
+        uploaded = Transfer.upload_file(mirrors, local, key, Keys.age_recipient, reporter).upload
+        mirrors.verify(key, uploaded.bytes)
         if row_id
-          result = HostTypes::BackupResult.new(key, uploaded.upload.bytes, uploaded.upload.sha256, (Time.instant - started).total_milliseconds.to_i64, %({"key":"#{key}"}))
+          result = HostTypes::BackupResult.new(key, uploaded.bytes, uploaded.sha256, (Time.instant - started).total_milliseconds.to_i64, {key: key}.to_json, mirrors.copies)
           Store.succeed_backup(row_id, result)
         end
         reporter.log("database backup uploaded to #{key}")
-        prune_remote(client, target, Settings.int("db_backup.keep"), reporter)
+        mirrors.stores.zip(mirrors.copies).each do |client, copy|
+          prune_remote(client, prefix, Settings.int("db_backup.keep"), reporter) if copy.success
+        end
       end
 
-      def self.prune_remote(client : S3::Client, target : HostTypes::S3Target, keep : Int32, reporter : Jobs::Reporter) : Nil
-        keys = client.list(Naming.db_prefix(target.prefix)).select(&.ends_with?(".db.zst.age")).sort
+      private def self.prune_remote(client : Storage, prefix : String, keep : Int32, reporter : Jobs::Reporter) : Nil
+        keys = client.list(Naming.db_prefix(prefix)).select(&.ends_with?(".db.zst.age")).sort
         return if keys.size <= keep
         keys.first(keys.size - keep).each do |key|
           client.delete(key)
-          Store.mark_pruned_by_prefix(key)
-          reporter.log("pruned #{key}")
+          Hotdish.db.transaction do |conn|
+            suffix = Naming.db_prefix("") + File.basename(key)
+            conn.query_all("SELECT id, object_prefix FROM backups WHERE kind = 'database' AND status = 'succeeded' AND substr(object_prefix, -length(?)) = ?", suffix, suffix, as: {Int64, String}).each do |id, original|
+              next unless client.target.key(original) == client.target.key(key)
+              changed = conn.exec("UPDATE backup_copies SET status = 'pruned' WHERE destination_id = ? AND backup_id = ?", client.target.id, id)
+              next if changed.rows_affected == 0 && client.target.id != 0
+              conn.exec("UPDATE backups SET status = 'pruned' WHERE id = ? AND NOT EXISTS (SELECT 1 FROM backup_copies WHERE backup_id = ? AND status = 'succeeded')", id, id)
+            end
+          end
+          reporter.log("pruned #{key} from #{client.target.name}")
         end
-      rescue ex : S3::Error
-        reporter.log("couldn't prune old database backups from the bucket: #{ex.message}")
+      rescue ex : S3::Error | Error
+        reporter.log("couldn't prune old database backups on #{client.target.name}: #{ex.message}")
       end
     end
   end

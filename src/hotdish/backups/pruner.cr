@@ -17,7 +17,6 @@ module Hotdish
         size_alert(vm_id, vm_name, schedule, plan)
         doomed = plan.deletions
         return if doomed.empty?
-        clients = {} of Int64 => S3::Client?
         reporter.phase("prune")
         reporter.log("keeping #{entries.size - doomed.size} of #{entries.size} backups of #{vm_name}, pruning the rest")
         if limit = schedule.max_bytes
@@ -37,24 +36,20 @@ module Hotdish
             reporter.log("not pruning #{backup.id}, a restore or drill is reading it")
             next
           end
-          client = clients.fetch(backup.host_id) { clients[backup.host_id] = S3Targets.for_host?(backup.host_id).try { |target| S3::Client.new(target) } }
-          unless client
-            reporter.log("not pruning #{backup.id}, S3 isn't configured for its host")
-            next
-          end
-          delete(client, backup, reporter)
+          delete(nil, backup, reporter)
           reporter.progress("prune", percent: ((index + 1) * 100.0 / doomed.size).round(1))
         end
-      rescue ex : S3::Error
+      rescue ex : S3::Error | Error
         reporter.log("pruning stopped: #{ex.message}")
       end
 
       def self.entries_for(vm_id : Int64) : Array(Retention::Entry)
-        Store.succeeded(vm_id).map { |backup| Retention::Entry.new(backup.id, backup.started_time, backup.total_bytes, backup.parent_id) }
+        counts = Hotdish.db.reader.query_all("SELECT backup_id, COUNT(*) FROM backup_copies c JOIN backups b ON c.backup_id = b.id WHERE b.vm_id = ? AND c.status = 'succeeded' GROUP BY backup_id", vm_id, as: {Int64, Int64}).to_h
+        Store.succeeded(vm_id).map { |backup| Retention::Entry.new(backup.id, backup.started_time, backup.total_bytes * counts.fetch(backup.id, 1_i64), backup.parent_id) }
       end
 
       def self.plan(vm_id : Int64, entries : Array(Retention::Entry), schedule : Schedule, now : Time = Time.utc) : Retention::Plan
-        Retention.plan(entries, Retention::Policy.for(schedule), now, Store.running_parent_ids(vm_id) + Store.reading_ids(vm_id))
+        Retention.plan(entries, Retention::Policy.for(schedule), now, Store.running_parent_ids(vm_id) + Store.reading_ids(vm_id) + Copies.last_good_ids(vm_id))
       end
 
       def self.reading(vm_id : Int64) : Set(Int64)
@@ -82,7 +77,7 @@ module Hotdish
         "#{vm_name}'s backups use #{ScheduleDefaults.gb_text(stored)}, over its #{ScheduleDefaults.gb_text(limit)} limit, and nothing more can be deleted without breaking a backup you're keeping"
       end
 
-      def self.delete(client : S3::Client, backup : Backup, reporter : Jobs::Reporter) : Nil
+      def self.delete(client : S3::Client?, backup : Backup, reporter : Jobs::Reporter) : Nil
         unless Naming.valid_prefix?(backup.object_prefix)
           reporter.log("not pruning #{backup.id}, its prefix #{backup.object_prefix.inspect} doesn't look like a backup prefix")
           return
@@ -91,8 +86,12 @@ module Hotdish
         unless dependents.empty?
           raise Error.new("#{dependents.size} later #{dependents.size == 1 ? "backup builds" : "backups build"} on this one and can't be restored without it, delete #{dependents.size == 1 ? "that one" : "those"} first")
         end
-        client.delete(backup.object_prefix + Naming::MANIFEST_OBJECT)
-        client.delete_prefix(backup.object_prefix)
+        Copies.ids(backup.id, "succeeded").each do |id|
+          store = client || Storage.new(Destinations.resolve(id, backup.host_id))
+          store.delete(backup.object_prefix + Naming::MANIFEST_OBJECT)
+          store.delete_prefix(backup.object_prefix)
+          Hotdish.db.writer.exec("UPDATE backup_copies SET status = 'pruned' WHERE backup_id = ? AND destination_id = ?", backup.id, id)
+        end
         Store.mark_pruned(backup.id)
         reporter.log("pruned #{backup.object_prefix}")
       end

@@ -91,6 +91,7 @@ module Hotdish
         return "the backup it builds on belongs to another VM" unless parent.vm_id == row.vm_id && parent.host_id == row.host_id
         return "the backup it builds on is #{parent.status}" unless parent.succeeded?
         return "the backup it builds on has no checkpoint" unless parent.checkpoint && parent.checkpoint == manifest.parent_checkpoint
+        return "a destination lacks its parent" unless (Copies.ids(row.id, "succeeded") - Copies.ids(parent.id, "succeeded")).empty?
         members = chain_of(parent) || return "an earlier backup in its chain no longer exists"
         return "its list of earlier backups differs from the panel's" unless members.size == manifest.chain.size
         members.zip(manifest.chain).each do |(member, link)|

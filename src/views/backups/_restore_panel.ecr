@@ -15,7 +15,7 @@
     <p class="text-body-secondary small mb-3"><span data-restore-age><%= h(panel_target.age) %></span> old. Anything written to <%= h(panel_name) %> since then is not in it.</p>
 
     <% unless restore.ready %>
-    <p class="text-danger-emphasis small">Restores can't run until S3 and the backup key are set up.</p>
+    <p class="text-danger-emphasis small">Restores can't run until a destination and the backup key are set up.</p>
     <% end %>
 
     <% if panel_vm %>

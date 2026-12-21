@@ -12,8 +12,8 @@ module Hotdish
           Server.make_directories(Role::Controller)
           kit = @options.recovery_kit
           path = @options.path
-          if @options.from_s3 && kit
-            Importer.from_s3(kit, passphrase)
+          if kit
+            Importer.from_database(kit, passphrase, path)
           elsif path
             Importer.from_export(path, passphrase)
           else

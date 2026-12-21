@@ -1,10 +1,23 @@
 require "awscr-s3"
 require "./endpoint"
+require "./rate_limit"
 
 module Hotdish
   module S3
     class ClientFactory < Awscr::S3::HttpClientFactory
-      def initialize(@bucket : String, @virtual_host : Bool, @read_timeout : Time::Span = 5.minutes)
+      def initialize(@bucket : String, @virtual_host : Bool, @read_timeout : Time::Span = 5.minutes, @upload_limit : RateLimit = RateLimit.new(0))
+      end
+
+      def acquire_client(endpoint : URI, signer : Awscr::Signer::Signers::Interface) : HTTP::Client
+        client = super
+        if @upload_limit.enabled?
+          client.before_request do |request|
+            if request.method == "PUT" && (body = request.body)
+              request.body = RateLimit::Reader.new(body, @upload_limit)
+            end
+          end
+        end
+        client
       end
 
       def acquire_raw_client(endpoint : URI) : HTTP::Client

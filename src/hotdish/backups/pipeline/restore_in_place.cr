@@ -2,7 +2,7 @@ module Hotdish
   module Backups
     module Pipeline
       class RestoreInPlace
-        def initialize(@request : HostTypes::RestoreRequest, @client : S3::Client | S3::UrlReader, @downloader : RestoreDownloader, @reporter : Jobs::Reporter)
+        def initialize(@request : HostTypes::RestoreRequest, @client : S3::Client | S3::UrlReader | Storage, @downloader : RestoreDownloader, @reporter : Jobs::Reporter)
         end
 
         def call : Nil

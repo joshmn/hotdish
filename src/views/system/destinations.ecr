@@ -1,0 +1,122 @@
+<%= page_head("Settings") %>
+<div class="row g-5">
+  <div class="col-lg-3"><%= settings_nav("integrations") %></div>
+  <div class="col-lg-9 col-xl-8">
+    <nav aria-label="breadcrumb">
+      <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="/system/integrations">Integrations</a></li>
+        <li class="breadcrumb-item active" aria-current="page">Backup destinations</li>
+      </ol>
+    </nav>
+    <h2 class="h5">Backup destinations</h2>
+    <p class="text-body-secondary">Every checked destination gets a copy of each backup, including the nightly database backup. You can choose different destinations on each VM.</p>
+    <% unless choices.empty? %>
+    <form id="default-destinations" method="post" action="/system/integrations/destinations">
+      <%= csrf_field(context) %>
+      <input type="hidden" name="operation" value="defaults">
+    </form>
+    <% choices.each do |choice| %>
+    <div class="border-top py-3">
+      <div class="d-flex gap-3 align-items-center flex-wrap">
+        <div class="form-check mb-0">
+          <input class="form-check-input" type="checkbox" form="default-destinations" id="destination-<%= choice.id %>" name="destinations[]" value="<%= choice.id %>"<%= checked(choice.default) %>>
+          <label class="form-check-label fw-medium" for="destination-<%= choice.id %>"><%= h(choice.name) %></label>
+        </div>
+        <span class="text-body-secondary"><%= h(choice.kind == "rsync.net" ? choice.kind : choice.kind.upcase) %></span>
+        <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" data-bs-toggle="collapse" data-bs-target="#transfer-<%= choice.id %>" aria-expanded="false" aria-controls="transfer-<%= choice.id %>">Transfer settings</button>
+        <% if choice.id == 0 %>
+        <a class="btn btn-sm btn-outline-secondary" href="/system/integrations/s3">S3 settings</a>
+        <% else %>
+        <form method="post" action="/system/integrations/destinations">
+          <%= csrf_field(context) %>
+          <input type="hidden" name="id" value="<%= choice.id %>">
+          <button class="btn btn-sm btn-outline-secondary" name="operation" value="test">Test connection</button>
+        </form>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#manage-<%= choice.id %>" aria-expanded="false" aria-controls="manage-<%= choice.id %>">Manage</button>
+        <% end %>
+      </div>
+      <%= render partial: "system/_transfer_settings.ecr" %>
+      <% if choice.id != 0 %>
+      <div class="collapse" id="manage-<%= choice.id %>">
+        <form class="mt-3" method="post" action="/system/integrations/destinations">
+          <%= csrf_field(context) %>
+          <input type="hidden" name="id" value="<%= choice.id %>">
+          <% if choice.kind == "s3" %>
+          <label class="form-label d-block">New access key<input class="form-control" type="password" name="access_key" autocomplete="new-password" required></label>
+          <label class="form-label d-block">New secret key<input class="form-control" type="password" name="secret" autocomplete="new-password" required></label>
+          <% else %>
+          <label class="form-label d-block">New SSH private key<textarea class="form-control" name="secret" rows="3" spellcheck="false" autocomplete="off" required></textarea></label>
+          <label class="form-label d-block">New host public key, if it changed<input class="form-control" name="host_key" spellcheck="false"></label>
+          <% end %>
+          <button class="btn btn-outline-secondary" name="operation" value="rotate">Update credentials</button>
+          <button type="button" class="btn btn-link text-danger" data-bs-toggle="modal" data-bs-target="#remove-<%= choice.id %>">Remove</button>
+        </form>
+      </div>
+      <div class="modal fade" id="remove-<%= choice.id %>" tabindex="-1" aria-label="Remove destination">
+        <div class="modal-dialog">
+          <form class="modal-content" method="post" action="/system/integrations/destinations">
+            <%= csrf_field(context) %>
+            <input type="hidden" name="id" value="<%= choice.id %>">
+            <div class="modal-body">
+              <h3 class="h5">Remove <%= h(choice.name) %>?</h3>
+              <p>Only unused destinations can be removed. Files on the server stay where they are.</p>
+              <label class="form-label d-block">Type <strong><%= h(choice.name) %></strong> to confirm<input class="form-control" name="confirm" required autocomplete="off"></label>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+              <button class="btn btn-danger" name="operation" value="remove">Remove destination</button>
+            </div>
+          </form>
+        </div>
+      </div>
+      <% end %>
+    </div>
+    <% end %>
+    <button class="btn btn-primary" form="default-destinations">Save defaults</button>
+    <p class="form-text">Changing destinations starts a new full backup on the next run. Older backups stay at their original destinations until they expire.</p>
+    <% else %>
+    <p>Your first destination becomes the default. You can also <a href="/system/integrations/s3">set up S3 with the provider guide</a>.</p>
+    <% end %>
+    <section class="border-top pt-3 mt-5">
+      <h2 class="h5">Add a destination</h2>
+      <div class="accordion accordion-flush" id="add-destination">
+        <% [{"rsync.net", "rsync.net"}, {"sftp", "SFTP server"}, {"s3", "S3-compatible bucket"}].each_with_index do |(kind, label), index| %>
+        <div class="accordion-item">
+          <h3 class="accordion-header"><button type="button" class="accordion-button collapsed" data-bs-toggle="collapse" data-bs-target="#add-<%= index %>" aria-expanded="false" aria-controls="add-<%= index %>"><%= h(label) %></button></h3>
+          <div id="add-<%= index %>" class="accordion-collapse collapse" data-bs-parent="#add-destination">
+            <form class="accordion-body" method="post" action="/system/integrations/destinations">
+              <%= csrf_field(context) %>
+              <input type="hidden" name="kind" value="<%= h(kind) %>">
+              <label class="form-label d-block">Name<input class="form-control" name="name" maxlength="80" required></label>
+              <% if kind == "s3" %>
+              <label class="form-label d-block">Endpoint, blank for AWS<input class="form-control" name="endpoint" placeholder="https://s3.example.com"></label>
+              <label class="form-label d-block">Region<input class="form-control" name="region" value="us-east-1" required></label>
+              <label class="form-label d-block">Bucket<input class="form-control" name="bucket" required></label>
+              <label class="form-label d-block">Prefix<input class="form-control" name="prefix" value="hotdish"></label>
+              <label class="form-label d-block">Access key<input type="password" class="form-control" name="access_key" autocomplete="new-password" required></label>
+              <label class="form-label d-block">Secret key<input type="password" class="form-control" name="secret" autocomplete="new-password" required></label>
+              <label class="form-check mb-3"><input type="checkbox" class="form-check-input" name="path_style"> Use path-style URLs</label>
+              <% else %>
+              <% if kind == "rsync.net" %>
+              <p>Use the username and hostname from your rsync.net welcome email. <a href="https://rsync.net/resources/howto/unix.html">Set up SSH access</a> with a dedicated key.</p>
+              <% end %>
+              <div class="row">
+                <label class="form-label col-sm-9">Hostname<input class="form-control" name="host" placeholder="<%= kind == "rsync.net" ? "12345.rsync.net" : "backup.example.com" %>" required></label>
+                <label class="form-label col-sm-3">Port<input type="number" class="form-control" name="port" value="22" min="1" max="65535" required></label>
+              </div>
+              <label class="form-label d-block">Username<input class="form-control" name="user" autocomplete="off" required></label>
+              <label class="form-label d-block">Folder relative to the home directory<input class="form-control" name="prefix" value="hotdish" required></label>
+              <label class="form-label d-block">Server host public key<input class="form-control font-monospace" name="host_key" placeholder="ssh-ed25519 AAAA…" spellcheck="false" required></label>
+              <p class="form-text">Verify the fingerprint with your provider. Paste the key type and public key from the server’s known_hosts entry.</p>
+              <label class="form-label d-block">SSH private key<textarea class="form-control font-monospace" name="secret" rows="4" autocomplete="off" spellcheck="false" required></textarea></label>
+              <p class="form-text">Use a key without a passphrase. Hot Dish encrypts it and sends it to hosts that back up to this destination.</p>
+              <% end %>
+              <button class="btn btn-primary" name="operation" value="add">Add destination</button>
+            </form>
+          </div>
+        </div>
+        <% end %>
+      </div>
+    </section>
+  </div>
+</div>

@@ -396,6 +396,56 @@ module Hotdish
       include JSON::Serializable
     end
 
+    record TransferOptions, concurrency : Int32 = 0, part_mib : Int32 = 64, upload_kib : Int32 = 0, download_kib : Int32 = 0 do
+      include JSON::Serializable
+
+      def workers : Int32
+        concurrency.clamp(1, 8)
+      end
+
+      def requests : Int32
+        concurrency.zero? ? 64 : concurrency.clamp(1, 256)
+      end
+
+      def part_bytes : Int64
+        part_mib.clamp(8, 64).to_i64 * 1024 * 1024
+      end
+    end
+
+    record SftpTarget, host : String, port : Int32, user : String, directory : String, private_key : String, host_key : String do
+      include JSON::Serializable
+    end
+
+    record BackupTarget, id : Int64, name : String, s3 : S3Target? = nil, sftp : SftpTarget? = nil, transfer : TransferOptions = TransferOptions.new do
+      include JSON::Serializable
+
+      def self.legacy(target : S3Target) : BackupTarget
+        new(0_i64, "S3 backups", target)
+      end
+
+      def legacy? : Bool
+        id == 0 && transfer == TransferOptions.new
+      end
+
+      def prefix : String
+        s3.try(&.prefix) || ssh.directory
+      end
+
+      def ssh : SftpTarget
+        sftp || raise ArgumentError.new("this destination requires SFTP settings")
+      end
+
+      def key(path : String) : String
+        return path if id == 0
+        relative = path.split('/').last(3).join("/")
+        prefix.empty? ? relative : "#{prefix}/#{relative}"
+      end
+    end
+
+    record BackupCopy, id : Int64, success : Bool do
+      include JSON::Serializable
+    end
+
     record ChainDisk,
       name : String,
       sha256 : String,
@@ -442,12 +492,18 @@ module Hotdish
     record BackupRequest,
       vm_name : String,
       object_prefix : String,
-      s3 : S3Target,
+      s3 : S3Target?,
       age_recipient : String,
       manifest_extra : Hash(String, String),
       chain : ChainPlan? = nil,
-      stream : Bool = false do
+      stream : Bool = false,
+      destinations : Array(BackupTarget) = [] of BackupTarget do
       include JSON::Serializable
+
+      def targets : Array(BackupTarget)
+        return destinations unless destinations.empty?
+        [BackupTarget.legacy(s3 || raise ArgumentError.new("missing backup destinations"))]
+      end
     end
 
     record BackupResult,
@@ -455,7 +511,8 @@ module Hotdish
       size_bytes : Int64,
       sha256 : String,
       duration_ms : Int64,
-      manifest : String do
+      manifest : String,
+      copies : Array(BackupCopy) = [] of BackupCopy do
       include JSON::Serializable
     end
 
@@ -469,7 +526,8 @@ module Hotdish
       objects : Hash(String, String),
       expires_at : Int64,
       pieces : Hash(String, String) = {} of String => String,
-      piece_objects : Hash(String, Hash(String, String)) = {} of String => Hash(String, String) do
+      piece_objects : Hash(String, Hash(String, String)) = {} of String => Hash(String, String),
+      download_kib : Int32 = 0 do
       include JSON::Serializable
 
       def secrets : Array(String)
@@ -504,7 +562,8 @@ module Hotdish
       chain : Array(ChainPiece) = [] of ChainPiece,
       data_disks : Array(RestoreDisk) = [] of RestoreDisk,
       guest_network : String = "netplan",
-      wait_for_agent : Bool = true do
+      wait_for_agent : Bool = true,
+      destination : BackupTarget? = nil do
       include JSON::Serializable
 
       def incremental? : Bool

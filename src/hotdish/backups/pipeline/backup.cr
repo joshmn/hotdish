@@ -15,7 +15,7 @@ module Hotdish
           raise Error.new(RescueState.refusal(vm, "backing it up")) if RescueState.active?(vm)
           prepare_scratch
           clean_stale_scratch(vm)
-          client = S3::Client.new(@request.s3)
+          client = Mirrors.new(@request.targets, @reporter)
           created_at = Time.utc
           scratch = Naming.scratch_file(vm, created_at)
           made = nil.as(String?)
@@ -128,13 +128,14 @@ module Hotdish
             manifest = Manifest.build(@request, uploaded, virtual_size, source_bytes, created_at, Pipeline::ManifestExtra.new.inferred_extra(domain_xml, virtual_size), made, parent, entries)
             text = manifest.to_text
             client.put(prefix + Naming::MANIFEST_OBJECT, text)
+            client.discard(prefix)
             @reporter.log("backup uploaded to #{prefix}")
             if checkpoint = made
-              Checkpoints.settle(vm, checkpoint, prefix, disk.source || Paths.disk(vm), manifest.piece(prefix), parent, created_at, @reporter, data_states)
+              Checkpoints.settle(vm, checkpoint, prefix, disk.source || Paths.disk(vm), manifest.piece(prefix), parent, created_at, @reporter, data_states, client.copies.select(&.success).map(&.id))
             end
-            HostTypes::BackupResult.new(prefix, uploaded.bytes, uploaded.sha256, (Time.instant - started).total_milliseconds.to_i64, text)
+            HostTypes::BackupResult.new(prefix, uploaded.bytes, uploaded.sha256, (Time.instant - started).total_milliseconds.to_i64, text, client.copies)
           rescue ex
-            discard_remote(client, prefix, @reporter)
+            client.discard(prefix, all: true)
             forget_checkpoint(vm, decided, made, copied, @reporter)
             raise ex
           ensure
@@ -144,17 +145,11 @@ module Hotdish
           end
         end
 
-        private def verify(client : S3::Client, prefix : String, uploaded : S3::Upload, entries : Array(Manifest::DiskEntry)) : Nil
+        private def verify(client : Mirrors, prefix : String, uploaded : S3::Upload, entries : Array(Manifest::DiskEntry)) : Nil
           @reporter.phase("checking uploaded size")
-          remote_size = client.head(prefix + Naming::DISK_OBJECT)
-          unless remote_size == uploaded.bytes
-            raise Error.new("uploaded #{uploaded.bytes} bytes but the bucket lists #{remote_size.inspect}")
-          end
-          entries.each do |entry|
-            reported = client.head(prefix + entry.object)
-            raise Error.new("uploaded #{entry.size_bytes} bytes of #{entry.name} but the bucket lists #{reported.inspect}") unless reported == entry.size_bytes
-          end
-          @reporter.log("the bucket lists #{remote_size} bytes, which matches what was uploaded")
+          client.verify(prefix + Naming::DISK_OBJECT, uploaded.bytes)
+          entries.each { |entry| client.verify(prefix + entry.object, entry.size_bytes) }
+          @reporter.log("verified the uploaded sizes")
         end
 
         private def reclaim_disks(vm : String) : Nil
@@ -179,12 +174,6 @@ module Hotdish
           Dir.each_child(Paths.scratch) do |entry|
             File.delete?(File.join(Paths.scratch, entry)) if entry.matches?(pattern)
           end
-        end
-
-        private def discard_remote(client : S3::Client, prefix : String, reporter : Jobs::Reporter) : Nil
-          client.delete_prefix(prefix)
-        rescue ex
-          reporter.log("couldn't delete the partial upload under #{prefix}: #{ex.message}")
         end
 
         private def prepare_scratch : Nil

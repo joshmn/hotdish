@@ -5,7 +5,8 @@
 </div>
 <% elsif !readiness.s3 %>
 <div class="alert alert-warning d-flex flex-wrap align-items-center gap-3" role="alert" data-backups-missing="s3">
-  <div class="flex-grow-1"><strong>Backups can't run: S3 isn't set up.</strong> Add a bucket and keys under Integrations.</div>
+  <div class="flex-grow-1"><strong>Add a backup destination to get started.</strong> Use rsync.net, SFTP or S3.</div>
+  <a class="btn btn-sm btn-outline-secondary" href="/system/integrations/destinations">Add destination</a>
   <a class="btn btn-sm btn-outline-secondary" href="/system/integrations/s3">Set up S3</a>
 </div>
 <% end %>

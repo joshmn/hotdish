@@ -55,7 +55,7 @@ describe "the protect tab restore points" do
     changes = stored(2_i64, now - 2 * 3600, incremental: true, parent: 1_i64)
     html = WebSpec.render_protect(protect_page(WebSpec.vm, [changes, full], [snapshot]))
     html.should contain(%(<h2 class="h5 mb-0">Restore points</h2>))
-    html.should contain("Snapshots live on local and roll back in seconds. Backups are encrypted copies in your bucket and survive losing the host.")
+    html.should contain("Snapshots live on local and roll back in seconds. Backups store encrypted copies of your disks off the host.")
     html.should contain(%(<dt class="small fw-normal text-body-secondary">Schedule</dt>))
     html.should contain("Every day at 03:00 <a class=\"ms-2 small\" href=\"#schedule\" data-schedule-open>Edit</a>")
     html.should contain("7 daily, 4 weekly")
@@ -269,7 +269,7 @@ describe "the restore panel" do
   it "disables the button and explains when restores can't run" do
     page = protect_page(WebSpec.vm, [stored(1_i64, now - 3600)], ready: false)
     html = aside(WebSpec.render_protect(page, "restore=1"))
-    html.should contain("Restores can't run until S3 and the backup key are set up.")
+    html.should contain("Restores can't run until a destination and the backup key are set up.")
     html.should contain(%(data-restore-submit disabled>))
     html.should contain(%(data-restore-ready="0"))
   end

@@ -19,7 +19,7 @@ module Hotdish
         clients = {} of Int64 => S3::Client
         step("looking up S3 targets") { S3Targets.all_hosts.each { |host_id, target| clients[host_id] = S3::Client.new(target) } }
         step("aborting unfinished uploads") { abort_uploads(clients) }
-        step("settling interrupted backups") { settle_backups(clients) }
+        step("settling interrupted backups") { settle_backups }
       end
 
       def self.abort_libvirt_jobs : Int32
@@ -88,12 +88,11 @@ module Hotdish
         aborted
       end
 
-      def self.settle_backups(clients : Hash(Int64, S3::Client)) : Nil
+      def self.settle_backups(_clients : Hash(Int64, S3::Client)? = nil) : Nil
         Store.running_backups.each do |backup|
           next if Jobs::Resume.holding?(backup.job_id)
           next if Jobs::Slots.waiting?(backup.job_id)
-          client = clients[backup.host_id]?
-          recovered = client && backup.kind != "database" && recover(client, backup)
+          recovered = backup.kind != "database" && recover(backup)
           give_up(backup) unless recovered
         end
         Store.interrupted_drills
@@ -102,15 +101,7 @@ module Hotdish
       def self.settle_after_restart(job_id : Int64) : Nil
         backup = Store.backup_for_job(job_id) || return
         return unless backup.status == "running"
-        client = S3Targets.for_host?(backup.host_id).try { |target| S3::Client.new(target) }
-        if client && Naming.valid_prefix?(backup.object_prefix)
-          begin
-            client.abort_incomplete(backup.object_prefix)
-          rescue ex
-            Log.warn { "couldn't abort the unfinished upload for backup #{backup.id}: #{ex.message}" }
-          end
-        end
-        recovered = client && backup.kind != "database" && recover(client, backup)
+        recovered = backup.kind != "database" && recover(backup)
         give_up(backup) unless recovered
       end
 
@@ -124,23 +115,44 @@ module Hotdish
         end
       end
 
-      private def self.recover(client : S3::Client, backup : Backup) : Bool
+      private def self.recover(backup : Backup) : Bool
         prefix = backup.object_prefix
         return false unless Naming.valid_prefix?(prefix)
-        if client.head(prefix + Naming::MANIFEST_OBJECT)
-          manifest = Manifest.parse(client.get(prefix + Naming::MANIFEST_OBJECT))
-          if client.head(prefix + Naming::DISK_OBJECT) == manifest.size_bytes
-            return false unless Store.recover_backup(backup.id, HostTypes::BackupResult.new(prefix, manifest.size_bytes, manifest.sha256, 0_i64, manifest.to_text))
-            Monitoring::Alerts.resolve("backup_failed", "vm:#{backup.vm_name}")
-            Log.info { "backup #{backup.id} had finished before the restart, marked it succeeded" }
-            return true
+        found = nil.as(Manifest?)
+        copies = Copies.ids(backup.id).map do |id|
+          manifest = recover_copy(backup, id)
+          found ||= manifest
+          HostTypes::BackupCopy.new(id, !manifest.nil? && manifest.to_text == found.try(&.to_text))
+        end
+        manifest = found || return false
+        result = HostTypes::BackupResult.new(prefix, manifest.size_bytes, manifest.sha256, 0_i64, manifest.to_text, copies)
+        return false unless Store.recover_backup(backup.id, result)
+        if warning = Copies.warning(backup.id)
+          Monitoring::Alerts.fire("backup_failed", "vm:#{backup.vm_name}", warning, backup.host_id)
+        else
+          Monitoring::Alerts.resolve("backup_failed", "vm:#{backup.vm_name}")
+        end
+        true
+      end
+
+      private def self.recover_copy(backup : Backup, id : Int64) : Manifest?
+        prefix = backup.object_prefix
+        store = Storage.new(Destinations.resolve(id, backup.host_id))
+        if (client = store.client).is_a?(S3::Client)
+          client.abort_incomplete(store.target.key(prefix)) rescue nil
+        end
+        if store.head(prefix + Naming::MANIFEST_OBJECT)
+          manifest = Manifest.parse(store.get(prefix + Naming::MANIFEST_OBJECT))
+          if manifest.vm_name == backup.vm_name && store.head(prefix + Naming::DISK_OBJECT) == manifest.size_bytes &&
+             manifest.disks.all? { |disk| disk.object.matches?(Naming::DATA_DISK_OBJECT) && store.head(prefix + disk.object) == disk.size_bytes }
+            return manifest
           end
         end
-        client.delete_prefix(prefix)
-        false
+        store.delete_prefix(prefix)
+        nil
       rescue ex
-        Log.warn { "couldn't settle backup #{backup.id} after the restart: #{ex.message}" }
-        false
+        Log.warn { "couldn't settle backup #{backup.id} on destination #{id}: #{ex.message}" }
+        nil
       end
 
       private def self.step(name : String, &) : Nil
