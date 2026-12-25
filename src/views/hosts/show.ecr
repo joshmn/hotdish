@@ -14,7 +14,9 @@
 <div class="alert alert-danger" role="alert"><%= h(row.name) %> is offline. Last heard from it <%= h(time_ago(row.last_seen_at)) %>. The numbers here are the last ones it sent, and its VMs may still be running.</div>
 <% end %>
 
-<% if page.tab == "charts" %>
+<% if health = health_page %>
+<%= render partial: "hosts/_health.ecr" %>
+<% elsif page.tab == "charts" %>
 <%= render partial: "hosts/_charts.ecr" %>
 <% elsif page.group == "maintenance" %>
 <%= render partial: "hosts/_maintenance.ecr" %>

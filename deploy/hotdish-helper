@@ -131,7 +131,7 @@ smart_report() {
       else
         out=$(smartctl -H -j "$device" 2>/dev/null || true)
       fi
-      passed=$(printf '%s' "$out" | jq -r '.smart_status.passed // "none"' 2>/dev/null || echo none)
+      passed=$(printf '%s' "$out" | jq -r '.smart_status.passed' 2>/dev/null || echo none)
       case "$passed" in
         true)
           jq -nc --arg device "$device" '{device: $device, healthy: true, summary: "passed"}'

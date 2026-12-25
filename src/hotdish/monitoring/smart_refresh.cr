@@ -24,9 +24,9 @@ module Hotdish
         return if cache && cache.next_at > @now
         fetched = Monitoring.with_timeout(SMART_TIMEOUT, "smart:#{@host.id}") { @host.smart }
         if fetched
-          Monitoring.store.store_smart(@host.id, Store::SmartCache.new(fetched, @now + SMART_REFRESH))
+          Monitoring.store.store_smart(@host.id, Store::SmartCache.new(fetched, @now + SMART_REFRESH, @now))
         else
-          Monitoring.store.store_smart(@host.id, Store::SmartCache.new(cache.try(&.reports), @now + SMART_RETRY))
+          Monitoring.store.store_smart(@host.id, Store::SmartCache.new(cache.try(&.reports), @now + SMART_RETRY, cache.try(&.checked_at)))
         end
       end
     end

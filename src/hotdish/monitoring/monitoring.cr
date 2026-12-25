@@ -82,6 +82,7 @@ module Hotdish
       Sampler.run_loops
       Rollup.run_loops
       Engine.run_loops
+      HostHealth.start
       Checks.run_loops
       DeadMan.start
     end
@@ -99,6 +100,7 @@ require "./alert_channels"
 require "./notifier"
 require "./alerts"
 require "./engine"
+require "./host_health"
 require "./crashes"
 require "./checks"
 require "./dead_man"

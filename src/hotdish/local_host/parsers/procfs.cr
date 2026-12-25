@@ -6,7 +6,7 @@ module Hotdish
       module ProcFs
         record CpuTimes, total : Int64, idle : Int64
 
-        record Memory, total_kb : Int64, available_kb : Int64
+        record Memory, total_kb : Int64, available_kb : Int64, swap_total_kb : Int64?, swap_free_kb : Int64?, hardware_corrupted_kb : Int64?
 
         record Load, load1 : Float64, load5 : Float64, load15 : Float64
 
@@ -28,7 +28,7 @@ module Hotdish
           end
           total = fields["MemTotal"]? || raise Error.new("no MemTotal in /proc/meminfo")
           available = fields["MemAvailable"]? || ((fields["MemFree"]? || 0_i64) + (fields["Buffers"]? || 0_i64) + (fields["Cached"]? || 0_i64))
-          Memory.new(total, available)
+          Memory.new(total, available, fields["SwapTotal"]?, fields["SwapFree"]?, fields["HardwareCorrupted"]?)
         end
 
         def self.load(text : String) : Load

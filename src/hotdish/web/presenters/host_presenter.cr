@@ -45,7 +45,7 @@ module Hotdish
         VMS_SHOWN = 10
 
         TABS = [
-          {"overview", "Overview"}, {"charts", "Monitoring"}, {"maintenance", "Maintenance"}, {"hardware", "Hardware"}, {"ips", "Network"}, {"settings", "Settings"},
+          {"overview", "Overview"}, {"health", "Health"}, {"charts", "Monitoring"}, {"maintenance", "Maintenance"}, {"hardware", "Hardware"}, {"ips", "Network"}, {"settings", "Settings"},
         ]
         SETTINGS_SECTIONS    = [{"settings", "General"}, {"storage", "Storage"}, {"isos", "ISOs"}]
         MAINTENANCE_SECTIONS = [{"security", "Security"}, {"updates", "Updates"}, {"agent", "Agent"}, {"jobs", "Jobs"}]

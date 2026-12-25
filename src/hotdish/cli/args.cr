@@ -40,6 +40,7 @@ module Hotdish
       record SnapshotSchedule, name : String?, changes : Hash(String, String), reset : Bool, json : Bool
       record IPList, json : Bool
       record HostList, json : Bool
+      record HostCheck, name : String, json : Bool
       record HostSet, name : String, new_vms : Bool?, return_memory : Bool?, cpu_mode : String?, json : Bool
       record HostJoinCommand, name : String?, tailscale : Bool, bridge : Bool, json : Bool
       record MakeBridge, existing : Bool
@@ -664,6 +665,13 @@ module Hotdish
         parsed = scan(argv, banner) { |parser| parser.on("--json", "print the raw api response as json") { json = true } }
         exactly(parsed, 0, banner)
         HostList.new(json)
+      end
+
+      def self.host_check(argv : Array(String)) : HostCheck
+        json = false
+        banner = "host check <name> [--json]"
+        parsed = scan(argv, banner) { |parser| parser.on("--json", "print the raw api response as json") { json = true } }
+        HostCheck.new(exactly(parsed, 1, banner).first, json)
       end
 
       def self.host_set(argv : Array(String)) : HostSet

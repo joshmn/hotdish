@@ -41,7 +41,7 @@ module Hotdish
         backup now|list|restore
         snapshot schedule <vm>|defaults
         ip list
-        host list|set|join-command
+        host list|check|set|join-command
         audit --since 24h
 
       commands in that second group take --json, and the ones that start a job take --wait.
@@ -218,10 +218,11 @@ module Hotdish
     def self.host(rest : Array(String)) : Int32
       case rest.first?
       when "list"         then ClientCommands.host_list(Args.host_list(rest[1..]))
+      when "check"        then ClientCommands.host_check(Args.host_check(rest[1..]))
       when "set"          then ClientCommands.host_set(Args.host_set(rest[1..]))
       when "join-command" then ClientCommands.host_join_command(Args.host_join_command(rest[1..]))
       else
-        raise UsageError.new("usage: hotdish host list|set|join-command")
+        raise UsageError.new("usage: hotdish host list|check|set|join-command")
       end
     end
   end

@@ -99,6 +99,7 @@ module Hotdish
         minutes = Hotdish.db.writer.exec("DELETE FROM metrics_1m WHERE ts < ?", now - MINUTE_RETENTION).rows_affected
         hours = Hotdish.db.writer.exec("DELETE FROM metrics_1h WHERE ts < ?", now - HOUR_RETENTION).rows_affected
         Bandwidth.prune(now)
+        HostHealth.prune(now)
         {minutes, hours}
       end
 

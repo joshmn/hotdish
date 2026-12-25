@@ -69,6 +69,7 @@ module Hotdish
           end
         end
 
+        HEALTH_REPORT   = fields(checked_at: INT, sampled_at: INT, smart_at: INT, status: TEXT, ram_percent: NUMBER, disk_percent: NUMBER, readings: OBJECTS)
         HOST_ROW        = fields(example: sample(id: 1, name: "rack01", connected: true, accepts_new_vms: true, vm_count: 3), id: INT, name: TEXT, connected: BOOL, accepts_new_vms: BOOL, vm_count: INT)
         JOB_ROW         = fields(example: sample(id: 42, kind: "backup", vm_name: "web01", status: "running", percent: 35), id: INT, kind: TEXT, vm_name: TEXT, status: TEXT, percent: INT)
         VM              = fields(example: sample(id: 1, name: "web01", host_id: 1, host: "rack01", os: "debian-12", state: "running", status: "ready", vcpus: 2, ram_mb: 4096, disk_gb: 40, protected: true), id: INT, name: TEXT, host_id: INT, host: TEXT, os: TEXT, state: TEXT, status: TEXT, vcpus: INT, ram_mb: INT, disk_gb: INT, protected: BOOL, notes: TEXT)
@@ -160,6 +161,8 @@ module Hotdish
           "Defaults.api_snapshots"              => Operation.new("Get snapshot defaults", result: DEFAULTS),
           "Defaults.api_update_snapshots"       => Operation.new("Update snapshot defaults", body: SNAPSHOT_POLICY, result: DEFAULTS, example: sample(keep: 5)),
           "Defaults.api_replace_snapshots"      => Operation.new("Set snapshot defaults", body: SNAPSHOT_POLICY, result: DEFAULTS, example: sample(frequency: "daily", hour: 2, keep: 5)),
+          "Hosts.api_health"                    => Operation.new("Assess current host health", result: HEALTH_REPORT),
+          "Hosts.api_health_check"              => Operation.new("Run and save a host health check", result: HEALTH_REPORT),
           "Hosts.api_index"                     => Operation.new("List hosts", result: fields(hosts: Schema.new(type: "array", items: HOST_ROW))),
           "HostSettings.api_update"             => Operation.new("Change host settings", body: fields(accepts_new_vms: BOOL, return_memory: BOOL, cpu_mode: TEXT), result: fields(host: OBJECT), example: sample(accepts_new_vms: true)),
           "HostEnrollment.api_join"             => Operation.new("Create a host join command", 201, body: fields(name: TEXT, tailscale: BOOL, create_bridge: BOOL), result: fields(id: INT, command: TEXT, address: TEXT, agent_url: TEXT, expires_at: INT), example: sample(name: "rack02", tailscale: true)),
@@ -225,7 +228,7 @@ module Hotdish
           "Jobs.api_cancel"                     => Operation.new("Cancel a job", result: fields(cancelled: BOOL, job_id: INT)),
           "Monitoring.api_alerts"               => Operation.new("List alerts", query: fields(status: TEXT, limit: INT, offset: INT), result: fields(alerts: OBJECTS)),
           "Monitoring.api_acknowledge"          => Operation.new("Acknowledge an alert", result: fields(ok: BOOL, alert: OBJECT)),
-          "Monitoring.host_stats"               => Operation.new("Get the latest host statistics", result: fields(ts: INT, cpu_percent: NUMBER, cpu_count: INT, memory_total_kb: INT, memory_used_kb: INT, load1: NUMBER, load5: NUMBER, load15: NUMBER, uptime_seconds: INT, disks: OBJECTS, disk_read_bps: INT, disk_write_bps: INT, network: OBJECTS, temperatures: OBJECTS, raid: OBJECTS, libvirtd_up: BOOL)),
+          "Monitoring.host_stats"               => Operation.new("Get the latest host statistics", result: fields(ts: INT, cpu_percent: NUMBER, cpu_count: INT, memory_total_kb: INT, memory_used_kb: INT, load1: NUMBER, load5: NUMBER, load15: NUMBER, uptime_seconds: INT, disks: OBJECTS, disk_read_bps: INT, disk_write_bps: INT, network: OBJECTS, temperatures: OBJECTS, raid: OBJECTS, libvirtd_up: BOOL, swap_total_kb: INT, swap_free_kb: INT, hardware_corrupted_kb: INT)),
           "Monitoring.metrics"                  => Operation.new("Get monitoring data", query: fields(["metric"], metric: TEXT, subject: TEXT, host_id: INT, range: TEXT, from: INT, to: INT), result: fields(example: sample(points: [[1700000000, 12.5], [1700000060, 16.1]], step: 60, from: 1700000000, to: 1700000120), points: POINTS, step: INT, source: TEXT, from: INT, to: INT)),
           "Audit.api_list"                      => Operation.new("List audit entries", query: fields(since: TEXT, limit: INT, actor: TEXT, action: TEXT, target: TEXT, ip: TEXT, from: TEXT, to: TEXT), result: fields(entries: OBJECTS)),
           "Search.index"                        => Operation.new("Search the panel", query: fields(q: TEXT), result: fields(query: TEXT, groups: OBJECTS)),

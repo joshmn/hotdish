@@ -14,6 +14,48 @@
     });
   }
 
+  function healthPage() {
+    var current = document.querySelector("[data-health-current]");
+    if (!current) return;
+    var pending = false;
+    var error = document.querySelector("[data-health-error]");
+    function refresh() {
+      if (document.hidden || pending) return;
+      pending = true;
+      fetch(current.dataset.healthCurrent, { credentials: "same-origin", redirect: "error", cache: "no-store" })
+        .then(function (response) {
+          if (!response.ok) throw new Error("Health check unavailable");
+          var due = response.headers.get("X-Health-Next");
+          document.querySelector("[data-health-next]").textContent = due ? "Next check " + due : "";
+          var last = response.headers.get("X-Health-Last") || "";
+          document.querySelector("[data-health-new]").hidden = !last || last === current.dataset.healthLast;
+          return response.text();
+        })
+        .then(function (html) {
+          current.innerHTML = html;
+          error.hidden = true;
+        })
+        .catch(function () { error.hidden = false; })
+        .finally(function () { pending = false; });
+    }
+    document.addEventListener("visibilitychange", refresh);
+    setInterval(refresh, 30000);
+
+    var chart = document.querySelector("[data-health-trend]");
+    if (!chart || !window.HotdishCharts || !window.uPlot) return;
+    var points = JSON.parse(chart.dataset.healthTrend);
+    var step = Number(chart.dataset.step) || 3600;
+    window.HotdishCharts.timeseries(chart, {
+      unit: "percent", height: 225, showPoints: points.length <= 180,
+      legend: document.querySelector("[data-health-legend]"),
+      fixed: [Number(chart.dataset.from), Number(chart.dataset.to)],
+      series: ["RAM used", "Fullest disk"].map(function (label, index) {
+        return { label: label, step: step, points: points.map(function (row) { return [row[0], row[index + 1]]; }) };
+      })
+    });
+  }
+
+  healthPage();
   bandwidthPage();
 
   var page = document.querySelector("[data-monitoring]");

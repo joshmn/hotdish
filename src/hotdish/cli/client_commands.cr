@@ -22,6 +22,7 @@ require "./commands/snapshot_schedule"
 require "./commands/snapshot_defaults"
 require "./commands/ip_list"
 require "./commands/host_list"
+require "./commands/host_check"
 require "./commands/host_set"
 require "./commands/host_join_command"
 require "./commands/audit_list"
@@ -170,6 +171,10 @@ module Hotdish
 
       def self.host_list(options : Args::HostList) : Int32
         Commands::HostList.new(options).call
+      end
+
+      def self.host_check(options : Args::HostCheck) : Int32
+        Commands::HostCheck.new(options).call
       end
 
       def self.host_set(options : Args::HostSet) : Int32

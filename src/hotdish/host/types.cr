@@ -107,7 +107,10 @@ module Hotdish
       network : Array(NetRate),
       temperatures : Array(Temperature),
       raid : Array(RaidArray),
-      libvirtd_up : Bool do
+      libvirtd_up : Bool,
+      swap_total_kb : Int64? = nil,
+      swap_free_kb : Int64? = nil,
+      hardware_corrupted_kb : Int64? = nil do
       include JSON::Serializable
 
       def memory_percent : Float64

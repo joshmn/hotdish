@@ -15,6 +15,7 @@ require "../presenters/vm_presenter"
 require "../api"
 require "../pages"
 require "../presenters/host_presenter"
+require "../presenters/host_health_page"
 require "../presenters/dashboard_presenter"
 require "../../vms/ip_pool"
 require "../../vms/intake"
@@ -32,6 +33,11 @@ module Hotdish
             route :get, "/hosts", HostsController, :index
             route :head, "/hosts", HostsController, :index
             route :post, "/hosts", HostsController, :create
+            route :post, "/hosts/:id/health/check", HostsController, :health_check
+            route :post, "/hosts/:id/health/schedule", HostsController, :health_schedule
+            route :get, "/api/v1/hosts/:id/health", HostsController, :api_health
+            route :head, "/api/v1/hosts/:id/health", HostsController, :api_health
+            route :post, "/api/v1/hosts/:id/health/check", HostsController, :api_health_check
             route :post, "/hosts/:id/remove", HostsController, :remove
             route :get, "/api/v1/hosts", HostsController, :api_index
             route :head, "/api/v1/hosts", HostsController, :api_index
@@ -52,6 +58,40 @@ module Hotdish
         def api_index : String
           context.response.content_type = "application/json"
           {hosts: Presenters::HostInventory.rows.map(&.to_json_hash)}.to_json
+        end
+
+        def health_check : String
+          row = find() || return redirect_with(context, "/hosts", "error", "That host doesn't exist.")
+          report = Monitoring::HostHealth.check(row.id, actor(context))
+          kind = report.status == "passed" ? "success" : (report.status == "failed" ? "danger" : "warning")
+          redirect_with(context, Presenters::HostPresenter.path(row.id, "health"), kind, "Saved the health check for #{row.name} (#{report.status}).")
+        end
+
+        def health_schedule : String
+          row = find() || return redirect_with(context, "/hosts", "error", "That host doesn't exist.")
+          path = Presenters::HostPresenter.path(row.id, "health")
+          interval = RequestData.form(context)["interval_seconds"]?.try(&.to_i?) || -1
+          begin
+            Monitoring::HostHealth.configure(row.id, interval, actor(context))
+            redirect_with(context, path, "success", interval.zero? ? "Routine checks are off for #{row.name}." : "Saved the routine check schedule for #{row.name}.")
+          rescue error : Monitoring::ValidationError
+            redirect_with(context, path, "error", error.message.to_s)
+          end
+        end
+
+        def api_health : String
+          Api.call(context) do
+            row = find_api() || raise Hotdish::VMs::NotFoundError.new("that host doesn't exist")
+            context.response.headers["Cache-Control"] = "no-store"
+            Monitoring::HostHealth.current(row.id).to_json
+          end
+        end
+
+        def api_health_check : String
+          Api.call(context) do
+            row = find_api() || raise Hotdish::VMs::NotFoundError.new("that host doesn't exist")
+            Monitoring::HostHealth.check(row.id, actor(context)).to_json
+          end
         end
 
         def panel_url : String
@@ -77,9 +117,17 @@ module Hotdish
         end
 
         def fresh_tab : String
-          row = find()
           tab = request.matched_route.params["tab"]? || ""
           context.response.headers["Cache-Control"] = "no-store"
+          if tab == "health" && (id = request.matched_route.params["id"].to_i64?) && Hosts::Repo.name?(id)
+            report = Monitoring::HostHealth.current(id)
+            context.response.headers["X-Health-Last"] = Monitoring::HostHealth.last_id(id).to_s
+            if due = Monitoring::HostHealth.schedule(id).next_at
+              context.response.headers["X-Health-Next"] = Time.unix(due).to_local.to_s("%b %-d, %H:%M")
+            end
+            return render "hosts/health_current.ecr", layout: false
+          end
+          row = find()
           unless row && Presenters::HostPresenter::LIVE_TABS.includes?(tab)
             context.response.status_code = 404
             return ""
@@ -97,7 +145,13 @@ module Hotdish
           panel_s3 = !Settings.string("s3.bucket").empty?
           min_version = Remote::MIN_AGENT_VERSION
           shell_offered = !row.local? || Realtime::HostShell.supported?(Hotdish::Hosts.get?(row.id))
+          health_page = nil
           case page.tab
+          when "health"
+            context.response.headers["Cache-Control"] = "no-store"
+            health_page = Presenters::HostHealthPage.new(row.id, request.query_params)
+            context.page.scripts = "vendor/uplot/uPlot.iife.min.js js/charts.js js/monitoring.js"
+            context.page.styles = "vendor/uplot/uPlot.min.css"
           when "overview"
             context.page.scripts = "js/dashboard.js"
           when "charts"

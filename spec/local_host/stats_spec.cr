@@ -30,7 +30,13 @@ describe Hotdish::LocalHost::HostSampler do
     runner = SpecSupport::ScriptedRunner.new
     runner.on("df", stdout: SpecSupport.fixture("local_host/df.txt"))
     Hotdish::Shell.runner = runner
+    File.open(File.join(root, "proc", "meminfo"), "a") { |file| file.puts "\nHardwareCorrupted: 4 kB" }
     stats = sampler(root).sample(true)
+    stats.swap_total_kb.should eq(17463224)
+    stats.swap_free_kb.should eq(17463224)
+    stats.hardware_corrupted_kb.should eq(4)
+    legacy = JSON.parse(stats.to_json).as_h.reject("hardware_corrupted_kb", "swap_free_kb", "swap_total_kb")
+    Hotdish::HostTypes::HostStats.from_json(legacy.to_json).hardware_corrupted_kb.should be_nil
     stats.cpu_percent.should eq(0.0)
     stats.disk_read_bps.should eq(0)
     stats.network.map(&.rx_bps).uniq.should eq([0])

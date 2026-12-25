@@ -169,8 +169,8 @@ describe "host page" do
     html.should_not contain("/jobs/#{vm_job}")
   end
 
-  it "has six tabs with Hardware on its own and Bandwidth folded into Monitoring" do
-    Hotdish::Web::Presenters::HostPresenter.tab_keys.should eq(["overview", "charts", "maintenance", "hardware", "ips", "settings"])
+  it "has separate Health and Hardware tabs and Bandwidth folded into Monitoring" do
+    Hotdish::Web::Presenters::HostPresenter.tab_keys.should eq(["overview", "health", "charts", "maintenance", "hardware", "ips", "settings"])
     Hotdish::Web::Presenters::VMPresenter.tab_keys.should_not contain("bandwidth")
     html = Hotdish::Web::Controllers::HostsController.new(host_tab_context("overview")).host_page(Hotdish::Web::Presenters::HostInventory.rows.first)
     html.should_not contain(%(id="hardware"))

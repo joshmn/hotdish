@@ -704,7 +704,7 @@
             stroke: color,
             width: 1.5,
             spanGaps: false,
-            points: { show: false }
+            points: { show: !!options.showPoints, size: 5 }
           };
         }))
       };
@@ -733,6 +733,7 @@
     }
 
     function fetchSeries(entry) {
+      if (Array.isArray(entry.points)) return Promise.resolve(entry);
       return fetch(entry.url, { credentials: "same-origin", headers: { Accept: "application/json" } })
         .then(function (response) {
           if (response.ok) return response.json();

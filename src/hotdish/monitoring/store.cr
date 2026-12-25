@@ -13,7 +13,7 @@ module Hotdish
       record LatestVM, stats : HostTypes::DomainStats, host_id : Int64, received_at : Int64
       record VMState, up : Bool, since : Int64
       record AgentState, responsive : Bool, since : Int64
-      record SmartCache, reports : Array(HostTypes::SmartReport)?, next_at : Int64
+      record SmartCache, reports : Array(HostTypes::SmartReport)?, next_at : Int64, checked_at : Int64? = nil
       record GuestDisks, filesystems : Array(HostTypes::GuestFilesystem)?, at : Int64
       record HostDisk, bytes : Int64, at : Int64
       record LatestCapacity, capacity : HostTypes::Capacity, at : Int64
@@ -249,6 +249,18 @@ module Hotdish
           @host_disks.reject! { |_, disk| disk.at < now - older_than }
         end
         removed
+      end
+
+      def forget_host(host_id : Int64) : Nil
+        @mutex.synchronize do
+          @hosts.delete(host_id)
+          @smart.delete(host_id)
+          @capacities.delete(host_id)
+          @sampled.delete(host_id)
+          @rings.reject! { |key, _| key.host_id == host_id }
+          @vms.reject! { |_, vm| vm.host_id == host_id }
+        end
+        retain_vms(host_id, Set(String).new)
       end
 
       def clear : Nil

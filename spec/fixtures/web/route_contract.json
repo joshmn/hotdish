@@ -109,6 +109,14 @@
   },
   {
     "method": "GET",
+    "path": "/api/v1/hosts/:id/health"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/hosts/:id/health/check"
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/hosts/:id/images"
   },
   {
@@ -706,6 +714,14 @@
   {
     "method": "POST",
     "path": "/hosts/:id/hardening-choices"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/health/check"
+  },
+  {
+    "method": "POST",
+    "path": "/hosts/:id/health/schedule"
   },
   {
     "method": "POST",

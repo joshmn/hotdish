@@ -19,6 +19,7 @@ module Hotdish
         Remote::Controller.registry.forget(id)
         Remote::Controller.liveness.forget(id)
         Hotdish::Hosts.unregister(id)
+        Monitoring.store.forget_host(id)
       end
     end
   end

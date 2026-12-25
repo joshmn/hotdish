@@ -26,6 +26,14 @@
 </section>
 <% end %>
 
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h2 class="h5 mb-0">Host resources</h2>
+  <a class="ms-auto me-2" href="/hosts/<%= row.id %>/health">Health and history</a>
+  <form method="post" action="/hosts/<%= row.id %>/health/check">
+    <%= csrf_field(context) %>
+    <button class="btn btn-sm btn-outline-secondary" type="submit">Run health check</button>
+  </form>
+</div>
 <section class="mb-5" data-host="<%= row.id %>" aria-label="Usage">
   <dl class="row row-cols-2 row-cols-md-4 g-3 mb-0">
     <div class="col">

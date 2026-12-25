@@ -1,0 +1,78 @@
+<section aria-label="Host health">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <h2 class="h4 mb-0">Host health</h2>
+    <a class="ms-auto me-2" href="#check-log">Check log</a>
+    <form method="post" action="<%= h(health.path) %>/check">
+      <%= csrf_field(context) %>
+      <button class="btn btn-primary" type="submit">Run health check</button>
+    </form>
+  </div>
+  <p class="text-body-secondary">Checks use readings the panel already has. Running a check saves a snapshot without starting tests on the host or its VMs.</p>
+  <form class="d-flex flex-wrap gap-2 align-items-center border-top border-bottom py-3 mb-4" method="post" action="<%= h(health.path) %>/schedule">
+    <%= csrf_field(context) %>
+    <label class="form-label mb-0 me-1 fw-medium" for="routine">Routine checks</label>
+    <select id="routine" class="form-select form-select-sm w-auto" name="interval_seconds">
+      <% Hotdish::Web::Presenters::HostHealthPage::INTERVALS.each do |seconds, label| %>
+      <option value="<%= seconds %>"<%= seconds == health.schedule.interval_seconds ? " selected" : "" %>><%= h(label) %></option>
+      <% end %>
+    </select>
+    <button type="submit" class="btn btn-sm btn-outline-secondary">Save schedule</button>
+    <span class="text-body-secondary small ms-md-auto" data-health-next><% if due = health.schedule.next_at %>Next check <%= h(Time.unix(due).to_local.to_s("%b %-d, %H:%M")) %><% end %></span>
+  </form>
+  <p data-health-error hidden class="alert alert-warning" role="alert">Couldn't refresh these readings. The panel will try again in 30 seconds.</p>
+  <div class="alert alert-info" hidden data-health-new>New checks are available. <a class="alert-link" href="<%= h(health.link(issues: false)) %>">Refresh the log</a></div>
+  <div data-health-last="<%= health.last_id %>" data-health-current="<%= h(health.path) %>/fresh">
+    <% report = health.current %>
+    <%= render partial: "hosts/_health_current.ecr" %>
+  </div>
+  <p class="small text-body-secondary">Refreshes every 30 seconds. <a href="/monitoring/rules">RAM and disk thresholds</a> apply to each reading. Alerts follow your rules.</p>
+</section>
+
+<section id="check-log" class="border-top border-dark pt-3 mt-5">
+  <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+    <h2 class="h4 mb-0">Check log</h2>
+    <div class="btn-group ms-md-auto" role="group" aria-label="Check history">
+      <% Hotdish::Web::Presenters::HostHealthPage::RANGES.each do |key, label| %>
+      <a class="btn btn-sm btn-outline-secondary<%= health.range == key ? " active" : "" %>" href="<%= h(health.link(key)) %>"<%= health.range == key ? %( aria-current="true") : "" %>><%= h(label) %></a>
+      <% end %>
+    </div>
+  </div>
+  <p class="text-body-secondary">Manual and routine checks stay here for 90 days. <a href="/hosts/<%= row.id %>/charts?range=<%= h(health.range) %>">View continuous monitoring</a></p>
+  <% if health.trend.count { |point| point[1] || point[2] } >= 2 %>
+  <div class="d-flex flex-wrap gap-3 mb-2" data-health-legend></div>
+  <div class="chart mb-4" data-health-trend="<%= h(health.trend.to_json) %>" data-step="<%= health.schedule.interval_seconds %>" data-from="<%= health.since %>" data-to="<%= health.current.checked_at %>"></div>
+  <% end %>
+  <div class="d-flex gap-3 align-items-center mb-2">
+    <h3 class="h6 mb-0">Saved checks</h3>
+    <a class="ms-auto small" href="<%= h(health.link(issues: !health.issues?)) %>"><%= health.issues? ? "Show all checks" : "Hide passed checks" %></a>
+  </div>
+  <% if health.entries.empty? %>
+  <p class="text-body-secondary border-top pt-3"><%= health.issues? ? "No matching checks in this range." : "No checks saved in this range. Run a health check or set a schedule above." %></p>
+  <% end %>
+  <% health.entries.each do |entry| %>
+  <% report = entry.report %>
+  <details class="border-top py-3" id="check-<%= entry.id %>">
+    <summary>
+      <span class="fw-medium me-3"><%= h(Time.unix(report.checked_at).to_local.to_s("%b %-d, %Y %H:%M:%S")) %></span>
+      <%= state_badge(report.status) %>
+      <span class="d-flex d-md-inline-flex flex-wrap gap-2 gap-md-4 ms-3 mt-1 mt-md-0">
+        <span class="text-body-secondary"><%= entry.actor ? "Manual by #{h(entry.actor)}" : "Routine" %></span>
+        <span>RAM <%= h(percent(report.ram_percent)) %></span>
+        <span>Fullest disk <%= h(percent(report.disk_percent)) %></span>
+      </span>
+      <% unless report.status == "passed" %>
+      <span class="d-block small text-body-secondary text-break ms-3 mt-1"><%= h(health.summary(report)) %></span>
+      <% end %>
+    </summary>
+    <div class="mt-3">
+      <%= render partial: "hosts/_health_readings.ecr" %>
+    </div>
+  </details>
+  <% end %>
+  <% if health.more? || health.page > 1 %>
+  <nav class="border-top pt-3 d-flex gap-3" aria-label="Check log pages">
+    <% if health.page > 1 %><a href="<%= h(health.link(page: health.page - 1)) %>">Newer checks</a><% end %>
+    <% if health.more? %><a class="ms-auto" href="<%= h(health.link(page: health.page + 1)) %>">Older checks</a><% end %>
+  </nav>
+  <% end %>
+</section>

@@ -157,6 +157,12 @@ Hot Dish also...
 * Ships logs and metrics from Ubuntu VMs to SigNoz with SigNoz just a single-click away
 * Has an API, a CLI, and an audit log that can tell that, yes, you did do that then
 
+## Checking a host
+
+Open **Hosts**, pick a host and go to **Health**. You can see available RAM, disk space by mount, drive health, RAID, CPU load and temperature. Press **Run health check** to save the readings, or set **Routine checks** to hourly, every 6 hours or daily. The schedule starts off for each host.
+
+The panel uses the readings it already collects. A check won't start a memory test, scan a disk or run commands on a VM. Expand a saved check to see what happened, or compare RAM and disk use across the last 90 days.
+
 ## Command line
 
 The binary is the client too. A taste:
@@ -171,6 +177,7 @@ hotdish vm move web01 --to rack
 hotdish backup now web01 --wait
 hotdish backup restore 12 --as web02 --wait
 hotdish host list
+hotdish host check rack
 hotdish audit --since 24h
 ```
 

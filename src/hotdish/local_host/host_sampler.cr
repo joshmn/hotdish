@@ -49,7 +49,10 @@ module Hotdish
           network: net_rates(previous.try(&.network), network, elapsed),
           temperatures: Parsers::Hwmon.read(File.join(sys_root, "class", "hwmon")),
           raid: raid,
-          libvirtd_up: libvirtd_up
+          libvirtd_up: libvirtd_up,
+          swap_total_kb: memory.swap_total_kb,
+          swap_free_kb: memory.swap_free_kb,
+          hardware_corrupted_kb: memory.hardware_corrupted_kb
         )
       end
 
