@@ -8,6 +8,28 @@
 
 .chart__empty { padding: 2rem 0; }
 
+.chart-grid {
+  --step: 3.5rem;
+  --gap: .875rem;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-auto-rows: calc(var(--step) - var(--gap));
+  gap: var(--gap);
+  overflow-anchor: none;
+}
+
+.chart-grid--editing {
+  --line: rgba(var(--bs-primary-rgb), .25);
+  background-image: linear-gradient(to right, var(--line) 1px, transparent 1px), linear-gradient(var(--line) 1px, transparent 1px);
+  background-size: calc((100% + var(--gap)) / 12) var(--step);
+  background-position: calc(var(--gap) / -2) calc(var(--gap) / -2);
+  padding-bottom: var(--step);
+}
+
+.chart-grid__plot { flex: 1 1 0; min-height: 5rem; }
+.chart-grid__title, .chart-grid__move { cursor: grab; }
+.chart-grid__resize { cursor: nwse-resize; }
+.chart-grid__move, .chart-grid__resize, .chart-grid--editing .chart-grid__title { touch-action: none; }
+
 .spark { position: relative; height: 2.5rem; min-width: 0; overflow: hidden; }
 
 .chart-marker { max-width: 100%; }

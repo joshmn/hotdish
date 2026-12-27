@@ -49,6 +49,7 @@ module Hotdish
           return {} of String => JSON::Any
         end
         body = request.read_document_body
+        context.json_bytes = body.bytesize.to_i64
         document = body.empty? ? JSON::Any.new(nil) : JSON.parse(body)
         fields = case document.raw
                  when Hash

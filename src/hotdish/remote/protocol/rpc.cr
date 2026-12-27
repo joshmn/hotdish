@@ -82,6 +82,7 @@ module Hotdish
         Rpc.new("remove_vlan_bridge", 4.minutes),
         Rpc.new("renew", stored: false),
         Rpc.new("replay", 30.minutes, stored: false),
+        Rpc.new("report_metrics", 10.seconds, stored: false, secret: true),
         Rpc.new("rescue_boot", 2.hours, job: "rescue_boot"),
         Rpc.new("rescue_enter", 2.hours, job: "rescue_enter"),
         Rpc.new("rescue_leave", 30.minutes, job: "rescue_leave"),

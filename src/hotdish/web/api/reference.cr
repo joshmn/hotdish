@@ -8,8 +8,9 @@ module Hotdish
         BASE = {
           info:       {title: "Hot Dish API", version: "v1"},
           components: {security_schemes: {
-            "bearer"  => OpenAPI::SecurityScheme.new(type: "http", scheme: "bearer", description: "Use a full token for writes."),
-            "session" => OpenAPI::SecurityScheme.new(type: "apiKey", in: "cookie", name: SESSION_COOKIE, description: "Session writes also require X-CSRF-Token."),
+            "reportingKey" => OpenAPI::SecurityScheme.new(type: "http", scheme: "bearer", description: "A write-only reporting key for one VM or host."),
+            "bearer"       => OpenAPI::SecurityScheme.new(type: "http", scheme: "bearer", description: "Use a full token for writes."),
+            "session"      => OpenAPI::SecurityScheme.new(type: "apiKey", in: "cookie", name: SESSION_COOKIE, description: "Session writes also require X-CSRF-Token."),
           }},
           security: [{"bearer" => [] of String}, {"session" => [] of String}],
         }

@@ -163,6 +163,28 @@ Open **Hosts**, pick a host and go to **Health**. You can see available RAM, dis
 
 The panel uses the readings it already collects. A check won't start a memory test, scan a disk or run commands on a VM. Expand a saved check to see what happened, or compare RAM and disk use across the last 90 days.
 
+## Custom metrics
+
+Go to **Monitoring → Custom metrics**, choose a VM or host and create a reporting key. Save the key when it appears. You can also start from the machine’s Monitoring tab. The panel supplies curl, Python and Ruby examples and a button to send a real test report.
+
+Send JSON to `POST /api/v1/metrics/push` over HTTPS with `Authorization: Bearer <reporting key>` and `Content-Type: application/json`. The key determines the destination and can only submit readings. To rotate it, create a replacement, check the last report time, then revoke the original.
+
+```json
+{"queue_depth": 12, "duration_ms": 47.5}
+```
+
+For timestamps, metric types and dimensions, send a batch. Omit `at` to use the panel time. An optional `at` on a reading overrides the batch time. Both use Unix seconds.
+
+```json
+{"readings":[{"metric":"queue_depth","value":12,"dimensions":{"queue":"billing"}},{"metric":"jobs_processed","value":57,"type":"counter"}]}
+```
+
+Send up to 24 distinct series per report. Names use lowercase letters, digits and underscores and start with a letter. Each unique set of up to three dimensions creates a series. The panel accepts gauges, cumulative counters (displayed as a rate), increments, durations, booleans (0 or 1) and event timestamps (displayed as age). A later report for the same series and second replaces that sample. Invalid batches are rejected in full. See **Report log** for errors and **Settings** for limits and retention.
+
+New series get charts automatically. Edit a chart to combine series, change its display or pin it to the machine overview or dashboard. Drag a title to move a chart or pull its bottom-right corner to resize it. **Save layout** stores positions in this browser, separately for mobile and desktop. Chart settings and readings live on the panel.
+
+On remote hosts, a process running as `hotdish` or root can also post the same body and headers to `http://localhost/report` through the agent’s Unix socket at `/var/lib/hotdish/host/metrics/report.sock`. The agent must be connected and the key must belong to that host or one of its current VMs. A VM keeps its history and keys across moves. A restored copy has a separate identity. Remove any reporting key copied inside the guest before connecting the copy to the network.
+
 ## Command line
 
 The binary is the client too. A taste:

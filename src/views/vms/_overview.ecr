@@ -115,3 +115,7 @@
 
   </aside>
 </div>
+
+<% if context.page.pinned_metrics? %>
+<section class="mt-5" data-metrics="vm/<%= vm.id %>" data-view="home"></section>
+<% end %>

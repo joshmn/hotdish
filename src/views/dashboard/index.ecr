@@ -1,5 +1,8 @@
 <%= page_head("Dashboard", %(<a class="btn btn-primary ms-auto" href="/vms/new">New VM</a>)) %>
 
+<% if context.page.pinned_metrics? %>
+<section class="mb-5" data-metrics="fleet/0" data-view="dashboard"></section>
+<% end %>
 <div class="row g-5">
 <div class="col-xl-8 d-flex flex-column gap-5">
 

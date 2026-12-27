@@ -27,7 +27,7 @@ module Hotdish
         SECTION_TABS = {
           "network"    => {"Network sections", [{"ips", "IP addresses", "/system/network"}, {"private", "Private networks", "/network/private"}, {"firewalls", "Firewalls", "/network/firewalls"}]},
           "library"    => {"Library sections", [{"images", "Images", "/system/images"}, {"scripts", "Startup scripts", "/scripts"}, {"keys", "SSH keys", "/system/ssh-keys"}]},
-          "monitoring" => {"Monitoring sections", [{"alerts", "Alerts", "/monitoring"}, {"checks", "Checks", "/monitoring/checks"}, {"rules", "Rules", "/monitoring/rules"}, {"channels", "Channels", "/monitoring/channels"}]},
+          "monitoring" => {"Monitoring sections", [{"alerts", "Alerts", "/monitoring"}, {"custom", "Custom metrics", "/monitoring/custom/fleet/0"}, {"checks", "Checks", "/monitoring/checks"}, {"rules", "Rules", "/monitoring/rules"}, {"channels", "Channels", "/monitoring/channels"}]},
           "activity"   => {"Activity sections", [{"jobs", "Jobs", "/jobs"}, {"upcoming", "Upcoming", "/jobs/upcoming"}, {"audit", "Audit log", "/audit"}, {"logs", "Logs", "/system/logs"}]},
         }
 

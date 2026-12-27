@@ -166,6 +166,7 @@ module Hotdish
           when "isos"
             context.page.scripts = "js/isos.js"
           end
+          context.page.custom_metrics("host/#{row.id}", page.tab)
           details = Presenters::HostDetails.new(page)
           chart_controls = Presenters::ChartControls.build(page.range, page.charts, page.bandwidth)
           recent_rows = Presenters::JobRow.build_all(page.jobs, page.job_paths, page.job_places)

@@ -195,10 +195,10 @@ module Hotdish
           request = Protocol.request(method, params)
           waiter = Channel(Protocol::Frame).new(1)
           transport = @mutex.synchronize do
+            connection = @transport || raise Error.new("this agent isn't connected to the panel")
             @waiting[request.id] = waiter
-            @transport
+            connection
           end
-          raise Error.new("this agent isn't connected to the panel") unless transport
           begin
             transport.send(request)
             select

@@ -31,6 +31,14 @@ module Hotdish
             route :post, "/monitoring/checks/:id/update", MonitoringController, :update_check
             route :post, "/monitoring/checks/:id/toggle", MonitoringController, :toggle_check
             route :post, "/monitoring/checks/:id/delete", MonitoringController, :destroy_check
+            route :post, "/api/v1/metrics/push", MonitoringController, :push_metrics
+            route :get, "/monitoring/custom/points/:id", MonitoringController, :custom_points
+            route :head, "/monitoring/custom/points/:id", MonitoringController, :custom_points
+            route :get, "/monitoring/custom/:kind/:id", MonitoringController, :custom
+            route :head, "/monitoring/custom/:kind/:id", MonitoringController, :custom
+            route :get, "/monitoring/custom/:kind/:id/data", MonitoringController, :custom_data
+            route :head, "/monitoring/custom/:kind/:id/data", MonitoringController, :custom_data
+            route :post, "/monitoring/custom/:kind/:id/:operation", MonitoringController, :configure
             route :get, "/api/v1/metrics", MonitoringController, :metrics
             route :head, "/api/v1/metrics", MonitoringController, :metrics
             route :get, "/api/v1/alerts", MonitoringController, :api_alerts
@@ -51,6 +59,7 @@ module Hotdish
           firing = Hotdish::Monitoring::Alerts.firing
           history = Hotdish::Monitoring::Alerts.history(PAGE_SIZE, (page - 1) * PAGE_SIZE)
           rule_names = Hotdish::Monitoring::Rules.all.to_h { |rule| {rule.key, rule.name} }
+          rule_names["custom_metric"] = "Custom metric"
           context.page.scripts = PAGE_SCRIPTS
           application_layout = Presenters::ApplicationLayout.load(context)
           render "monitoring/alerts.ecr"
@@ -194,6 +203,84 @@ module Hotdish
           else
             redirect_with(context, "/monitoring/checks", "error", "No check with that ID.")
           end
+        end
+
+        alias Custom = Hotdish::Monitoring::Custom
+
+        def push_metrics : String
+          key = context.reporting_key
+          return json_error(401, "Use a reporting key.") unless key
+          result = report(key)
+          context.response.status_code = result.status
+          context.response.content_type = "application/json"
+          result.status == 202 ? {message: result.message}.to_json : {error: result.message}.to_json
+        end
+
+        private def report(key : Custom::Key) : Custom::Result
+          unless Amber::Router::Params.media_type?(request.headers["Content-Type"]?, "application/json")
+            return Custom.reject(key, 415, "Send application/json.")
+          end
+          if (request.content_length || 0) > key.kib * 1024
+            return Custom.reject(key, 413, "Report exceeds the size limit.")
+          end
+          fields = RequestData.json(context)
+          Custom.ingest(key, fields, context.json_bytes)
+        rescue RequestData::PayloadTooLarge
+          Custom.reject(key, 413, "Report exceeds the size limit.")
+        rescue RequestData::BadRequest
+          Custom.reject(key, 400, "Send valid JSON.")
+        end
+
+        private def custom_source : String
+          params = request.matched_route.params
+          "#{params["kind"]}/#{params["id"]}"
+        end
+
+        def custom : String
+          source = custom_source
+          machine = Custom.machine(source)
+          return Pages.not_found(context, "monitoring", "Machine not found", "Choose a VM or host.", "/monitoring/custom/fleet/0", "Custom metrics") unless machine
+          title = "Custom metrics"
+          nav = "monitoring"
+          context.page.custom_metrics(source, "custom")
+          application_layout = Presenters::ApplicationLayout.load(context)
+          render "monitoring/custom.ecr"
+        end
+
+        def custom_data : String
+          source = custom_source
+          return json_error(404, "Unknown machine.") unless Custom.machine(source)
+          context.response.content_type = "application/json"
+          Custom.data(source, source == Custom::FLEET && request.query_params.has_key?("dashboard"))
+        end
+
+        def custom_points : String
+          query = request.query_params
+          period, error = Hotdish::Monitoring::Period.resolve(query["range"]?, query["from"]?, query["to"]?, Hotdish::Monitoring.now_unix)
+          return json_error(400, error) if error
+          id = request.matched_route.params["id"].to_i64? || 0_i64
+          series = Custom.series(id, period, query["agg"]? || "auto")
+          return json_error(404, "Metric not found.") unless series
+          context.response.content_type = "application/json"
+          {points: series.points, step: series.step, from: series.from, to: series.to}.to_json
+        rescue error : Hotdish::Monitoring::ValidationError
+          json_error(422, error.message.to_s)
+        end
+
+        def configure : String
+          source = custom_source
+          return json_error(404, "Unknown machine.") unless Custom.machine(source)
+          input = RequestData.json(context)
+          action = request.matched_route.params["operation"]
+          context.response.content_type = "application/json"
+          if action == "key"
+            secret = Custom.issue(source, input["name"]?.try(&.as_s?).to_s, actor(context))
+            return {secret: secret}.to_json
+          end
+          Custom.change(source, action, input, actor(context))
+          {ok: true}.to_json
+        rescue error : Hotdish::Monitoring::ValidationError
+          json_error(422, error.message.to_s)
         end
 
         def metrics : String?

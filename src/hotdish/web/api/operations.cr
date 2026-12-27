@@ -54,7 +54,8 @@ module Hotdish
               "default"   => response("Request failed", ERROR, head),
             }
             responses["202"] = response("Accepted", JOB, head) if accepted
-            OpenAPI::Operation.new(operation_id: id, tags: [tag], summary: summary, parameters: parameters.empty? ? nil : parameters, request_body: request_body, responses: responses)
+            security = [{"reportingKey" => [] of String}] if path == "/api/v1/metrics/push"
+            OpenAPI::Operation.new(security: security, operation_id: id, tags: [tag], summary: summary, parameters: parameters.empty? ? nil : parameters, request_body: request_body, responses: responses)
           end
 
           private def path_example(path : String, name : String) : String
@@ -229,6 +230,7 @@ module Hotdish
           "Monitoring.api_alerts"               => Operation.new("List alerts", query: fields(status: TEXT, limit: INT, offset: INT), result: fields(alerts: OBJECTS)),
           "Monitoring.api_acknowledge"          => Operation.new("Acknowledge an alert", result: fields(ok: BOOL, alert: OBJECT)),
           "Monitoring.host_stats"               => Operation.new("Get the latest host statistics", result: fields(ts: INT, cpu_percent: NUMBER, cpu_count: INT, memory_total_kb: INT, memory_used_kb: INT, load1: NUMBER, load5: NUMBER, load15: NUMBER, uptime_seconds: INT, disks: OBJECTS, disk_read_bps: INT, disk_write_bps: INT, network: OBJECTS, temperatures: OBJECTS, raid: OBJECTS, libvirtd_up: BOOL, swap_total_kb: INT, swap_free_kb: INT, hardware_corrupted_kb: INT)),
+          "Monitoring.push_metrics"             => Operation.new("Report custom metrics using a machine reporting key", status: 202, body: fields(at: INT, readings: OBJECTS), result: fields(message: TEXT), example: sample(readings: [{metric: "queue_depth", value: 12}])),
           "Monitoring.metrics"                  => Operation.new("Get monitoring data", query: fields(["metric"], metric: TEXT, subject: TEXT, host_id: INT, range: TEXT, from: INT, to: INT), result: fields(example: sample(points: [[1700000000, 12.5], [1700000060, 16.1]], step: 60, from: 1700000000, to: 1700000120), points: POINTS, step: INT, source: TEXT, from: INT, to: INT)),
           "Audit.api_list"                      => Operation.new("List audit entries", query: fields(since: TEXT, limit: INT, actor: TEXT, action: TEXT, target: TEXT, ip: TEXT, from: TEXT, to: TEXT), result: fields(entries: OBJECTS)),
           "Search.index"                        => Operation.new("Search the panel", query: fields(q: TEXT), result: fields(query: TEXT, groups: OBJECTS)),

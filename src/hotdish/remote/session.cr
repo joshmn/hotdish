@@ -7,6 +7,7 @@ require "./event_applier"
 require "./agent_config"
 require "./hooks"
 require "./stream_broker"
+require "../monitoring/custom"
 
 module Hotdish
   module Remote
@@ -242,12 +243,36 @@ module Hotdish
         return @transport.send(Protocol::ErrorFrame.new("refused", "this agent is too old for the panel, update it", request.id)) if outdated?
         case request.method
         when "renew" then renew(request)
-        else              @transport.send(Protocol::ErrorFrame.new("unknown_method", "unknown method #{request.method}", request.id))
+        when "report_metrics"
+          result = report_metrics(request.params)
+          @transport.send(Protocol::Response.new(request.id, JSON.parse({status: result.status, message: result.message}.to_json)))
+        else @transport.send(Protocol::ErrorFrame.new("unknown_method", "unknown method #{request.method}", request.id))
         end
       rescue Transport::Closed
       rescue error
         Log.warn { "#{request.method} from #{@host_name} failed: #{error.message}" }
         @transport.send(Protocol::ErrorFrame.new("error", "the panel couldn't handle #{request.method}", request.id)) rescue nil
+      end
+
+      private def report_metrics(params : JSON::Any) : Monitoring::Custom::Result
+        fields = params.as_h?
+        secret = fields.try(&.["key"]?).try(&.as_s?)
+        key = secret.try { |raw| Monitoring::Custom.authenticate(raw) }
+        return Monitoring::Custom::Result.new(401, "Invalid reporting key.") unless key
+        unless Monitoring::Custom.relay_owner?(key, @host_id)
+          return Monitoring::Custom::Result.new(403, "That key belongs to another host.")
+        end
+        text = fields.try(&.["body"]?).try(&.as_s?) || ""
+        if text.bytesize > key.kib * 1024
+          return Monitoring::Custom.reject(key, 413, "Report exceeds the size limit.", via: "Agent relay")
+        end
+        report = begin
+          JSON.parse(text).as_h?
+        rescue JSON::ParseException
+          nil
+        end
+        return Monitoring::Custom.reject(key, 400, "Send a JSON object.", via: "Agent relay") unless report
+        Monitoring::Custom.ingest(key, report, text.bytesize.to_i64, via: "Agent relay", relay_host_id: @host_id)
       end
 
       private def renew(request : Protocol::Request) : Nil

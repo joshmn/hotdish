@@ -134,6 +134,29 @@ describe Hotdish::Backups::DomainXml do
       iface.xpath_node("filterref").should be_nil
     end
 
+    it "drops a four-vCPU topology for a two-vCPU drill but keeps the CPU model and features" do
+      interface = Hotdish::Backups::DomainXml::Interface.new("network", "hotdish-drill")
+      source = SpecSupport.fixture("backups/domain_amd64_libvirt10.xml")
+        .sub(">2</vcpu>", " current='2'>4</vcpu>")
+        .sub("</cpu>", "<topology sockets='1' dies='1' cores='2' threads='2'/><feature policy='disable' name='vmx'/></cpu>")
+      doc = XML.parse(Hotdish::Backups::DomainXml.rewrite(source, options.call(interface).copy_with(vcpus: 2)))
+      doc.xpath_string("string(/domain/vcpu)").should eq("2")
+      doc.xpath_node("/domain/cpu/topology").should be_nil
+      doc.xpath_string("string(/domain/cpu/@mode)").should eq("custom")
+      doc.xpath_string("string(/domain/cpu/model)").should eq("max")
+      doc.xpath_string("string(/domain/cpu/feature/@name)").should eq("vmx")
+    end
+
+    it "keeps a topology that matches the restored maximum vCPU count" do
+      interface = Hotdish::Backups::DomainXml::Interface.new("bridge", "br0")
+      source = SpecSupport.fixture("backups/domain_uefi.xml")
+        .sub("<devices>", "<cpu mode='host-passthrough'><topology sockets='1' clusters='2' cores='2' threads='1'/></cpu><devices>")
+      doc = XML.parse(Hotdish::Backups::DomainXml.rewrite(source, options.call(interface)))
+      doc.xpath_string("string(/domain/cpu/topology/@clusters)").should eq("2")
+      doc.xpath_string("string(/domain/cpu/topology/@cores)").should eq("2")
+      doc.xpath_node("/domain/cpu/topology/@dies").should be_nil
+    end
+
     it "rewrites the nvram path and drops the current vcpu count" do
       interface = Hotdish::Backups::DomainXml::Interface.new("bridge", "br0", "10.0.0.5")
       result = Hotdish::Backups::DomainXml.rewrite(SpecSupport.fixture("backups/domain_uefi.xml"), options.call(interface))

@@ -14,6 +14,7 @@ require "./agent/dispatcher"
 require "./agent/stream_pump"
 require "./agent/upgrade"
 require "./agent/client"
+require "./agent/metric_relay"
 require "./agent/runtime_state"
 require "../backups/agent_scheduler"
 require "../local_host/local_host"
@@ -147,6 +148,7 @@ module Hotdish
         client = build(host, link, database, box, connector)
         runtime_state.client = client
         client.commands.interrupt_pending
+        relay = MetricRelay.start(client)
         sampler = Sampler.new(host, ->(sample : Protocol::MetricLive) { client.emit_live("metric", sample) }, ->(minute : Protocol::MetricMinute) { client.emit("metric", minute); nil }, ->(stats : HostTypes::HostStats) { client.watch.evaluate(stats) }, -> { client.sample_interval })
         sampler.start
         Backups::AgentScheduler.start(database, client)
@@ -158,6 +160,7 @@ module Hotdish
         Log.info { "agent for #{link.host_name} is up, dialing #{urls.join(", then ")}" }
         client.run
       ensure
+        relay.try(&.close)
         runtime_state.client = nil
       end
     end

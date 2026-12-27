@@ -33,6 +33,7 @@ module Hotdish
           title = vm.name
           nav = "vms"
           context.page.scripts = "vendor/uplot/uPlot.iife.min.js js/charts.js js/vms.js js/system.js"
+          context.page.custom_metrics("vm/#{vm.id}", page.tab)
           context.page.scripts = "#{context.page.scripts} js/setup_steps.js" if vm.provisioning? && page.active_job
           context.page.styles = "vendor/uplot/uPlot.min.css"
           details = Presenters::VMDetails.new(page, request.query_params)

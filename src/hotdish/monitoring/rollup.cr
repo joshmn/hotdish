@@ -39,6 +39,7 @@ module Hotdish
         if now.hour == PRUNE_HOUR && @pruned_day != day
           @pruned_day = day
           prune(unix)
+          Custom.prune(unix)
           Monitoring.store.prune_stale(unix)
         end
       end

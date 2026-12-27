@@ -226,9 +226,11 @@
     }
     var frame = null;
     var lastWidth = el.clientWidth;
+    var lastHeight = el.clientHeight;
     new ResizeObserver(function () {
-      if (el.clientWidth === lastWidth) return;
+      if (el.clientWidth === lastWidth && el.clientHeight === lastHeight) return;
       lastWidth = el.clientWidth;
+      lastHeight = el.clientHeight;
       if (frame) cancelAnimationFrame(frame);
       frame = requestAnimationFrame(callback);
     }).observe(el);
@@ -250,7 +252,6 @@
   function timeseries(el, options) {
     var series = options.series || [{ url: options.url, label: options.label || "" }];
     var unit = unitFor(options.unit);
-    var height = options.height || DEFAULT_HEIGHT;
     var legend = options.legend || null;
     var summary = options.summary || null;
     var totals = options.totals || null;
@@ -271,6 +272,11 @@
 
     function width() {
       return Math.max(el.clientWidth, 120);
+    }
+
+    function height() {
+      if (el.matches("[data-grid] [data-grid-plot]")) return Math.max(el.clientHeight, 70);
+      return options.height || DEFAULT_HEIGHT;
     }
 
     function legendItems() {
@@ -636,7 +642,7 @@
       };
       return {
         width: width(),
-        height: height,
+        height: height(),
         padding: [markersUrl ? 20 : 8, 8, 0, 0],
         legend: { show: false },
         cursor: {
@@ -861,7 +867,7 @@
     };
     registry.push(handle);
     observeResize(el, function () {
-      if (state.plot) state.plot.setSize({ width: width(), height: height });
+      if (state.plot) state.plot.setSize({ width: width(), height: height() });
     });
     update();
     return handle;
@@ -1053,6 +1059,7 @@
       showError("");
       syncControls();
       writeUrl();
+      root.dispatchEvent(new CustomEvent("chart-period", { detail: next }));
       handles.forEach(function (handle) { handle.setPeriod(next); });
     }
 
@@ -1190,6 +1197,7 @@
       });
     }
     if (resetButton) resetButton.addEventListener("click", resetZoom);
+    root.addEventListener("chart-zoom", function (e) { e.detail ? zoom(e.detail.from, e.detail.to) : resetZoom(); });
     return handles;
   }
 
@@ -1406,6 +1414,9 @@
     bars: bars,
     sparkline: sparkline,
     live: live,
+    align: align,
+    theme: theme,
+    timeLabels: timeLabels,
     formatBytes: formatBytes,
     unit: unitFor
   };

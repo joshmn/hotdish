@@ -142,7 +142,7 @@ module Hotdish
             write_cputune(root, builder, options)
             write_os(root, builder, options)
             write_features(root, builder)
-            write_cpu(root, builder)
+            write_cpu(root, builder, options.vcpus)
             write_clock(root, builder)
             {"on_poweroff", "on_reboot", "on_crash"}.each do |name|
               value = root.xpath_node(name).try(&.content.strip)
@@ -270,7 +270,7 @@ module Hotdish
         end
       end
 
-      private def self.write_cpu(root : XML::Node, builder : XML::Builder) : Nil
+      private def self.write_cpu(root : XML::Node, builder : XML::Builder, vcpus : Int32) : Nil
         cpu = root.xpath_node("cpu") || return
         attributes = {} of String => String
         attributes.merge!(limited(cpu, "mode", {"custom", "host-model", "host-passthrough", "maximum"}))
@@ -282,20 +282,29 @@ module Hotdish
             name = token(model.content.strip)
             text(builder, "model", name, limited(model, "fallback", {"allow", "forbid"})) if name
           end
-          if topology = cpu.xpath_node("topology")
-            counted = {} of String => String
-            {"sockets", "dies", "cores", "threads"}.each do |key|
-              value = digits(topology[key]?)
-              counted[key] = value if value
-            end
-            empty(builder, "topology", counted)
-          end
+          write_topology(cpu, builder, vcpus)
           cpu.xpath_nodes("feature").each do |feature|
             name = token(feature["name"]?)
             next unless name
             empty(builder, "feature", {"policy" => choose(feature["policy"]?, {"force", "require", "optional", "disable", "forbid"}, "require"), "name" => name})
           end
         end
+      end
+
+      private def self.write_topology(cpu : XML::Node, builder : XML::Builder, vcpus : Int32) : Nil
+        topology = cpu.xpath_node("topology") || return
+        attributes = {} of String => String
+        total = 1_i64
+        {"sockets", "dies", "clusters", "cores", "threads"}.each do |key|
+          value = topology[key]?
+          next if value.nil? && (key == "dies" || key == "clusters")
+          count = digits(value).try(&.to_i) || return
+          return if count.zero?
+          total *= count
+          return if total > vcpus
+          attributes[key] = count.to_s
+        end
+        empty(builder, "topology", attributes) if total == vcpus
       end
 
       private def self.write_clock(root : XML::Node, builder : XML::Builder) : Nil

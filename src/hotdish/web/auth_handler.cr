@@ -60,7 +60,7 @@ module Hotdish
 
       PUBLIC_PREFIXES       = ["/login", "/healthz", "/assets", "/agent", "/join"]
       PENDING_PATHS         = ["/login/totp", "/account/totp/setup", "/logout"]
-      SESSION_ONLY_PREFIXES = ["/account", "/system/tokens", "/api/v1/tokens", "/backups/key"]
+      SESSION_ONLY_PREFIXES = ["/account", "/monitoring/custom", "/system/tokens", "/api/v1/tokens", "/backups/key"]
       SAFE_METHODS          = ["GET", "HEAD", "OPTIONS"]
 
       def self.public_path?(path : String) : Bool
@@ -91,6 +91,16 @@ module Hotdish
       end
 
       def call(context : HTTP::Server::Context) : Nil
+        if context.request.path == "/api/v1/metrics/push" && context.request.method == "POST"
+          key = bearer_token(context.request).try { |raw| Monitoring::Custom.authenticate(raw) }
+          return Web.json_error(context, 401, "a valid reporting key is required") unless key
+          context.reporting_key = key
+          return call_next(context)
+        end
+        authenticate_panel(context)
+      end
+
+      private def authenticate_panel(context : HTTP::Server::Context) : Nil
         path = context.request.path
         public = AuthHandler.public_path?(path)
         bearer = bearer_token(context.request)

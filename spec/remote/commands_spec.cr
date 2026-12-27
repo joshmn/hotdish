@@ -11,11 +11,11 @@ describe "the agent command contract" do
       Hotdish::Remote::Agent::CommandStore.secret?(name).should eq(secret == "true"), name
       name
     end
-    routes = File.read_lines("src/hotdish/remote/agent/dispatcher.cr").compact_map do |line|
+    routes = %w[agent/dispatcher session].flat_map { |file| File.read_lines("src/hotdish/remote/#{file}.cr") }.compact_map do |line|
       line.match(/^\s*when "(\w+)"/).try(&.[1])
     end
     Hotdish::Remote::Protocol::COMMANDS.keys.sort!.should eq(names)
-    (routes << "renew").sort!.should eq(names)
+    routes.sort!.should eq(names)
   end
 
   it "keeps the event name when a command shares a job kind" do

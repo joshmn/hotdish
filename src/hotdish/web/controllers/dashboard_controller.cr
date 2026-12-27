@@ -31,6 +31,7 @@ module Hotdish
           recent = Presenters::DashboardPresenter.activity_entries(::Hotdish::Jobs.recent(Presenters::DashboardPresenter::ACTIVITY_SCAN))
           dashboard = Presenters::DashboardPage.build(hosts, rows, attention, recent, rooms, medium)
           context.page.scripts = "js/dashboard.js"
+          context.page.custom_metrics(Hotdish::Monitoring::Custom::FLEET, "overview")
           application_layout = Presenters::ApplicationLayout.load(context)
           render "dashboard/index.ecr"
         end

@@ -28,6 +28,7 @@ module Hotdish
 
       def self.tick : Nil
         run
+        Custom.evaluate
         Alerts.renotify
       end
 

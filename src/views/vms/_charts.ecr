@@ -2,12 +2,18 @@
 <% period_action = Hotdish::Web::Presenters::VMPresenter.tab_path(vm.name, "monitoring") %>
 <%= render partial: "monitoring/_period.ecr" %>
 <div data-vm-charts data-vm="<%= h(vm.name) %>" data-range="<%= h(page.range) %>"<% if (chart_from = page.range_from) && (chart_to = page.range_to) %> data-from="<%= chart_from %>" data-to="<%= chart_to %>"<% end %>>
-  <div class="row row-cols-1 row-cols-xl-2 g-5 mb-5">
+  <div class="mb-5" data-system-grid="vm/<%= vm.id %>">
+    <div data-grid-tools></div>
+    <div data-grid>
     <% page.charts.each do |chart| %>
-    <div class="col">
+    <div data-tile="<%= h(chart.title) %>">
       <%= render partial: "monitoring/_chart.ecr" %>
     </div>
     <% end %>
+    </div>
   </div>
 </div>
+<section class="mb-5" data-metrics="vm/<%= vm.id %>" data-view="monitoring">
+  <a href="/monitoring/custom/vm/<%= vm.id %>">Manage custom metrics</a>
+</section>
 <%= render partial: "vms/_bandwidth.ecr" %>

@@ -1,12 +1,15 @@
 <% period_action = Hotdish::Web::Presenters::HostPresenter.path(row.id, "charts") %>
 <%= render partial: "monitoring/_period.ecr" %>
 <div data-monitoring="host" data-host-id="<%= row.id %>" data-range="<%= h(page.range) %>"<% if (chart_from = page.range_from) && (chart_to = page.range_to) %> data-from="<%= chart_from %>" data-to="<%= chart_to %>"<% end %>>
-  <div class="row row-cols-1 row-cols-xl-2 g-5 mb-5">
+  <div class="mb-5" data-system-grid="host/<%= row.id %>">
+    <div data-grid-tools></div>
+    <div data-grid>
     <% details.headline_charts.each do |chart| %>
-    <div class="col">
+    <div data-tile="<%= h(chart.title) %>">
       <%= render partial: "monitoring/_chart.ecr" %>
     </div>
     <% end %>
+    </div>
   </div>
   <% details.temperature_charts.each do |chart| %>
   <section class="mb-4">
@@ -32,4 +35,7 @@
   </div>
   <% end %>
 </div>
+<section class="mb-5" data-metrics="host/<%= row.id %>" data-view="monitoring">
+  <a href="/monitoring/custom/host/<%= row.id %>">Manage custom metrics</a>
+</section>
 <%= render partial: "hosts/_bandwidth.ecr" %>

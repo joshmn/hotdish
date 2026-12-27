@@ -76,6 +76,7 @@ remove_private_network	30	true	false	false
 remove_vlan_bridge	240	true	false	false
 renew	30	false	false	false
 replay	1800	false	false	false
+report_metrics	10	false	false	true
 rescue_boot	7200	true	true	false
 rescue_enter	7200	true	true	false
 rescue_leave	1800	true	true	false

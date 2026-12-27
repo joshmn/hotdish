@@ -90,6 +90,9 @@ module Hotdish
 end
 
 require "./history"
+require "./custom"
+require "./custom/configuration"
+require "./custom/history"
 require "./rollup"
 require "./bandwidth"
 require "./sampler"
