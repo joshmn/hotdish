@@ -58,9 +58,62 @@ module Hotdish
         record Counts, maximum : Int64, current : Int64
 
         def self.vcpus(xml : String) : Counts?
-          node = XML.parse(xml).xpath_node("/domain/vcpu") || return
+          vcpus(XML.parse(xml))
+        end
+
+        def self.vcpus(document : XML::Node) : Counts?
+          node = document.xpath_node("/domain/vcpu") || return
           maximum = node.content.strip.to_i64? || return
           Counts.new(maximum, node["current"]?.try(&.to_i64?) || maximum)
+        end
+
+        def self.with_vcpu_topology(document : XML::Node, count : Int32) : String?
+          topology = document.xpath_node("/domain/cpu/topology") || return
+          vcpu = document.xpath_node("/domain/vcpu") || raise Host::Error.new("the VM's definition has no vCPU count")
+          vcpu.content = count.to_s
+          vcpu.delete("current")
+          document.xpath_nodes("/domain/cputune/vcpupin[@vcpu >= #{count}]").each(&.unlink)
+
+          factor = {"sockets", "dies", "clusters", "threads"}.product(1_i64) { |key| topology[key]?.try(&.to_i64) || 1_i64 }
+          if factor > 0 && count % factor == 0
+            topology["cores"] = (count // factor).to_s
+          else
+            topology.unlink
+          end
+          with_enabled_vcpus(document, count)
+        end
+
+        private def self.with_enabled_vcpus(document : XML::Node, count : Int32) : String
+          entries = document.xpath_nodes("/domain/vcpus/vcpu")
+          return document.to_xml if entries.empty?
+
+          order = entries.max_of { |entry| entry["order"]?.try(&.to_i) || 0 }
+          entries.each do |entry|
+            if entry["id"].to_i >= count
+              entry.unlink
+            elsif entry["enabled"] == "no"
+              entry["enabled"] = "yes"
+              if order > 0
+                order += 1
+                entry["order"] = order.to_s
+              end
+            end
+          end
+          text = document.to_xml
+          return text if count <= entries.size
+
+          added = XML.build_fragment do |builder|
+            (entries.size...count).each do |id|
+              builder.element("vcpu", id: id, enabled: "yes", hotpluggable: "yes") do
+                if order > 0
+                  order += 1
+                  builder.attribute("order", order)
+                end
+              end
+            end
+          end
+          index = text.rindex("</vcpus>") || raise Host::Error.new("the VM's vCPU list isn't readable")
+          text.insert(index, added)
         end
 
         def self.memory_kb(xml : String) : Counts?

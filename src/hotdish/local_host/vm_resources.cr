@@ -12,17 +12,12 @@ module Hotdish
 
       def set_resources(name : String, vcpus : Int32?, ram_mb : Int64?) : Nil
         return unless vcpus || ram_mb
-        xml = Virsh.run!(["dumpxml", "--inactive", name], timeout: Virsh::QUICK).stdout
+        args = ["dumpxml", "--inactive", name]
+        args << "--security-info" if vcpus
+        xml = Virsh.run!(args, timeout: Virsh::QUICK).stdout
         if vcpus
           raise Error.new("a VM needs at least 1 vCPU") if vcpus < 1
-          current_max = Parsers::DomainXml.vcpus(xml).try(&.maximum) || 0_i64
-          if vcpus < current_max
-            Virsh.run!(["setvcpus", name, vcpus.to_s, "--config"])
-            Virsh.run!(["setvcpus", name, vcpus.to_s, "--config", "--maximum"])
-          else
-            Virsh.run!(["setvcpus", name, vcpus.to_s, "--config", "--maximum"])
-            Virsh.run!(["setvcpus", name, vcpus.to_s, "--config"])
-          end
+          set_vcpus(name, xml, vcpus)
           set_cpu_weight(name, vcpus)
         end
         if ram_mb
@@ -37,6 +32,19 @@ module Hotdish
             Virsh.run!(["setmem", name, kib, "--config"])
           end
         end
+      end
+
+      private def set_vcpus(name : String, xml : String, vcpus : Int32) : Nil
+        document = DomainDocument.parse(xml)
+        current_max = Parsers::DomainXml.vcpus(document).try(&.maximum) || 0_i64
+        if vcpus != current_max && (updated = Parsers::DomainXml.with_vcpu_topology(document, vcpus))
+          Virsh.run!(["define", "/dev/stdin"], input: updated, timeout: Virsh::QUICK)
+          return
+        end
+        args = ["setvcpus", name, vcpus.to_s, "--config"]
+        Virsh.run!(args + ["--maximum"]) if vcpus > current_max
+        Virsh.run!(args)
+        Virsh.run!(args + ["--maximum"]) if vcpus < current_max
       end
 
       def vm_features(name : String) : HostTypes::VmFeatures
